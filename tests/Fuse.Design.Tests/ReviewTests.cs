@@ -191,6 +191,20 @@ public class ReviewTests
     }
 
     [Fact]
+    public void GuideLetsAFinishedDesignHaveNoFlaws()
+    {
+        var guide = DesignAdvisor.Guide;
+
+        Assert.Contains("Many finished designs have no flaws", guide);
+        Assert.Contains("what a still picture cannot show", guide);
+        // Asking for these made reviews criticise every clean screen.
+        Assert.DoesNotContain("touch targets", guide);
+        Assert.DoesNotContain("visible states for hover", guide);
+        // An empty flaw list next to other content is a usable review.
+        Assert.Empty(Parse("""{"flaws":[],"palettes":[{"name":"a","colors":[{"hex":"#000000"},{"hex":"#FFFFFF"}]}],"ideas":[]}""").Flaws);
+    }
+
+    [Fact]
     public void GuideAndSchemaDescribeWhatTheParserReads()
     {
         using var schema = JsonDocument.Parse(DesignAdvisor.ReviewSchema);
