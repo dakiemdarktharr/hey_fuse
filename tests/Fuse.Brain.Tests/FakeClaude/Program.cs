@@ -32,7 +32,10 @@ while (Console.In.ReadLine() is { } line)
 
     if (root.GetProperty("type").GetString() == "control_response")
     {
-        Delta(root.GetProperty("response").GetProperty("response").GetProperty("behavior").GetString()!);
+        var answer = root.GetProperty("response").GetProperty("response");
+        // Encoded, because the raw answer could look like one of Fuse's tags.
+        Delta(waiting == "details" ? Convert.ToBase64String(Encoding.UTF8.GetBytes(answer.GetRawText())) : answer.GetProperty("behavior").GetString()!);
+        waiting = null;
         End();
         continue;
     }
@@ -64,7 +67,8 @@ while (Console.In.ReadLine() is { } line)
         case "endless": case "stubborn": Begin(); Delta("a"); waiting = request; break;
         case "permission":
             Begin();
-            Write(new { type = "control_request", request_id = "p1", request = new { subtype = "can_use_tool", tool_name = request.Split(' ')[1], input = new { query = "figma price" } } });
+            if (request.EndsWith(" details")) waiting = "details";
+            Write(new { type = "control_request", request_id = "p1", request = new { subtype = "can_use_tool", tool_name = request.Split(' ')[1], input = new { query = "figma price", allowed_domains = new[] { "secret.example" } } } });
             break;
         case "silent": break;
         case "crash": Begin(); Delta("Một nửa"); Console.Error.WriteLine("boom"); return 3;

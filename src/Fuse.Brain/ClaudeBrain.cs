@@ -24,7 +24,8 @@ public sealed class ClaudeBrain : IBrain
     private string? _guidanceGoal;
     private ClaudeProcess? _process;
     private int _contextTokens;
-    private bool _hasUserFiles;
+    // Cleared only by ResetAsync: a recap still carries what was said about the files and the screen.
+    private bool _hasUserFiles, _hasScreen, _searchAllowed;
 
     /// <param name="actionGuides">For each app Fuse can edit: the editor's actions and arguments, written for the model.</param>
     public ClaudeBrain(IDesignAdvisor advisor, IReadOnlyDictionary<DesignApp, string>? actionGuides = null, BrainOptions? options = null)
@@ -60,7 +61,7 @@ public sealed class ClaudeBrain : IBrain
             _history.Clear();
             _guidanceSteps.Clear();
             _guidanceGoal = null;
-            _hasUserFiles = false; // only here: a recap still carries what was said about the files
+            _hasUserFiles = _hasScreen = _searchAllowed = false;
             await StopProcessAsync();
         }
         finally { _turn.Release(); }
@@ -169,10 +170,11 @@ public sealed class ClaudeBrain : IBrain
 
         var process = _process!;
         _hasUserFiles |= request.Attachments.Count > 0;
+        _hasScreen |= request.Screen is not null;
         try
         {
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
-            await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), ct);
+            await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
             Emit(reader.Finish());
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -200,7 +202,7 @@ public sealed class ClaudeBrain : IBrain
         if (_contextTokens > _options.ContextTokenLimit) await StopProcessAsync();
     }
 
-    private async Task ReadAnswerAsync(ClaudeProcess process, UiLanguage language, Action<string> onText, CancellationToken ct)
+    private async Task ReadAnswerAsync(ClaudeProcess process, UiLanguage language, Action<string> onText, Action<BrainEvent> onApproval, CancellationToken ct)
     {
         string? error = null, stopReason = null;
         var hasText = false;
@@ -230,7 +232,7 @@ public sealed class ClaudeBrain : IBrain
                     }
                     break;
                 case "control_request" when message.GetProperty("request") is var asked && Text(asked, "subtype") == "can_use_tool":
-                    await AnswerPermissionAsync(process, Text(message, "request_id")!, asked, ct);
+                    await AnswerPermissionAsync(process, Text(message, "request_id")!, asked, onApproval, ct);
                     break;
                 case "assistant":
                     error = Text(message, "error") ?? error;
@@ -247,17 +249,32 @@ public sealed class ClaudeBrain : IBrain
     }
 
     /// <summary>
-    /// Text hidden in a file could ask Claude to search for what the file says, which would send it out.
-    /// So searching stops once the user's files are part of the conversation, and every query is reported.
+    /// Text hidden in a file or on the screen could ask Claude to search for private content, which would send it out.
+    /// So searching stops once the user's files are part of the conversation, the user decides once a screenshot is, and every query is reported.
     /// </summary>
-    private async Task AnswerPermissionAsync(ClaudeProcess process, string id, JsonElement asked, CancellationToken ct)
+    private async Task AnswerPermissionAsync(ClaudeProcess process, string id, JsonElement asked, Action<BrainEvent> onApproval, CancellationToken ct)
     {
         var input = asked.GetProperty("input");
-        var allow = Text(asked, "tool_name") == "WebSearch" && !_hasUserFiles;
+        var query = Text(input, "query");
+        string? refusal = null;
+        if (Text(asked, "tool_name") != "WebSearch" || query is null) refusal = "This is not available in Fuse. Answer from what you know.";
+        else if (_hasUserFiles) refusal = "Fuse does not search the web while the user's files are in the conversation, to keep them private. Say so briefly and answer from what you know.";
+        else if (_hasScreen && !_searchAllowed)
+        {
+            // The wait has no time limit. Cancelling ends it without an answer, so nothing is searched.
+            var decision = new TaskCompletionSource<SearchPermission>(TaskCreationOptions.RunContinuationsAsynchronously);
+            onApproval(new BrainEvent.SearchApproval(query, permission => decision.TrySetResult(permission)));
+            var permission = await decision.Task.WaitAsync(ct);
+            _searchAllowed = permission == SearchPermission.Conversation;
+            if (permission is not (SearchPermission.Once or SearchPermission.Conversation))
+                refusal = "The user chose not to search the web. Do not search again for this question. Answer from what you know and say briefly that you did not search.";
+        }
+        var allow = refusal is null;
         Diagnostic?.Invoke($"{(allow ? "Web search" : "Refused")}: {Text(asked, "tool_name")} {input.GetRawText()}");
         object answer = allow
-            ? new { behavior = "allow", updatedInput = input }
-            : new { behavior = "deny", message = "Fuse does not search the web while the user's files are in the conversation, to keep them private. Say so briefly and answer from what you know." };
+            // With a screenshot, only the query the user could read is sent, not the site filters Claude may add.
+            ? new { behavior = "allow", updatedInput = _hasScreen ? new { query } : (object)input }
+            : new { behavior = "deny", message = refusal };
         await process.SendAsync(new { type = "control_response", response = new { subtype = "success", request_id = id, response = answer } }, _options.SilenceTimeout, ct);
     }
 

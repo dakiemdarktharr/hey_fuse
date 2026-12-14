@@ -62,6 +62,14 @@ static async Task AskAsync()
             {
                 first ??= clock.Elapsed.TotalSeconds;
                 if (e is BrainEvent.TextDelta t) text.Append(t.Text);
+                else if (e is BrainEvent.SearchApproval approval)
+                {
+                    // A question starting with "no:" is denied, "leave:" is cancelled while asked, "slow:" is allowed after 100 seconds.
+                    Console.WriteLine($"  ? search for: {approval.Query}");
+                    if (parts[5].StartsWith("leave:")) { cancel.Cancel(); continue; }
+                    if (parts[5].StartsWith("slow:")) await Task.Delay(TimeSpan.FromSeconds(100));
+                    approval.Decide(parts[5].StartsWith("no:") ? SearchPermission.Deny : SearchPermission.Once);
+                }
                 else other.Add(e);
             }
         }

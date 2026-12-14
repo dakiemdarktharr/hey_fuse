@@ -98,6 +98,124 @@ public class ClaudeBrainTests
         finally { File.Delete(transcript); }
     }
 
+    /// <returns>The answer, and the queries the user was asked about.</returns>
+    private static async Task<(string Text, List<string> Asked)> SearchAsync(ClaudeBrain brain, SearchPermission decision, bool screen = true, string ask = "permission WebSearch", TimeSpan wait = default)
+    {
+        var (events, asked) = (new List<BrainEvent>(), new List<string>());
+        await foreach (var e in brain.AskAsync(TestData.Ask(ask, screen: screen ? TestData.Screen() : null)))
+        {
+            events.Add(e);
+            if (e is not BrainEvent.SearchApproval approval) continue;
+            asked.Add(approval.Query);
+            await Task.Delay(wait);
+            approval.Decide(decision);
+            approval.Decide(decision == SearchPermission.Deny ? SearchPermission.Conversation : SearchPermission.Deny); // must do nothing
+        }
+        Assert.IsType<BrainEvent.Completed>(events[^1]);
+        return (events.TextOf(), asked);
+    }
+
+    [Fact]
+    public async Task After_a_screenshot_every_search_waits_for_the_user()
+    {
+        await using var brain = TestData.Brain();
+        Assert.Empty((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked);
+
+        var denied = await SearchAsync(brain, SearchPermission.Deny);
+        Assert.Equal("deny", denied.Text);
+        Assert.Equal(["figma price"], denied.Asked);
+
+        Assert.Equal("allow", (await SearchAsync(brain, SearchPermission.Once)).Text);
+        Assert.Single((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked); // the screenshot is still in the conversation
+        await brain.ResetAsync();
+        Assert.Empty((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked);
+    }
+
+    [Fact]
+    public async Task Permission_for_the_conversation_lasts_until_it_is_reset()
+    {
+        await using var brain = TestData.Brain();
+        Assert.Single((await SearchAsync(brain, SearchPermission.Conversation)).Asked);
+        await brain.AllAsync(TestData.Ask("full")); // starts over with a recap
+        var later = await SearchAsync(brain, SearchPermission.Deny);
+        Assert.Equal("allow", later.Text);
+        Assert.Empty(later.Asked);
+        await brain.ResetAsync();
+        Assert.Single((await SearchAsync(brain, SearchPermission.Deny)).Asked);
+    }
+
+    [Fact]
+    public async Task Starting_over_with_a_recap_keeps_asking()
+    {
+        await using var brain = TestData.Brain();
+        await SearchAsync(brain, SearchPermission.Once);
+        await brain.AllAsync(TestData.Ask("full"));
+        Assert.Single((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked);
+    }
+
+    [Fact]
+    public async Task Only_the_approved_query_is_sent_and_a_denial_tells_claude_to_say_so()
+    {
+        await using var brain = TestData.Brain();
+        async Task<string> Details(SearchPermission decision) =>
+            System.Text.Encoding.UTF8.GetString(Convert.FromBase64String((await SearchAsync(brain, decision, ask: "permission WebSearch details")).Text));
+        Assert.Contains("did not search", await Details(SearchPermission.Deny));
+        using var allowed = JsonDocument.Parse(await Details(SearchPermission.Once));
+        Assert.Equal("""{"query":"figma price"}""", allowed.RootElement.GetProperty("updatedInput").GetRawText());
+    }
+
+    [Fact]
+    public async Task Files_refuse_a_search_without_asking_even_when_the_conversation_was_allowed()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.txt");
+        await File.WriteAllTextAsync(file, "transcript");
+        try
+        {
+            await using var brain = TestData.Brain();
+            await SearchAsync(brain, SearchPermission.Conversation);
+            var events = await brain.AllAsync(TestData.Ask("permission WebSearch", screen: TestData.Screen(), files: file));
+            Assert.Equal("deny", events.TextOf());
+            Assert.DoesNotContain(events, e => e is BrainEvent.SearchApproval);
+        }
+        finally { File.Delete(file); }
+    }
+
+    [Fact]
+    public async Task Deciding_may_take_longer_than_claude_may_be_silent()
+    {
+        await using var brain = TestData.Brain(o => o with { SilenceTimeout = TimeSpan.FromSeconds(3) });
+        Assert.Equal("allow", (await SearchAsync(brain, SearchPermission.Once, wait: TimeSpan.FromSeconds(4))).Text);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Cancelling_or_leaving_while_asked_searches_nothing_and_a_late_yes_is_ignored(bool cancels)
+    {
+        await using var brain = TestData.Brain();
+        var log = new List<string>();
+        brain.Diagnostic += log.Add;
+        var pid = (await WhoAsync(brain)).Pid;
+        BrainEvent.SearchApproval? asked = null;
+        using var cancel = new CancellationTokenSource();
+        async Task AskAsync()
+        {
+            await foreach (var e in brain.AskAsync(TestData.Ask("permission WebSearch", screen: TestData.Screen()), cancel.Token))
+            {
+                if (e is not BrainEvent.SearchApproval approval) continue;
+                asked = approval;
+                if (!cancels) break;
+                await cancel.CancelAsync();
+            }
+        }
+        if (cancels) await Assert.ThrowsAnyAsync<OperationCanceledException>(AskAsync);
+        else await AskAsync();
+        asked!.Decide(SearchPermission.Conversation);
+        Assert.Equal((pid, 3), await WhoAsync(brain));
+        Assert.Empty(log);
+        Assert.Single((await SearchAsync(brain, SearchPermission.Deny)).Asked);
+    }
+
     [Fact]
     public async Task Cancelling_stops_the_answer_but_keeps_the_process_and_conversation()
     {
