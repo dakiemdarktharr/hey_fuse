@@ -90,6 +90,7 @@ internal static class Asker
         var marks = new List<int[]>();
         var other = new List<string>();
         DesignReview? review = null;
+        var shown = new List<(double At, DesignReview Review)>();
         EditPlan? plan = null;
         string? failed = null;
         var clock = Stopwatch.StartNew();
@@ -106,6 +107,7 @@ internal static class Asker
                 case BrainEvent.Mark m: marks.Add(Box(m.Value.Bounds)); break;
                 case BrainEvent.Suggestions s:
                     if (s.Review is { Flaws.Count: > 0, Palettes.Count: 0, Ideas.Count: 0 }) { early ??= now; earlyFlaws ??= s.Review.Flaws.Count; }
+                    shown.Add((now, s.Review));
                     (review, block) = (s.Review, now);
                     break;
                 case BrainEvent.Plan p: (plan, block) = (p.Value, now); break;
@@ -116,9 +118,20 @@ internal static class Asker
             }
         }
         var all = clock.Elapsed.TotalSeconds;
+        var parts = shown.Select(s => new Shown(s.At, s.Review.Flaws.Count, s.Review.Palettes.Count, s.Review.Ideas.Count, failed is null && IsStartOf(s.Review, review!))).ToList();
+        // What was shown of a refused review is not a review.
+        if (failed is not null) (review, block) = (null, null);
         return new(c.Id, c.Set, run, turn + 1, DateTime.UtcNow, first, last, block, all, advisor.Seconds, ClaudeMb(brain), text.ToString().Trim(), failed, [.. problems],
             advisor.Json, review?.Flaws.Select(f => new GotFlaw(f.Title, f.Fix, f.Severity.ToString(), Box(f.Bounds))).ToList(), review?.Palettes.Count ?? 0, review?.Ideas.Count ?? 0,
-            plan?.Steps.Select(s => new GotStep(s.Action, s.Description, new(s.Arguments))).ToList(), plan?.Summary, plan is null ? null : Refusal(plan), points, marks, other, early, earlyFlaws, review?.Ideas.Select(i => i.PreviewSvg).ToList());
+            plan?.Steps.Select(s => new GotStep(s.Action, s.Description, new(s.Arguments))).ToList(), plan?.Summary, plan is null ? null : Refusal(plan), points, marks, other, early, earlyFlaws, review?.Ideas.Select(i => i.PreviewSvg).ToList(), c.Type == "review" ? parts : null);
+    }
+
+    /// <summary>Flaws and palettes come whole, or not yet; ideas one by one in order.</summary>
+    private static bool IsStartOf(DesignReview part, DesignReview whole)
+    {
+        static string Text<T>(IEnumerable<T> items) => JsonSerializer.Serialize(items);
+        return Text(part.Flaws) == Text(whole.Flaws) && (part.Palettes.Count == 0 || Text(part.Palettes) == Text(whole.Palettes))
+            && Text(part.Ideas) == Text(whole.Ideas.Take(part.Ideas.Count));
     }
 
     private static int[] Box(PixelRect r) => [r.X, r.Y, r.Width, r.Height];

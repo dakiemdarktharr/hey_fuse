@@ -37,7 +37,8 @@ internal static class Scorer
                 Console.WriteLine($"  shown before the review was complete: {kind.Count(c => c.Early is not null)}/{kind.Count(c => c.Flaws is { Count: > 0 })} reviews with flaws; early list same length as the final one: {kind.Count(c => c.Early is not null && c.EarlyFlaws == c.Flaws!.Count)}");
                 Spread("  measuring before asking, s", kind.Select(c => (double?)c.MeasureSeconds));
                 Spread("  text done to flaws first shown, s", kind.Where(c => c.Flaws is { Count: > 0 }).Select(c => (c.Early ?? c.Block) - c.LastText));
-                var drawn = kind.Where(c => c.Review is not null).Select(c => (Call: c, Json: Sketches(c))).ToList();
+                Parts(kind.Where(c => c.Parts is not null).ToList());
+                var drawn = kind.Where(c => c.Review is not null && c.Failed is null).Select(c => (Call: c, Json: Sketches(c))).ToList();
                 Spread("  share of the review JSON used by layout sketches, %", drawn.Select(d => (double?)d.Json.Share));
                 Console.WriteLine($"  reviews with exactly 3 ideas: {drawn.Count(d => d.Call.Ideas == 3)}/{drawn.Count}; ideas written {drawn.Sum(d => d.Json.Drawings.Count)}, kept {drawn.Sum(d => d.Call.Ideas)}; "
                     + $"sketch lines dropped {drawn.Sum(d => d.Call.Problems.Count(p => p.Contains("Dropped an unreadable sketch line")))}/{drawn.Sum(d => d.Json.Lines)}");
@@ -47,6 +48,23 @@ internal static class Scorer
             }
         }
         Spread("claude.exe working set after an answer, MB", calls.Select(c => (double?)c.ClaudeMb));
+    }
+
+    private static void Parts(List<Call> calls)
+    {
+        if (calls.Count == 0) return;
+        foreach (var c in calls.Where(c => c.Failed is not null)) Console.WriteLine($"  refused: {(c.Set == "dev" ? $"{c.Id} run {c.Run}: {c.Failed}" : "a held-out review")}");
+        var whole = calls.Where(c => c.Failed is null).ToList();
+        Console.WriteLine($"  showings {whole.Sum(c => c.Parts!.Count)}, of them different from the final review: {whole.Sum(c => c.Parts!.Count(p => !p.Same))}");
+        foreach (var (name, group) in new[] { ("all", whole), ("with flaws", whole.Where(c => c.Flaws!.Count > 0).ToList()), ("without flaws", whole.Where(c => c.Flaws!.Count == 0).ToList()) })
+        {
+            double? First(Call c, Func<Shown, bool> has) => c.Parts!.FirstOrDefault(has)?.At;
+            Spread($"  {name}: first words, s", group.Select(c => c.FirstText));
+            Spread($"  {name}: flaws, s", group.Select(c => First(c, p => p.Flaws > 0)));
+            Spread($"  {name}: palettes, s", group.Select(c => First(c, p => p.Palettes > 0)));
+            for (var n = 1; n <= 3; n++) Spread($"  {name}: idea {n}, s", group.Select(c => First(c, p => p.Ideas >= n)));
+            Spread($"  {name}: full review, s", group.Select(c => c.Block));
+        }
     }
 
     private static void Reviews(List<(Case Case, Call Call)> rows, bool show)
