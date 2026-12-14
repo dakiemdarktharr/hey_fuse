@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace Fuse.Eval;
@@ -36,7 +37,13 @@ internal static class Scorer
                 Console.WriteLine($"  shown before the review was complete: {kind.Count(c => c.Early is not null)}/{kind.Count(c => c.Flaws is { Count: > 0 })} reviews with flaws; early list same length as the final one: {kind.Count(c => c.Early is not null && c.EarlyFlaws == c.Flaws!.Count)}");
                 Spread("  measuring before asking, s", kind.Select(c => (double?)c.MeasureSeconds));
                 Spread("  text done to flaws first shown, s", kind.Where(c => c.Flaws is { Count: > 0 }).Select(c => (c.Early ?? c.Block) - c.LastText));
-                Spread("  share of the review JSON used by layout sketches, %", kind.Where(c => c.Review is not null).Select(c => (double?)SketchShare(c.Review!)));
+                var drawn = kind.Where(c => c.Review is not null).Select(c => (Call: c, Json: Sketches(c))).ToList();
+                Spread("  share of the review JSON used by layout sketches, %", drawn.Select(d => (double?)d.Json.Share));
+                Console.WriteLine($"  reviews with exactly 3 ideas: {drawn.Count(d => d.Call.Ideas == 3)}/{drawn.Count}; ideas written {drawn.Sum(d => d.Json.Drawings.Count)}, kept {drawn.Sum(d => d.Call.Ideas)}; "
+                    + $"sketch lines dropped {drawn.Sum(d => d.Call.Problems.Count(p => p.Contains("Dropped an unreadable sketch line")))}/{drawn.Sum(d => d.Json.Lines)}");
+                var shown = drawn.SelectMany(d => d.Call.Sketches ?? d.Json.Drawings).ToList();
+                Spread("  shapes per sketch", shown.Select(s => (double?)Regex.Count(s, "<(rect|circle|ellipse|line|path|polygon|polyline|text)\\b")));
+                Spread("  texts per sketch", shown.Select(s => (double?)Regex.Count(s, "<text\\b")));
             }
         }
         Spread("claude.exe working set after an answer, MB", calls.Select(c => (double?)c.ClaudeMb));
@@ -185,7 +192,25 @@ internal static class Scorer
         if (show) foreach (var (c, call) in rows) Console.WriteLine($"  {c.Id} run {call.Run} step {call.Turn}: {call.Text} | {Boxes(call.Points)} {(Right(c, call) ? "" : "WRONG")}");
     }
 
-    private static double SketchShare(string json) => 100.0 * Regex.Matches(json, "\"previewSvg\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").Sum(m => m.Length) / json.Length;
+    /// <summary>What a review spends on drawings. Throws when an idea has none, so a renamed field can't pass as 0%.</summary>
+    /// <returns>Drawings: the SVG for old answers, the raw lines for new ones. Lines: 0 for old answers.</returns>
+    private static (double Share, List<string> Drawings, int Lines) Sketches(Call call)
+    {
+        var text = call.Review!;
+        using var json = JsonDocument.Parse(text[text.IndexOf('{')..(text.LastIndexOf('}') + 1)], new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        int used = 0, lines = 0;
+        var drawings = new List<string>();
+        foreach (var idea in json.RootElement.GetProperty("ideas").EnumerateArray())
+        {
+            if (idea.TryGetProperty("previewSvg", out var svg)) (used, drawings) = (used + svg.GetRawText().Length, [.. drawings, svg.GetString()!]);
+            else if (idea.TryGetProperty("size", out var size) && idea.TryGetProperty("sketch", out var sketch))
+                (used, drawings, lines) = (used + size.GetRawText().Length + sketch.GetRawText().Length, [.. drawings, sketch.GetRawText()], lines + sketch.GetArrayLength());
+            else throw new InvalidDataException($"{call.Id} run {call.Run}: an idea has neither previewSvg nor size and sketch. Update the scorer.");
+        }
+        if (drawings.Count == 0) throw new InvalidDataException($"{call.Id} run {call.Run}: the review has no ideas, so sketches can't be measured.");
+        if (lines > 0 && call.Sketches is null) throw new InvalidDataException($"{call.Id} run {call.Run}: the drawings Fuse shows were not saved.");
+        return (100.0 * used / text.Length, drawings, lines);
+    }
 
     public static void Spread(string name, IEnumerable<double?> values)
     {

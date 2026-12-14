@@ -118,7 +118,7 @@ internal static class Asker
         var all = clock.Elapsed.TotalSeconds;
         return new(c.Id, c.Set, run, turn + 1, DateTime.UtcNow, first, last, block, all, advisor.Seconds, ClaudeMb(brain), text.ToString().Trim(), failed, [.. problems],
             advisor.Json, review?.Flaws.Select(f => new GotFlaw(f.Title, f.Fix, f.Severity.ToString(), Box(f.Bounds))).ToList(), review?.Palettes.Count ?? 0, review?.Ideas.Count ?? 0,
-            plan?.Steps.Select(s => new GotStep(s.Action, s.Description, new(s.Arguments))).ToList(), plan?.Summary, plan is null ? null : Refusal(plan), points, marks, other, early, earlyFlaws);
+            plan?.Steps.Select(s => new GotStep(s.Action, s.Description, new(s.Arguments))).ToList(), plan?.Summary, plan is null ? null : Refusal(plan), points, marks, other, early, earlyFlaws, review?.Ideas.Select(i => i.PreviewSvg).ToList());
     }
 
     private static int[] Box(PixelRect r) => [r.X, r.Y, r.Width, r.Height];

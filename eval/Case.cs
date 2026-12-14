@@ -27,12 +27,13 @@ public sealed record Case(
 public sealed record GotFlaw(string Title, string Fix, string Severity, int[] Bounds);
 public sealed record GotStep(string Action, string Description, Dictionary<string, string> Arguments);
 /// <summary>One real answer, kept so scoring can be repeated without asking again. Times are seconds from the question.</summary>
+/// <param name="Sketches">The drawings as Fuse shows them. Answers saved before the short notation carry them only inside Review.</param>
 /// <param name="Early">When flaws were first shown, if that was before the whole review was there.</param>
 public sealed record Call(
     string Id, string Set, int Run, int Turn, DateTime At, double? FirstText, double? LastText, double? Block, double All, double MeasureSeconds, double ClaudeMb,
     string Text, string? Failed, List<string> Problems, string? Review = null, List<GotFlaw>? Flaws = null, int Palettes = 0, int Ideas = 0,
     List<GotStep>? Plan = null, string? PlanSummary = null, string? PlanRejected = null, List<int[]>? Points = null, List<int[]>? Marks = null, List<string>? Other = null,
-    double? Early = null, int? EarlyFlaws = null);
+    double? Early = null, int? EarlyFlaws = null, List<string>? Sketches = null);
 
 public static class Files
 {
