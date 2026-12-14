@@ -11,10 +11,10 @@
 | A4 | Ba hình cho lần mở đầu | A2 | chưa làm |
 | A5 | Ảnh đầu README và ảnh chia sẻ GitHub | A2 | chưa làm |
 | B1 | Bổ sung bản mẫu: nền tối, tiếng Anh, trạng thái còn thiếu | người dùng chọn giao diện | chưa làm |
-| C1 | Lớp overlay WPF: cursor, vệt, mascot, chỉ điểm, highlight | A2, B1 | chưa làm |
-| C2 | Các panel WPF | C1 | chưa làm |
-| C3 | Board chú thích | C1 | chưa làm |
-| C4 | Chế độ demo và bàn giao | C2, C3 | chưa làm |
+| C1 | Lớp overlay WPF: cursor, vệt, mascot, chỉ điểm, highlight | A2, B1 | xong, chờ người dùng thử trên màn hình thật |
+| C2 | Các panel WPF | C1 | xong, chờ người dùng thử trên màn hình thật |
+| C3 | Board chú thích | C1 | xong, chờ người dùng thử trên màn hình thật |
+| C4 | Chế độ demo và bàn giao | C2, C3 | xong, chờ người dùng thử trên màn hình thật |
 
 Nhóm A và B chỉ đụng `design/`. Nhóm C là code C#.
 
