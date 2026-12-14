@@ -10,6 +10,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Its own program; see Demo/Fuse.Overlay.Demo.csproj. -->
+    <Compile Remove="Demo/**" />
+    <None Update="golden.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Fuse.Contracts\Fuse.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Fuse.Overlay\Fuse.Overlay.csproj" />
   </ItemGroup>

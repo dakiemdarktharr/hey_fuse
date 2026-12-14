@@ -1,8 +1,15 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <UseWPF>true</UseWPF>
+    <NeutralLanguage>en</NeutralLanguage>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Tia is drawn from the same SVG files the prototype uses, so there is one source for her shape. -->
+    <EmbeddedResource Include="..\..\design\mascots\tia\*.svg" LogicalName="tia.%(Filename).svg" />
+    <InternalsVisibleTo Include="Fuse.Overlay.Tests" />
+    <InternalsVisibleTo Include="Fuse.Overlay.Demo" />
   </ItemGroup>
 </Project>

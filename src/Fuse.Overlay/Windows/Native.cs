@@ -1,0 +1,64 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Fuse.Contracts;
+
+namespace Fuse.Overlay.Windows;
+
+internal static class Native
+{
+    public const int GwlExStyle = -20;
+    public const nint ExTransparent = 0x20, ExToolWindow = 0x80, ExNoActivate = 0x08000000;
+    public const uint SwpNoZOrder = 0x4, SwpNoActivate = 0x10;
+    public const int WmDisplayChange = 0x7E, WmSettingChange = 0x1A, WmHotkey = 0x312;
+    public const nint Topmost = -1;
+
+    [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; public readonly PixelRect ToPixels() => new(Left, Top, Right - Left, Bottom - Top); }
+    [StructLayout(LayoutKind.Sequential)] public struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
+    public delegate bool MonitorProc(nint monitor, nint dc, nint rect, nint data);
+
+    [DllImport("user32", SetLastError = true, EntryPoint = "GetWindowLongPtrW")] public static extern nint GetWindowLongPtr(nint hwnd, int index);
+    [DllImport("user32", SetLastError = true, EntryPoint = "SetWindowLongPtrW")] public static extern nint SetWindowLongPtr(nint hwnd, int index, nint value);
+    [DllImport("user32", SetLastError = true)] public static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int w, int h, uint flags);
+    [DllImport("user32", SetLastError = true)] public static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32", SetLastError = true, EntryPoint = "SetPropW", CharSet = CharSet.Unicode)] public static extern bool SetProp(nint hwnd, string name, nint value);
+    [DllImport("user32")] public static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorProc proc, nint data);
+    [DllImport("user32", EntryPoint = "GetMonitorInfoW")] public static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
+    [DllImport("shcore")] public static extern int GetDpiForMonitor(nint monitor, int type, out uint x, out uint y);
+    [DllImport("user32")] public static extern nint GetThreadDpiAwarenessContext();
+    [DllImport("user32")] public static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32")] public static extern bool AreDpiAwarenessContextsEqual(nint a, nint b);
+    [DllImport("user32", SetLastError = true)] public static extern bool GetCursorPos(out Point point);
+    [DllImport("user32")] public static extern nint GetForegroundWindow();
+    [DllImport("user32")] public static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32")] public static extern bool IsWindow(nint hwnd);
+    [DllImport("user32")] public static extern uint GetWindowThreadProcessId(nint hwnd, out int process);
+    [DllImport("user32")] public static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32")] public static extern uint GetCurrentThreadId();
+    [DllImport("user32", SetLastError = true)] public static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
+    [DllImport("user32")] public static extern bool UnregisterHotKey(nint hwnd, int id);
+    [DllImport("user32", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)] public static extern int GetClassName(nint hwnd, [Out] char[] name, int count);
+
+    public static List<MonitorArea> Monitors()
+    {
+        var monitors = new List<MonitorArea>();
+        EnumDisplayMonitors(0, 0, (monitor, _, _, _) =>
+        {
+            var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+            // A monitor unplugged during the listing is simply not there any more.
+            if (!GetMonitorInfo(monitor, ref info)) return true;
+            Marshal.ThrowExceptionForHR(GetDpiForMonitor(monitor, 0, out var dpi, out uint _));
+            monitors.Add(new(info.Monitor.ToPixels(), info.Work.ToPixels(), dpi / 96.0));
+            return true;
+        }, 0);
+        return monitors;
+    }
+
+    public static PixelPoint Cursor() => GetCursorPos(out var p) ? new(p.X, p.Y) : throw new Win32Exception();
+
+    public static string ClassName(nint hwnd)
+    {
+        var name = new char[128];
+        return new string(name, 0, GetClassName(hwnd, name, name.Length));
+    }
+}

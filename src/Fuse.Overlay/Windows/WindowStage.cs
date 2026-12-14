@@ -1,0 +1,207 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Interop;
+using Fuse.Contracts;
+
+namespace Fuse.Overlay.Windows;
+
+/// <summary>The real desktop: one transparent, always-on-top window per surface, hidden from the taskbar and Alt+Tab.</summary>
+internal sealed class WindowStage : IStage, IDisposable
+{
+    private readonly List<Surface> _surfaces = [];
+    private readonly HwndSource _messages;
+    private IReadOnlyList<MonitorArea> _monitors;
+    private Action? _escape;
+
+    public WindowStage()
+    {
+        if (!Native.AreDpiAwarenessContextsEqual(Native.GetThreadDpiAwarenessContext(), -4))
+            throw new InvalidOperationException("The overlay needs per-monitor DPI awareness V2. Set dpiAwareness to PerMonitorV2 in the app manifest.");
+        _monitors = Native.Monitors();
+        // A hidden top-level window, because message-only windows are not told about display changes.
+        _messages = new HwndSource(new HwndSourceParameters("Fuse overlay messages") { WindowStyle = 0, ExtendedWindowStyle = (int)Native.ExToolWindow });
+        _messages.AddHook(OnMessage);
+    }
+
+    public IReadOnlyList<MonitorArea> Monitors => _monitors;
+    public PixelPoint Cursor => Native.Cursor();
+    public bool MotionEnabled => SystemParameters.ClientAreaAnimation;
+    public bool IsExplorerInFront => Native.ClassName(Native.GetForegroundWindow()) is "CabinetWClass" or "Progman" or "WorkerW";
+    public event Action? DisplayChanged;
+
+    public ISurface Create(FrameworkElement content, SurfaceLayer layer)
+    {
+        var surface = new Surface(this, content, layer);
+        _surfaces.Add(surface);
+        return surface;
+    }
+
+    public IDisposable? WatchEscape(Action pressed)
+    {
+        const int id = 1, escape = 0x1B, alreadyRegistered = 1409;
+        if (_escape is not null) throw new InvalidOperationException("Esc is already being watched.");
+        if (!Native.RegisterHotKey(_messages.Handle, id, 0, escape))
+            return Marshal.GetLastPInvokeError() is var error && error == alreadyRegistered ? null : throw new Win32Exception(error);
+        _escape = pressed;
+        return new Release(() =>
+        {
+            _escape = null;
+            Native.UnregisterHotKey(_messages.Handle, id);
+        });
+    }
+
+    private nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+    {
+        if (message == Native.WmHotkey) _escape?.Invoke();
+        else if (message is Native.WmDisplayChange or Native.WmSettingChange)
+        {
+            var now = Native.Monitors();
+            // No monitor at all happens for a moment while a laptop switches screens.
+            if (now.Count > 0 && !now.SequenceEqual(_monitors))
+            {
+                _monitors = now;
+                DisplayChanged?.Invoke();
+            }
+        }
+        return 0;
+    }
+
+    public void Dispose()
+    {
+        foreach (var surface in _surfaces.ToArray()) surface.Dispose();
+        _messages.Dispose();
+    }
+
+    private sealed class Release(Action action) : IDisposable
+    {
+        private Action? _action = action;
+        public void Dispose() => Interlocked.Exchange(ref _action, null)?.Invoke();
+    }
+
+    private sealed class Surface : ISurface
+    {
+        private readonly WindowStage _stage;
+        private readonly SurfaceLayer _layer;
+        private readonly Window _window;
+        private readonly nint _hwnd;
+        private nint _previous;
+        private bool _disposed;
+
+        public Surface(WindowStage stage, FrameworkElement content, SurfaceLayer layer)
+        {
+            (_stage, _layer) = (stage, layer);
+            _window = new Window
+            {
+                WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = null,
+                ShowInTaskbar = false, ShowActivated = false, Topmost = true, WindowStartupLocation = WindowStartupLocation.Manual,
+                Title = "Fuse", Content = content, Left = 0, Top = 0, Width = 1, Height = 1,
+            };
+            _hwnd = new WindowInteropHelper(_window).EnsureHandle();
+            var style = Native.GetWindowLongPtr(_hwnd, Native.GwlExStyle) | Native.ExToolWindow;
+            if (layer is SurfaceLayer.Canvas or SurfaceLayer.Glow) style |= Native.ExTransparent | Native.ExNoActivate;
+            Native.SetWindowLongPtr(_hwnd, Native.GwlExStyle, style);
+            // Keeps Windows from treating a screen-sized drawing as a full-screen app, which would hide the taskbar.
+            if (!Native.SetProp(_hwnd, "NonRudeHWND", 1)) throw new Win32Exception();
+            _window.Activated += (_, _) => IsActive = true;
+            _window.Deactivated += (_, _) =>
+            {
+                IsActive = false;
+                Deactivated?.Invoke();
+            };
+            HwndSource.FromHwnd(_hwnd).AddHook(OnMessage);
+            // Closing is the app's decision; Alt+F4 on a panel only puts it away.
+            _window.Closing += (_, e) =>
+            {
+                if (_disposed) return;
+                e.Cancel = true;
+                _window.Dispatcher.BeginInvoke(Hide);
+            };
+        }
+
+        public bool IsVisible => _window.IsVisible;
+        public bool IsActive { get; private set; }
+        public PixelRect Bounds { get; private set; }
+        public event Action? Deactivated;
+
+        private nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
+        {
+            const int mouseActivate = 0x21;
+            // About to take focus from the app the user is in: note which one, to give it back.
+            if (message == mouseActivate) Remember();
+            return 0;
+        }
+
+        public void Show(PixelRect bounds)
+        {
+            if (_window.IsVisible && bounds == Bounds) return;
+            Bounds = bounds;
+            Place(_window.IsVisible ? null : Above());
+            if (_window.IsVisible) return;
+            _window.Show();
+            // Showing lets WPF apply its own idea of size and scale once.
+            Place(Above());
+        }
+
+        private void Place(nint? after)
+        {
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                if (!Native.SetWindowPos(_hwnd, after ?? 0, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, Native.SwpNoActivate | (after is null ? Native.SwpNoZOrder : 0))) throw new Win32Exception();
+                // Crossing to a monitor with another scale makes WPF resize the window to keep its size in units.
+                if (Native.GetWindowRect(_hwnd, out var now) && now.ToPixels() == Bounds) return;
+            }
+        }
+
+        /// <summary>Directly behind the lowest visible surface that belongs in front, otherwise on top of everything.</summary>
+        private nint Above() => _stage._surfaces.Where(s => s != this && s._layer > _layer && s._window.IsVisible).MinBy(s => s._layer)?._hwnd ?? Native.Topmost;
+
+        public void Hide()
+        {
+            if (!_window.IsVisible) return;
+            if (Native.GetForegroundWindow() == _hwnd && _previous != 0 && Native.IsWindow(_previous)) Native.SetForegroundWindow(_previous);
+            _window.Hide();
+        }
+
+        private void Remember()
+        {
+            var front = Native.GetForegroundWindow();
+            if (_stage._surfaces.All(s => s._hwnd != front)) _previous = front;
+        }
+
+        public bool Activate()
+        {
+            Remember();
+            if (!TakeFocus())
+            {
+                // Windows only lets the app the user is working in hand over the keyboard, so join its input queue for a moment.
+                uint front = Native.GetWindowThreadProcessId(_previous, out _), own = Native.GetCurrentThreadId();
+                if (front == 0 || front == own || !Native.AttachThreadInput(own, front, true)) return false;
+                try
+                {
+                    if (!TakeFocus()) return false;
+                }
+                finally
+                {
+                    Native.AttachThreadInput(own, front, false);
+                }
+            }
+            return _window.Activate();
+        }
+
+        private bool TakeFocus()
+        {
+            Native.SetForegroundWindow(_hwnd);
+            return Native.GetForegroundWindow() == _hwnd;
+        }
+
+        public void Dispose()
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _stage._surfaces.Remove(this);
+            _window.Content = null;
+            _window.Close();
+        }
+    }
+}

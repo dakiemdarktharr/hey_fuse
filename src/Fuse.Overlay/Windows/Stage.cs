@@ -1,0 +1,38 @@
+using System.Windows;
+using Fuse.Contracts;
+
+namespace Fuse.Overlay.Windows;
+
+/// <summary>Later layers stay in front.</summary>
+internal enum SurfaceLayer { Canvas, Board, Glow, Tia, Panel }
+
+/// <summary>The screen as the overlay sees it. Tests draw on an off-screen one, so nothing appears on the user's desktop.</summary>
+internal interface IStage
+{
+    IReadOnlyList<MonitorArea> Monitors { get; }
+    PixelPoint Cursor { get; }
+    /// <summary>False when the user turned animations off in Windows.</summary>
+    bool MotionEnabled { get; }
+    ISurface Create(FrameworkElement content, SurfaceLayer layer);
+    /// <summary>Calls back when Esc is pressed in any app, until disposed. Null when another program already owns the key.</summary>
+    IDisposable? WatchEscape(Action pressed);
+    /// <summary>The window the user is working in belongs to File Explorer or the desktop, where a drag into Fuse may start.</summary>
+    bool IsExplorerInFront { get; }
+    /// <summary>Monitors were added, removed, moved or rescaled.</summary>
+    event Action? DisplayChanged;
+}
+
+/// <summary>One see-through window. Bounds are physical pixels.</summary>
+internal interface ISurface : IDisposable
+{
+    bool IsVisible { get; }
+    PixelRect Bounds { get; }
+    /// <summary>Shows or moves without taking focus.</summary>
+    void Show(PixelRect bounds);
+    /// <summary>Also gives focus back to the window that had it, if this surface holds it.</summary>
+    void Hide();
+    /// <summary>Takes keyboard focus. False when Windows refused; the user can still click in.</summary>
+    bool Activate();
+    bool IsActive { get; }
+    event Action? Deactivated;
+}

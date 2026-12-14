@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <UseWPF>true</UseWPF>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\Offscreen\**\*.cs" LinkBase="Offscreen" />
+    <ProjectReference Include="..\..\..\src\Fuse.Overlay\Fuse.Overlay.csproj" />
+  </ItemGroup>
+</Project>
