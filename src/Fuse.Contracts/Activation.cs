@@ -20,4 +20,9 @@ public interface IActivationSource : IDisposable
     event Action<LassoGesture>? LassoCompleted;
     event Action<ActivationEnd>? Ended;
     void Start();
+    /// <summary>
+    /// Lets the user draw one loop with the left button alone, as if the keys were held. Raises the same events and ends after
+    /// that stroke, or on Esc. Does nothing during a hold.
+    /// </summary>
+    void StartDrawing();
 }

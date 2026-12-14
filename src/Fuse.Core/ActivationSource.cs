@@ -60,6 +60,13 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         _eventThread.Start();
     }
 
+    public void StartDrawing()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_hookThread is null) throw new InvalidOperationException("Start has not been called.");
+        if (!Native.PostThreadMessage(_hookThreadId, Native.WmApp, 0, 0)) throw new Win32Exception();
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
@@ -103,7 +110,8 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
 
         while (Native.GetMessage(out var msg, 0, 0, 0) > 0)
         {
-            if (msg.Message != Native.WmTimer) Native.DispatchMessage(msg);
+            if (msg.Message == Native.WmApp) _machine.StartDrawing();
+            else if (msg.Message != Native.WmTimer) Native.DispatchMessage(msg);
             else if (msg.WParam == _menuTimer) _machine.OnMenuHeld();
             else if (msg.WParam == _heldTimer) _machine.CheckStillHeld();
             else if (msg.WParam == watchdog) ReinstallIfDropped();

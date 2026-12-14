@@ -6,7 +6,7 @@ namespace Fuse.Core;
 internal static class Native
 {
     public const int WhKeyboardLl = 13, WhMouseLl = 14;
-    public const int WmQuit = 0x0012, WmTimer = 0x0113, WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202;
+    public const int WmQuit = 0x0012, WmApp = 0x8000, WmTimer = 0x0113, WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202;
     public const int LlkhfExtended = 0x01, LlkhfUp = 0x80;
     public const uint KeyEventExtended = 0x0001, KeyEventUp = 0x0002;
     public const uint EventSystemDesktopSwitch = 0x0020;

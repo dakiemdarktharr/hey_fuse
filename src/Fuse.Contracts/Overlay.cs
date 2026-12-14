@@ -2,6 +2,9 @@ namespace Fuse.Contracts;
 
 public enum MascotMood { Hidden, Idle, Listening, Thinking, Talking, Pointing, Happy, Confused }
 
+/// <summary>Ask opens the text box, Review looks at the window the user is working in, and Region lets them draw a loop without holding keys.</summary>
+public enum MenuChoice { Ask, Review, Region }
+
 /// <summary>Everything Fuse draws. Safe to call from any thread. Never takes focus unless the user types or clicks in it.</summary>
 public interface IOverlay
 {
@@ -34,6 +37,10 @@ public interface IOverlay
 
     /// <summary>These may be raised on the UI thread; handlers must return quickly.</summary>
     event Action<LayoutIdea>? IdeaChosen;
+    /// <summary>The user picked an entry in the menu opened by clicking Tia.</summary>
+    event Action<MenuChoice>? MenuChosen;
+    /// <summary>The user approved fixing these flaws from the review. No further confirmation is needed.</summary>
+    event Action<IReadOnlyList<DesignFlaw>>? FixRequested;
     /// <summary>The user finished the step being pointed at and wants the next one.</summary>
     event Action? NextStepRequested;
     event Action? CancelRequested;

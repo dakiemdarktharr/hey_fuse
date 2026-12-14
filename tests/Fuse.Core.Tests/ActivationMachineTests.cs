@@ -287,6 +287,45 @@ public class ActivationMachineTests
         Assert.Equal(["Started"], _windows.Events);
     }
 
+    [Theory, InlineData(true), InlineData(false)]
+    public void Drawing_without_keys_ends_after_one_stroke(bool closed)
+    {
+        _windows.Machine.StartDrawing();
+        _windows.Draw(closed ? Shapes.Circle() : Shapes.Arc(180));
+        Assert.Equal(closed ? ["Started", "Lasso", "LassoCompleted"] : ["Started", "Cancelled"], _windows.Events);
+        Assert.Empty(_windows.AppMouse);
+        _windows.Draw(Shapes.Circle());
+        Assert.Equal(["down", "up"], _windows.AppMouse);
+        AssertClean();
+    }
+
+    [Fact]
+    public void Drawing_without_keys_leaves_typing_alone_until_Escape()
+    {
+        _windows.Press(Ctrl);
+        _windows.Machine.StartDrawing();
+        _windows.Press(K, Ctrl);
+        _windows.Release(K, Ctrl);
+        _windows.Machine.CheckStillHeld();
+        Assert.True(_windows.Machine.IsActive);
+        Assert.Equal(["+Ctrl", "+K", "+Ctrl", "-K", "-Ctrl"], _windows.AppKeys);
+        _windows.Press(Esc);
+        _windows.Release(Esc);
+        Assert.Equal(["Started", "Cancelled"], _windows.Events);
+        Assert.DoesNotContain("+Esc", _windows.AppKeys);
+        AssertClean();
+    }
+
+    [Fact]
+    public void Drawing_without_keys_does_nothing_during_a_hold()
+    {
+        _windows.Press(Ctrl, Win, Alt);
+        _windows.Machine.StartDrawing();
+        _windows.Release(Alt, Win, Ctrl);
+        Assert.Equal(["Started", "ReleasedWithoutDrawing"], _windows.Events);
+        AssertClean();
+    }
+
     /// <summary>Random typing, with everything released at the end, must never strand a key or open Start because of Fuse.</summary>
     [Fact]
     public void Random_input_never_leaves_a_key_stuck()
@@ -301,10 +340,12 @@ public class ActivationMachineTests
             {
                 var key = keys[random.Next(keys.Length)];
                 if (random.Next(6) == 0) windows.Machine.OnMenuHeld();
+                if (random.Next(20) == 0) windows.Machine.StartDrawing();
                 if (down.Add(key)) windows.Press(key);
                 else if (down.Remove(key)) windows.Release(key);
             }
             windows.Release([.. down]);
+            if (windows.Machine.IsActive) { windows.Press(Esc); windows.Release(Esc); }
             Assert.Empty(windows.KeysAppsThinkAreDown);
             Assert.False(windows.Machine.IsActive);
             Assert.Equal(windows.Events.Count(e => e == "Started"), windows.Events.Count(e => e != "Started"));

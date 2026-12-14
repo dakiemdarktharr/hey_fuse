@@ -43,6 +43,8 @@ internal sealed class ActivationMachine(IActivationHost host)
     private int _trigger;
     private bool _leftHidden;
     private bool _completed;
+    /// <summary>Active without held keys: ends after one stroke, and only Esc is taken from other apps.</summary>
+    private bool _keyless;
     private List<PixelPoint>? _stroke;
     private PixelRect _monitor;
 
@@ -56,7 +58,7 @@ internal sealed class ActivationMachine(IActivationHost host)
     {
         if (_hidden.ContainsKey(key.Vk)) return true;
         if (_phase == Phase.Idle) return OnIdleKeyDown(key);
-        if (_held.Contains(key.Vk)) return true;
+        if (_held.Contains(key.Vk)) return !_keyless;
 
         if (_phase == Phase.Active && key.Vk == Vk.Escape)
         {
@@ -64,6 +66,7 @@ internal sealed class ActivationMachine(IActivationHost host)
             Finish(ActivationEnd.Cancelled);
             return true;
         }
+        if (_phase == Phase.Active && _keyless) return false;
 
         // Any other key means the user wanted a shortcut, so give back the key we hid, in the original order.
         // A Menu key that already activated Fuse stays hidden: returning it would pop up a context menu.
@@ -125,7 +128,7 @@ internal sealed class ActivationMachine(IActivationHost host)
             _phase = Phase.Idle;
             host.Inject(press, key);
         }
-        else if (_phase == Phase.Active && (wasHeld || key.Vk == _trigger))
+        else if (_phase == Phase.Active && !_keyless && (wasHeld || key.Vk == _trigger))
         {
             if (_stroke is not null) EndStroke();
             if (_phase == Phase.Active) Finish(_completed ? ActivationEnd.LassoCompleted : ActivationEnd.ReleasedWithoutDrawing);
@@ -141,6 +144,12 @@ internal sealed class ActivationMachine(IActivationHost host)
     public void OnMenuHeld()
     {
         if (_phase == Phase.MenuPending) Activate();
+    }
+
+    /// <summary>Lets the user draw one loop without holding the keys.</summary>
+    public void StartDrawing()
+    {
+        if (_phase == Phase.Idle) Activate(keyless: true);
     }
 
     public bool OnLeftDown(PixelPoint at)
@@ -183,7 +192,7 @@ internal sealed class ActivationMachine(IActivationHost host)
     /// <summary>Ends a hold whose key release never reached the hook.</summary>
     public void CheckStillHeld()
     {
-        if (_phase == Phase.Active && _held.Any(vk => !host.IsKeyDown(vk))) Reset();
+        if (_phase == Phase.Active && !_keyless && _held.Any(vk => !host.IsKeyDown(vk))) Reset();
     }
 
     /// <summary>Forgets all state, for when events were certainly missed.</summary>
@@ -197,8 +206,9 @@ internal sealed class ActivationMachine(IActivationHost host)
         _leftHidden = false;
     }
 
-    private void Activate()
+    private void Activate(bool keyless = false)
     {
+        _keyless = keyless;
         _phase = Phase.Active;
         _completed = false;
         host.Started(host.Cursor);
@@ -216,6 +226,7 @@ internal sealed class ActivationMachine(IActivationHost host)
         // The hold continues until the keys are released, so the user can keep talking about what was circled.
         _completed = true;
         host.LassoCompleted(loop);
+        if (_keyless) Finish(ActivationEnd.LassoCompleted);
     }
 
     private void Finish(ActivationEnd end)
@@ -223,6 +234,7 @@ internal sealed class ActivationMachine(IActivationHost host)
         _phase = Phase.Idle;
         _step = Step.Other;
         _stroke = null;
+        _keyless = false;
         host.Ended(end);
     }
 }
