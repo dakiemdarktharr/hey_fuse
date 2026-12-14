@@ -1,0 +1,292 @@
+[
+  {
+    "file": "poster-event.png",
+    "kind": "poster",
+    "request": "Poster này cần sửa gì?",
+    "flaws": [
+      {
+        "id": "faint-date",
+        "description": "Date and place are light grey on white and nearly invisible.",
+        "severity": "critical",
+        "bounds": [
+          40,
+          560,
+          383,
+          27
+        ],
+        "measurable": "contrast"
+      },
+      {
+        "id": "weak-cta",
+        "description": "The call to action is tiny and reads as a footnote.",
+        "severity": "major",
+        "bounds": [
+          40,
+          750,
+          120,
+          15
+        ],
+        "measurable": null
+      }
+    ]
+  },
+  {
+    "file": "ui-form.png",
+    "kind": "ui",
+    "request": "Màn hình đăng ký này có lỗi usability nào?",
+    "flaws": [
+      {
+        "id": "misaligned-field",
+        "description": "The email field starts 11 px to the right of everything else.",
+        "severity": "minor",
+        "bounds": [
+          91,
+          250,
+          440,
+          44
+        ],
+        "measurable": "alignment"
+      },
+      {
+        "id": "faint-hint",
+        "description": "The password hint is too light to read.",
+        "severity": "major",
+        "bounds": [
+          80,
+          312,
+          160,
+          19
+        ],
+        "measurable": "contrast"
+      },
+      {
+        "id": "cryptic-error",
+        "description": "The error shows a code and does not say which field or how to fix it.",
+        "severity": "major",
+        "bounds": [
+          80,
+          350,
+          260,
+          20
+        ],
+        "measurable": null
+      },
+      {
+        "id": "two-primaries",
+        "description": "Cancel looks exactly as important as the main button.",
+        "severity": "major",
+        "bounds": [
+          80,
+          410,
+          380,
+          48
+        ],
+        "measurable": null
+      }
+    ]
+  },
+  {
+    "file": "slide-dense.png",
+    "kind": "slide",
+    "request": "Rút gọn slide này ít chữ hơn.",
+    "flaws": [
+      {
+        "id": "wall-of-text",
+        "description": "One solid block of repeated sentences; no hierarchy and too much to read.",
+        "severity": "critical",
+        "bounds": [
+          60,
+          120,
+          1160,
+          566
+        ],
+        "measurable": null
+      },
+      {
+        "id": "numbers-in-prose",
+        "description": "Revenue over three quarters is buried in text instead of a chart.",
+        "severity": "major",
+        "bounds": [
+          60,
+          174,
+          1000,
+          27
+        ],
+        "measurable": null
+      }
+    ]
+  },
+  {
+    "file": "microcopy-dialog.png",
+    "kind": "microcopy",
+    "request": "Viết lại nội dung hộp thoại này cho dễ hiểu.",
+    "flaws": [
+      {
+        "id": "vague-message",
+        "description": "Says neither what failed nor what to do, and shows an internal code.",
+        "severity": "critical",
+        "bounds": [
+          32,
+          28,
+          356,
+          85
+        ],
+        "measurable": null
+      },
+      {
+        "id": "unclear-buttons",
+        "description": "\"OK\" and \"Không\" do not say what either button does.",
+        "severity": "major",
+        "bounds": [
+          360,
+          240,
+          240,
+          44
+        ],
+        "measurable": null
+      }
+    ]
+  },
+  {
+    "file": "photo-landscape.png",
+    "kind": "photo",
+    "request": "Nhận xét bố cục ảnh này, nên sửa gì trước?",
+    "flaws": [
+      {
+        "id": "tilted-horizon",
+        "description": "The horizon drops about 6 degrees to the right.",
+        "severity": "major",
+        "bounds": [
+          0,
+          330,
+          1200,
+          120
+        ],
+        "measurable": null
+      },
+      {
+        "id": "cut-subject",
+        "description": "The person is cut off by the right edge of the frame.",
+        "severity": "critical",
+        "bounds": [
+          1130,
+          375,
+          70,
+          425
+        ],
+        "measurable": null
+      }
+    ]
+  },
+  {
+    "file": "illustration-character.png",
+    "kind": "illustration",
+    "request": "Minh họa này nên chỉnh gì để nhân vật nổi bật?",
+    "flaws": [
+      {
+        "id": "lost-silhouette",
+        "description": "The character is almost the same color and value as the background.",
+        "severity": "critical",
+        "bounds": [
+          290,
+          170,
+          220,
+          480
+        ],
+        "measurable": null
+      },
+      {
+        "id": "competing-accents",
+        "description": "Two bright dots in the corners pull the eye away from the character.",
+        "severity": "major",
+        "bounds": [
+          50,
+          50,
+          140,
+          140
+        ],
+        "measurable": null
+      }
+    ]
+  },
+  {
+    "file": "poster-crowded.png",
+    "kind": "poster",
+    "request": "Vì sao poster này rối và sắp lại thế nào?",
+    "flaws": [
+      {
+        "id": "no-focal-point",
+        "description": "Several headlines of the same size and different colors compete.",
+        "severity": "critical",
+        "bounds": [
+          1,
+          0,
+          564,
+          190
+        ],
+        "measurable": null
+      },
+      {
+        "id": "no-margins",
+        "description": "Text and blocks run into the edges.",
+        "severity": "major",
+        "bounds": [
+          0,
+          0,
+          600,
+          800
+        ],
+        "measurable": null
+      },
+      {
+        "id": "tiny-contact",
+        "description": "The shop address is squeezed against the bottom edge and hard to read.",
+        "severity": "major",
+        "bounds": [
+          2,
+          786,
+          224,
+          14
+        ],
+        "measurable": null
+      }
+    ]
+  },
+  {
+    "file": "logo-thin.png",
+    "kind": "logo",
+    "request": "Logo này dùng được chưa?",
+    "flaws": [
+      {
+        "id": "hairline-mark",
+        "description": "The hairline rings disappear or turn to mush when the logo is small.",
+        "severity": "major",
+        "bounds": [
+          215,
+          55,
+          170,
+          170
+        ],
+        "measurable": null
+      },
+      {
+        "id": "faint-name",
+        "description": "The shop name is pale gold on white.",
+        "severity": "critical",
+        "bounds": [
+          225,
+          260,
+          151,
+          24
+        ],
+        "measurable": "contrast"
+      }
+    ]
+  },
+  {
+    "file": "ui-clean.png",
+    "kind": "ui",
+    "request": "Đánh giá thẻ giá này.",
+    "flaws": []
+  }
+]

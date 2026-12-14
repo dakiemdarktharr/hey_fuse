@@ -1,5 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- For the Windows imaging codecs that read screenshots. -->
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
+    <EmbeddedResource Include="Prompts\design-guide.txt" LogicalName="design-guide.txt" />
+    <EmbeddedResource Include="Prompts\review.schema.json" LogicalName="review.schema.json" />
+    <InternalsVisibleTo Include="Fuse.Design.Tests" />
   </ItemGroup>
 </Project>

@@ -1,0 +1,137 @@
+using System.IO;
+using System.Text.Json;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Fuse.Contracts;
+using Xunit.Abstractions;
+
+namespace Fuse.Design.Tests;
+
+public class MeasureTests(ITestOutputHelper output)
+{
+    [Fact]
+    public void SamplesCanBeRedrawn()
+    {
+        var drawn = SampleSet.Draw();
+        if (Environment.GetEnvironmentVariable("FUSE_REGEN_SAMPLES") != "1") return;
+        var folder = SampleSet.SourceFolder();
+        Directory.CreateDirectory(folder);
+        foreach (var (sample, png) in drawn) File.WriteAllBytes(Path.Combine(folder, sample.File), png);
+        File.WriteAllText(Path.Combine(folder, "samples.json"), JsonSerializer.Serialize(drawn.Select(d => d.Sample), SampleSet.Json) + "\n");
+    }
+
+    [Fact]
+    public void CommittedManifestMatchesItsPicturesAndCode()
+    {
+        var committed = SampleSet.Load();
+        Assert.Equal(SampleSet.Draw().Select(d => d.Sample.File), committed.Select(s => s.File));
+        foreach (var sample in committed)
+        {
+            var shot = SampleSet.Screenshot(File.ReadAllBytes(Path.Combine(SampleSet.Folder, sample.File)));
+            foreach (var flaw in sample.Flaws)
+            {
+                var b = flaw.Bounds;
+                Assert.True(b[0] >= 0 && b[1] >= 0 && b[2] > 0 && b[3] > 0 && b[0] + b[2] <= shot.Width && b[1] + b[3] <= shot.Height,
+                    $"{sample.File}: {flaw.Id} is outside the picture.");
+            }
+        }
+    }
+
+    [Fact]
+    public void FindsEveryMeasurableFlawInTheSamples()
+    {
+        var checkedFlaws = 0;
+        foreach (var sample in SampleSet.Load())
+        {
+            var measured = PixelMeasure.Analyze(File.ReadAllBytes(Path.Combine(SampleSet.Folder, sample.File)));
+            output.WriteLine($"== {sample.File}\n{PixelMeasure.Describe(measured)}");
+            foreach (var flaw in sample.Flaws.Where(f => f.Measurable is not null))
+            {
+                checkedFlaws++;
+                var where = new PixelRect(flaw.Bounds[0], flaw.Bounds[1], flaw.Bounds[2], flaw.Bounds[3]);
+                var found = flaw.Measurable == "contrast"
+                    ? measured.Text.Any(l => l.Contrast < 4.5 && Overlaps(l.Bounds, where))
+                    : measured.Alignment.Any(m => Overlaps(m.First, where) || Overlaps(m.Second, where));
+                Assert.True(found, $"{sample.File}: {flaw.Id} was not measured.");
+            }
+        }
+        Assert.True(checkedFlaws >= 4);
+    }
+
+    [Fact]
+    public void ReportsNoProblemOnTheCleanSample()
+    {
+        var measured = PixelMeasure.Analyze(File.ReadAllBytes(Path.Combine(SampleSet.Folder, "ui-clean.png")));
+
+        Assert.True(measured.Text.Count >= 5, "The five lines of text should be found.");
+        Assert.DoesNotContain(measured.Text, l => l.Contrast < 4.5);
+        Assert.Empty(measured.Alignment);
+    }
+
+    [Fact]
+    public void MeasuresTextLinesNotWordsOrButtons()
+    {
+        var clean = PixelMeasure.Analyze(File.ReadAllBytes(Path.Combine(SampleSet.Folder, "ui-clean.png")));
+        var poster = PixelMeasure.Analyze(File.ReadAllBytes(Path.Combine(SampleSet.Folder, "poster-crowded.png")));
+
+        // The 56 px button is not a line of text, and its label is.
+        Assert.All(clean.Text, l => Assert.True(l.Bounds.Height < 50, $"{l.Bounds} is too tall."));
+        Assert.Contains(clean.Text, l => l.Bounds.Y > 340 && l.Bounds.Y < 396 && l.Text.Hex == "#FFFFFF");
+        // The first headline is one line, not one box per word.
+        Assert.Contains(poster.Text, l => l.Bounds.Y < 60 && l.Bounds.Width > 450);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0, 21.0)]
+    [InlineData(0x76, 0x76, 0x76, 4.54)]
+    [InlineData(255, 255, 255, 1.0)]
+    public void ContrastFollowsWcag(int r, int g, int b, double expected) =>
+        Assert.Equal(expected, Rgb.Contrast(new Rgb((byte)r, (byte)g, (byte)b), new Rgb(255, 255, 255)), 2);
+
+    [Fact]
+    public async Task ReportsColorsOfTheImage()
+    {
+        // Left three quarters red, the rest blue.
+        var png = Png(40, 20, (x, _) => x < 30 ? (byte[])[0, 0, 255, 255] : [255, 0, 0, 255]);
+
+        var text = await new DesignAdvisor().MeasureAsync(SampleSet.Screenshot(png));
+
+        Assert.Contains("Image 40x20", text);
+        Assert.Contains("#FF0000 75%", text);
+        Assert.Contains("#0000FF 25%", text);
+    }
+
+    [Fact]
+    public void ReadsTransparencyAsWhiteAndAFlatImageAsEmpty()
+    {
+        var measured = PixelMeasure.Analyze(Png(32, 32, (_, _) => [0, 0, 0, 0]));
+
+        Assert.Equal("#FFFFFF", Assert.Single(measured.Colors).Color.Hex);
+        Assert.Empty(measured.Text);
+        Assert.Null(measured.Margins);
+        Assert.Equal(1.0, measured.EmptyShare);
+    }
+
+    [Fact]
+    public async Task CanBeCancelled()
+    {
+        var shot = SampleSet.Screenshot(Png(8, 8, (_, _) => [9, 9, 9, 255]));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new DesignAdvisor().MeasureAsync(shot, new CancellationToken(true)));
+    }
+
+    private static bool Overlaps(PixelRect a, PixelRect b) =>
+        a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+
+    private static byte[] Png(int width, int height, Func<int, int, byte[]> bgra)
+    {
+        var bytes = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++) bgra(x, y).CopyTo(bytes, (y * width + x) * 4);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgra32, null, bytes, width * 4)));
+        using var png = new MemoryStream();
+        encoder.Save(png);
+        return png.ToArray();
+    }
+}

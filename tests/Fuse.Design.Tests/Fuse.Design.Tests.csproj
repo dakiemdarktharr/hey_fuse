@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <IsPackable>false</IsPackable>
+    <!-- To draw the sample pictures and encode test images. -->
+    <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -11,5 +13,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuse.Contracts\Fuse.Contracts.csproj" />
     <ProjectReference Include="..\..\src\Fuse.Design\Fuse.Design.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="Samples\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

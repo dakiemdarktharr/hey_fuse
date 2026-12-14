@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Fuse design review",
+  "type": "object",
+  "required": ["flaws", "palettes", "ideas"],
+  "properties": {
+    "flaws": {
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["title", "fix", "severity", "bounds"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "fix": { "type": "string", "minLength": 1 },
+          "severity": { "enum": ["critical", "major", "minor"] },
+          "bounds": {
+            "type": "array",
+            "description": "x, y, width, height in pixels of the reviewed image",
+            "items": { "type": "number" },
+            "minItems": 4,
+            "maxItems": 4
+          }
+        }
+      }
+    },
+    "palettes": {
+      "type": "array",
+      "maxItems": 3,
+      "items": {
+        "type": "object",
+        "required": ["name", "why", "colors"],
+        "properties": {
+          "name": { "type": "string" },
+          "why": { "type": "string" },
+          "colors": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 6,
+            "items": {
+              "type": "object",
+              "required": ["hex", "role"],
+              "properties": {
+                "hex": { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" },
+                "role": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "ideas": {
+      "type": "array",
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "required": ["title", "why", "previewSvg"],
+        "properties": {
+          "title": { "type": "string", "minLength": 1 },
+          "why": { "type": "string" },
+          "previewSvg": { "type": "string", "maxLength": 20000 }
+        }
+      }
+    }
+  }
+}
