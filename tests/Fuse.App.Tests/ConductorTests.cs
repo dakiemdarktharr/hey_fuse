@@ -18,6 +18,7 @@ public class ConductorTests
     private readonly FakeBrain _brain = new();
     private readonly FakeEditor _editor = new();
     private readonly FakeImages _images = new();
+    private readonly FakeScreen _screen = new();
     private readonly List<Uri> _opened = [];
     private readonly List<string> _log = [];
     private readonly Conductor _conductor;
@@ -26,7 +27,7 @@ public class ConductorTests
 
     public ConductorTests()
     {
-        var screen = new FakeScreen();
+        var screen = _screen;
         _conductor = new(new(new FakeSettings(), _keys, screen, screen, screen, _brain, _images, _overlay, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
@@ -116,6 +117,20 @@ public class ConductorTests
         Assert.Equal(0, _overlay.PlansConfirmed);
         Assert.Equal(2, _editor.Applied);
         Assert.Contains("Tăng lên 24", _brain.Requests[^1].Text);
+    }
+
+    [Theory, InlineData(true), InlineData(false)]
+    public async Task Fixing_flaws_asks_when_something_is_deleted_or_another_window_is_there(bool deletes)
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        if (!deletes) _screen.Window = 2;
+        _overlay.ApprovesPlans = false;
+        _brain.Answer(new BrainEvent.Plan(deletes ? TwoSteps with { Steps = [Step("a") with { Action = "delete" }] } : TwoSteps));
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        Assert.Equal((1, 0), (_overlay.PlansConfirmed, _editor.Applied));
     }
 
     [Fact]
@@ -219,9 +234,19 @@ public class ConductorTests
     [InlineData("tìm trên Pinterest", "https://www.pinterest.com.evil.test/search/pins/?q=poster", null)]
     public async Task Only_a_Pinterest_search_the_user_asked_for_is_opened(string text, string reply, string? opened)
     {
+        _overlay.Search = SearchPermission.Once;
         _brain.Answer(new BrainEvent.TextDelta(reply));
         await Type(text);
         Assert.Equal(opened is null ? [] : [opened], _opened.Select(u => u.OriginalString));
+    }
+
+    [Fact]
+    public async Task The_user_sees_the_Pinterest_words_first_and_can_refuse()
+    {
+        _brain.Answer(new BrainEvent.TextDelta("https://www.pinterest.com/search/pins/?q=minimal%20poster"));
+        await Type("tìm trên Pinterest");
+        Assert.Equal("Pinterest: minimal poster", _overlay.SearchShown);
+        Assert.Empty(_opened);
     }
 
     [Fact]
@@ -295,10 +320,11 @@ public class ConductorTests
 
     private sealed class FakeScreen : IScreenCapture, IScreenReader, IPointResolver
     {
+        public nint Window = 1;
         public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default) => Task.FromResult(new Screenshot(Png(400, 300), 400, 300, Monitor));
         public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct = default) =>
-            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, "POWERPNT", "Deck", DesignApp.PowerPoint, null), []));
+            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(Window, "POWERPNT", "Deck", DesignApp.PowerPoint, null), []));
         public PixelRect Resolve(ScreenContext context, PointTarget target) => new(1, 1, 1, 1);
     }
 
@@ -375,6 +401,8 @@ public class ConductorTests
         public bool ApprovesPlans = true;
         public int PlansConfirmed;
         public PixelRect? ReviewArea;
+        public SearchPermission Search = SearchPermission.Deny;
+        public string? SearchShown;
         public string Reply = "";
         public string? Error;
         public ReferenceBoardResult? Board;
@@ -395,7 +423,7 @@ public class ConductorTests
         public Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default) => Task.FromResult(Typed);
         public Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default) { PlansConfirmed++; return Task.FromResult(ApprovesPlans); }
         public void ShowPlanProgress(EditPlan plan, int finishedSteps) => Add($"progress {finishedSteps}");
-        public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) => Task.FromResult(SearchPermission.Deny);
+        public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) => Task.FromResult((SearchShown = query) is null ? default : Search);
         public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) => Task.FromResult(ImageChoices.Dequeue());
         public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default) => Task.FromResult(Board);
         public void ShowError(string userMessage) { Error = userMessage; Add("error"); }

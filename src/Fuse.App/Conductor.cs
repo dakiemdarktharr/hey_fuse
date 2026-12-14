@@ -27,8 +27,8 @@ internal sealed partial class Conductor : IDisposable
 
     /// <param name="At">Where the user was pointing, which decides the monitor and the app.</param>
     /// <param name="Reference">Shown to Claude instead of the screen: the result the user arranged on the board.</param>
-    /// <param name="IsApproved">The user has already agreed to the edits, so the plan is not shown for approval.</param>
-    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, bool IsApproved = false);
+    /// <param name="ApprovedFor">The window whose listed flaws the user agreed to have fixed. There, a plan that deletes nothing runs without asking again.</param>
+    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, nint? ApprovedFor = null);
 
     private readonly Parts _parts;
     private readonly Lock _lock = new();
@@ -36,6 +36,7 @@ internal sealed partial class Conductor : IDisposable
     private Task _job = Task.CompletedTask;
     private bool _isEditing, _isDisposed;
     private volatile Ask? _last;
+    private nint _lastWindow;
     private volatile IAppEditor? _lastEditor;
 
     // Only touched by activation events, which arrive in order on one thread.
@@ -144,7 +145,8 @@ internal sealed partial class Conductor : IDisposable
         if (_last is not { } last || flaws.Count == 0) return;
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
         var text = T("Sửa các lỗi này, không đổi gì khác:\n", "Fix these problems and change nothing else:\n") + list;
-        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, IsApproved: true), ct));
+        var window = _lastWindow;
+        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: window), ct));
     }
 
     private void OnIdea(LayoutIdea idea)
@@ -280,6 +282,7 @@ internal sealed partial class Conductor : IDisposable
 
         var screen = await LookAsync(ask.At, ct);
         var app = screen.App.App;
+        _lastWindow = screen.App.WindowHandle;
         var editor = _parts.Editors.FirstOrDefault(e => e.App == app);
         if (editor is not null && !await editor.IsAvailableAsync(ct)) editor = null;
         // Claude is offered the actions of the named app. Without a working editor it must explain the steps by hand.
@@ -335,8 +338,13 @@ internal sealed partial class Conductor : IDisposable
         await pointing;
 
         if (editor is null && ask.Kind == RequestKind.EditPlan && HowToConnect(app) is { } hint) overlay.AppendReply("\n" + hint);
-        if (ask.Text.Contains("pinterest", StringComparison.OrdinalIgnoreCase) && PinterestSearch().Match(reply) is { Success: true } page) _parts.OpenPage(new(page.Value));
-        if (plan is not null) await EditAsync(plan, ask.IsApproved, ct);
+        if (ask.Text.Contains("pinterest", StringComparison.OrdinalIgnoreCase) && PinterestSearch().Match(reply) is { Success: true } page)
+        {
+            // Claude wrote the words after seeing the user's screen, so the user sees them before they leave this PC.
+            var query = Uri.UnescapeDataString(page.Groups[1].Value.Replace('+', ' '));
+            if (await overlay.ConfirmSearchAsync("Pinterest: " + query, ct) != SearchPermission.Deny) _parts.OpenPage(new(page.Value));
+        }
+        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } window && window == screen.App.WindowHandle && !plan.Steps.Any(Deletes), ct);
         else if (picture is not null)
         {
             var reference = !picture.UsesScreen ? null : !isReview && ask.Region is { } part ? RegionImage.Crop(seen, part) : seen;
@@ -376,6 +384,9 @@ internal sealed partial class Conductor : IDisposable
         }
         return pictures;
     }
+
+    /// <summary>Every editor calls this action "delete".</summary>
+    private static bool Deletes(EditStep step) => step.Action.StartsWith("delete", StringComparison.OrdinalIgnoreCase);
 
     private async Task EditAsync(EditPlan plan, bool isApproved, CancellationToken ct)
     {
@@ -434,7 +445,7 @@ internal sealed partial class Conductor : IDisposable
     }
 
     /// <summary>The only page an answer can open, and only when the user asked for Pinterest.</summary>
-    [GeneratedRegex(@"https://www\.pinterest\.com/search/pins/\?q=[A-Za-z0-9%+\-_]{1,150}")]
+    [GeneratedRegex(@"https://www\.pinterest\.com/search/pins/\?q=([A-Za-z0-9%+\-_]{1,150})")]
     private static partial Regex PinterestSearch();
 
     public void Dispose()
