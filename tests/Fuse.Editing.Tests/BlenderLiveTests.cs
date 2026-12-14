@@ -24,7 +24,8 @@ public sealed class BlenderLiveTests : IAsyncLifetime
         var start = new ProcessStartInfo(@"C:\Program Files\Blender Foundation\Blender 5.2\blender.exe") { UseShellExecute = false, CreateNoWindow = true };
         foreach (var a in (string[])["--factory-startup", "--no-window-focus", "--offline-mode", "--window-geometry", "40", "40", "800", "600", "--python", Path.Combine(Here(), "blender_user.py")])
             start.ArgumentList.Add(a);
-        start.Environment["BLENDER_USER_RESOURCES"] = Path.Combine(_folder, "settings");
+        // Blender reads the user's own settings when this folder does not exist.
+        start.Environment["BLENDER_USER_RESOURCES"] = Directory.CreateDirectory(Path.Combine(_folder, "settings")).FullName;
         start.Environment["FUSE_BRIDGE_FOLDER"] = _folder;
         start.Environment["FUSE_TEST_FOLDER"] = _folder;
         start.Environment["FUSE_TEST_ADDON"] = Path.GetFullPath(Path.Combine(Here(), @"..\..\plugins\blender"));

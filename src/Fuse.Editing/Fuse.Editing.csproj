@@ -2,5 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
     <InternalsVisibleTo Include="Fuse.Editing.Tests" />
+    <EmbeddedResource Include="..\..\plugins\figma\*.*" LogicalName="figma/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\..\plugins\blender\fuse_bridge\*.py;..\..\plugins\blender\fuse_bridge\*.toml" LogicalName="blender/%(Filename)%(Extension)" />
   </ItemGroup>
 </Project>
