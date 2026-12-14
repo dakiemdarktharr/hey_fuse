@@ -39,10 +39,12 @@ internal static class Asker
         catch (TargetInvocationException e) when (e.InnerException is EditException refused) { return refused.Message; }
     }
 
-    public static async Task RunAsync(string file, int most, Func<Case, bool> wanted)
+    /// <param name="ids">Empty for every case. "name*3" asks three times whatever the case says.</param>
+    public static async Task RunAsync(string file, int most, string[] ids)
     {
         var done = Files.Calls(file).Select(c => (c.Id, c.Run)).ToHashSet();
-        var cases = Files.Cases().Where(wanted).ToList();
+        var all = Files.Cases();
+        var cases = ids.Length == 0 ? all : [.. ids.Select(id => id.Split('*')).Select(p => all.Single(c => c.Id == p[0]) is var c && p.Length > 1 ? c with { Runs = int.Parse(p[1]) } : c)];
         // Round by round, so a slow hour does not land on one case.
         var left = Enumerable.Range(1, cases.Max(c => c.Runs)).SelectMany(run => cases.Where(c => run <= c.Runs && !done.Contains((c.Id, run))).Select(c => (Case: c, Run: run))).ToList();
         Console.WriteLine($"{left.Sum(x => x.Case.Steps?.Length ?? 1)} calls left, at most {most} now.");

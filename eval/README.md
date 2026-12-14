@@ -5,7 +5,7 @@ tools\dev.ps1 build eval\Fuse.Eval.csproj -c Release
 $env:DOTNET_ROOT = "$PWD\.tools\dotnet"
 $eval = 'eval\bin\Release\net10.0-windows10.0.19041.0\Fuse.Eval.exe'
 & $eval offline                                   # no model calls
-& $eval ask eval\results\<round>.jsonl 40         # at most 40 real calls, on the signed-in Claude plan; run again to continue
+& $eval ask eval\results\<round>.jsonl 40         # at most 40 real calls, on the signed-in Claude plan; run again to continue; `poster-event*3` asks that case three times
 & $eval score eval\results\<round>.jsonl details  # scores saved answers, as often as you like
 ```
 
