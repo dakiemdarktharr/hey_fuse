@@ -4,5 +4,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
+    <InternalsVisibleTo Include="Fuse.Pointing.Tests" />
+    <InternalsVisibleTo Include="Fuse.Pointing.Harness" />
   </ItemGroup>
 </Project>
