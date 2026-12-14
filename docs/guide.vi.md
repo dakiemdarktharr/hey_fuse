@@ -1,6 +1,6 @@
 # Hey Fuse: hướng dẫn sử dụng (tiếng Việt)
 
-Trạng thái: đang phát triển sớm. Fuse chạy từ đầu đến cuối trên `main`, nhưng phần lớn mới thử trên file mẫu, chưa thử trên màn hình thật của bạn. Xem mục "Chưa thử" ở cuối.
+Trạng thái: đang phát triển sớm. Fuse chạy từ đầu đến cuối, nhưng phần lớn mới thử trên file mẫu. Xem mục "Chưa thử" ở cuối.
 
 ## Lần đầu mở
 1. Mở Fuse. Fuse hỏi ngôn ngữ (Tiếng Việt hoặc English). Đổi được sau trong Cài đặt.
@@ -13,10 +13,9 @@ Trạng thái: đang phát triển sớm. Fuse chạy từ đầu đến cuối 
 - Khi đang giữ phím:
   - **Nói** để hỏi. Cần bật giọng nói trong Cài đặt.
   - **Khoanh vùng** bằng chuột trái. Bạn nhận gợi ý bảng màu, bố cục và lỗi thiết kế được đánh dấu. Vòng không khép kín thì hủy.
-  - Khoanh gần cả màn hình để mở **bảng tham khảo**: di chuyển, cắt, xóa, vẽ và ghi chú trên bản chụp đứng yên, rồi bấm "Dùng bản này" để gửi.
-  - Chỉ chuột (không khoanh) để được hướng dẫn từng bước.
+  - Khoanh từ khoảng 60% màn hình để mở **bảng tham khảo**: di chuyển, cắt, xóa, vẽ và ghi chú trên bản chụp đứng yên, rồi bấm "Dùng bản này". Fuse lập kế hoạch sửa file cho giống bản đó.
 - Chuột trái khi đang giữ phím chỉ vẽ. Nó không bấm vào app bên dưới.
-- Giữ rồi thả mà không khoanh, một ô gõ chữ nhỏ hiện cạnh con trỏ. Gõ câu hỏi ở đó.
+- Giữ rồi thả mà không khoanh, một ô gõ chữ nhỏ hiện cạnh con trỏ. Gõ câu hỏi ở đó. Hỏi cách làm một việc, như "chỉ mình cách thêm bóng đổ", thì Fuse chỉ từng bước trên màn hình.
 - Fuse không nghe "Hey Fuse" nếu chưa bật giọng nói.
 
 ## Menu
@@ -26,8 +25,8 @@ Ba mục, cũng chọn được bằng phím 1, 2, C và mũi tên rồi Enter:
 - **Khoanh vùng** (C): vẽ một vòng bằng chuột, không cần giữ phím. Esc để hủy.
 
 ## Sửa file
-- Với PowerPoint, Blender và Figma, Fuse đọc file đang mở, đề xuất kế hoạch và liệt kê từng bước. Bấm **"Sửa N lỗi"** để duyệt một lần cho cả lượt.
-- Kế hoạch có xóa, đổi slide, thêm slide hoặc đổi bố cục sẽ hỏi lại, kể cả đã duyệt.
+- Với PowerPoint, Blender và Figma, Fuse đọc file đang mở, liệt kê từng bước định làm và chờ bạn duyệt một lần cho cả lượt.
+- Sau khi nhận xét, nút **"Sửa N lỗi"** đã là lời duyệt nên Fuse sửa ngay. Fuse vẫn hỏi nếu file đã đổi từ lúc nhận xét, hoặc phải xóa, thêm slide, sang slide khác hay đổi bố cục slide.
 - Fuse sửa từng bước. **Esc** dừng. Nút **Hoàn tác** một lần đảo lại cả lượt.
 - Hoàn tác bị từ chối nếu bạn sửa file sau Fuse. Khi đó tự bấm Ctrl+Z.
 - Canva chưa được hỗ trợ.
@@ -61,9 +60,9 @@ Bật trong Cài đặt. Fuse tải khoảng 890 MB model giọng (Whisper để
 Ngôn ngữ, giọng nói, phím Menu, khởi động cùng Windows, lưu ảnh chụp (mặc định tắt), và thư mục ảnh chụp.
 
 ## Dữ liệu rời khỏi máy
-- **Claude Code** (tài khoản bạn đã đăng nhập) nhận ảnh vùng hoặc cửa sổ bạn gọi Fuse, chữ Fuse đọc được từ đó, và câu bạn gõ hoặc nói.
-- **Tìm web** của Claude: mỗi lần tìm cần bạn duyệt, và câu tìm được hiện trước. Khi trong cuộc trò chuyện đã có file bạn thả vào, Fuse từ chối tìm web.
-- **Codex** (ảnh): nhận câu lệnh và ảnh tham khảo bạn chọn.
+- **Claude Code** (tài khoản bạn đã đăng nhập) nhận câu bạn gõ hoặc nói, file bạn thả vào, và ảnh màn hình. Khi nhận xét một vùng, Fuse chỉ gửi vùng đó. Khi hỏi hoặc nhờ sửa, Fuse gửi **cả màn hình bạn đang trỏ vào**, kèm tên các nút và chữ trong cửa sổ. Khi nhờ sửa, Fuse gửi cả nội dung slide, trang Figma hoặc cảnh Blender đang mở.
+- **Tìm web** của Claude: Fuse hiện câu cần tìm và chờ bạn duyệt. Bạn cũng có thể cho phép tìm suốt cuộc trò chuyện. Khi trong cuộc trò chuyện đã có file bạn thả vào, Fuse từ chối tìm web.
+- **Codex** (ảnh): nhận câu lệnh, ảnh bạn thả vào, và ảnh màn hình nếu bạn nhờ vẽ dựa trên thứ đang hiện.
 - **Pinterest**: chỉ từ khóa bạn đã duyệt, khi mở trang.
 - Nhận dạng và đọc giọng chạy trên máy bạn.
 - Fuse không giữ ảnh chụp trừ khi bạn bật "lưu ảnh chụp".
@@ -72,7 +71,7 @@ Ngôn ngữ, giọng nói, phím Menu, khởi động cùng Windows, lưu ảnh 
 - Cài đặt: `%APPDATA%\Fuse\settings.json`
 - Nhật ký: `%LOCALAPPDATA%\Fuse\log.txt`
 - File plugin Figma: `%LOCALAPPDATA%\Fuse\plugins\figma`. Mã Figma: `%LOCALAPPDATA%\Fuse\figma-code.txt`
-- Zip add-on Blender và file cầu nối: `%LOCALAPPDATA%\Fuse\blender` và `%LOCALAPPDATA%\Fuse\plugins`
+- Zip add-on Blender: `%LOCALAPPDATA%\Fuse\plugins\fuse_bridge.zip`
 - Model giọng: thư mục `models` cạnh Fuse.exe (hoặc biến `FUSE_VOICE_MODELS`)
 - Ảnh chụp và ảnh tạo giữ lại: thư mục Pictures, `Fuse` (hoặc thư mục đặt trong Cài đặt)
 
