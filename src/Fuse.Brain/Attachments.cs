@@ -1,0 +1,102 @@
+using System.IO;
+using System.IO.Compression;
+using System.Text;
+using System.Xml;
+using System.Xml.Linq;
+using Fuse.Contracts;
+
+namespace Fuse.Brain;
+
+/// <summary>Reads files the user dropped in, so the model needs no file tools of its own.</summary>
+internal static class Attachments
+{
+    public const int MaxImageBytes = 3_700_000; // 5 MB once base64-encoded
+    public const int MaxPdfBytes = 20_000_000;
+    /// <summary>About 100 thousand tokens. Longer files are refused, never cut silently.</summary>
+    public const int MaxCharacters = 300_000;
+
+    private static readonly Dictionary<string, string> Images = new(StringComparer.OrdinalIgnoreCase)
+    { [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".webp"] = "image/webp", [".gif"] = "image/gif" };
+    private static readonly HashSet<string> TextFiles = new(StringComparer.OrdinalIgnoreCase)
+    { ".txt", ".md", ".csv", ".tsv", ".json", ".srt", ".vtt", ".html", ".htm", ".xml", ".svg", ".css", ".log", ".yaml", ".yml" };
+
+    /// <returns>Content blocks for the message, and how to wrap text so it reads as data.</returns>
+    public static async Task<List<object>> ReadAsync(IReadOnlyList<string> paths, string fence, UiLanguage language, CancellationToken ct)
+    {
+        var blocks = new List<object>();
+        var characters = 0;
+        foreach (var path in paths)
+        {
+            var name = Path.GetFileName(path);
+            var kind = Path.GetExtension(path);
+            try
+            {
+                if (Images.TryGetValue(kind, out var mediaType))
+                {
+                    var bytes = await ReadLimitedAsync(path, name, MaxImageBytes, language, ct);
+                    blocks.Add(TextBlock($"<{fence} kind=\"attached image\" name=\"{name}\"/>"));
+                    blocks.Add(ImageBlock(mediaType, bytes));
+                }
+                else if (kind.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
+                {
+                    var bytes = await ReadLimitedAsync(path, name, MaxPdfBytes, language, ct);
+                    blocks.Add(new { type = "document", title = name, source = new { type = "base64", media_type = "application/pdf", data = Convert.ToBase64String(bytes) } });
+                }
+                else
+                {
+                    string text;
+                    if (kind.Equals(".docx", StringComparison.OrdinalIgnoreCase)) text = ReadWord(path);
+                    else if (TextFiles.Contains(kind)) text = await File.ReadAllTextAsync(path, ct);
+                    else throw new BrainException(Say.In(language,
+                        $"Fuse chưa đọc được loại file của \"{name}\". Hãy lưu lại thành PDF, DOCX, TXT hoặc ảnh.",
+                        $"Fuse can't read this type of file: \"{name}\". Save it as PDF, DOCX, TXT or an image."), $"Unsupported attachment type {kind}");
+                    characters += text.Length;
+                    if (characters > MaxCharacters) throw new BrainException(Say.In(language,
+                        $"\"{name}\" quá dài để đọc một lần. Hãy chia nhỏ file rồi thử lại.",
+                        $"\"{name}\" is too long to read at once. Split the file and try again."), $"Attachments exceed {MaxCharacters} characters");
+                    blocks.Add(TextBlock($"<{fence} kind=\"attached file\" name=\"{name}\">\n{text}\n</{fence}>"));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or XmlException or NotSupportedException)
+            {
+                throw new BrainException(Say.In(language,
+                    $"Không mở được \"{name}\". Kiểm tra file còn ở đó và không bị app khác khóa.",
+                    $"Couldn't open \"{name}\". Check that it still exists and isn't locked by another app."), e.Message, e);
+            }
+        }
+        return blocks;
+    }
+
+    public static object TextBlock(string text) => new { type = "text", text };
+    public static object ImageBlock(string mediaType, byte[] bytes) =>
+        new { type = "image", source = new { type = "base64", media_type = mediaType, data = Convert.ToBase64String(bytes) } };
+
+    private static async Task<byte[]> ReadLimitedAsync(string path, string name, int limit, UiLanguage language, CancellationToken ct)
+    {
+        if (new FileInfo(path).Length > limit) throw new BrainException(Say.In(language,
+            $"\"{name}\" quá lớn. Giới hạn là {limit / 1_000_000.0:0.#} MB.",
+            $"\"{name}\" is too large. The limit is {limit / 1_000_000.0:0.#} MB."), $"Attachment over {limit} bytes");
+        return await File.ReadAllBytesAsync(path, ct);
+    }
+
+    private static string ReadWord(string path)
+    {
+        using var zip = ZipFile.OpenRead(path);
+        var entry = zip.GetEntry("word/document.xml") ?? throw new InvalidDataException("No word/document.xml in the file.");
+        using var stream = entry.Open();
+        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        var text = new StringBuilder();
+        foreach (var paragraph in XDocument.Load(stream).Descendants(w + "p"))
+        {
+            // A text box nests paragraphs inside a paragraph; each is read on its own.
+            foreach (var node in paragraph.Descendants().Where(n => n.Ancestors(w + "p").First() == paragraph))
+            {
+                if (node.Name == w + "t") text.Append(node.Value);
+                else if (node.Name == w + "tab") text.Append('\t');
+                else if (node.Name == w + "br") text.Append('\n');
+            }
+            text.Append('\n');
+        }
+        return text.ToString();
+    }
+}

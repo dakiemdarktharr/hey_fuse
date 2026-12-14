@@ -1,0 +1,320 @@
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Fuse.Contracts;
+
+namespace Fuse.Brain;
+
+/// <summary>Answers through the user's own Claude Code sign-in. Questions run one at a time and share one conversation.</summary>
+public sealed class ClaudeBrain : IBrain
+{
+    private const int MaxControls = 250, RecapTurns = 6;
+
+    private readonly BrainOptions _options;
+    private readonly IDesignAdvisor _advisor;
+    private readonly IReadOnlyDictionary<DesignApp, string> _actionGuides;
+    private readonly SemaphoreSlim _turn = new(1, 1);
+    private readonly CancellationTokenSource _disposed = new();
+    private readonly Timer _idle;
+    // Everything below is only touched while holding _turn.
+    private readonly List<(string User, string Fuse)> _history = [];
+    private readonly List<string> _guidanceSteps = [];
+    private string? _guidanceGoal;
+    private ClaudeProcess? _process;
+    private int _contextTokens;
+
+    /// <param name="actionGuides">For each app Fuse can edit: the editor's actions and arguments, written for the model.</param>
+    public ClaudeBrain(IDesignAdvisor advisor, IReadOnlyDictionary<DesignApp, string>? actionGuides = null, BrainOptions? options = null)
+    {
+        _advisor = advisor;
+        _actionGuides = actionGuides ?? new Dictionary<DesignApp, string>();
+        _options = options ?? new BrainOptions();
+        _idle = new Timer(_ => _ = CloseIdleAsync());
+    }
+
+    /// <summary>Problems that did not stop an answer, such as a pointer outside the screenshot. For logs.</summary>
+    public event Action<string>? Diagnostic;
+
+    /// <summary>Starts Claude Code ahead of the question. Call when activation starts; it hides the process start from the first answer.</summary>
+    /// <exception cref="BrainException">Claude Code is missing or cannot start.</exception>
+    public async Task WarmUpAsync(UiLanguage language, CancellationToken ct = default)
+    {
+        await _turn.WaitAsync(ct);
+        try
+        {
+            await EnsureProcessAsync(language);
+            _idle.Change(_options.IdleTimeout, Timeout.InfiniteTimeSpan);
+        }
+        finally { _turn.Release(); }
+    }
+
+    /// <summary>Forgets the conversation so far.</summary>
+    public async Task ResetAsync(CancellationToken ct = default)
+    {
+        await _turn.WaitAsync(ct);
+        try
+        {
+            _history.Clear();
+            _guidanceSteps.Clear();
+            _guidanceGoal = null;
+            await StopProcessAsync();
+        }
+        finally { _turn.Release(); }
+    }
+
+    public async IAsyncEnumerable<BrainEvent> AskAsync(BrainRequest request, [EnumeratorCancellation] CancellationToken ct = default)
+    {
+        ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct, _disposed.Token);
+        var events = Channel.CreateUnbounded<BrainEvent>();
+        _ = RunAsync(request, events.Writer, stop.Token);
+        try
+        {
+            await foreach (var e in events.Reader.ReadAllAsync(ct)) yield return e;
+            stop.Token.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            // Covers a caller that stops reading early. The turn winds down on its own; the next question waits for it.
+            await stop.CancelAsync();
+        }
+    }
+
+    private async Task RunAsync(BrainRequest request, ChannelWriter<BrainEvent> events, CancellationToken ct)
+    {
+        var entered = false;
+        try
+        {
+            await _turn.WaitAsync(ct);
+            entered = true;
+            _idle.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            await AnswerAsync(request, events, ct);
+            events.TryWrite(new BrainEvent.Completed());
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+        catch (BrainException e)
+        {
+            events.TryWrite(new BrainEvent.Failed(e.UserMessage, e.Message));
+        }
+        catch (Exception e)
+        {
+            // The contract promises that only cancellation throws.
+            events.TryWrite(new BrainEvent.Failed(Say.In(request.Language,
+                "Fuse gặp lỗi khi hỏi Claude. Hãy thử lại.", "Something went wrong while asking Claude. Try again."), e.ToString()));
+        }
+        finally
+        {
+            events.TryComplete();
+            if (entered)
+            {
+                if (!_disposed.IsCancellationRequested) _idle.Change(_options.IdleTimeout, Timeout.InfiniteTimeSpan);
+                _turn.Release();
+            }
+        }
+    }
+
+    private async Task AnswerAsync(BrainRequest request, ChannelWriter<BrainEvent> events, CancellationToken ct)
+    {
+        var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
+        var content = await Attachments.ReadAsync(request.Attachments, fence, request.Language, ct);
+
+        var image = request.Screen?.Screenshot;
+        var isReview = request.Kind == RequestKind.RegionSuggestions;
+        if (isReview && image is null) throw new BrainException(Say.In(request.Language,
+            "Fuse không có ảnh màn hình để nhận xét. Hãy khoanh lại vùng cần xem.",
+            "Fuse has no screenshot to review. Circle the area again."), "RegionSuggestions without a screenshot");
+        if (isReview && request.Region is { } region) image = RegionImage.Crop(image!, region);
+        var measured = isReview ? await _advisor.MeasureAsync(image!, ct) : null;
+
+        List<UiElement> visible = image is null ? [] : [.. request.Screen!.Elements.Where(e => RegionImage.ToImage(image, e.Bounds) is not null)];
+        var controls = visible.Take(MaxControls).ToList();
+
+        if (request.Kind == RequestKind.LiveGuidance)
+        {
+            if (request.Text.Length > 0 && request.Text != _guidanceGoal)
+            {
+                _guidanceGoal = request.Text;
+                _guidanceSteps.Clear();
+            }
+            if (_guidanceGoal is null) throw new BrainException(Say.In(request.Language,
+                "Hãy nói bạn muốn làm gì để Fuse hướng dẫn từng bước.", "Say what you want to do so Fuse can guide you step by step."), "LiveGuidance without a goal");
+        }
+
+        await EnsureProcessAsync(request.Language);
+        var knowsNothing = _contextTokens == 0;
+        content.Add(Attachments.TextBlock(Prompts.Message(new Prompts.Context(
+            request, image, controls, visible.Count - controls.Count, fence, measured,
+            _actionGuides.GetValueOrDefault(request.Screen?.App.App ?? DesignApp.Unknown),
+            _guidanceSteps, _guidanceGoal, knowsNothing ? _history : []))));
+        if (image is not null)
+        {
+            var (mediaType, bytes) = RegionImage.ForModel(image.Png);
+            content.Insert(0, Attachments.ImageBlock(mediaType, bytes));
+        }
+
+        var reader = new ReplyReader(request, image, controls, _advisor, d => Diagnostic?.Invoke(d));
+        var said = new StringBuilder();
+        void Emit(IEnumerable<BrainEvent> found)
+        {
+            foreach (var e in found)
+            {
+                if (e is BrainEvent.TextDelta t) said.Append(t.Text);
+                events.TryWrite(e);
+            }
+        }
+
+        var process = _process!;
+        try
+        {
+            await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
+            await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), ct);
+            Emit(reader.Finish());
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            events.TryComplete(); // the caller is done; only the winding down is left
+            await InterruptAsync(process);
+            throw;
+        }
+        catch (Exception e)
+        {
+            // Whatever went wrong, the next question gets a clean process. This is also how a new sign-in is picked up.
+            await StopProcessAsync(kill: true);
+            if (e is BrainException) throw;
+            throw new BrainException(
+                e is TimeoutException
+                    ? Say.In(request.Language, "Claude không phản hồi. Kiểm tra mạng rồi thử lại.", "Claude isn't responding. Check your connection, then try again.")
+                    : Say.In(request.Language, "Claude Code dừng đột ngột. Hãy hỏi lại.", "Claude Code stopped unexpectedly. Ask again."),
+                $"{e.Message}\n{process.Errors}".Trim(), e);
+        }
+
+        var answer = said.ToString().Trim();
+        _history.Add((request.Text, answer));
+        if (_history.Count > RecapTurns) _history.RemoveAt(0);
+        if (request.Kind == RequestKind.LiveGuidance) _guidanceSteps.Add(answer);
+        if (_contextTokens > _options.ContextTokenLimit) await StopProcessAsync();
+    }
+
+    private async Task ReadAnswerAsync(ClaudeProcess process, UiLanguage language, Action<string> onText, CancellationToken ct)
+    {
+        string? error = null, stopReason = null;
+        var hasText = false;
+        while (true)
+        {
+            var message = await process.ReadAsync(_options.SilenceTimeout, ct) ?? throw new EndOfStreamException("Claude Code closed its output.");
+            switch (Text(message, "type"))
+            {
+                case "stream_event":
+                    var e = message.GetProperty("event");
+                    switch (Text(e, "type"))
+                    {
+                        case "message_start":
+                            var usage = e.GetProperty("message").GetProperty("usage");
+                            _contextTokens = Number(usage, "input_tokens") + Number(usage, "cache_creation_input_tokens") + Number(usage, "cache_read_input_tokens");
+                            break;
+                        case "content_block_start" when hasText && Text(e.GetProperty("content_block"), "type") == "text":
+                            onText("\n"); // text after a web search is a new sentence
+                            break;
+                        case "content_block_delta" when Text(e.GetProperty("delta"), "type") == "text_delta":
+                            hasText = true;
+                            onText(Text(e.GetProperty("delta"), "text")!);
+                            break;
+                        case "message_delta":
+                            stopReason = Text(e.GetProperty("delta"), "stop_reason") ?? stopReason;
+                            break;
+                    }
+                    break;
+                case "assistant":
+                    error = Text(message, "error") ?? error;
+                    break;
+                case "result":
+                    if (stopReason == "refusal") throw new BrainException(Say.In(language,
+                        "Claude từ chối yêu cầu này. Hãy diễn đạt lại hoặc hỏi việc khác.", "Claude declined this request. Rephrase it or ask something else."), "stop_reason refusal");
+                    if (stopReason == "max_tokens") throw new BrainException(Say.In(language,
+                        "Câu trả lời dài quá nên bị cắt. Hãy hỏi hẹp hơn.", "The answer was too long and got cut off. Ask for less at once."), "stop_reason max_tokens");
+                    if (message.GetProperty("is_error").GetBoolean()) throw Failure(error, Text(message, "api_error"), Text(message, "result"), language);
+                    return;
+            }
+        }
+    }
+
+    private static BrainException Failure(string? error, string? apiError, string? result, UiLanguage language)
+    {
+        var message = (error, apiError) switch
+        {
+            ("authentication_failed" or "oauth_org_not_allowed", _) => Say.In(language,
+                "Claude Code chưa đăng nhập. Mở Terminal, gõ claude, đăng nhập rồi thử lại.",
+                "Claude Code isn't signed in. Open Terminal, run claude, sign in, then try again."),
+            ("rate_limit" or "billing_error", _) => Say.In(language,
+                "Bạn đã dùng hết lượt Claude trong lúc này. Chờ hạn mức được làm mới rồi thử lại.",
+                "You've reached your Claude usage limit. Wait for it to reset, then try again."),
+            (_, "connection_failed") => Say.In(language,
+                "Không kết nối được tới Claude. Kiểm tra mạng rồi thử lại.",
+                "Couldn't reach Claude. Check your connection, then try again."),
+            ("model_not_found", _) => Say.In(language,
+                "Tài khoản Claude này không dùng được model Fuse cần. Cập nhật Claude Code hoặc đổi tài khoản.",
+                "This Claude account can't use the model Fuse needs. Update Claude Code or switch accounts."),
+            ("overloaded" or "server_error", _) => Say.In(language,
+                "Claude đang quá tải hoặc gặp sự cố. Thử lại sau ít phút.",
+                "Claude is overloaded or having trouble. Try again in a few minutes."),
+            _ => Say.In(language, "Claude báo lỗi nên chưa trả lời được. Hãy thử lại.", "Claude reported an error and couldn't answer. Try again."),
+        };
+        return new BrainException(message, $"{error}/{apiError}: {result}");
+    }
+
+    private async Task EnsureProcessAsync(UiLanguage language)
+    {
+        ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
+        if (_process is { HasExited: false }) return;
+        await StopProcessAsync();
+        _process = ClaudeProcess.Start(_options, language);
+    }
+
+    /// <summary>Stops the running answer but keeps the conversation; a process that does not stop is killed.</summary>
+    private async Task InterruptAsync(ClaudeProcess process)
+    {
+        using var limit = new CancellationTokenSource(_options.InterruptTimeout);
+        try
+        {
+            await process.SendAsync(new { type = "control_request", request_id = Guid.NewGuid().ToString("N"), request = new { subtype = "interrupt" } },
+                _options.InterruptTimeout, limit.Token);
+            while (await process.ReadAsync(_options.InterruptTimeout, limit.Token) is { } message)
+                if (Text(message, "type") == "result") return;
+        }
+        catch (Exception e) when (e is OperationCanceledException or TimeoutException or IOException or InvalidOperationException or JsonException) { }
+        await StopProcessAsync(kill: true);
+    }
+
+    private async Task StopProcessAsync(bool kill = false)
+    {
+        if (_process is not { } process) return;
+        _process = null;
+        _contextTokens = 0;
+        if (kill) process.Kill();
+        await process.DisposeAsync();
+    }
+
+    private async Task CloseIdleAsync()
+    {
+        if (!await _turn.WaitAsync(0)) return; // a question is running; its end sets the timer again
+        try { await StopProcessAsync(); }
+        finally { _turn.Release(); }
+    }
+
+    private static string? Text(JsonElement json, string name) =>
+        json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+    private static int Number(JsonElement json, string name) =>
+        json.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.Number ? value.GetInt32() : 0;
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_disposed.IsCancellationRequested) return;
+        await _disposed.CancelAsync();
+        await _idle.DisposeAsync();
+        await _turn.WaitAsync();
+        try { await StopProcessAsync(); }
+        finally { _turn.Release(); }
+    }
+}

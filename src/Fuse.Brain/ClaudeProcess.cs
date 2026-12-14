@@ -1,0 +1,166 @@
+using System.Diagnostics;
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using Fuse.Contracts;
+
+namespace Fuse.Brain;
+
+/// <summary>One long-lived Claude Code process speaking JSON lines both ways. The approach comes from buddy's ClaudeBridge (MIT, yxshv/buddy).</summary>
+internal sealed class ClaudeProcess : IAsyncDisposable
+{
+    private readonly Process _process;
+    private readonly Channel<JsonElement> _lines = Channel.CreateUnbounded<JsonElement>();
+    private readonly Task _reading;
+    private readonly StringBuilder _errors = new();
+
+    private ClaudeProcess(Process process)
+    {
+        _process = process;
+        process.ErrorDataReceived += (_, e) =>
+        {
+            if (e.Data is null) return;
+            lock (_errors)
+            {
+                _errors.AppendLine(e.Data);
+                if (_errors.Length > 2000) _errors.Remove(0, _errors.Length - 2000);
+            }
+        };
+        process.BeginErrorReadLine();
+        _reading = Task.Run(ReadLinesAsync);
+    }
+
+    public bool HasExited => _process.HasExited;
+    public string Errors { get { lock (_errors) return _errors.ToString().Trim(); } }
+
+    public static ClaudeProcess Start(BrainOptions options, UiLanguage language)
+    {
+        var path = options.ClaudePath ?? Find() ?? throw new BrainException(Say.In(language,
+            "Không tìm thấy Claude Code trên máy. Cài Claude Code, đăng nhập rồi thử lại.",
+            "Claude Code isn't installed. Install it, sign in, then try again."), "claude.exe was not found in ~/.local/bin or PATH");
+        Directory.CreateDirectory(options.WorkingDirectory);
+        var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        var start = new ProcessStartInfo(path)
+        {
+            WorkingDirectory = options.WorkingDirectory,
+            UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
+            StandardInputEncoding = utf8, StandardOutputEncoding = utf8, StandardErrorEncoding = utf8,
+        };
+        string[] arguments =
+        [
+            "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
+            "--model", options.Model, "--effort", options.Effort, "--no-session-persistence",
+            // No settings, plugins, hooks, skills or MCP servers of the user's: they can cost 70 thousand tokens and seconds of startup.
+            "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
+            // Web search is the only tool, so nothing on screen or in a file can make Claude change or send anything.
+            "--tools", "WebSearch", "--allowedTools", "WebSearch", "--permission-prompts", "none",
+            "--system-prompt", Prompts.System,
+        ];
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        foreach (var name in start.Environment.Keys.Where(IsRemoved).ToList()) start.Environment.Remove(name);
+        try
+        {
+            return new ClaudeProcess(Process.Start(start)!);
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            throw new BrainException(Say.In(language,
+                "Không khởi động được Claude Code. Cài lại Claude Code rồi thử lại.",
+                "Claude Code couldn't start. Reinstall it, then try again."), $"{path}: {e.Message}", e);
+        }
+    }
+
+    /// <summary>Anything that would bill an API key, change the endpoint, or tie the child to a Claude session Fuse was launched from.</summary>
+    internal static bool IsRemoved(string name) =>
+        !name.Equals("CLAUDE_CODE_OAUTH_TOKEN", StringComparison.OrdinalIgnoreCase) // a subscription sign-in made with `claude setup-token`
+        && (name.StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase)
+            || name.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("CLAUDECODE", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("OPENAI_API_KEY", StringComparison.OrdinalIgnoreCase));
+
+    private static string? Find()
+    {
+        var folders = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin") };
+        folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return folders.Select(f => Path.Combine(f, "claude.exe")).FirstOrDefault(File.Exists);
+    }
+
+    /// <summary>A message that cannot be written whole leaves the pipe unusable, so the process is killed.</summary>
+    public async Task SendAsync(object message, TimeSpan timeout, CancellationToken ct)
+    {
+        try
+        {
+            await WriteAsync().WaitAsync(timeout, ct);
+        }
+        catch (Exception e) when (e is OperationCanceledException or TimeoutException)
+        {
+            Kill();
+            throw;
+        }
+
+        async Task WriteAsync()
+        {
+            await _process.StandardInput.WriteAsync(JsonSerializer.Serialize(message) + "\n");
+            await _process.StandardInput.FlushAsync();
+        }
+    }
+
+    /// <returns>The next message, or null once the process has closed its output.</returns>
+    /// <exception cref="TimeoutException">Nothing arrived in time.</exception>
+    public async Task<JsonElement?> ReadAsync(TimeSpan timeout, CancellationToken ct)
+    {
+        using var timer = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timer.CancelAfter(timeout);
+        try
+        {
+            return await _lines.Reader.WaitToReadAsync(timer.Token) && _lines.Reader.TryRead(out var line) ? line : null;
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"Claude Code sent nothing for {timeout.TotalSeconds:0} seconds.");
+        }
+    }
+
+    private async Task ReadLinesAsync()
+    {
+        try
+        {
+            while (await _process.StandardOutput.ReadLineAsync() is { } line)
+            {
+                if (line.Length == 0) continue;
+                using var document = JsonDocument.Parse(line);
+                _lines.Writer.TryWrite(document.RootElement.Clone());
+            }
+            _lines.Writer.Complete();
+        }
+        catch (Exception e)
+        {
+            _lines.Writer.Complete(e);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            // Closing its input is how Claude Code is told to exit; it needs about a second.
+            _process.StandardInput.Close();
+            using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+            await _process.WaitForExitAsync(limit.Token);
+        }
+        catch (Exception e) when (e is IOException or InvalidOperationException or OperationCanceledException)
+        {
+            Kill();
+        }
+        await Task.WhenAny(_reading, Task.Delay(1000));
+        _process.Dispose();
+    }
+
+    public void Kill()
+    {
+        try { _process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { } // already gone
+    }
+}

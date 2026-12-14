@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- For the Windows imaging codecs that crop and encode screenshots. -->
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
+    <InternalsVisibleTo Include="Fuse.Brain.Tests" />
   </ItemGroup>
 </Project>

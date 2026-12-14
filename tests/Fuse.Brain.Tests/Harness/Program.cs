@@ -1,0 +1,102 @@
+// Tries the real Claude Code and OpenAI by hand. It spends the signed-in Claude plan, and "image" spends OpenAI credit.
+//   Fuse.Brain.Harness ask                        one question per input line: kind|app|image.png|x,y,w,h|file;file|text (kind "route" picks it from the text, "cancel" stops it after half a second)
+//   Fuse.Brain.Harness image draft|final out.png "prompt" [reference.png]      key from .env.local in the current directory
+using System.Diagnostics;
+using System.IO;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using System.Windows.Media.Imaging;
+using Fuse.Brain;
+using Fuse.Contracts;
+
+Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+switch (args)
+{
+    case ["image", "draft" or "final", var target, var prompt, .. var references]:
+        using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) })
+        {
+            var clock = Stopwatch.StartNew();
+            var generator = new OpenAiImageGenerator(".env.local", http, () => UiLanguage.English);
+            var image = await generator.GenerateAsync(new ImageRequest(prompt, args[1] == "final" ? ImageTier.Final : ImageTier.Draft,
+                [.. references.Select(File.ReadAllBytes)], null, Portrait: false));
+            File.WriteAllBytes(target, image.Png);
+            Console.WriteLine($"{args[1]}, {references.Length} reference(s): {image.CostUsd} USD, {clock.Elapsed.TotalSeconds:0.0} s, {image.Png.Length / 1024} KB");
+        }
+        return 0;
+    case ["ask"]:
+        await AskAsync();
+        return 0;
+    default:
+        Console.WriteLine("Usage: ask | image draft|final out.png \"prompt\" [reference.png]");
+        return 1;
+}
+
+static async Task AskAsync()
+{
+    var guides = new Dictionary<DesignApp, string> { [DesignApp.PowerPoint] = "set_text(shape, text): replace the text of a shape, named by its current text\nresize(shape, width_percent, height_percent)\nmove(shape, dx, dy): in pixels" };
+    await using var brain = new ClaudeBrain(new PrintingAdvisor(), guides);
+    brain.Diagnostic += d => Console.WriteLine($"  ! {d}");
+    while (Console.ReadLine() is { Length: > 0 } line)
+    {
+        var parts = line.Split('|', 6);
+        PixelRect? region = parts[3].Length > 0 && parts[3].Split(',').Select(int.Parse).ToArray() is [var x, var y, var w, var h] ? new PixelRect(x, y, w, h) : null;
+        var kind = parts[0] is "route" or "cancel" ? RequestRouter.Route(parts[5], region is not null) : Enum.Parse<RequestKind>(parts[0], ignoreCase: true);
+        var request = new BrainRequest(kind, parts[5], parts[2].Length > 0 ? Load(parts[2], Enum.Parse<DesignApp>(parts[1])) : null, region,
+            parts[4].Split(';', StringSplitOptions.RemoveEmptyEntries), UiLanguage.Vietnamese);
+
+        Console.WriteLine($"\n== {kind}: {parts[5]}");
+        var clock = Stopwatch.StartNew();
+        double? first = null;
+        var text = new StringBuilder();
+        var other = new List<BrainEvent>();
+        using var cancel = new CancellationTokenSource();
+        if (parts[0] == "cancel") cancel.CancelAfter(500);
+        try
+        {
+            await foreach (var e in brain.AskAsync(request, cancel.Token))
+            {
+                first ??= clock.Elapsed.TotalSeconds;
+                if (e is BrainEvent.TextDelta t) text.Append(t.Text);
+                else other.Add(e);
+            }
+        }
+        catch (OperationCanceledException) { text.Append("(cancelled)"); }
+        Console.WriteLine($"first {first:0.00} s, all {clock.Elapsed.TotalSeconds:0.00} s\n{text.ToString().Trim()}");
+        foreach (var e in other)
+            Console.WriteLine("  > " + (e is BrainEvent.Plan p ? p.Value.Summary + string.Concat(p.Value.Steps.Select(s => $"\n    {s.Action} {JsonSerializer.Serialize(s.Arguments)} {s.Description}")) : e));
+    }
+}
+
+// A picture next to a .json file of [{"id":1,"kind":"Button","name":"Save","bounds":[x,y,w,h]}] gets those controls.
+static ScreenContext Load(string path, DesignApp app)
+{
+    var png = File.ReadAllBytes(path);
+    using var stream = new MemoryStream(png);
+    var frame = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+    var controls = new List<UiElement>();
+    if (File.Exists(Path.ChangeExtension(path, ".json")))
+    {
+        using var json = JsonDocument.Parse(File.ReadAllText(Path.ChangeExtension(path, ".json")));
+        foreach (var c in json.RootElement.EnumerateArray())
+        {
+            var b = c.GetProperty("bounds").EnumerateArray().Select(v => v.GetInt32()).ToArray();
+            controls.Add(new UiElement(c.GetProperty("id").GetInt32(), c.GetProperty("kind").GetString()!, c.GetProperty("name").GetString()!, new PixelRect(b[0], b[1], b[2], b[3])));
+        }
+    }
+    return new ScreenContext(new Screenshot(png, frame.PixelWidth, frame.PixelHeight, new PixelRect(0, 0, frame.PixelWidth, frame.PixelHeight)),
+        new ForegroundApp(0, app.ToString(), Path.GetFileNameWithoutExtension(path), app, null), controls);
+}
+
+/// <summary>Shows the raw review; the Design module owns the real checks.</summary>
+internal sealed class PrintingAdvisor : IDesignAdvisor
+{
+    public Task<string> MeasureAsync(Screenshot region, CancellationToken ct = default) => Task.FromResult("");
+    public DesignReview ParseReview(string json, Screenshot region)
+    {
+        Console.WriteLine($"  review for {region.Width}x{region.Height}: {json}");
+        try { using var _ = JsonDocument.Parse(json); }
+        catch (JsonException e) { throw new FormatException(e.Message); }
+        return new DesignReview([], [], []);
+    }
+}

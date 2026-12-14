@@ -1,0 +1,70 @@
+// Stands in for claude.exe in tests. The user's request picks the behavior; message shapes were copied from Claude Code 2.1.346.
+using System.Text;
+using System.Text.Json;
+
+Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+var pid = Environment.ProcessId;
+var turns = 0;
+string? waiting = null;
+
+void Write(object o) => Console.Out.WriteLine(JsonSerializer.Serialize(o));
+void Delta(string text) => Write(new { type = "stream_event", @event = new { type = "content_block_delta", delta = new { type = "text_delta", text } } });
+void Begin(int tokens = 1000) => Write(new { type = "stream_event", @event = new { type = "message_start", message = new { usage = new { input_tokens = 2, cache_read_input_tokens = tokens } } } });
+void End(string stop = "end_turn")
+{
+    Write(new { type = "stream_event", @event = new { type = "message_delta", delta = new { stop_reason = stop } } });
+    Write(new { type = "result", subtype = "success", is_error = false, result = "" });
+}
+
+while (Console.In.ReadLine() is { } line)
+{
+    using var json = JsonDocument.Parse(line);
+    var root = json.RootElement;
+    if (root.GetProperty("type").GetString() == "control_request")
+    {
+        if (waiting == "stubborn") continue;
+        Write(new { type = "control_response", response = new { subtype = "success", request_id = root.GetProperty("request_id").GetString() } });
+        Delta("LATE TEXT");
+        Write(new { type = "result", subtype = "error_during_execution", is_error = true });
+        waiting = null;
+        continue;
+    }
+
+    turns++;
+    var content = root.GetProperty("message").GetProperty("content");
+    var prompt = content[content.GetArrayLength() - 1].GetProperty("text").GetString()!;
+    var request = prompt[(prompt.LastIndexOf("<user_request>\n", StringComparison.Ordinal) + 15)..].Replace("\n</user_request>", "");
+    Write(new { type = "system", subtype = "init", tools = new[] { "WebSearch" } });
+    switch (request.Split(' ')[0])
+    {
+        case "who": Begin(); Delta($"{pid}/{turns}"); End(); break;
+        case "full": Begin(tokens: 1_000_000); Delta($"{pid}/{turns}"); End(); break;
+        case "prompt": Begin(); Delta(prompt); End(); break;
+        case "blocks": Begin(); Delta(string.Join(",", content.EnumerateArray().Select(b => b.GetProperty("type").GetString()))); End(); break;
+        case "start":
+            Begin();
+            // Encoded, because the arguments hold the system prompt and its example tags.
+            Delta(Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(new { args, env = Environment.GetEnvironmentVariables().Keys.Cast<string>(), cwd = Environment.CurrentDirectory })));
+            End();
+            break;
+        case "say": Begin(); foreach (var c in request[4..]) Delta(c.ToString()); End(); break; // one character per chunk
+        case "search":
+            Begin(); Delta("Để mình tra.");
+            Write(new { type = "stream_event", @event = new { type = "content_block_start", content_block = new { type = "tool_use", name = "WebSearch" } } });
+            Write(new { type = "stream_event", @event = new { type = "content_block_start", content_block = new { type = "text", text = "" } } });
+            Delta("Xong."); End();
+            break;
+        case "endless": case "stubborn": Begin(); Delta("a"); waiting = request; break;
+        case "silent": break;
+        case "crash": Begin(); Delta("Một nửa"); Console.Error.WriteLine("boom"); return 3;
+        case "garbage": Console.Out.WriteLine("this is not json"); break;
+        case "stop": Begin(); End(request.Split(' ')[1]); break;
+        case "error":
+            var codes = request.Split(' ');
+            Write(new { type = "assistant", error = codes[1], message = new { content = new[] { new { type = "text", text = "Not logged in" } } } });
+            Write(new { type = "result", subtype = "success", is_error = true, api_error = codes[2], result = "Not logged in" });
+            break;
+        default: Begin(); Delta("ok"); End(); break;
+    }
+}
+return 0;
