@@ -471,8 +471,8 @@ internal sealed partial class Conductor : IDisposable
 
     private string? HowToConnect(DesignApp app) => app switch
     {
-        DesignApp.FigmaWeb => T("Để Fuse sửa trực tiếp, mở plugin Fuse trong Figma rồi nhập mã lấy từ biểu tượng Fuse cạnh đồng hồ.", "To let Fuse edit this for you, run the Fuse plugin in Figma and enter the code from the Fuse icon by the clock."),
-        DesignApp.Blender => T("Để Fuse sửa trực tiếp, bật add-on Fuse trong Blender và chỉ mở một cửa sổ Blender.", "To let Fuse edit this for you, turn on the Fuse add-on in Blender and keep one Blender window open."),
+        DesignApp.FigmaWeb => T("Để Fuse sửa trực tiếp, mở file trong app Figma trên máy và chạy plugin Fuse Bridge. Chưa có plugin thì bấm chuột phải vào biểu tượng Fuse cạnh đồng hồ, chọn Nối với Figma.", "To let Fuse edit this for you, open the file in the Figma desktop app and run the Fuse Bridge plugin. If you don't have it yet, right-click the Fuse icon by the clock and choose Connect Figma."),
+        DesignApp.Blender => T("Để Fuse sửa trực tiếp, chỉ mở một cửa sổ Blender có add-on Fuse Bridge. Chưa có add-on thì đóng Blender, bấm chuột phải vào biểu tượng Fuse cạnh đồng hồ, chọn Nối với Blender.", "To let Fuse edit this for you, keep one Blender window open with the Fuse Bridge add-on. If you don't have it yet, close Blender, right-click the Fuse icon by the clock and choose Connect Blender."),
         _ => null,
     };
 

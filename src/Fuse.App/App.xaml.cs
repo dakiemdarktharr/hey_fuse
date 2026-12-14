@@ -27,6 +27,7 @@ public partial class App : Application
     private ClaudeBrain? _brain;
     private LocalVoice? _voice;
     private FuseOverlay? _overlay;
+    private AppSetup _setup = null!;
     private SettingsWindow? _settingsWindow;
 
     private UiLanguage Language => _settings.Current.Language ?? UiLanguage.Vietnamese;
@@ -65,6 +66,7 @@ public partial class App : Application
 
     private void Compose()
     {
+        _setup = new AppSetup(() => Language);
         var pictures = new PictureShelf();
         var figma = new FigmaEditor(() => Language, pictures);
         _owned.Add(figma);
@@ -102,7 +104,7 @@ public partial class App : Application
         voice.Failed += conductor.OnVoiceFailed;
 
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
-        _owned.Add(tray = new Tray(T, ShowSettings, () => figma.ConnectionCode, Shutdown));
+        _owned.Add(tray = new Tray(T, ShowSettings, ConnectFigma, () => figma.ConnectionCode, ConnectBlender, Shutdown));
         overlay.SetMood(MascotMood.Idle);
 
         if (_settings.UnreadableFile is { } damaged)
@@ -126,6 +128,53 @@ public partial class App : Application
             _log.Write(x.ToString());
             overlay.ShowError(x.Message); // written for the user, see ActivationSource.Start
         }
+    }
+
+    private void ConnectFigma()
+    {
+        try
+        {
+            var guide = _setup.WriteFigmaPlugin();
+            ShowSteps(guide);
+            AppSetup.ShowInFolder(guide);
+        }
+        catch (EditException x)
+        {
+            _log.Write(x.ToString());
+            _overlay!.ShowError(x.UserMessage);
+        }
+    }
+
+    private async void ConnectBlender()
+    {
+        _overlay!.ShowProgress(T("Đang cài add-on vào Blender…", "Adding the add-on to Blender…"));
+        try
+        {
+            var done = await _setup.InstallBlenderAddOnAsync();
+            _overlay.ShowProgress(null);
+            ShowSteps(done);
+        }
+        catch (EditException x)
+        {
+            _log.Write(x.ToString());
+            _overlay.ShowProgress(null);
+            try
+            {
+                ShowSteps(_setup.WriteBlenderAddOn(), x.UserMessage);
+            }
+            catch (EditException writing)
+            {
+                _log.Write(writing.ToString());
+                _overlay.ShowError(writing.UserMessage);
+            }
+        }
+    }
+
+    private void ShowSteps(SetupGuide guide, string? first = null)
+    {
+        _overlay!.BeginReply();
+        var steps = guide.Steps.Count == 1 ? guide.Steps : guide.Steps.Select((s, i) => $"{i + 1}. {s}");
+        _overlay.AppendReply(string.Join("\n", first is null ? steps : steps.Prepend(first)));
     }
 
     private void ShowSettings()

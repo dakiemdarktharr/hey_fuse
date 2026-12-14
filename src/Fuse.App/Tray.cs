@@ -3,13 +3,13 @@ using System.Windows.Forms;
 
 namespace Fuse.App;
 
-/// <summary>The icon by the clock: settings, the Figma code and quit.</summary>
+/// <summary>The icon by the clock: settings, connecting Figma and Blender, and quit.</summary>
 internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon _icon;
 
     /// <param name="text">Picks the Vietnamese or the English text.</param>
-    public Tray(Func<string, string, string> text, Action openSettings, Func<string> figmaCode, Action quit)
+    public Tray(Func<string, string, string> text, Action openSettings, Action connectFigma, Func<string> figmaCode, Action connectBlender, Action quit)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("…"); // an empty menu never opens
@@ -18,8 +18,10 @@ internal sealed class Tray : IDisposable
         {
             menu.Items.Clear();
             menu.Items.Add(text("Cài đặt", "Settings"), null, (_, _) => openSettings());
+            menu.Items.Add(text("Nối với Figma", "Connect Figma"), null, (_, _) => connectFigma());
             if (figmaCode() is { Length: > 0 } code)
                 menu.Items.Add(text("Sao chép mã nối Figma", "Copy the Figma code"), null, (_, _) => Clipboard.SetText(code));
+            menu.Items.Add(text("Nối với Blender", "Connect Blender"), null, (_, _) => connectBlender());
             menu.Items.Add(text("Thoát Fuse", "Quit Fuse"), null, (_, _) => quit());
         };
         _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "Fuse", ContextMenuStrip = menu, Visible = true };
