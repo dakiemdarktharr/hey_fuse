@@ -3,456 +3,532 @@
     "id": "UI01",
     "group": "UI/UX designer",
     "vi": "Viết lại nhãn nút, thông báo lỗi và hướng dẫn này thế nào để ngắn, rõ và đúng giọng thương hiệu?",
-    "en_query": "AI UX writing microcopy error messages"
+    "en_query": "AI UX writing microcopy error messages",
+    "label": "text"
   },
   {
     "id": "UI02",
     "group": "UI/UX designer",
     "vi": "Từ transcript phỏng vấn và phản hồi này, những vấn đề người dùng và chủ đề lặp lại là gì?",
-    "en_query": "AI user research synthesis interview transcripts"
+    "en_query": "AI user research synthesis interview transcripts",
+    "label": "file"
   },
   {
     "id": "UI03",
     "group": "UI/UX designer",
     "vi": "So sánh trải nghiệm của sản phẩm này với đối thủ và chỉ ra những cơ hội cải thiện được không?",
-    "en_query": "AI UX competitive analysis"
+    "en_query": "AI UX competitive analysis",
+    "label": "text"
   },
   {
     "id": "UI04",
     "group": "UI/UX designer",
     "vi": "Với mục tiêu này, user flow nên gồm những màn hình, nhánh và trạng thái nào?",
-    "en_query": "AI user flow generator app"
+    "en_query": "AI user flow generator app",
+    "label": "text"
   },
   {
     "id": "UI05",
     "group": "UI/UX designer",
     "vi": "Chuyển brief hoặc bản phác tay này thành wireframe có thể chỉnh sửa như thế nào?",
-    "en_query": "AI wireframe generator from sketch editable"
+    "en_query": "AI wireframe generator from sketch editable",
+    "label": "edit"
   },
   {
     "id": "UI06",
     "group": "UI/UX designer",
     "vi": "Biến thiết kế này thành prototype tương tác để thử luồng đăng ký hoặc thanh toán được không?",
-    "en_query": "AI interactive prototype from Figma design"
+    "en_query": "AI interactive prototype from Figma design",
+    "label": "edit"
   },
   {
     "id": "UI07",
     "group": "UI/UX designer",
     "vi": "Màn hình này có lỗi usability nào, và nên ưu tiên sửa điểm nào trước?",
-    "en_query": "AI UX audit screenshot heuristic evaluation"
+    "en_query": "AI UX audit screenshot heuristic evaluation",
+    "label": "area"
   },
   {
     "id": "UI08",
     "group": "UI/UX designer",
     "vi": "Thiết kế này có vấn đề accessibility nào về tương phản, cỡ chữ, nhãn và trạng thái tương tác?",
-    "en_query": "AI accessibility audit UI design"
+    "en_query": "AI accessibility audit UI design",
+    "label": "area"
   },
   {
     "id": "UI09",
     "group": "UI/UX designer",
     "vi": "Có thể đề xuất vài phương án bố cục cho màn hình này và giải thích điểm mạnh của từng phương án không?",
-    "en_query": "AI UI design layout variations"
+    "en_query": "AI UI design layout variations",
+    "label": "area"
   },
   {
     "id": "UI10",
     "group": "UI/UX designer",
     "vi": "Làm sao tạo component và tài liệu bàn giao bám đúng design system đang có?",
-    "en_query": "AI design system documentation developer handoff"
+    "en_query": "AI design system documentation developer handoff",
+    "label": "text"
   },
   {
     "id": "PO01",
     "group": "Poster maker",
     "vi": "Từ nội dung sự kiện này, có thể tạo một poster có tiêu đề, thời gian, địa điểm và lời kêu gọi rõ ràng không?",
-    "en_query": "AI poster generator from text event"
+    "en_query": "AI poster generator from text event",
+    "label": "image"
   },
   {
     "id": "PO02",
     "group": "Poster maker",
     "vi": "Dựa trên ảnh tham khảo này, nên chọn phong cách và concept nào cho poster?",
-    "en_query": "AI poster design from reference image"
+    "en_query": "AI poster design from reference image",
+    "label": "text"
   },
   {
     "id": "PO03",
     "group": "Poster maker",
     "vi": "Vì sao poster này rối, và sắp lại bố cục thế nào để người xem nhận ra thông tin chính ngay?",
-    "en_query": "AI poster layout hierarchy too cluttered"
+    "en_query": "AI poster layout hierarchy too cluttered",
+    "label": "area"
   },
   {
     "id": "PO04",
     "group": "Poster maker",
     "vi": "Nên phối font, cỡ chữ và màu như thế nào để poster dễ đọc từ xa?",
-    "en_query": "AI poster typography font pairing contrast"
+    "en_query": "AI poster typography font pairing contrast",
+    "label": "text"
   },
   {
     "id": "PO05",
     "group": "Poster maker",
     "vi": "Làm sao để AI giữ nguyên câu chữ, viết đúng tên, ngày tháng và dấu tiếng Việt trên poster?",
-    "en_query": "AI poster generator accurate text spelling"
+    "en_query": "AI poster generator accurate text spelling",
+    "label": "text"
   },
   {
     "id": "PO06",
     "group": "Poster maker",
     "vi": "Có thể dùng ảnh sản phẩm, logo và bảng màu của tôi để làm poster đúng nhận diện thương hiệu không?",
-    "en_query": "AI poster maker upload logo brand colors"
+    "en_query": "AI poster maker upload logo brand colors",
+    "label": "file"
   },
   {
     "id": "PO07",
     "group": "Poster maker",
     "vi": "Chỉ đổi ngày hoặc một dòng chữ trên poster này, còn bố cục và hình ảnh giữ nguyên, được không?",
-    "en_query": "AI edit text in poster keep same design"
+    "en_query": "AI edit text in poster keep same design",
+    "label": "edit"
   },
   {
     "id": "PO08",
     "group": "Poster maker",
     "vi": "Chuyển poster này sang Story, bài đăng vuông và khổ in mà vẫn giữ rõ thông tin thế nào?",
-    "en_query": "AI resize poster Instagram story multiple formats"
+    "en_query": "AI resize poster Instagram story multiple formats",
+    "label": "edit"
   },
   {
     "id": "PO09",
     "group": "Poster maker",
     "vi": "AI nào tạo được poster từ brief với chữ và các thành phần có thể chỉnh sửa riêng?",
-    "en_query": "AI editable poster generator text layers"
+    "en_query": "AI editable poster generator text layers",
+    "label": "text"
   },
   {
     "id": "PO10",
     "group": "Poster maker",
     "vi": "Poster này cần kích thước ảnh, độ phân giải và lề in bao nhiêu để in lớn không bị mờ?",
-    "en_query": "AI poster print resolution upscale bleed"
+    "en_query": "AI poster print resolution upscale bleed",
+    "label": "text"
   },
   {
     "id": "PR01",
     "group": "Presentation creator",
     "vi": "Chuyển tài liệu Word hoặc PDF này thành một bộ slide giữ đúng các ý chính được không?",
-    "en_query": "AI presentation from PDF Word document"
+    "en_query": "AI presentation from PDF Word document",
+    "label": "file"
   },
   {
     "id": "PR02",
     "group": "Presentation creator",
     "vi": "Với người nghe và thời lượng này, nên sắp xếp câu chuyện và dàn ý từng slide thế nào?",
-    "en_query": "AI presentation outline storytelling audience"
+    "en_query": "AI presentation outline storytelling audience",
+    "label": "text"
   },
   {
     "id": "PR03",
     "group": "Presentation creator",
     "vi": "Rút gọn những slide quá nhiều chữ này thế nào mà vẫn giữ luận điểm và thông tin cần thiết?",
-    "en_query": "AI simplify text heavy slides"
+    "en_query": "AI simplify text heavy slides",
+    "label": "edit"
   },
   {
     "id": "PR04",
     "group": "Presentation creator",
     "vi": "Thiết kế lại bộ slide này cho đồng bộ, cân đối và đẹp hơn nhưng giữ nội dung gốc được không?",
-    "en_query": "AI redesign existing PowerPoint presentation"
+    "en_query": "AI redesign existing PowerPoint presentation",
+    "label": "edit"
   },
   {
     "id": "PR05",
     "group": "Presentation creator",
     "vi": "Làm sao để AI dùng đúng template, font, màu và logo của công ty trên toàn bộ slide?",
-    "en_query": "AI PowerPoint use corporate template branding"
+    "en_query": "AI PowerPoint use corporate template branding",
+    "label": "text"
   },
   {
     "id": "PR06",
     "group": "Presentation creator",
     "vi": "Từ bảng dữ liệu này, nên dùng biểu đồ nào và tạo biểu đồ chỉnh sửa được trên slide ra sao?",
-    "en_query": "AI create editable PowerPoint charts from Excel data"
+    "en_query": "AI create editable PowerPoint charts from Excel data",
+    "label": "edit"
   },
   {
     "id": "PR07",
     "group": "Presentation creator",
     "vi": "Có thể biến quy trình hoặc đoạn giải thích này thành sơ đồ hay infographic dễ hiểu không?",
-    "en_query": "AI convert text to diagram infographic presentation"
+    "en_query": "AI convert text to diagram infographic presentation",
+    "label": "image"
   },
   {
     "id": "PR08",
     "group": "Presentation creator",
     "vi": "Slide nào cần hình minh họa, và nên chọn hoặc tạo hình gì để phù hợp thông điệp, thống nhất phong cách?",
-    "en_query": "AI presentation visual suggestions consistent style"
+    "en_query": "AI presentation visual suggestions consistent style",
+    "label": "image"
   },
   {
     "id": "PR09",
     "group": "Presentation creator",
     "vi": "Xuất bộ slide AI thành PPTX chỉnh sửa được thế nào để không lỗi font, lệch bố cục hoặc biến biểu đồ thành ảnh?",
-    "en_query": "AI presentation editable PowerPoint export formatting"
+    "en_query": "AI presentation editable PowerPoint export formatting",
+    "label": "text"
   },
   {
     "id": "PR10",
     "group": "Presentation creator",
     "vi": "Viết ghi chú thuyết trình cho từng slide, đúng giọng người nói và vừa thời lượng, được không?",
-    "en_query": "AI speaker notes from PowerPoint slides"
+    "en_query": "AI speaker notes from PowerPoint slides",
+    "label": "text"
   },
   {
     "id": "2D01",
     "group": "2D artist",
     "vi": "Từ brief này, bạn có thể gợi ý vài concept nhân vật khác nhau về hình dáng tổng thể, trang phục và chi tiết không?",
-    "en_query": "AI character concept art variations from brief"
+    "en_query": "AI character concept art variations from brief",
+    "label": "image"
   },
   {
     "id": "2D02",
     "group": "2D artist",
     "vi": "Bạn có thể hoàn thiện sketch này thành tranh có màu, ánh sáng và chất liệu, nhưng giữ bố cục và tỷ lệ chính không?",
-    "en_query": "AI sketch to finished art preserve composition"
+    "en_query": "AI sketch to finished art preserve composition",
+    "label": "image"
   },
   {
     "id": "2D03",
     "group": "2D artist",
     "vi": "Đặt nhân vật của tôi vào pose trong ảnh tham chiếu mà không đổi khuôn mặt, vóc dáng và trang phục được không?",
-    "en_query": "AI pose reference keep character identity"
+    "en_query": "AI pose reference keep character identity",
+    "label": "file"
   },
   {
     "id": "2D04",
     "group": "2D artist",
     "vi": "Tạo character sheet gồm mặt trước, mặt bên và mặt sau sao cho các chi tiết của cùng một nhân vật khớp nhau được không?",
-    "en_query": "AI character turnaround sheet front side back"
+    "en_query": "AI character turnaround sheet front side back",
+    "label": "image"
   },
   {
     "id": "2D05",
     "group": "2D artist",
     "vi": "Làm sao tạo các biến thể biểu cảm và trang phục mà vẫn giữ đúng khuôn mặt, vóc dáng và đặc điểm nhận diện của nhân vật?",
-    "en_query": "AI consistent character expression outfit variations"
+    "en_query": "AI consistent character expression outfit variations",
+    "label": "image"
   },
   {
     "id": "2D06",
     "group": "2D artist",
     "vi": "Sửa phần bàn tay bị lỗi trong tranh này mà vẫn giữ nguyên các vùng còn lại được không?",
-    "en_query": "fix AI hands inpainting without changing image"
+    "en_query": "fix AI hands inpainting without changing image",
+    "label": "image"
   },
   {
     "id": "2D07",
     "group": "2D artist",
     "vi": "Thử vài phương án ánh sáng và bóng đổ cho tranh này nhưng giữ nguyên hình khối và bố cục được không?",
-    "en_query": "AI relight artwork without changing composition"
+    "en_query": "AI relight artwork without changing composition",
+    "label": "image"
   },
   {
     "id": "2D08",
     "group": "2D artist",
     "vi": "Tạo một bộ đạo cụ game 2D cùng phong cách, đúng kích thước và có nền trong suốt được không?",
-    "en_query": "AI 2D game assets consistent style transparent background dimensions"
+    "en_query": "AI 2D game assets consistent style transparent background dimensions",
+    "label": "image"
   },
   {
     "id": "2D09",
     "group": "2D artist",
     "vi": "Tạo texture hoặc tile nền cho game có thể ghép lặp mà không lộ đường nối được không?",
-    "en_query": "AI seamless tileable game texture generator"
+    "en_query": "AI seamless tileable game texture generator",
+    "label": "image"
   },
   {
     "id": "2D10",
     "group": "2D artist",
     "vi": "Tạo sprite sheet đi bộ, đứng chờ hoặc tấn công với nhân vật nhất quán và các frame đúng thứ tự được không?",
-    "en_query": "AI sprite sheet consistent character walk cycle frames"
+    "en_query": "AI sprite sheet consistent character walk cycle frames",
+    "label": "image"
   },
   {
     "id": "PH01",
     "group": "Photographer",
     "vi": "Bạn có thể xóa người hoặc vật gây xao nhãng trong ảnh này và giữ phần nền trông tự nhiên không?",
-    "en_query": "AI remove unwanted objects from photos"
+    "en_query": "AI remove unwanted objects from photos",
+    "label": "image"
   },
   {
     "id": "PH02",
     "group": "Photographer",
     "vi": "Làm sao khử nhiễu ảnh chụp ISO cao này mà vẫn giữ chi tiết và tránh da hoặc lông bị bệt?",
-    "en_query": "AI denoise photos without losing detail"
+    "en_query": "AI denoise photos without losing detail",
+    "label": "image"
   },
   {
     "id": "PH03",
     "group": "Photographer",
     "vi": "Ảnh hơi mờ hoặc sai nét này có cứu được không, và có thể làm nét mà không đổi khuôn mặt hay màu ảnh không?",
-    "en_query": "AI sharpen blurry photo without changing face"
+    "en_query": "AI sharpen blurry photo without changing face",
+    "label": "image"
   },
   {
     "id": "PH04",
     "group": "Photographer",
     "vi": "Bạn có thể retouch mụn và khuyết điểm tạm thời, nhưng giữ kết cấu da, nốt ruồi và đặc điểm nhận diện không?",
-    "en_query": "AI skin retouching preserve natural texture"
+    "en_query": "AI skin retouching preserve natural texture",
+    "label": "image"
   },
   {
     "id": "PH05",
     "group": "Photographer",
     "vi": "Làm sao thay nền ảnh này mà giữ đường viền tóc sạch, chủ thể nguyên vẹn và ánh sáng hòa hợp?",
-    "en_query": "AI replace photo background keep hair realistic lighting"
+    "en_query": "AI replace photo background keep hair realistic lighting",
+    "label": "image"
   },
   {
     "id": "PH06",
     "group": "Photographer",
     "vi": "Bạn có thể chỉnh màu ảnh này theo ảnh tham chiếu và giải thích các thay đổi cần làm trong Lightroom không?",
-    "en_query": "AI match photo color grading to reference"
+    "en_query": "AI match photo color grading to reference",
+    "label": "file"
   },
   {
     "id": "PH07",
     "group": "Photographer",
     "vi": "Làm sao đồng bộ độ sáng, cân bằng trắng và màu da cho cả bộ ảnh khi ánh sáng thay đổi giữa các tấm?",
-    "en_query": "AI batch photo editing consistent exposure white balance"
+    "en_query": "AI batch photo editing consistent exposure white balance",
+    "label": "text"
   },
   {
     "id": "PH08",
     "group": "Photographer",
     "vi": "AI có thể giúp lọc ảnh trùng, out nét hoặc nhắm mắt và chọn các tấm tốt nhất trong một buổi chụp không?",
-    "en_query": "AI photo culling duplicates blurry closed eyes"
+    "en_query": "AI photo culling duplicates blurry closed eyes",
+    "label": "file"
   },
   {
     "id": "PH09",
     "group": "Photographer",
     "vi": "Hãy nhận xét bố cục, ánh sáng và màu sắc của ảnh này; ba điều nên sửa đầu tiên là gì?",
-    "en_query": "ChatGPT photo critique composition lighting"
+    "en_query": "ChatGPT photo critique composition lighting",
+    "label": "area"
   },
   {
     "id": "PH10",
     "group": "Photographer",
     "vi": "Bạn có thể mở rộng khung ảnh để đổi sang tỷ lệ ngang hoặc dọc mà không cắt mất chủ thể không?",
-    "en_query": "AI generative expand photo change aspect ratio"
+    "en_query": "AI generative expand photo change aspect ratio",
+    "label": "image"
   },
   {
     "id": "CU01",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Thiết kế này nhìn chưa đẹp ở đâu, và tôi nên sửa chỗ nào trước để trông chuyên nghiệp hơn?",
-    "en_query": "ChatGPT design feedback improve layout"
+    "en_query": "ChatGPT design feedback improve layout",
+    "label": "area"
   },
   {
     "id": "CU02",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Tôi nên phối những màu nào để thiết kế mang cảm giác [ấm áp/tối giản/năng động]? Cho tôi bảng màu và mã HEX.",
-    "en_query": "AI color palette generator from description"
+    "en_query": "AI color palette generator from description",
+    "label": "text"
   },
   {
     "id": "CU03",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Font nào hợp với thiết kế này, và nên ghép font tiêu đề với font nội dung như thế nào?",
-    "en_query": "AI font pairing heading body text"
+    "en_query": "AI font pairing heading body text",
+    "label": "text"
   },
   {
     "id": "CU04",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Font chữ trong ảnh này là font gì? Nếu không xác định chắc, hãy gợi ý vài font gần giống.",
-    "en_query": "identify font from image AI"
+    "en_query": "identify font from image AI",
+    "label": "file"
   },
   {
     "id": "CU05",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Bạn có thể làm thiệp mời [sinh nhật/đám cưới] theo chủ đề này, dùng đúng tên, ngày giờ và địa điểm tôi gửi không?",
-    "en_query": "AI wedding birthday invitation maker"
+    "en_query": "AI wedding birthday invitation maker",
+    "label": "image"
   },
   {
     "id": "CU06",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Từ nội dung và ảnh này, bạn có thể làm một bài đăng mạng xã hội gọn, dễ đọc và hợp với shop nhỏ của tôi không?",
-    "en_query": "AI social media post design from text"
+    "en_query": "AI social media post design from text",
+    "label": "image"
   },
   {
     "id": "CU07",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Tôi chưa biết thiết kế; bạn có thể đề xuất vài phương án logo đơn giản cho [tên shop/lĩnh vực] không?",
-    "en_query": "AI logo generator for small business"
+    "en_query": "AI logo generator for small business",
+    "label": "image"
   },
   {
     "id": "CU08",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Bạn có thể xóa nền ảnh này và xuất PNG nền trong suốt để tôi ghép vào thiết kế không?",
-    "en_query": "AI remove background transparent PNG"
+    "en_query": "AI remove background transparent PNG",
+    "label": "image"
   },
   {
     "id": "CU09",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Phong cách thiết kế trong ảnh này gọi là gì, và nên mô tả màu, font, bố cục ra sao để làm thiết kế tương tự?",
-    "en_query": "AI identify graphic design style from image"
+    "en_query": "AI identify graphic design style from image",
+    "label": "text"
   },
   {
     "id": "CU10",
     "group": "Casual user hỏi về thiết kế",
     "vi": "Tôi chỉ còn ảnh chụp hoặc PNG của thiết kế cũ; bạn có thể dựng lại thành bản chỉnh sửa được để tôi thay chữ và màu không?",
-    "en_query": "AI convert image to editable design layers"
+    "en_query": "AI convert image to editable design layers",
+    "label": "file"
   },
   {
     "id": "ILL01",
     "group": "Illustrator",
     "vi": "Gợi ý vài hướng minh họa cho brief này, thể hiện đúng thông điệp và hợp phong cách thương hiệu được không?",
-    "en_query": "AI illustration concept ideas from creative brief"
+    "en_query": "AI illustration concept ideas from creative brief",
+    "label": "image"
   },
   {
     "id": "ILL02",
     "group": "Illustrator",
     "vi": "Minh họa từng trang truyện này thế nào để nhân vật và phong cách vẽ nhất quán từ đầu đến cuối?",
-    "en_query": "AI children's book illustrations consistent characters style"
+    "en_query": "AI children's book illustrations consistent characters style",
+    "label": "image"
   },
   {
     "id": "ILL03",
     "group": "Illustrator",
     "vi": "Dựa trên những tranh mẫu do tôi vẽ, tạo minh họa mới giữ được nét, bảng màu và phong cách của tôi được không?",
-    "en_query": "AI illustration match my own art style reference"
+    "en_query": "AI illustration match my own art style reference",
+    "label": "file"
   },
   {
     "id": "ILL04",
     "group": "Illustrator",
     "vi": "Từ mô tả này, bạn có thể tạo mới minh họa vector có các đối tượng hoặc layer chỉnh sửa riêng không?",
-    "en_query": "AI text to vector illustration editable SVG layers"
+    "en_query": "AI text to vector illustration editable SVG layers",
+    "label": "image"
   },
   {
     "id": "ILL05",
     "group": "Illustrator",
     "vi": "Tạo một bộ icon hoặc spot illustration đồng bộ nét, độ dày viền, màu và mức độ chi tiết được không?",
-    "en_query": "AI consistent icon set same style stroke weight"
+    "en_query": "AI consistent icon set same style stroke weight",
+    "label": "image"
   },
   {
     "id": "ILL06",
     "group": "Illustrator",
     "vi": "Tạo vài phương án phối màu cho minh họa này theo bảng màu thương hiệu mà không đổi nét và hình dạng được không?",
-    "en_query": "AI generative recolor illustration brand color palette"
+    "en_query": "AI generative recolor illustration brand color palette",
+    "label": "image"
   },
   {
     "id": "ILL07",
     "group": "Illustrator",
     "vi": "Biến những họa tiết này thành pattern lặp liền mạch để dùng trên bao bì hoặc vải được không?",
-    "en_query": "AI seamless repeating illustration pattern"
+    "en_query": "AI seamless repeating illustration pattern",
+    "label": "image"
   },
   {
     "id": "ILL08",
     "group": "Illustrator",
     "vi": "Tô màu bản line art hoặc trang truyện này theo palette tôi chọn mà không làm thay đổi nét gốc được không?",
-    "en_query": "AI color comic line art without changing lines"
+    "en_query": "AI color comic line art without changing lines",
+    "label": "image"
   },
   {
     "id": "ILL09",
     "group": "Illustrator",
     "vi": "Điều chỉnh bố cục minh họa bìa này để chừa khoảng đặt tiêu đề nhưng vẫn giữ rõ nhân vật và điểm nhấn được không?",
-    "en_query": "AI book cover illustration leave space for text"
+    "en_query": "AI book cover illustration leave space for text",
+    "label": "image"
   },
   {
     "id": "ILL10",
     "group": "Illustrator",
     "vi": "Chuyển bản vẽ tay hoặc ảnh minh họa này thành vector với đường nét sạch để tôi chỉnh sửa tiếp được không?",
-    "en_query": "AI convert hand drawn illustration to clean editable vector"
+    "en_query": "AI convert hand drawn illustration to clean editable vector",
+    "label": "file"
   },
   {
     "id": "US01",
     "group": "User request",
     "vi": "Hãy redesign cái này theo style …",
-    "en_query": "redesign this in the style of"
+    "en_query": "redesign this in the style of",
+    "label": "edit"
   },
   {
     "id": "US02",
     "group": "User request",
     "vi": "Chưa đúng, hãy kéo dài nút này ra",
-    "en_query": "not right, make this button longer"
+    "en_query": "not right, make this button longer",
+    "label": "edit"
   },
   {
     "id": "US03",
     "group": "User request",
     "vi": "Tìm trên Pinterest, chèn các reference, rồi làm lại",
-    "en_query": "find Pinterest references and redo"
+    "en_query": "find Pinterest references and redo",
+    "label": "image"
   },
   {
     "id": "US04",
     "group": "User request",
     "vi": "Hãy cho tôi ý tưởng design/layout chỗ này",
-    "en_query": "design and layout ideas for this area"
+    "en_query": "design and layout ideas for this area",
+    "label": "area"
   },
   {
     "id": "US05",
     "group": "User request",
     "vi": "Làm sao để ít chữ hơn?",
-    "en_query": "how to use less text"
+    "en_query": "how to use less text",
+    "label": "text"
   },
   {
     "id": "US06",
     "group": "User request",
     "vi": "Hãy đánh giá design này và tìm các điểm poorly designed",
-    "en_query": "critique this design and find weak points"
+    "en_query": "critique this design and find weak points",
+    "label": "area"
   }
 ]
