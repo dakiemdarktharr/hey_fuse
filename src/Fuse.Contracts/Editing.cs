@@ -7,6 +7,8 @@ public sealed record EditPlan(string Summary, DesignApp App, IReadOnlyList<EditS
 public interface IAppEditor
 {
     DesignApp App { get; }
+    /// <summary>Action names and arguments this editor runs, written for the model.</summary>
+    string ActionGuide { get; }
     Task<bool> IsAvailableAsync(CancellationToken ct = default);
     /// <summary>
     /// Applies steps one at a time, yielding each after it is visible. The caller must already have the user's approval for the whole plan.

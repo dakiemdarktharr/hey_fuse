@@ -5,7 +5,7 @@ public sealed record Palette(string Name, IReadOnlyList<PaletteColor> Colors, st
 
 public enum FlawSeverity { Minor, Major, Critical }
 
-/// <summary>A design problem and where it is, in image pixels.</summary>
+/// <summary>A design problem and where it is, in image pixels of the reviewed region's crop, not the full screenshot.</summary>
 public sealed record DesignFlaw(string Title, string Fix, FlawSeverity Severity, PixelRect Bounds);
 
 /// <param name="PreviewSvg">Rendered locally as the thumbnail, so suggestions cost no image credits.</param>
@@ -24,7 +24,8 @@ public interface IDesignAdvisor
 /// <summary>Draft is the cheap default; Final is used only when the user keeps a result.</summary>
 public enum ImageTier { Draft, Final }
 public sealed record ImageRequest(string Prompt, ImageTier Tier, IReadOnlyList<byte[]> References, byte[]? Mask, bool Portrait);
-public sealed record GeneratedImage(byte[] Png, decimal CostUsd);
+/// <param name="CostUsd">Null when the source does not report a price, such as a signed-in Codex account.</param>
+public sealed record GeneratedImage(byte[] Png, decimal? CostUsd);
 
 public interface IImageGenerator
 {

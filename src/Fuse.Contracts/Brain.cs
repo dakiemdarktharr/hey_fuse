@@ -15,6 +15,9 @@ public abstract record BrainEvent
     public sealed record Mark(ScreenMark Value) : BrainEvent;
     public sealed record Suggestions(DesignReview Review) : BrainEvent;
     public sealed record Plan(EditPlan Value) : BrainEvent;
+    /// <summary>The answer needs a generated picture. The app turns this into an <see cref="ImageRequest"/>.</summary>
+    /// <param name="UsesScreen">Send the circled area as the reference image.</param>
+    public sealed record ImageNeeded(string Prompt, bool Portrait, bool UsesScreen) : BrainEvent;
     public sealed record Completed : BrainEvent;
     /// <param name="UserMessage">Plain and specific: what failed and what the user can do.</param>
     public sealed record Failed(string UserMessage, string Detail) : BrainEvent;
@@ -22,7 +25,10 @@ public abstract record BrainEvent
 
 public enum MarkKind { Circle, Box, Arrow, Underline, Highlight, Note }
 
-/// <summary>A drawing over the screen. Bounds are image pixels of the request's screenshot.</summary>
+/// <summary>
+/// A drawing over the screen. Bounds are image pixels of the request's screenshot and always cover the thing being marked:
+/// for an arrow, what it points at. The overlay chooses where the tail starts.
+/// </summary>
 public sealed record ScreenMark(MarkKind Kind, PixelRect Bounds, string? Text, string? ColorHex);
 
 public interface IBrain : IAsyncDisposable
