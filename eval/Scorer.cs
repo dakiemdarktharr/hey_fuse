@@ -32,8 +32,10 @@ internal static class Scorer
             Spread("  whole answer, s", kind.Select(c => (double?)c.All));
             if (kind.Key == "review")
             {
+                Spread("  flaws first shown, s", kind.Where(c => c.Flaws is { Count: > 0 }).Select(c => c.Early ?? c.Block));
+                Console.WriteLine($"  shown before the review was complete: {kind.Count(c => c.Early is not null)}/{kind.Count(c => c.Flaws is { Count: > 0 })} reviews with flaws; early list same length as the final one: {kind.Count(c => c.Early is not null && c.EarlyFlaws == c.Flaws!.Count)}");
                 Spread("  measuring before asking, s", kind.Select(c => (double?)c.MeasureSeconds));
-                Spread("  text done to flaws shown, s", kind.Select(c => c.Block - c.LastText));
+                Spread("  text done to flaws first shown, s", kind.Where(c => c.Flaws is { Count: > 0 }).Select(c => (c.Early ?? c.Block) - c.LastText));
                 Spread("  share of the review JSON used by layout sketches, %", kind.Where(c => c.Review is not null).Select(c => (double?)SketchShare(c.Review!)));
             }
         }

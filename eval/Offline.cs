@@ -102,7 +102,7 @@ internal static class Offline
         {
             var rows = set.Value.EnumerateArray().Select(r => (Text: r[0].GetString()!, Want: Enum.Parse<RequestKind>(r[1].GetString()!))).ToList();
             var wrong = rows.Select(r => (r.Text, r.Want, Got: RequestRouter.Route(r.Text, hasRegion: false))).Where(r => r.Got != r.Want).ToList();
-            Console.WriteLine($"Routed right, {set.Name}: {rows.Count - wrong.Count}/{rows.Count}");
+            Console.WriteLine($"Routed right, {set.Name}: {rows.Count - wrong.Count}/{rows.Count}; edits missed {wrong.Count(w => w.Want == RequestKind.EditPlan)}, others taken for edits {wrong.Count(w => w.Got == RequestKind.EditPlan)}");
             if (!set.Name.StartsWith("held")) foreach (var w in wrong) Console.WriteLine($"  \"{w.Text}\" went to {w.Got}, should be {w.Want}");
         }
     }

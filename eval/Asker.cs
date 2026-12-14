@@ -83,7 +83,8 @@ internal static class Asker
         var document = c.Document is null ? null : File.ReadAllText(Path.Combine(Files.Root, "eval", "documents", c.Document)).ReplaceLineEndings("\n").Trim();
         var request = new BrainRequest(kind, turn == 0 ? c.Text : "", screen, region, [], Language(c), document);
 
-        double? first = null, last = null, block = null;
+        double? first = null, last = null, block = null, early = null;
+        int? earlyFlaws = null;
         var text = new StringBuilder();
         var points = new List<int[]>();
         var marks = new List<int[]>();
@@ -103,7 +104,10 @@ internal static class Asker
                     break;
                 case BrainEvent.Point p: points.Add([p.Target.ElementId ?? -1, p.Target.ImagePoint.X, p.Target.ImagePoint.Y]); break;
                 case BrainEvent.Mark m: marks.Add(Box(m.Value.Bounds)); break;
-                case BrainEvent.Suggestions s: (review, block) = (s.Review, now); break;
+                case BrainEvent.Suggestions s:
+                    if (s.Review is { Flaws.Count: > 0, Palettes.Count: 0, Ideas.Count: 0 }) { early ??= now; earlyFlaws ??= s.Review.Flaws.Count; }
+                    (review, block) = (s.Review, now);
+                    break;
                 case BrainEvent.Plan p: (plan, block) = (p.Value, now); break;
                 case BrainEvent.SearchApproval s: other.Add("search: " + s.Query); s.Decide(SearchPermission.Deny); break;
                 case BrainEvent.Failed f: failed = f.Detail; break;
@@ -114,7 +118,7 @@ internal static class Asker
         var all = clock.Elapsed.TotalSeconds;
         return new(c.Id, c.Set, run, turn + 1, DateTime.UtcNow, first, last, block, all, advisor.Seconds, ClaudeMb(brain), text.ToString().Trim(), failed, [.. problems],
             advisor.Json, review?.Flaws.Select(f => new GotFlaw(f.Title, f.Fix, f.Severity.ToString(), Box(f.Bounds))).ToList(), review?.Palettes.Count ?? 0, review?.Ideas.Count ?? 0,
-            plan?.Steps.Select(s => new GotStep(s.Action, s.Description, new(s.Arguments))).ToList(), plan?.Summary, plan is null ? null : Refusal(plan), points, marks, other);
+            plan?.Steps.Select(s => new GotStep(s.Action, s.Description, new(s.Arguments))).ToList(), plan?.Summary, plan is null ? null : Refusal(plan), points, marks, other, early, earlyFlaws);
     }
 
     private static int[] Box(PixelRect r) => [r.X, r.Y, r.Width, r.Height];
