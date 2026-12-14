@@ -54,8 +54,8 @@ internal sealed class ClaudeProcess : IAsyncDisposable
             "--model", options.Model, "--effort", options.Effort, "--no-session-persistence",
             // No settings, plugins, hooks, skills or MCP servers of the user's: they can cost 70 thousand tokens and seconds of startup.
             "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
-            // Web search is the only tool, so nothing on screen or in a file can make Claude change or send anything.
-            "--tools", "WebSearch", "--allowedTools", "WebSearch", "--permission-prompts", "none",
+            // Web search is the only tool, and each search is put to ClaudeBrain first: a query is text that leaves this PC.
+            "--tools", "WebSearch", "--permission-mode", "default", "--permission-prompt-tool", "stdio",
             "--system-prompt", Prompts.System,
         ];
         foreach (var argument in arguments) start.ArgumentList.Add(argument);

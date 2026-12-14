@@ -51,6 +51,7 @@ public class ClaudeBrainTests
         Assert.Equal("claude-sonnet-5-5", args[args.IndexOf("--model") + 1]);
         Assert.Equal("WebSearch", args[args.IndexOf("--tools") + 1]);
         Assert.Equal("", args[args.IndexOf("--setting-sources") + 1]);
+        Assert.DoesNotContain("--allowedTools", args); // every search has to ask
         Assert.Contains("--strict-mcp-config", args);
         Assert.Equal(Prompts.System, args[args.IndexOf("--system-prompt") + 1]); // quotes and line breaks survive the command line
         Assert.EndsWith("brain-cwd", start.RootElement.GetProperty("cwd").GetString());
@@ -71,6 +72,30 @@ public class ClaudeBrainTests
     {
         await using var brain = TestData.Brain();
         Assert.Equal("Để mình tra.\nXong.", (await brain.AllAsync(TestData.Ask("search"))).TextOf());
+    }
+
+    [Fact]
+    public async Task Web_searches_are_allowed_and_reported_until_the_users_files_are_in_the_conversation()
+    {
+        var file = Path.GetTempFileName();
+        var transcript = Path.ChangeExtension(file, ".txt");
+        File.Move(file, transcript);
+        try
+        {
+            await using var brain = TestData.Brain();
+            var log = new List<string>();
+            brain.Diagnostic += log.Add;
+            async Task<string> Ask(string text, params string[] files) => (await brain.AllAsync(TestData.Ask(text, files: files))).TextOf();
+
+            Assert.Equal("allow", await Ask("permission WebSearch"));
+            Assert.Contains("figma price", log.Single());
+            Assert.Equal("deny", await Ask("permission Bash"));
+            Assert.Equal("deny", await Ask("permission WebSearch", transcript));
+            Assert.Equal("deny", await Ask("permission WebSearch")); // the file is still in the conversation
+            await brain.ResetAsync();
+            Assert.Equal("allow", await Ask("permission WebSearch"));
+        }
+        finally { File.Delete(transcript); }
     }
 
     [Fact]

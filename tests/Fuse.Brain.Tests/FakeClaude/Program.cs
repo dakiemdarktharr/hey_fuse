@@ -30,6 +30,13 @@ while (Console.In.ReadLine() is { } line)
         continue;
     }
 
+    if (root.GetProperty("type").GetString() == "control_response")
+    {
+        Delta(root.GetProperty("response").GetProperty("response").GetProperty("behavior").GetString()!);
+        End();
+        continue;
+    }
+
     turns++;
     var content = root.GetProperty("message").GetProperty("content");
     var prompt = content[content.GetArrayLength() - 1].GetProperty("text").GetString()!;
@@ -55,6 +62,10 @@ while (Console.In.ReadLine() is { } line)
             Delta("Xong."); End();
             break;
         case "endless": case "stubborn": Begin(); Delta("a"); waiting = request; break;
+        case "permission":
+            Begin();
+            Write(new { type = "control_request", request_id = "p1", request = new { subtype = "can_use_tool", tool_name = request.Split(' ')[1], input = new { query = "figma price" } } });
+            break;
         case "silent": break;
         case "crash": Begin(); Delta("Một nửa"); Console.Error.WriteLine("boom"); return 3;
         case "garbage": Console.Out.WriteLine("this is not json"); break;

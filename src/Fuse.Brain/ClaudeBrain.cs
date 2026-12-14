@@ -24,6 +24,7 @@ public sealed class ClaudeBrain : IBrain
     private string? _guidanceGoal;
     private ClaudeProcess? _process;
     private int _contextTokens;
+    private bool _hasUserFiles;
 
     /// <param name="actionGuides">For each app Fuse can edit: the editor's actions and arguments, written for the model.</param>
     public ClaudeBrain(IDesignAdvisor advisor, IReadOnlyDictionary<DesignApp, string>? actionGuides = null, BrainOptions? options = null)
@@ -34,7 +35,7 @@ public sealed class ClaudeBrain : IBrain
         _idle = new Timer(_ => _ = CloseIdleAsync());
     }
 
-    /// <summary>Problems that did not stop an answer, such as a pointer outside the screenshot. For logs.</summary>
+    /// <summary>Web searches, and problems that did not stop an answer, such as a pointer outside the screenshot. For logs.</summary>
     public event Action<string>? Diagnostic;
 
     /// <summary>Starts Claude Code ahead of the question. Call when activation starts; it hides the process start from the first answer.</summary>
@@ -59,6 +60,7 @@ public sealed class ClaudeBrain : IBrain
             _history.Clear();
             _guidanceSteps.Clear();
             _guidanceGoal = null;
+            _hasUserFiles = false; // only here: a recap still carries what was said about the files
             await StopProcessAsync();
         }
         finally { _turn.Release(); }
@@ -166,6 +168,7 @@ public sealed class ClaudeBrain : IBrain
         }
 
         var process = _process!;
+        _hasUserFiles |= request.Attachments.Count > 0;
         try
         {
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
@@ -226,6 +229,9 @@ public sealed class ClaudeBrain : IBrain
                             break;
                     }
                     break;
+                case "control_request" when message.GetProperty("request") is var asked && Text(asked, "subtype") == "can_use_tool":
+                    await AnswerPermissionAsync(process, Text(message, "request_id")!, asked, ct);
+                    break;
                 case "assistant":
                     error = Text(message, "error") ?? error;
                     break;
@@ -238,6 +244,21 @@ public sealed class ClaudeBrain : IBrain
                     return;
             }
         }
+    }
+
+    /// <summary>
+    /// Text hidden in a file could ask Claude to search for what the file says, which would send it out.
+    /// So searching stops once the user's files are part of the conversation, and every query is reported.
+    /// </summary>
+    private async Task AnswerPermissionAsync(ClaudeProcess process, string id, JsonElement asked, CancellationToken ct)
+    {
+        var input = asked.GetProperty("input");
+        var allow = Text(asked, "tool_name") == "WebSearch" && !_hasUserFiles;
+        Diagnostic?.Invoke($"{(allow ? "Web search" : "Refused")}: {Text(asked, "tool_name")} {input.GetRawText()}");
+        object answer = allow
+            ? new { behavior = "allow", updatedInput = input }
+            : new { behavior = "deny", message = "Fuse does not search the web while the user's files are in the conversation, to keep them private. Say so briefly and answer from what you know." };
+        await process.SendAsync(new { type = "control_response", response = new { subtype = "success", request_id = id, response = answer } }, _options.SilenceTimeout, ct);
     }
 
     private static BrainException Failure(string? error, string? apiError, string? result, UiLanguage language)

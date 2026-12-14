@@ -45,6 +45,18 @@ public sealed class AttachmentTests : IDisposable
         Assert.Equal("image/jpeg", (await ReadAsync(Write("a.JPG", [1, 2])))[1].GetProperty("source").GetProperty("media_type").GetString());
     }
 
+    /// <summary>A few dozen KB that unpack to 40 MB.</summary>
+    private string Bomb()
+    {
+        var path = Path.Combine(_folder, "bomb.docx");
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        using var entry = new StreamWriter(zip.CreateEntry("word/document.xml").Open());
+        entry.Write("<a>");
+        for (var i = 0; i < 40; i++) entry.Write(new string(' ', 1_000_000));
+        entry.Write("</a>");
+        return path;
+    }
+
     [Fact]
     public async Task Files_that_cannot_be_read_say_which_one_and_what_to_do()
     {
@@ -53,6 +65,7 @@ public sealed class AttachmentTests : IDisposable
         Assert.Contains("Couldn't open \"gone.txt\"", await Fails(Path.Combine(_folder, "gone.txt")));
         Assert.Contains("Couldn't open \"broken.docx\"", await Fails(Write("broken.docx", [1, 2, 3])));
         Assert.Contains("too long", await Fails(Write("long.txt", new byte[Attachments.MaxCharacters + 1])));
+        Assert.Contains("Couldn't open \"bomb.docx\"", await Fails(Bomb()));
         Assert.Contains("too large", await Fails(Write("big.png", new byte[Attachments.MaxImageBytes + 1])));
     }
 }

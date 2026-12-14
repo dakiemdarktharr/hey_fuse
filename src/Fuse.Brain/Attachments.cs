@@ -14,6 +14,8 @@ internal static class Attachments
     public const int MaxPdfBytes = 20_000_000;
     /// <summary>About 100 thousand tokens. Longer files are refused, never cut silently.</summary>
     public const int MaxCharacters = 300_000;
+    /// <summary>Formatting makes a Word file's XML far longer than its text. This only stops a file that unpacks to fill memory.</summary>
+    private const int MaxWordXml = 30_000_000;
 
     private static readonly Dictionary<string, string> Images = new(StringComparer.OrdinalIgnoreCase)
     { [".png"] = "image/png", [".jpg"] = "image/jpeg", [".jpeg"] = "image/jpeg", [".webp"] = "image/webp", [".gif"] = "image/gif" };
@@ -46,14 +48,12 @@ internal static class Attachments
                 {
                     string text;
                     if (kind.Equals(".docx", StringComparison.OrdinalIgnoreCase)) text = ReadWord(path);
-                    else if (TextFiles.Contains(kind)) text = await File.ReadAllTextAsync(path, ct);
+                    else if (TextFiles.Contains(kind)) text = new FileInfo(path).Length <= MaxCharacters * 4L ? await File.ReadAllTextAsync(path, ct) : throw TooLong(name, language);
                     else throw new BrainException(Say.In(language,
                         $"Fuse chưa đọc được loại file của \"{name}\". Hãy lưu lại thành PDF, DOCX, TXT hoặc ảnh.",
                         $"Fuse can't read this type of file: \"{name}\". Save it as PDF, DOCX, TXT or an image."), $"Unsupported attachment type {kind}");
                     characters += text.Length;
-                    if (characters > MaxCharacters) throw new BrainException(Say.In(language,
-                        $"\"{name}\" quá dài để đọc một lần. Hãy chia nhỏ file rồi thử lại.",
-                        $"\"{name}\" is too long to read at once. Split the file and try again."), $"Attachments exceed {MaxCharacters} characters");
+                    if (characters > MaxCharacters) throw TooLong(name, language);
                     blocks.Add(TextBlock($"<{fence} kind=\"attached file\" name=\"{name}\">\n{text}\n</{fence}>"));
                 }
             }
@@ -71,6 +71,10 @@ internal static class Attachments
     public static object ImageBlock(string mediaType, byte[] bytes) =>
         new { type = "image", source = new { type = "base64", media_type = mediaType, data = Convert.ToBase64String(bytes) } };
 
+    private static BrainException TooLong(string name, UiLanguage language) => new(Say.In(language,
+        $"\"{name}\" quá dài để đọc một lần. Hãy chia nhỏ file rồi thử lại.",
+        $"\"{name}\" is too long to read at once. Split the file and try again."), $"Attachments exceed {MaxCharacters} characters");
+
     private static async Task<byte[]> ReadLimitedAsync(string path, string name, int limit, UiLanguage language, CancellationToken ct)
     {
         if (new FileInfo(path).Length > limit) throw new BrainException(Say.In(language,
@@ -84,9 +88,10 @@ internal static class Attachments
         using var zip = ZipFile.OpenRead(path);
         var entry = zip.GetEntry("word/document.xml") ?? throw new InvalidDataException("No word/document.xml in the file.");
         using var stream = entry.Open();
+        using var xml = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = MaxWordXml });
         XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         var text = new StringBuilder();
-        foreach (var paragraph in XDocument.Load(stream).Descendants(w + "p"))
+        foreach (var paragraph in XDocument.Load(xml).Descendants(w + "p"))
         {
             // A text box nests paragraphs inside a paragraph; each is read on its own.
             foreach (var node in paragraph.Descendants().Where(n => n.Ancestors(w + "p").First() == paragraph))
