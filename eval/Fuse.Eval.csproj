@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\src\Fuse.Brain\Fuse.Brain.csproj" />
+    <ProjectReference Include="..\src\Fuse.Core\Fuse.Core.csproj" />
+    <ProjectReference Include="..\src\Fuse.Design\Fuse.Design.csproj" />
+    <ProjectReference Include="..\src\Fuse.Editing\Fuse.Editing.csproj" />
+  </ItemGroup>
+</Project>

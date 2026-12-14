@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><script src="common.js"></script><style>
+body{margin:0;width:1280px;height:720px;background:#E6E6E6;font:14px "Segoe UI";color:#222;position:relative;overflow:hidden}
+.b{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;box-sizing:border-box}
+.tab{top:34px;height:32px}.rib{position:absolute;left:0;top:66px;width:1280px;height:96px;background:#fff;border-bottom:1px solid #bbb}.on{border-bottom:3px solid #C43E1C;font-weight:700}
+.big{top:72px;width:72px;height:82px}.sm{top:80px;width:32px;height:30px;border:1px solid #ddd}
+</style>
+<div style="position:absolute;left:0;top:0;width:1280px;height:34px;background:#C43E1C;color:#fff;line-height:34px;text-align:center">Bao cao.pptx - PowerPoint</div>
+<div style="position:absolute;left:0;top:34px;width:1280px;height:32px;background:#F5F5F5"></div><div class=rib></div>
+<div id=tabs></div><div id=home></div><div id=insert></div>
+<div style="position:absolute;left:0;top:163px;width:200px;height:557px;background:#F3F3F3"></div>
+<div style="position:absolute;left:290px;top:190px;width:900px;height:506px;background:#fff;border:1px solid #aaa"><div style="position:absolute;left:48px;top:32px;font-size:34px;font-weight:700">Doanh thu ba quý</div>
+<svg id=chart width="800" height="360" style="position:absolute;left:50px;top:110px"><path d="M40 320H760" stroke="#777"/><rect x="120" y="170" width="120" height="150" fill="#4472C4"/><rect x="340" y="130" width="120" height="190" fill="#4472C4"/><rect x="560" y="50" width="120" height="270" fill="#4472C4"/><rect x="2" y="2" width="796" height="356" fill="none" stroke="#777"/></svg></div>
+<div id=dlg style="position:absolute;left:340px;top:200px;width:600px;height:430px;background:#fff;border:1px solid #666;box-shadow:0 4px 24px #0005"><div style="position:absolute;left:16px;top:10px;font-size:16px">Insert Chart</div></div>
+<script>
+const s=+new URLSearchParams(location.search).get('s')||1, at=(p,id,kind,name,x,w,c,t)=>{const d=document.createElement('div');d.className='b '+c;d.style.left=x+'px';if(w)d.style.width=w+'px';d.dataset.c=id+'|'+kind+'|'+name;d.innerHTML=t||name;document.getElementById(p).append(d);return d};
+['File','Home','Insert','Draw','Design','Transitions','Animations','Slide Show','Review','View'].forEach((n,i)=>at('tabs',i+1,'TabItem',n,10+i*94,90,'tab'+((s==1&&n=='Home')||(s>1&&n=='Insert')?' on':'')));
+if(s==1){at('home',20,'Button','Paste',10,0,'big');at('home',21,'Button','New Slide',90,0,'big');at('home',22,'Button','Layout',166,0,'big');
+ at('home',23,'Button','Bold',270,0,'sm','<b>B</b>');at('home',24,'Button','Italic',306,0,'sm','<i>I</i>');at('home',25,'Button','Underline',342,0,'sm','<u>U</u>');at('home',26,'Button','Strikethrough',378,0,'sm','<s>S</s>');at('home',27,'Button','Font Color',414,0,'sm','<span style="border-bottom:4px solid red;line-height:17px">A</span>');at('home',28,'Button','Text Highlight Color',450,0,'sm','<span style="background:#ff0">ab</span>');at('home',29,'Button','Align Left',500,0,'sm','≡');at('home',30,'Button','Arrange',620,0,'big');at('home',31,'Button','Find',700,0,'big');}
+else ['New Slide','Table','Pictures','Screenshot','Shapes','Icons','3D Models','SmartArt','Chart','Link','Comment','Text Box','Header &amp; Footer','WordArt','Equation','Symbol'].forEach((n,i)=>at('insert',40+i,'Button',n,10+i*78,0,'big'));
+document.getElementById('chart').style.display=s==4?'':'none';const g=document.getElementById('dlg');g.style.display=s==3?'':'none';
+if(s==3){['Column','Line','Pie','Bar','Area'].forEach((n,i)=>{const d=at('dlg',60+i,'ListItem',n,16,130,'');d.style.top=50+i*40+'px';d.style.height='38px';if(!i)d.style.background='#F3C9BD'});
+ const p=document.createElement('div');p.innerHTML='<div style="position:absolute;left:170px;top:50px">Clustered Column</div><svg style="position:absolute;left:170px;top:80px" width="400" height="260"><rect width="400" height="260" fill="#f7f7f7" stroke="#bbb"/><rect x="50" y="130" width="60" height="110" fill="#4472C4"/><rect x="160" y="90" width="60" height="150" fill="#4472C4"/><rect x="270" y="40" width="60" height="200" fill="#4472C4"/></svg>';g.append(p);
+ for(const [id,n,x] of [[70,'OK',390],[71,'Cancel',490]]){const d=at('dlg',id,'Button',n,x,90,'');d.style.top='380px';d.style.height='34px';d.style.border='1px solid #777';if(n=='OK')d.style.background='#C43E1C',d.style.color='#fff'}}
+</script>

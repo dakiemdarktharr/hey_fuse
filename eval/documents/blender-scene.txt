@@ -1,0 +1,6 @@
+Scene "Scene", mode OBJECT, camera "Camera"
+Objects (name type; at x, y, z; turned in degrees; size width, depth, height):
+"Cube" mesh; at 0, 0, 1; turned 0, 0, 0; size 2, 2, 2; material "Material" #CCCCCC metallic 0 roughness 0.5; active
+"Cube.001" mesh; at 3, 1, 0.5; turned 0, 0, 0; size 1, 1, 1; material "Material.001" #CCCCCC metallic 0 roughness 0.5
+"Light" light; at 4, 1, 5.9; turned 37, 3, 107; point power 1000 #FFFFFF
+"Camera" camera; at 7.36, -6.93, 4.96; turned 63.6, 0, 46.7; lens 50 mm

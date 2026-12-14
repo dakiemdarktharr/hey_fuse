@@ -1,0 +1,10 @@
+Slide 3 of 8, 960 x 540 points, layout "Title and Content", background #FFFFFF
+Layouts: "Title Slide", "Title and Content", "Two Content", "Blank"
+Pictures: none
+Shapes from back to front (#id name x,y,width,height):
+#2 "Title 1" 48,36,700,45 text "Kết quả quý 3" font Segoe UI 36 bold #1F2937
+#3 "Content 2" 48,110,560,75 text "Doanh thu đạt 2,1 tỷ đồng\nTỷ lệ bỏ giỏ hàng còn 54%\nTrang tải trong 1,9 giây" font Segoe UI 20 #374151
+#4 "TextBox 3" 48,300,420,23 text "Số liệu đến ngày 30/09" font Segoe UI 18 #D1D5DB
+#5 "Rounded Rectangle 4" 48,380,120,44 fill #1D4ED8 text "Xem báo cáo" font Segoe UI 16 #FFFFFF
+#6 "TextBox 5" 48,490,300,12 text "Liên hệ: baocao@vidu.vn" font Segoe UI 9 #374151
+#7 "Rectangle 6" 816,36,96,48 fill #9CA3AF text "LOGO" font Segoe UI 14 #111827

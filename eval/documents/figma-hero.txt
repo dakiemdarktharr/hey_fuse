@@ -1,0 +1,13 @@
+Page "Landing". Layers from back to front (#id type name x,y,width,height; x and y count from the layer it is inside):
+#1:2 frame "Hero" 200,80,800,520 fill #FFFFFF
+  #1:3 text "Headline" 64,64,420,53 text "Plan trips together" font Segoe UI Bold 44 #111827
+  #1:4 text "Sub" 64,140,380,27 text "Share one map, one budget and one list." font Segoe UI Regular 20 #4B5563
+  #1:5 rectangle "Button primary" 64,220,180,52 fill #2563EB radius 8
+  #1:6 text "Label primary" 125,232,58,24 text "Sign up" font Segoe UI Regular 18 #FFFFFF
+  #1:7 rectangle "Button secondary" 260,220,180,52 radius 8 stroke #6B7280
+  #1:8 text "Label secondary" 304,232,93,24 text "See a demo" font Segoe UI Regular 18 #111827
+  #1:9 frame "Cards" 64,340,664,120 auto layout horizontal gap 8
+    #1:10 rectangle "Card map" 0,0,216,120 fill #DBEAFE
+    #1:11 rectangle "Card budget" 224,0,216,120 fill #DCFCE7
+    #1:12 rectangle "Card list" 448,0,216,120 fill #FEF3C7
+Pictures: none

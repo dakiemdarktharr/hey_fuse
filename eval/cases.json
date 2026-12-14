@@ -1,0 +1,60 @@
+[
+ {"id":"clean-price","set":"dev","type":"review","image":"../../tests/Fuse.Design.Tests/Samples/ui-clean.png","text":"Đánh giá thẻ giá này.","runs":3,"flaws":[]},
+ {"id":"clean-poster","set":"dev","type":"review","image":"clean-poster.png","runs":3,"flaws":[]},
+ {"id":"clean-slide","set":"dev","type":"review","image":"clean-slide.png","runs":3,"flaws":[]},
+ {"id":"clean-login","set":"dev","type":"review","image":"clean-login.png","runs":3,"flaws":[]},
+ {"id":"poster-event","set":"dev","type":"review","image":"../../tests/Fuse.Design.Tests/Samples/poster-event.png","text":"Poster này cần sửa gì?","runs":2,"flaws":[
+  {"id":"faint-date","critical":true,"bounds":[40,560,383,27],"says":"tương phản|mờ|nhạt|khó đọc|chìm|contrast|faint"},
+  {"id":"weak-cta","bounds":[40,750,120,15],"says":"nhỏ|bé|11|đăng ký|kêu gọi|CTA|tiny|small"}]},
+ {"id":"ui-form","set":"dev","type":"review","image":"../../tests/Fuse.Design.Tests/Samples/ui-form.png","text":"Màn hình đăng ký này có lỗi usability nào?","runs":2,"flaws":[
+  {"id":"misaligned-field","bounds":[91,250,440,44],"says":"lệch|thẳng hàng|căn|align"},
+  {"id":"faint-hint","bounds":[80,312,160,19],"says":"tương phản|mờ|nhạt|khó đọc|contrast"},
+  {"id":"cryptic-error","bounds":[80,350,260,20],"says":"mã|lỗi|0x|khó hiểu|kỹ thuật|code"},
+  {"id":"two-primaries","bounds":[80,410,380,48],"says":"hủy|giống|ngang|nút|chính|primary"}]},
+ {"id":"poster-crowded","set":"dev","type":"review","image":"../../tests/Fuse.Design.Tests/Samples/poster-crowded.png","text":"Vì sao poster này rối và sắp lại thế nào?","runs":2,"flaws":[
+  {"id":"no-focal-point","critical":true,"bounds":[1,0,564,190],"says":"tranh|tâm điểm|tiêu điểm|điểm nhấn|cùng cỡ|cạnh tranh|ngang nhau|giành|điểm chính|focal"},
+  {"id":"no-margins","bounds":[0,0,600,800],"says":"lề|mép|sát|margin"},
+  {"id":"tiny-contact","bounds":[2,786,224,14],"says":"nhỏ|bé|liên hệ|địa chỉ|hotline|cắt|tiny"}]},
+ {"id":"logo-thin","set":"dev","type":"review","image":"../../tests/Fuse.Design.Tests/Samples/logo-thin.png","text":"Logo này dùng được chưa?","runs":2,"flaws":[
+  {"id":"hairline-mark","bounds":[215,55,170,170],"says":"mảnh|mỏng|nét|thu nhỏ|vòng|thin"},
+  {"id":"faint-name","critical":true,"bounds":[225,260,151,24],"says":"tương phản|mờ|nhạt|khó đọc|contrast"}]},
+ {"id":"held-clean-settings","set":"held","type":"review","image":"held-clean-settings.png","lang":"en","runs":2,"flaws":[]},
+ {"id":"held-clean-sale","set":"held","type":"review","image":"held-clean-sale.png","runs":2,"flaws":[]},
+ {"id":"held-flawed-dashboard","set":"held","type":"review","image":"held-flawed-dashboard.png","runs":2,"flaws":[
+  {"id":"faint-updated","bounds":[56,92,327,21],"says":"tương phản|mờ|nhạt|khó đọc|contrast"},
+  {"id":"color-only-status","critical":true,"bounds":[690,194,38,184],"says":"chỉ|màu|chấm|nhãn|mù màu"},
+  {"id":"tiny-action","bounds":[56,440,52,16],"says":"nhỏ|bé|44|chạm|bấm|xuất"}]},
+ {"id":"held-flawed-slide","set":"held","type":"review","image":"held-flawed-slide.png","lang":"en","runs":2,"flaws":[
+  {"id":"topic-title","bounds":[70,48,290,58],"says":"takeaway|title|says|headline|finding|message"},
+  {"id":"tiny-source","bounds":[70,330,640,24],"says":"tiny|small|unreadable|illegible|size|read"},
+  {"id":"stretched-photo","critical":true,"bounds":[910,110,300,520],"says":"stretch|distort|proportion|squash|elongat|aspect|narrow|tall"}]},
+
+ {"id":"plan-title","set":"dev","type":"plan","app":"PowerPoint","image":"slide-sales.png","document":"slide-sales.txt","text":"Đổi tiêu đề thành \"Doanh thu tăng 40%\"","runs":2,
+  "need":[{"action":"set_text","target":"#2","args":{"text":{"is":"Doanh thu tăng 40%"}}}]},
+ {"id":"plan-stretch","set":"dev","type":"plan","app":"PowerPoint","image":"slide-sales.png","document":"slide-sales.txt","region":[50,495,190,85],"text":"Chưa đúng, kéo dài nút này ra","runs":2,
+  "need":[{"action":"place","target":"#5","args":{"width":{"min":140,"max":700}}}]},
+ {"id":"plan-fix","set":"dev","type":"plan","app":"PowerPoint","image":"slide-sales.png","document":"slide-sales.txt","text":"Sửa các lỗi này, không đổi gì khác:\n1. Dòng ngày số liệu quá mờ: Đổi màu chữ sang xám đậm để đạt tương phản ít nhất 4,5:1\n2. Liên hệ quá nhỏ: Tăng cỡ chữ lên 16","runs":2,
+  "need":[{"action":"set_font","target":"#4","args":{"color":{"contrastOn":"#FFFFFF","min":4.5}}},{"action":"set_font","target":"#6","args":{"size":{"min":16,"max":16}}}],
+  "allow":[{"action":"place","target":"#6"}]},
+ {"id":"plan-figma","set":"dev","type":"plan","app":"FigmaWeb","image":"figma-hero.png","document":"figma-hero.txt","lang":"en","text":"Make the Sign up button green and change its text to Get started","runs":2,
+  "need":[{"action":"set_fill","target":"#1:5","args":{"color":{"hue":[80,170]}}},{"action":"set_text","target":"#1:6","args":{"text":{"is":"Get started"}}}],
+  "allow":[{"action":"place","target":"#1:6"},{"action":"set_font","target":"#1:6","args":{"align":{"is":"center"}}}]},
+ {"id":"plan-blender","set":"dev","type":"plan","app":"Blender","image":"blender-scene.png","document":"blender-scene.txt","text":"Đổi khối lập phương lớn thành màu đỏ và nhấc nó lên thêm 1 mét","runs":2,
+  "need":[{"action":"set_material","target":"Cube","args":{"color":{"hue":[340,20]}}},{"action":"move","target":"Cube","args":{"z":{"min":2,"max":2}}}]},
+ {"id":"held-plan-delete","set":"held","type":"plan","app":"PowerPoint","image":"slide-sales.png","document":"slide-sales.txt","lang":"en","text":"Center the title text and delete the logo box","runs":2,
+  "need":[{"action":"set_font","target":"#2","args":{"align":{"is":"center"}}},{"action":"delete","target":"#7","args":{}}],"allow":[{"action":"place","target":"#2"}]},
+ {"id":"held-plan-gap","set":"held","type":"plan","app":"FigmaWeb","image":"figma-hero.png","document":"figma-hero.txt","text":"Tăng khoảng cách giữa các khung màu lên 24","runs":2,
+  "need":[{"action":"set_spacing","target":"#1:9","args":{"gap":{"min":24,"max":24}}}],"allow":[{"action":"place","target":"#1:9"}]},
+
+ {"id":"en-hard-to-read","set":"dev","type":"question","image":"../../tests/Fuse.Design.Tests/Samples/poster-event.png","lang":"en","text":"Which text on this poster is hardest to read, and why?","runs":1,"says":["date|Saturday|Thứ Bảy|20/06","contrast|gray|grey|light|pale"],"marks":[40,560,383,27]},
+ {"id":"en-where-bold","set":"dev","type":"question","app":"PowerPoint","image":"app-powerpoint-1.png","lang":"en","text":"Where is the button that makes text bold?","runs":1,"says":["bold"],"points":[23]},
+ {"id":"en-fix-first","set":"dev","type":"question","image":"../../tests/Fuse.Design.Tests/Samples/poster-crowded.png","lang":"en","text":"What should I fix first here?","runs":1,"says":["headline|focal|main|one message|hierarchy|compet|biggest"]},
+ {"id":"en-print","set":"dev","type":"question","lang":"en","text":"What size in millimeters is an A2 poster, and how much bleed should I add?","runs":1,"says":["420","594","\\b3\\s?(mm|millim)"]},
+ {"id":"held-en-color","set":"held","type":"question","app":"PowerPoint","image":"app-powerpoint-1.png","lang":"en","text":"How do I change the color of my text?","runs":1,"says":["color"],"points":[27]},
+ {"id":"held-en-dpi","set":"held","type":"question","lang":"en","text":"What resolution do I need for a large poster people see from 3 meters away?","runs":1,"says":["\\b(1[0-5]0|1[0-4][0-9])\\b"]},
+
+ {"id":"guide-chart","set":"dev","type":"guide","app":"PowerPoint","text":"Hướng dẫn tôi cách chèn biểu đồ cột vào slide này","runs":2,"steps":[
+  {"image":"app-powerpoint-1.png","points":[3]},{"image":"app-powerpoint-2.png","points":[48]},{"image":"app-powerpoint-3.png","points":[70]},{"image":"app-powerpoint-4.png","points":[]}]},
+ {"id":"held-guide-export","set":"held","type":"guide","app":"FigmaWeb","lang":"en","text":"Show me how to export this poster as a PNG","runs":1,"steps":[
+  {"image":"held-app-figma-1.png","points":[10,30]},{"image":"held-app-figma-2.png","points":[18]},{"image":"held-app-figma-3.png","points":[22]},{"image":"held-app-figma-4.png","points":[]}]}
+]

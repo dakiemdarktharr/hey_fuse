@@ -1,0 +1,13 @@
+{
+ "dev English":[
+  ["Make the headline bigger","EditPlan"],["Change the button color to blue","EditPlan"],["Delete the second column","EditPlan"],["Move the logo to the top right","EditPlan"],["Rewrite the title to be shorter","EditPlan"],
+  ["Redesign this in a retro style","EditPlan"],["Replace the photo on this slide","EditPlan"],["Add a subtitle under the heading","EditPlan"],["Make this text bold","EditPlan"],["Not quite, stretch this button","EditPlan"],
+  ["Review my poster","RegionSuggestions"],["Give me feedback on this slide","RegionSuggestions"],["What's wrong with this layout?","RegionSuggestions"],["Suggest a color palette for this","RegionSuggestions"],["How can I improve this design?","RegionSuggestions"],
+  ["Walk me through adding a shadow","LiveGuidance"],["Show me how to crop a picture","LiveGuidance"],["How do I insert a chart, step by step?","LiveGuidance"],["Where do I click to export?","LiveGuidance"],["Guide me to the bevel tool","LiveGuidance"],
+  ["What font is this?","Question"],["Is this text readable from far away?","Question"],["What size is an A2 poster?","Question"],["Why does my title look blurry?","Question"],["Which of these two colors fits better?","Question"]],
+ "held English":[
+  ["Shorten this heading","EditPlan"],["Align these boxes to the left","EditPlan"],["Turn the title red","EditPlan"],["Increase the space between the cards","EditPlan"],["Remove the extra line at the bottom","EditPlan"],
+  ["Critique this landing page","RegionSuggestions"],["Rate this design","RegionSuggestions"],["Any layout ideas for this screen?","RegionSuggestions"],
+  ["Teach me step by step how to mask a photo","LiveGuidance"],["Which button do I press to group these?","LiveGuidance"],
+  ["What does this icon mean?","Question"],["Does this follow our brand colors?","Question"]]
+}

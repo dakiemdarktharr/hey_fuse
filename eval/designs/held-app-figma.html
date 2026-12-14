@@ -1,0 +1,19 @@
+<!doctype html><meta charset="utf-8"><script src="common.js"></script><style>
+body{margin:0;width:1280px;height:720px;background:#E5E5E5;font:14px "Segoe UI";color:#222;position:relative;overflow:hidden}
+.p{position:absolute;background:#fff;top:48px;height:672px}.r{position:absolute;height:30px;line-height:30px;box-sizing:border-box;padding-left:10px}
+</style>
+<div style="position:absolute;left:0;top:0;width:1280px;height:48px;background:#2C2C2C"></div>
+<div class=p style="left:0;width:240px"></div><div class=p style="left:1020px;width:260px"></div>
+<div class=r style="left:0;top:60px;width:240px;font-weight:700">Layers</div><div id=x></div>
+<div id=frame data-c="30|Group|Poster" style="position:absolute;left:460px;top:130px;width:360px;height:480px;background:#14213D;color:#fff"><div style="position:absolute;left:32px;top:300px;font-size:40px;font-weight:700">River night</div><div style="position:absolute;left:100px;top:80px;width:160px;height:160px;border-radius:80px;background:#FCA311"></div></div>
+<div id=toast style="position:absolute;left:520px;top:640px;background:#222;color:#fff;padding:10px 18px;border-radius:6px">Export complete: Poster.png</div>
+<script>
+const s=+new URLSearchParams(location.search).get('s')||1,add=(id,kind,name,x,y,w,t,css='')=>{const d=document.createElement('div');d.className='r';d.style.cssText='left:'+x+'px;top:'+y+'px;width:'+w+'px;'+css;if(id)d.dataset.c=id+'|'+kind+'|'+name;d.textContent=t;document.getElementById('x').append(d)};
+['Move','Frame','Rectangle','Pen','Text','Comment'].forEach((n,i)=>add(1+i,'Button',n,10+i*64,9,60,n,'color:#fff;padding:0;text-align:center;font-size:12px'));
+add(10,'TreeItem','Poster',0,92,240,'# Poster',s>1?'background:#CFE6FD;font-weight:700':'');add(11,'TreeItem','Title',0,122,240,'    T  River night','padding-left:30px');add(12,'TreeItem','Sun',0,152,240,'    O  Sun','padding-left:30px');
+add(13,'TabItem','Design',1030,56,70,'Design','font-weight:700');add(14,'TabItem','Prototype',1110,56,90,'Prototype');
+if(s==1)add(0,'','',1030,100,240,'Page');else{document.getElementById('frame').style.outline='2px solid #0D99FF';
+ add(0,'','',1030,100,240,'Frame  360 x 480');add(0,'','',1030,160,240,'Fill  #14213D');add(15,'Button','Add fill',1230,160,32,'+');add(0,'','',1030,220,240,'Stroke');add(16,'Button','Add stroke',1230,220,32,'+');add(0,'','',1030,280,240,'Effects');add(17,'Button','Add effect',1230,280,32,'+');add(0,'','',1030,340,180,'Export','font-weight:700');add(18,'Button','Add export settings',1230,340,32,'+');
+ if(s>2){add(19,'ComboBox','Scale 1x',1030,376,70,'1x','border:1px solid #bbb');add(20,'ComboBox','Format PNG',1110,376,90,'PNG','border:1px solid #bbb');add(21,'Button','Remove export settings',1230,376,32,'-');add(22,'Button','Export Poster',1030,416,236,'Export Poster','border:1px solid #777;text-align:center;padding:0')}}
+document.getElementById('toast').style.display=s==4?'':'none';
+</script>
