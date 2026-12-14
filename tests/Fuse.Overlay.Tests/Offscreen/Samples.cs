@@ -26,7 +26,7 @@ internal static class Samples
         [new("Chữ chân trang quá nhạt", "Tăng độ tương phản", FlawSeverity.Major, new(30, 240, 140, 24)), new("Hai dòng chân trang bị lệch", "Căn cùng một hàng", FlawSeverity.Minor, new(230, 236, 130, 24))]);
 
     public static readonly EditPlan Plan = new("Sửa chân trang", DesignApp.PowerPoint,
-        [new("Tăng tương phản chữ chân trang", "a", new Dictionary<string, string>()), new("Căn thẳng hai dòng chân trang", "b", new Dictionary<string, string>())]);
+        [new("Tăng tương phản chữ chân trang", "set_font", new Dictionary<string, string> { ["shape"] = "#7", ["color"] = "#252421" }), new("Căn thẳng hai dòng chân trang", "place", new Dictionary<string, string> { ["shape"] = "#8", ["x"] = "48", ["y"] = "496" })]);
 
     public static byte[] Picture(int width = 320, int height = 200)
     {

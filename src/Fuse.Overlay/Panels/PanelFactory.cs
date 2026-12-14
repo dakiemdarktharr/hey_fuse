@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO;
+using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -156,7 +157,8 @@ internal static class PanelFactory
             var text = Paper.Text(step.Description, size: 13);
             if (done) text.Foreground = Ink.Muted;
             if (i == finished) text.FontWeight = FontWeights.Bold;
-            return (UIElement)Paper.Numbered(new Dab(i + 1, painted: done, ticked: done), text);
+            // What the user approves is what will run, not only how the model describes it.
+            return (UIElement)Paper.Numbered(new Dab(i + 1, painted: done, ticked: done), finished is null ? Paper.Column(1, text, Operation(step)) : text);
         })]);
         var button = finished is null
             ? new PaperButton(ButtonLook.Main, plan.Steps.Count == 1 ? Words.Get("RunOne") : Words.Get("RunMany", plan.Steps.Count), act)
@@ -164,6 +166,29 @@ internal static class PanelFactory
         button.Margin = new(0, 10, 0, 0);
         return new(PanelKind.Ticket, plan.Summary is { Length: > 0 } summary ? summary : Words.Get("PlanSteps"), WithFooter(steps, button, finished is null ? 18 : 0), close, showClose: finished is null);
     }
+
+    /// <summary>The change itself, read from the step and never from the model's sentence. Every value is shown in full, as plain text.</summary>
+    private static TextBlock Operation(EditStep step)
+    {
+        var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, LineHeight = 17, Foreground = Ink.Muted };
+        var verb = Words.Find("Do_" + step.Action) ?? Plain(step.Action);
+        if (step.Action.Contains("delete", StringComparison.OrdinalIgnoreCase) || step.Action.Contains("remove", StringComparison.OrdinalIgnoreCase))
+            line.Inlines.Add(new Run($" {verb} ") { FontWeight = FontWeights.Bold, Foreground = Ink.Paper, Background = Ink.Iron });
+        else line.Inlines.Add(new Run(verb) { FontWeight = FontWeights.Bold });
+        foreach (var (name, value) in step.Arguments.OrderBy(a => IsTarget(a.Key) ? 0 : 1))
+        {
+            line.Inlines.Add(new Run(IsTarget(name) ? " " : $"  {Words.Find("Arg_" + name) ?? Plain(name)} "));
+            // Values have their own ink and letters, so no value can pass for another argument.
+            line.Inlines.Add(new Run(Plain(value)) { Foreground = Ink.Iron, FontFamily = Ink.Code });
+        }
+        return line;
+
+        static bool IsTarget(string name) => name is "shape" or "object" or "node";
+    }
+
+    /// <summary>Line breaks and invisible characters, which could hide or reorder text, become visible.</summary>
+    private static string Plain(string text) => string.Concat(text.ReplaceLineEndings("\n").EnumerateRunes().Select(r =>
+        r.Value == '\n' ? "\u21B5" : Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? "\uFFFD" : r.ToString()));
 
     public static PanelView Search(string query, Action<SearchPermission> answer)
     {

@@ -76,4 +76,71 @@
   <data name="ToUp" xml:space="preserve"><value>up {0} px</value></data>
   <data name="And" xml:space="preserve"><value>{0} and {1}</value></data>
   <data name="CutPiece" xml:space="preserve"><value>the piece cut out at ({0}, {1})</value></data>
+  <data name="Do_set_text" xml:space="preserve"><value>Change text</value></data>
+  <data name="Do_set_font" xml:space="preserve"><value>Change lettering</value></data>
+  <data name="Do_set_fill" xml:space="preserve"><value>Change fill</value></data>
+  <data name="Do_set_line" xml:space="preserve"><value>Change outline</value></data>
+  <data name="Do_set_stroke" xml:space="preserve"><value>Change outline</value></data>
+  <data name="Do_place" xml:space="preserve"><value>Move or resize</value></data>
+  <data name="Do_set_order" xml:space="preserve"><value>Change layer order</value></data>
+  <data name="Do_delete" xml:space="preserve"><value>Delete</value></data>
+  <data name="Do_add_text" xml:space="preserve"><value>Add text</value></data>
+  <data name="Do_add_shape" xml:space="preserve"><value>Add shape</value></data>
+  <data name="Do_add_object" xml:space="preserve"><value>Add object</value></data>
+  <data name="Do_add_image" xml:space="preserve"><value>Add picture</value></data>
+  <data name="Do_set_background" xml:space="preserve"><value>Change background</value></data>
+  <data name="Do_set_layout" xml:space="preserve"><value>Change slide layout</value></data>
+  <data name="Do_add_slide" xml:space="preserve"><value>Add slide</value></data>
+  <data name="Do_go_to_slide" xml:space="preserve"><value>Go to slide</value></data>
+  <data name="Do_move" xml:space="preserve"><value>Set position</value></data>
+  <data name="Do_rotate" xml:space="preserve"><value>Rotate</value></data>
+  <data name="Do_resize" xml:space="preserve"><value>Resize</value></data>
+  <data name="Do_set_material" xml:space="preserve"><value>Change material</value></data>
+  <data name="Do_add_light" xml:space="preserve"><value>Add light</value></data>
+  <data name="Do_set_light" xml:space="preserve"><value>Change light</value></data>
+  <data name="Do_aim" xml:space="preserve"><value>Aim</value></data>
+  <data name="Do_set_lens" xml:space="preserve"><value>Change focal length</value></data>
+  <data name="Do_smooth" xml:space="preserve"><value>Change smoothing</value></data>
+  <data name="Do_bevel" xml:space="preserve"><value>Bevel edges</value></data>
+  <data name="Do_subdivide" xml:space="preserve"><value>Subdivide surface</value></data>
+  <data name="Do_set_radius" xml:space="preserve"><value>Round corners</value></data>
+  <data name="Do_set_opacity" xml:space="preserve"><value>Change opacity</value></data>
+  <data name="Do_set_spacing" xml:space="preserve"><value>Change spacing</value></data>
+  <data name="Arg_text" xml:space="preserve"><value>text</value></data>
+  <data name="Arg_row" xml:space="preserve"><value>row</value></data>
+  <data name="Arg_column" xml:space="preserve"><value>column</value></data>
+  <data name="Arg_font" xml:space="preserve"><value>font</value></data>
+  <data name="Arg_style" xml:space="preserve"><value>style</value></data>
+  <data name="Arg_size" xml:space="preserve"><value>size</value></data>
+  <data name="Arg_bold" xml:space="preserve"><value>bold</value></data>
+  <data name="Arg_italic" xml:space="preserve"><value>italic</value></data>
+  <data name="Arg_underline" xml:space="preserve"><value>underline</value></data>
+  <data name="Arg_color" xml:space="preserve"><value>color</value></data>
+  <data name="Arg_align" xml:space="preserve"><value>align</value></data>
+  <data name="Arg_width" xml:space="preserve"><value>width</value></data>
+  <data name="Arg_height" xml:space="preserve"><value>height</value></data>
+  <data name="Arg_depth" xml:space="preserve"><value>depth</value></data>
+  <data name="Arg_x" xml:space="preserve"><value>x</value></data>
+  <data name="Arg_y" xml:space="preserve"><value>y</value></data>
+  <data name="Arg_z" xml:space="preserve"><value>z</value></data>
+  <data name="Arg_to" xml:space="preserve"><value>to</value></data>
+  <data name="Arg_kind" xml:space="preserve"><value>kind</value></data>
+  <data name="Arg_name" xml:space="preserve"><value>name</value></data>
+  <data name="Arg_picture" xml:space="preserve"><value>picture</value></data>
+  <data name="Arg_layout" xml:space="preserve"><value>layout</value></data>
+  <data name="Arg_number" xml:space="preserve"><value>number</value></data>
+  <data name="Arg_factor" xml:space="preserve"><value>factor</value></data>
+  <data name="Arg_metallic" xml:space="preserve"><value>metallic</value></data>
+  <data name="Arg_roughness" xml:space="preserve"><value>roughness</value></data>
+  <data name="Arg_power" xml:space="preserve"><value>power (W)</value></data>
+  <data name="Arg_millimeters" xml:space="preserve"><value>millimeters</value></data>
+  <data name="Arg_on" xml:space="preserve"><value>on</value></data>
+  <data name="Arg_segments" xml:space="preserve"><value>segments</value></data>
+  <data name="Arg_levels" xml:space="preserve"><value>levels</value></data>
+  <data name="Arg_strength" xml:space="preserve"><value>strength</value></data>
+  <data name="Arg_radius" xml:space="preserve"><value>radius</value></data>
+  <data name="Arg_percent" xml:space="preserve"><value>percent</value></data>
+  <data name="Arg_gap" xml:space="preserve"><value>gap</value></data>
+  <data name="Arg_padding" xml:space="preserve"><value>padding</value></data>
+  <data name="Arg_parent" xml:space="preserve"><value>inside</value></data>
 </root>

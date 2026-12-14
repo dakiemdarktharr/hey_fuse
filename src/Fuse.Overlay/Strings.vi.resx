@@ -76,4 +76,71 @@
   <data name="ToUp" xml:space="preserve"><value>lên trên {0} px</value></data>
   <data name="And" xml:space="preserve"><value>{0} và {1}</value></data>
   <data name="CutPiece" xml:space="preserve"><value>phần tách ra tại ({0}, {1})</value></data>
+  <data name="Do_set_text" xml:space="preserve"><value>Đổi chữ</value></data>
+  <data name="Do_set_font" xml:space="preserve"><value>Đổi kiểu chữ</value></data>
+  <data name="Do_set_fill" xml:space="preserve"><value>Đổi màu tô</value></data>
+  <data name="Do_set_line" xml:space="preserve"><value>Đổi viền</value></data>
+  <data name="Do_set_stroke" xml:space="preserve"><value>Đổi viền</value></data>
+  <data name="Do_place" xml:space="preserve"><value>Đổi vị trí, cỡ</value></data>
+  <data name="Do_set_order" xml:space="preserve"><value>Đổi thứ tự lớp</value></data>
+  <data name="Do_delete" xml:space="preserve"><value>Xóa</value></data>
+  <data name="Do_add_text" xml:space="preserve"><value>Thêm chữ</value></data>
+  <data name="Do_add_shape" xml:space="preserve"><value>Thêm hình</value></data>
+  <data name="Do_add_object" xml:space="preserve"><value>Thêm vật thể</value></data>
+  <data name="Do_add_image" xml:space="preserve"><value>Thêm ảnh</value></data>
+  <data name="Do_set_background" xml:space="preserve"><value>Đổi nền</value></data>
+  <data name="Do_set_layout" xml:space="preserve"><value>Đổi bố cục trang</value></data>
+  <data name="Do_add_slide" xml:space="preserve"><value>Thêm trang</value></data>
+  <data name="Do_go_to_slide" xml:space="preserve"><value>Chuyển sang trang</value></data>
+  <data name="Do_move" xml:space="preserve"><value>Đặt vị trí</value></data>
+  <data name="Do_rotate" xml:space="preserve"><value>Xoay</value></data>
+  <data name="Do_resize" xml:space="preserve"><value>Đổi cỡ</value></data>
+  <data name="Do_set_material" xml:space="preserve"><value>Đổi chất liệu</value></data>
+  <data name="Do_add_light" xml:space="preserve"><value>Thêm đèn</value></data>
+  <data name="Do_set_light" xml:space="preserve"><value>Đổi đèn</value></data>
+  <data name="Do_aim" xml:space="preserve"><value>Hướng về</value></data>
+  <data name="Do_set_lens" xml:space="preserve"><value>Đổi tiêu cự</value></data>
+  <data name="Do_smooth" xml:space="preserve"><value>Đổi độ mượt</value></data>
+  <data name="Do_bevel" xml:space="preserve"><value>Bo cạnh</value></data>
+  <data name="Do_subdivide" xml:space="preserve"><value>Chia mịn bề mặt</value></data>
+  <data name="Do_set_radius" xml:space="preserve"><value>Bo góc</value></data>
+  <data name="Do_set_opacity" xml:space="preserve"><value>Đổi độ đục</value></data>
+  <data name="Do_set_spacing" xml:space="preserve"><value>Đổi khoảng cách</value></data>
+  <data name="Arg_text" xml:space="preserve"><value>chữ</value></data>
+  <data name="Arg_row" xml:space="preserve"><value>hàng</value></data>
+  <data name="Arg_column" xml:space="preserve"><value>cột</value></data>
+  <data name="Arg_font" xml:space="preserve"><value>phông</value></data>
+  <data name="Arg_style" xml:space="preserve"><value>kiểu</value></data>
+  <data name="Arg_size" xml:space="preserve"><value>cỡ</value></data>
+  <data name="Arg_bold" xml:space="preserve"><value>đậm</value></data>
+  <data name="Arg_italic" xml:space="preserve"><value>nghiêng</value></data>
+  <data name="Arg_underline" xml:space="preserve"><value>gạch chân</value></data>
+  <data name="Arg_color" xml:space="preserve"><value>màu</value></data>
+  <data name="Arg_align" xml:space="preserve"><value>căn</value></data>
+  <data name="Arg_width" xml:space="preserve"><value>rộng</value></data>
+  <data name="Arg_height" xml:space="preserve"><value>cao</value></data>
+  <data name="Arg_depth" xml:space="preserve"><value>sâu</value></data>
+  <data name="Arg_x" xml:space="preserve"><value>x</value></data>
+  <data name="Arg_y" xml:space="preserve"><value>y</value></data>
+  <data name="Arg_z" xml:space="preserve"><value>z</value></data>
+  <data name="Arg_to" xml:space="preserve"><value>tới</value></data>
+  <data name="Arg_kind" xml:space="preserve"><value>loại</value></data>
+  <data name="Arg_name" xml:space="preserve"><value>tên</value></data>
+  <data name="Arg_picture" xml:space="preserve"><value>ảnh</value></data>
+  <data name="Arg_layout" xml:space="preserve"><value>bố cục</value></data>
+  <data name="Arg_number" xml:space="preserve"><value>số</value></data>
+  <data name="Arg_factor" xml:space="preserve"><value>số lần</value></data>
+  <data name="Arg_metallic" xml:space="preserve"><value>độ kim loại</value></data>
+  <data name="Arg_roughness" xml:space="preserve"><value>độ nhám</value></data>
+  <data name="Arg_power" xml:space="preserve"><value>công suất (W)</value></data>
+  <data name="Arg_millimeters" xml:space="preserve"><value>tiêu cự (mm)</value></data>
+  <data name="Arg_on" xml:space="preserve"><value>bật</value></data>
+  <data name="Arg_segments" xml:space="preserve"><value>số đoạn</value></data>
+  <data name="Arg_levels" xml:space="preserve"><value>mức</value></data>
+  <data name="Arg_strength" xml:space="preserve"><value>độ mạnh</value></data>
+  <data name="Arg_radius" xml:space="preserve"><value>bán kính</value></data>
+  <data name="Arg_percent" xml:space="preserve"><value>phần trăm</value></data>
+  <data name="Arg_gap" xml:space="preserve"><value>khoảng giữa</value></data>
+  <data name="Arg_padding" xml:space="preserve"><value>lề trong</value></data>
+  <data name="Arg_parent" xml:space="preserve"><value>nằm trong</value></data>
 </root>

@@ -214,6 +214,42 @@ public class OverlayTests
         Assert.True(await again);
     });
 
+    [Theory]
+    [InlineData(UiLanguage.Vietnamese, "Xóa", "Đổi chữ", "chữ")]
+    [InlineData(UiLanguage.English, "Delete", "Change text", "text")]
+    public Task A_plan_shows_what_each_step_really_does(UiLanguage language, string delete, string change, string text) => OnUi(async desk =>
+    {
+        EditStep Step(string said, string action, params (string Name, string Value)[] arguments) => new(said, action, arguments.ToDictionary(a => a.Name, a => a.Value));
+        _ = desk.Overlay.ConfirmPlanAsync(new("", DesignApp.PowerPoint,
+        [
+            Step("Chỉnh nhẹ", "delete", ("shape", "#4")),
+            Step("Chỉnh nhẹ", "set_text", ("text", "**a**\r\nb\u202Ec`d`"), ("shape", "#5")),
+            Step("Chỉnh nhẹ", "brand_new_remove", ("what", "everything")),
+        ]));
+        await Ui.Settle();
+        var lines = All<TextBlock>(desk.Panel!).Where(t => t.FontSize == 11.5).ToArray();
+        string[] Read(TextBlock line) => [.. line.Inlines.Cast<System.Windows.Documents.Run>().Select(r => r.Text.Trim())];
+        Assert.Equal([delete, "", "#4"], Read(lines[0]));
+        Assert.Equal([change, "", "#5", text, "**a**↵b\uFFFDc`d`"], Read(lines[1]));
+        // An action this version has no words for is still named.
+        Assert.Equal(["brand_new_remove", "what", "everything"], Read(lines[2]));
+        Assert.Equal([true, false, true], lines.Select(l => l.Inlines.FirstInline.Background == Ink.Iron));
+    }, language);
+
+    [Fact]
+    public void A_question_never_puts_the_keyboard_on_a_button() => Ui.Run(() =>
+    {
+        foreach (var panel in new[] { PanelFactory.Plan(Samples.Plan, null, () => { }, () => { }), PanelFactory.Search("q", _ => { }), PanelFactory.Image(new(Samples.Picture(), null), _ => { }) })
+            foreach (var onPurpose in new[] { false, true })
+            {
+                Assert.Same(panel, PanelHost.FocusFor(panel, onPurpose));
+                Assert.True(panel.Focusable);
+            }
+        var ask = PanelFactory.Ask(_ => { }, () => { });
+        Assert.IsType<TextBox>(PanelHost.FocusFor(ask, true));
+        Assert.Same(ask, PanelHost.FocusFor(ask, false));
+    });
+
     [Fact]
     public Task The_text_box_sends_text_and_files_and_gives_focus_back() => OnUi(async desk =>
     {

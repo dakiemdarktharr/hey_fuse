@@ -65,10 +65,12 @@ internal sealed class PanelHost : IDisposable
         _root.Children.Add(panel);
         Follow();
         if (takeFocus) _surface.Activate();
-        if (takeFocus || hadFocus) (panel.FirstFocus ?? panel).Focus();
-        if (!takeFocus && hadFocus) panel.MoveFocus(new(FocusNavigationDirection.First));
+        if (takeFocus || hadFocus) FocusFor(panel, takeFocus).Focus();
         if (_stage.MotionEnabled && !isSameKind) panel.PlayOpening();
     }
+
+    /// <summary>Keys still being typed for the old panel must not press a button on the new one, so then the paper itself gets them.</summary>
+    internal static UIElement FocusFor(PanelView panel, bool openedOnPurpose) => openedOnPurpose ? panel.FirstFocus ?? panel : panel;
 
     /// <summary>The user is done here; the app they came from gets the keyboard back.</summary>
     public void ReleaseFocus() => _surface.ReleaseFocus();

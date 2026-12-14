@@ -339,7 +339,7 @@ internal static class Paper
     }
 
     /// <summary>A number or tick beside a sentence.</summary>
-    public static Grid Numbered(Dab dab, TextBlock text)
+    public static Grid Numbered(Dab dab, FrameworkElement text)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new() { Width = GridLength.Auto });

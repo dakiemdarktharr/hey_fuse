@@ -52,7 +52,7 @@ internal static class Gallery
             ("flaws", o => o.ShowReview(Samples.Review, Samples.Region)),
             ("layouts", o => o.ShowReview(Samples.Review with { Flaws = [] }, Samples.Region)),
             ("colors", o => o.ShowReview(Samples.Review with { Flaws = [], Ideas = [] }, Samples.Region)),
-            ("confirm", o => _ = o.ConfirmPlanAsync(Samples.Plan)),
+            ("confirm", o => _ = o.ConfirmPlanAsync(Samples.Plan with { Steps = [.. Samples.Plan.Steps, new("Bỏ khung thừa", "delete", new Dictionary<string, string> { ["shape"] = "#12" })] })),
             ("steps", o => { o.SetMood(MascotMood.Thinking); o.ShowPlanProgress(Samples.Plan, 0); o.ShowPlanProgress(Samples.Plan, 1); }),
             ("done", o => { o.SetMood(MascotMood.Happy); o.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count); }),
             ("search", o => _ = o.ConfirmSearchAsync("poster hội sách tối giản 2026")),

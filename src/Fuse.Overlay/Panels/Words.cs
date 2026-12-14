@@ -16,6 +16,9 @@ internal static class Words
 
     public static void Use(UiLanguage? language) => Culture = language == UiLanguage.English ? English : Vietnamese;
 
+    /// <summary>Null when there is no such text.</summary>
+    public static string? Find(string key) => Source.GetString(key, Culture);
+
     public static string Get(string key, params object[] values)
     {
         var text = Source.GetString(key, Culture) ?? throw new MissingManifestResourceException($"There is no text named \"{key}\".");

@@ -40,6 +40,9 @@ internal sealed class PanelView : Grid
         MaxWidth = 340;
         Resources = Paper.NewTheme();
         AutomationProperties.SetName(this, name);
+        Focusable = true;
+        FocusVisualStyle = null;
+        KeyboardNavigation.SetIsTabStop(this, false);
         KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
         TextElement.SetForeground(this, Ink.Iron);
         TextElement.SetFontFamily(this, Ink.Body);
