@@ -158,6 +158,8 @@ public class ModelTests(ITestOutputHelper output)
             microphone.Feed(Load(file), silenceFrames: 40);
             while (woke == before && clock.ElapsedMilliseconds < 2500) await Task.Delay(20);
             var fired = woke > before;
+            // Outlast the carry-over, which would otherwise swallow the start of the next clip.
+            microphone.Feed([], silenceFrames: 80);
             if (positive)
             {
                 positives++;
@@ -171,6 +173,46 @@ public class ModelTests(ITestOutputHelper output)
             }
         }
         Log($"wake phrase: {hits}/{positives} heard, {falseAlarms}/{negatives} false alarms");
+
+        // "Hey Fuse, do X" in one breath: what follows the phrase is kept, the phrase is not.
+        static string[] Clip(string folder, string name) => [Path.Combine(folder, name + ".wav")];
+        foreach (var (name, parts) in new[]
+        {
+            ("David wake+command", Clip(samples, "sapi-David-wake2")),
+            ("Zira wake+command", Clip(samples, "sapi-Zira-wake2")),
+            ("David wake alone", Clip(samples, "sapi-David-wake1")),
+            ("Zira wake alone", Clip(samples, "sapi-Zira-wake1")),
+        })
+        {
+            var before = woke;
+            microphone.Feed(Load(parts[0]), silenceFrames: 20);
+            clock.Restart();
+            while (woke == before && clock.ElapsedMilliseconds < 5000) await Task.Delay(20);
+            Assert.True(woke > before, name);
+            await voice.StartListeningAsync();
+            var heard = await voice.StopListeningAsync();
+            Log($"one breath {name}: \"{heard}\"");
+            if (name.EndsWith("alone")) Assert.Equal("", heard);
+            else Assert.Contains("blue", heard);
+            Assert.DoesNotContain("Fuse", heard);
+            microphone.Feed([], silenceFrames: 40);
+        }
+
+        {
+            await voice.DisableAsync();
+            await voice.EnableAsync(UiLanguage.Vietnamese);
+            var before = woke;
+            static float[] Trim(float[] a) => a[Array.FindIndex(a, x => Math.Abs(x) > 0.02f)..(Array.FindLastIndex(a, x => Math.Abs(x) > 0.02f) + 1)];
+            microphone.Feed([.. Trim(Load(Path.Combine(samples, "sapi-David-wake1.wav"))), .. Trim(Load(Path.Combine(samples, "tts-F1-vi2.wav")))], silenceFrames: 20);
+            clock.Restart();
+            while (woke == before && clock.ElapsedMilliseconds < 5000) await Task.Delay(20);
+            Assert.True(woke > before, "Vietnamese one breath");
+            await voice.StartListeningAsync();
+            var heard = await voice.StopListeningAsync();
+            Log($"one breath David wake + Vietnamese: \"{heard}\"");
+            Assert.Contains("quán", heard);
+            Assert.DoesNotContain("Fuse", heard);
+        }
 
         // Speaking, then holding the key stops it.
         clock.Restart();

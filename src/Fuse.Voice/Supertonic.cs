@@ -8,8 +8,14 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 
 namespace Fuse.Voice;
 
+internal interface ISynthesizer : IDisposable
+{
+    int SampleRate { get; }
+    float[] Synthesize(string chunk, string language, CancellationToken ct, int steps = 8, float speed = 1.05f);
+}
+
 /// <summary>Text to speech on the CPU. Handles Vietnamese and English with one set of weights.</summary>
-internal sealed partial class Supertonic : IDisposable
+internal sealed partial class Supertonic : ISynthesizer
 {
     private readonly InferenceSession _duration, _encoder, _estimator, _vocoder;
     private readonly long[] _indexer;

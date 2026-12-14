@@ -11,10 +11,16 @@ public sealed class LocalVoice : IVoice
 {
     private const int Rate = WinMicrophone.Rate;
     private const int MaxListen = Rate * 60;
+    // How long after the wake phrase StartListeningAsync still takes over what was already said.
+    private const int CarryFor = Rate * 3 / 2;
+    // Makes the recognizer spell the wake phrase the same way every time, so it can be cut off.
+    private const string WakePrompt = "Hey Fuse,";
+    private const int WakeHead = Rate * 3 / 2;
 
     private readonly ModelStore _store;
     private readonly IProgress<VoiceDownload>? _progress;
     private readonly Func<IMicrophone> _openMicrophone;
+    private readonly Func<(IRecognizer Accurate, IRecognizer Quick, ISynthesizer Voice)> _loadEngines;
     private readonly ISpeaker _speaker;
 
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
@@ -37,8 +43,10 @@ public sealed class LocalVoice : IVoice
     {
     }
 
-    internal LocalVoice(ModelStore store, IProgress<VoiceDownload>? progress, Func<IMicrophone> openMicrophone, ISpeaker speaker)
+    internal LocalVoice(ModelStore store, IProgress<VoiceDownload>? progress, Func<IMicrophone> openMicrophone, ISpeaker speaker,
+        Func<(IRecognizer, IRecognizer, ISynthesizer)>? loadEngines = null)
     {
+        _loadEngines = loadEngines ?? LoadModels;
         _store = store;
         _progress = progress;
         _openMicrophone = openMicrophone;
@@ -77,22 +85,34 @@ public sealed class LocalVoice : IVoice
 
     private Session Load(UiLanguage language)
     {
+        try
+        {
+            var (accurate, quick, voice) = _loadEngines();
+            return new(accurate, quick, voice);
+        }
+        catch (Exception e)
+        {
+            throw new VoiceException(language,
+                "Không nạp được model giọng nói. Đóng bớt ứng dụng để có thêm bộ nhớ rồi bật lại. Bạn vẫn gõ chữ được.",
+                "Could not load the voice models. Close some apps to free memory and turn voice on again. You can still type.", e);
+        }
+    }
+
+    private (IRecognizer, IRecognizer, ISynthesizer) LoadModels()
+    {
         var threads = Math.Clamp(Environment.ProcessorCount / 2, 2, 8);
         Recognizer? accurate = null, quick = null;
         try
         {
             accurate = new(_store.PathOf("whisper/ggml-small.bin"), threads);
             quick = new(_store.PathOf("whisper/ggml-tiny.bin"), 2);
-            var voice = new Supertonic(_store.PathOf("supertonic"), "F1", threads);
-            return new(accurate, quick, voice);
+            return (accurate, quick, new Supertonic(_store.PathOf("supertonic"), "F1", threads));
         }
-        catch (Exception e)
+        catch
         {
             accurate?.Dispose();
             quick?.Dispose();
-            throw new VoiceException(language,
-                "Không nạp được model giọng nói. Đóng bớt ứng dụng để có thêm bộ nhớ rồi bật lại. Bạn vẫn gõ chữ được.",
-                "Could not load the voice models. Close some apps to free memory and turn voice on again. You can still type.", e);
+            throw;
         }
     }
 
@@ -136,9 +156,15 @@ public sealed class LocalVoice : IVoice
             session.Speech?.Cancel();
             session.Partial?.Cancel();
             session.Partial = CancellationTokenSource.CreateLinkedTokenSource(session.Closing.Token);
-            session.Recording = [];
-            session.Voiced = 0;
-            session.Quiet = 0;
+            // Only right after the wake phrase is there anything to take over; a held key starts empty.
+            var woke = session.Candidate is { SinceWake: >= 0 } candidate ? candidate : null;
+            session.Candidate = null;
+            session.Recording = woke?.Audio ?? [];
+            session.FromWake = woke is not null;
+            session.Voiced = woke?.Voiced ?? 0;
+            session.Quiet = woke?.Quiet ?? 0;
+            session.Checked = 0;
+            session.Result = null;
             session.Ended = false;
             session.PartialAt = Rate * 2;
             session.Window.Clear();
@@ -151,23 +177,28 @@ public sealed class LocalVoice : IVoice
     {
         Session session;
         float[] audio;
-        bool voiced;
+        bool voiced, fromWake;
+        string? known;
         lock (_state)
         {
             session = Require();
             if (session.Recording is null) return "";
             audio = [.. session.Recording];
             voiced = session.Voiced >= 5;
+            fromWake = session.FromWake;
+            // Already recognized while checking for the end of speech, and nothing was said since.
+            known = session.Checked == session.Voiced ? session.Result : null;
             session.Recording = null;
             session.Partial?.Cancel();
         }
         // Whisper invents sentences from silence, so silence is never sent to it.
         if (!voiced) return "";
+        if (known is not null) return known;
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, session.Closing.Token);
         var code = Code;
         try
         {
-            return await Task.Run(() => session.Accurate.TranscribeAsync(audio, code, linked.Token), linked.Token);
+            return await Task.Run(() => TranscribeAsync(session, audio, code, fromWake, linked.Token), linked.Token);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
@@ -187,6 +218,7 @@ public sealed class LocalVoice : IVoice
             // Holding the key means the user has the floor.
             if (session.Recording is not null) return;
             session.Speech?.Cancel();
+            session.Candidate = null;
             speech = session.Speech = CancellationTokenSource.CreateLinkedTokenSource(ct, session.Closing.Token);
         }
         var held = false;
@@ -256,7 +288,14 @@ public sealed class LocalVoice : IVoice
                     speaking.Cancel();
             }
             else
-                Watch(session, frame, speech);
+            {
+                if (session.Candidate is { } candidate)
+                {
+                    candidate.Add(frame, speech);
+                    if (candidate.SinceWake >= 0 && (candidate.SinceWake += frame.Length) > CarryFor) session.Candidate = null;
+                }
+                if (session.Candidate is not { SinceWake: >= 0 }) Watch(session, frame, speech);
+            }
         }
         notify?.Invoke();
     }
@@ -271,34 +310,76 @@ public sealed class LocalVoice : IVoice
         }
         else session.Quiet += frame.Length;
 
-        if (PartialTranscript is not null && session.Voiced >= 5 && recording.Count >= session.PartialAt
-            && session.PartialTask.IsCompleted)
+        var quiet = !session.Ended && session.Voiced >= 5 && session.Quiet >= Rate * 12 / 10;
+        if (quiet && !session.FromWake)
+        {
+            session.Ended = true;
+            return SpeechEnded;
+        }
+
+        if (!session.PartialTask.IsCompleted) return null;
+        if (quiet && session.Voiced > session.Checked)
+            CheckEnd(session, recording);
+        else if (PartialTranscript is not null && !quiet && session.Voiced >= 5 && recording.Count >= session.PartialAt)
         {
             session.PartialAt = recording.Count + Rate * 2;
             float[] audio = [.. recording];
             var token = session.Partial!.Token;
-            var code = Code;
-            session.PartialTask = Task.Run(async () =>
+            var (code, fromWake) = (Code, session.FromWake);
+            session.PartialTask = Background(async () =>
             {
-                try
-                {
-                    var text = await session.Accurate.TranscribeAsync(audio, code, token);
-                    if (text.Length > 0 && !token.IsCancellationRequested) PartialTranscript?.Invoke(text);
-                }
-                catch (OperationCanceledException)
-                {
-                }
-                catch (Exception e)
-                {
-                    Failed?.Invoke(Deaf(e));
-                }
+                var text = await TranscribeAsync(session, audio, code, fromWake, token);
+                if (text.Length > 0 && !token.IsCancellationRequested) PartialTranscript?.Invoke(text);
             });
         }
-
-        if (session.Ended || session.Voiced < 5 || session.Quiet < Rate * 12 / 10) return null;
-        session.Ended = true;
-        return SpeechEnded;
+        return null;
     }
+
+    /// <summary>
+    /// After the wake phrase, silence alone does not mean the request is over: the phrase may have been all
+    /// that was said so far. The audio is recognized first, and the end is reported only if words follow it.
+    /// </summary>
+    private void CheckEnd(Session session, List<float> recording)
+    {
+        var voiced = session.Checked = session.Voiced;
+        session.Result = null;
+        float[] audio = [.. recording];
+        var token = session.Partial!.Token;
+        var code = Code;
+        session.PartialTask = Background(async () =>
+        {
+            var text = await TranscribeAsync(session, audio, code, true, token);
+            lock (_state)
+            {
+                if (token.IsCancellationRequested || session.Recording != recording || session.Voiced != voiced) return;
+                session.Result = text;
+                if (text.Length == 0) return;
+                session.Ended = true;
+            }
+            SpeechEnded?.Invoke();
+        });
+    }
+
+    private static async Task<string> TranscribeAsync(Session session, float[] audio, string language, bool fromWake, CancellationToken ct)
+    {
+        var text = await session.Accurate.TranscribeAsync(audio, language, ct, fromWake ? WakePrompt : null);
+        return fromWake ? WakePhrase.Strip(text) : text;
+    }
+
+    private Task Background(Func<Task> work) => Task.Run(async () =>
+    {
+        try
+        {
+            await work();
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception e)
+        {
+            Failed?.Invoke(Deaf(e));
+        }
+    });
 
     /// <summary>Collects the start of each utterance and checks it for the wake phrase with the small model.</summary>
     private void Watch(Session session, float[] frame, bool speech)
@@ -317,8 +398,13 @@ public sealed class LocalVoice : IVoice
             if (session.Lead.Count > Rate / 4) session.Lead.RemoveRange(0, session.Lead.Count - Rate / 4);
             return;
         }
-        if (window.Count == 0) window.AddRange(session.Lead);
+        if (window.Count == 0)
+        {
+            window.AddRange(session.Lead);
+            session.WindowVoiced = 0;
+        }
         window.AddRange(frame);
+        if (speech) session.WindowVoiced++;
         var finished = session.Silence >= Rate / 2;
         if (!finished && window.Count < Rate * 2) return;
 
@@ -327,22 +413,31 @@ public sealed class LocalVoice : IVoice
         session.Lead.Clear();
         session.Skipping = !finished;
         if (audio.Length < Rate / 2 || !session.WakeTask.IsCompleted) return;
-        session.WakeTask = Task.Run(async () =>
+        // Everything said from here on is kept until the check is done, so nothing is lost.
+        var candidate = session.Candidate = new Utterance([.. audio], session.WindowVoiced, session.Silence);
+        session.WakeTask = Background(async () =>
         {
-            try
+            var woke = await HasWakePhrase(session, audio);
+            // What follows the phrase can confuse the small model, so the opening is also checked on its own.
+            if (!woke && audio.Length > WakeHead) woke = await HasWakePhrase(session, audio[..WakeHead]);
+            lock (_state)
             {
-                var text = await session.Quick.TranscribeAsync(audio, "en", session.Closing.Token);
-                if (WakePhrase.Matches(text)) WakeWordHeard?.Invoke();
+                if (!woke)
+                {
+                    if (session.Candidate == candidate) session.Candidate = null;
+                    return;
+                }
+                if (session.Recording is not null) return;
+                candidate.SinceWake = 0;
+                session.Window.Clear();
+                session.Skipping = false;
             }
-            catch (OperationCanceledException)
-            {
-            }
-            catch (Exception e)
-            {
-                Failed?.Invoke(Deaf(e));
-            }
+            WakeWordHeard?.Invoke();
         });
     }
+
+    private static async Task<bool> HasWakePhrase(Session session, float[] audio) =>
+        WakePhrase.Matches(await session.Quick.TranscribeAsync(audio, "en", session.Closing.Token));
 
     private string Code => _language == UiLanguage.Vietnamese ? "vi" : "en";
 
@@ -375,10 +470,26 @@ public sealed class LocalVoice : IVoice
         }
     }
 
-    private sealed class Session(Recognizer accurate, Recognizer quick, Supertonic voice) : IDisposable
+    /// <summary>Speech that may turn out to have started with the wake phrase.</summary>
+    private sealed class Utterance(List<float> audio, int voiced, int quiet)
     {
-        public readonly Recognizer Accurate = accurate, Quick = quick;
-        public readonly Supertonic Voice = voice;
+        public readonly List<float> Audio = audio;
+        public int Voiced = voiced, Quiet = quiet;
+        /// <summary>Samples heard since the phrase was recognized; negative while still checking.</summary>
+        public int SinceWake = -1;
+
+        public void Add(float[] frame, bool speech)
+        {
+            if (Audio.Count < MaxListen) Audio.AddRange(frame);
+            if (speech) Voiced++;
+            Quiet = speech ? 0 : Quiet + frame.Length;
+        }
+    }
+
+    private sealed class Session(IRecognizer accurate, IRecognizer quick, ISynthesizer voice) : IDisposable
+    {
+        public readonly IRecognizer Accurate = accurate, Quick = quick;
+        public readonly ISynthesizer Voice = voice;
         public readonly CancellationTokenSource Closing = new();
         public readonly SpeechGate Gate = new();
         public readonly List<float> Window = [], Lead = [];
@@ -388,8 +499,10 @@ public sealed class LocalVoice : IVoice
         public Task PartialTask = Task.CompletedTask, WakeTask = Task.CompletedTask;
         public volatile Playback? Playing;
         public List<float>? Recording;
-        public int Voiced, Quiet, PartialAt, Silence;
-        public bool Ended, Skipping;
+        public Utterance? Candidate;
+        public string? Result;
+        public int Voiced, Quiet, PartialAt, Silence, WindowVoiced, Checked;
+        public bool Ended, Skipping, FromWake;
 
         public void Dispose()
         {

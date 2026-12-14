@@ -4,8 +4,13 @@ using Whisper.net;
 
 namespace Fuse.Voice;
 
+internal interface IRecognizer : IDisposable
+{
+    Task<string> TranscribeAsync(float[] samples, string language, CancellationToken ct, string? prompt = null);
+}
+
 /// <summary>One Whisper model. Calls are serialized; input is 16 kHz mono.</summary>
-internal sealed partial class Recognizer : IDisposable
+internal sealed partial class Recognizer : IRecognizer
 {
     private readonly WhisperFactory _factory;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -22,13 +27,15 @@ internal sealed partial class Recognizer : IDisposable
     /// <summary>The audio encoder length for a clip. Whisper always encodes 30 s unless told otherwise.</summary>
     internal static int ContextFor(int samples) => Math.Clamp(samples / WinMicrophone.Rate * 50 + 256, 768, 1500);
 
-    public async Task<string> TranscribeAsync(float[] samples, string language, CancellationToken ct)
+    public async Task<string> TranscribeAsync(float[] samples, string language, CancellationToken ct, string? prompt = null)
     {
         await _gate.WaitAsync(ct);
         try
         {
-            await using var processor = _factory.CreateBuilder()
-                .WithLanguage(language).WithThreads(_threads).WithAudioContextSize(ContextFor(samples.Length)).Build();
+            var builder = _factory.CreateBuilder()
+                .WithLanguage(language).WithThreads(_threads).WithAudioContextSize(ContextFor(samples.Length));
+            if (prompt is not null) builder.WithPrompt(prompt);
+            await using var processor = builder.Build();
             // Whisper needs at least a second of audio.
             var minimum = WinMicrophone.Rate * 11 / 10;
             var input = samples;

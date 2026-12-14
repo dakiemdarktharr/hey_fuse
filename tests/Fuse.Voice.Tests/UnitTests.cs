@@ -44,6 +44,142 @@ public class DetectionTests
     }
 }
 
+public sealed class WakeCarryOverTests : IAsyncLifetime
+{
+    private sealed class Mic : IMicrophone
+    {
+        public event Action<float[]>? Frame;
+        public event Action<Exception>? Failed { add { } remove { } }
+        public void Start() { }
+        public void Dispose() { }
+
+        public void Feed(float level, double seconds)
+        {
+            for (var i = 0; i < (int)(seconds * 16000 / 480); i++) Frame?.Invoke(Enumerable.Repeat(level, 480).ToArray());
+        }
+    }
+
+    private sealed class Fake : IRecognizer
+    {
+        public volatile string Text = "";
+        public readonly List<int> Lengths = [];
+
+        public Task<string> TranscribeAsync(float[] samples, string language, CancellationToken ct, string? prompt = null)
+        {
+            lock (Lengths) Lengths.Add(samples.Length);
+            return Task.FromResult(Text);
+        }
+
+        public int Calls { get { lock (Lengths) return Lengths.Count; } }
+        public void Dispose() { }
+    }
+
+    private sealed class NoVoice : ISynthesizer
+    {
+        public int SampleRate => 16000;
+        public float[] Synthesize(string chunk, string language, CancellationToken ct, int steps, float speed) => [];
+        public void Dispose() { }
+    }
+
+    private readonly Mic _mic = new();
+    private readonly Fake _accurate = new(), _quick = new() { Text = "Hey Fuse." };
+    private readonly LocalVoice _voice;
+    private int _wakes, _ends;
+
+    public WakeCarryOverTests()
+    {
+        _voice = new(new ModelStore(Path.GetTempPath(), []), null, () => _mic, null!, () => (_accurate, _quick, new NoVoice()));
+        _voice.WakeWordHeard += () => Interlocked.Increment(ref _wakes);
+        _voice.SpeechEnded += () => Interlocked.Increment(ref _ends);
+    }
+
+    public Task InitializeAsync() => _voice.EnableAsync(UiLanguage.English);
+    public async Task DisposeAsync() => await _voice.DisposeAsync();
+
+    private static async Task Until(Func<bool> done)
+    {
+        for (var i = 0; i < 200 && !done(); i++) await Task.Delay(10);
+        Assert.True(done());
+    }
+
+    private async Task SayWakePhrase(double seconds = 0.8)
+    {
+        var before = _wakes;
+        _mic.Feed(0.2f, seconds);
+        _mic.Feed(0, 0.6);
+        await Until(() => _wakes > before);
+    }
+
+    [Fact]
+    public async Task KeyHoldStartsEmpty()
+    {
+        _quick.Text = "something else";
+        _mic.Feed(0.2f, 0.8);
+        _mic.Feed(0, 0.6);
+        await Until(() => _quick.Calls == 1);
+        await Task.Delay(50);
+        await _voice.StartListeningAsync();
+        Assert.Equal("", await _voice.StopListeningAsync());
+        Assert.Equal(0, _accurate.Calls);
+    }
+
+    [Fact]
+    public async Task ALateStartAfterTheWakePhraseStartsEmpty()
+    {
+        await SayWakePhrase();
+        _mic.Feed(0, 2);
+        await _voice.StartListeningAsync();
+        Assert.Equal("", await _voice.StopListeningAsync());
+        Assert.Equal(0, _accurate.Calls);
+    }
+
+    [Theory]
+    [InlineData("Hey Fuse, make this blue.", "make this blue.")]
+    [InlineData("Hey Fuse.", "")]
+    [InlineData("Hey Fuse. Hey Fuse!", "")]
+    public async Task WakePhraseIsLeftOutOfTheTranscript(string heard, string expected)
+    {
+        _accurate.Text = heard;
+        await SayWakePhrase();
+        await _voice.StartListeningAsync();
+        Assert.Equal(expected, await _voice.StopListeningAsync());
+        Assert.True(_accurate.Lengths[0] > 16000, "the words said before listening started were not kept");
+    }
+
+    [Fact]
+    public async Task TheWakePhraseAloneDoesNotEndTheRequest()
+    {
+        _accurate.Text = "Hey Fuse.";
+        await SayWakePhrase();
+        await _voice.StartListeningAsync();
+        _mic.Feed(0, 3);
+        await Until(() => _accurate.Calls == 1);
+        await Task.Delay(100);
+        _mic.Feed(0, 1);
+        Assert.Equal(0, _ends);
+        Assert.Equal(1, _accurate.Calls);
+
+        _accurate.Text = "Hey Fuse. Make it blue.";
+        _mic.Feed(0.2f, 1);
+        _mic.Feed(0, 1.5);
+        await Until(() => _ends == 1);
+        Assert.Equal("Make it blue.", await _voice.StopListeningAsync());
+    }
+
+    [Fact]
+    public async Task SpeechFinishedBeforeListeningStartedStillEnds()
+    {
+        _accurate.Text = "Hey Fuse, make this blue.";
+        await SayWakePhrase(1.8);
+        _mic.Feed(0, 0.8);
+        await _voice.StartListeningAsync();
+        _mic.Feed(0, 0.3);
+        await Until(() => _ends == 1);
+        Assert.Equal("make this blue.", await _voice.StopListeningAsync());
+        Assert.Equal(1, _accurate.Calls);
+    }
+}
+
 public class TextTests
 {
     [Fact]

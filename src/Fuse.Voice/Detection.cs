@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.Text;
+using System.Text.RegularExpressions;
 
 namespace Fuse.Voice;
 
@@ -57,14 +57,25 @@ internal static class WakePhrase
     private static readonly string[] Greetings = ["hey", "hay", "hi", "hei", "he"];
     private static readonly string[] Names = ["fuse", "fuze", "fuse's", "fu's", "fus", "fused", "fuz", "fuss", "fews", "fius", "phuse", "views"];
 
-    public static bool Matches(string transcript)
+    public static bool Matches(string transcript) => Length(transcript) > 0;
+
+    /// <summary>What was said after the wake phrase; empty when it was said alone.</summary>
+    public static string Strip(string transcript)
     {
-        var letters = new StringBuilder();
-        foreach (var c in transcript.ToLower(CultureInfo.InvariantCulture))
-            letters.Append(char.IsLetter(c) || c == '\'' ? c : ' ');
-        var words = letters.ToString().Split(' ', StringSplitOptions.RemoveEmptyEntries);
-        if (words.Length == 0) return false;
-        if (words[0] is "heyfuse" or "hayfuse") return true;
-        return words.Length > 1 && Greetings.Contains(words[0]) && Names.Contains(words[1]);
+        while (Length(transcript) is var length and > 0)
+            transcript = transcript[length..].TrimStart(' ', ',', '.', '!', '?', ';', ':', '-', '\u2026');
+        return transcript;
     }
+
+    /// <summary>Characters taken by a wake phrase at the start of the text, or 0.</summary>
+    private static int Length(string transcript)
+    {
+        var words = Words.Matches(transcript);
+        if (words.Count == 0) return 0;
+        string Word(int i) => words[i].Value.ToLower(CultureInfo.InvariantCulture);
+        if (Word(0) is "heyfuse" or "hayfuse" or "heyfews" or "heyfuze") return words[0].Index + words[0].Length;
+        return words.Count > 1 && Greetings.Contains(Word(0)) && Names.Contains(Word(1)) ? words[1].Index + words[1].Length : 0;
+    }
+
+    private static readonly Regex Words = new(@"[\p{L}\p{M}']+", RegexOptions.Compiled);
 }
