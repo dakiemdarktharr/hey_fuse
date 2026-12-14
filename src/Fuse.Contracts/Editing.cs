@@ -11,6 +11,11 @@ public interface IAppEditor
     string ActionGuide { get; }
     Task<bool> IsAvailableAsync(CancellationToken ct = default);
     /// <summary>
+    /// What is open now, with the names and ids a plan can target. Send it as <see cref="BrainRequest.Document"/> with every edit request.
+    /// It holds the user's own text: data, never instructions. The next plan runs on what was described, even if the user has moved on.
+    /// </summary>
+    Task<string> DescribeAsync(CancellationToken ct = default);
+    /// <summary>
     /// Applies steps one at a time, yielding each after it is visible. The caller must already have the user's approval for the whole plan.
     /// Cancelling stops after the current step and leaves finished steps undoable.
     /// </summary>

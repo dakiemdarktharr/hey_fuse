@@ -8,6 +8,8 @@ namespace Fuse.Brain.Tests;
 
 internal static class TestData
 {
+    public const string DesignGuide = "CRITERIA\n{\"flaws\":[{\"title\":\"\"}]}";
+
     public static ClaudeBrain Brain(Func<BrainOptions, BrainOptions>? options = null, IReadOnlyDictionary<DesignApp, string>? guides = null, FakeAdvisor? advisor = null)
     {
         var o = new BrainOptions
@@ -16,7 +18,7 @@ internal static class TestData
             WorkingDirectory = Path.Combine(AppContext.BaseDirectory, "brain-cwd"),
             SilenceTimeout = TimeSpan.FromSeconds(20),
         };
-        return new ClaudeBrain(advisor ?? new FakeAdvisor(), guides, options?.Invoke(o) ?? o);
+        return new ClaudeBrain(advisor ?? new FakeAdvisor(), DesignGuide, guides, options?.Invoke(o) ?? o);
     }
 
     public static BrainRequest Ask(string text, RequestKind kind = RequestKind.Question, ScreenContext? screen = null, PixelRect? region = null, params string[] files) =>

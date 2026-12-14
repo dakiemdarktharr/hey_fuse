@@ -34,7 +34,7 @@ internal sealed class ClaudeProcess : IAsyncDisposable
     public bool HasExited => _process.HasExited;
     public string Errors { get { lock (_errors) return _errors.ToString().Trim(); } }
 
-    public static ClaudeProcess Start(BrainOptions options, UiLanguage language)
+    public static ClaudeProcess Start(BrainOptions options, string designGuide, UiLanguage language)
     {
         var path = options.ClaudePath ?? Find() ?? throw new BrainException(Say.In(language,
             "Không tìm thấy Claude Code trên máy. Cài Claude Code, đăng nhập rồi thử lại.",
@@ -56,7 +56,7 @@ internal sealed class ClaudeProcess : IAsyncDisposable
             "--setting-sources", "", "--strict-mcp-config", "--disable-slash-commands",
             // Web search is the only tool, and each search is put to ClaudeBrain first: a query is text that leaves this PC.
             "--tools", "WebSearch", "--permission-mode", "default", "--permission-prompt-tool", "stdio",
-            "--system-prompt", Prompts.System,
+            "--system-prompt", Prompts.System(designGuide),
         ];
         foreach (var argument in arguments) start.ArgumentList.Add(argument);
         foreach (var name in start.Environment.Keys.Where(IsRemoved).ToList()) start.Environment.Remove(name);

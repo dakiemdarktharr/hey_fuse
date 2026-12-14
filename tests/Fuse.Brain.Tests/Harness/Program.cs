@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Windows.Media.Imaging;
 using Fuse.Brain;
 using Fuse.Contracts;
+using Fuse.Design;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 switch (args)
@@ -39,7 +40,7 @@ switch (args)
 static async Task AskAsync()
 {
     var guides = new Dictionary<DesignApp, string> { [DesignApp.PowerPoint] = "set_text(shape, text): replace the text of a shape, named by its current text\nresize(shape, width_percent, height_percent)\nmove(shape, dx, dy): in pixels" };
-    await using var brain = new ClaudeBrain(new PrintingAdvisor(), guides);
+    await using var brain = new ClaudeBrain(new PrintingAdvisor(), DesignAdvisor.Guide, guides);
     brain.Diagnostic += d => Console.WriteLine($"  ! {d}");
     while (Console.ReadLine() is { Length: > 0 } line)
     {
@@ -103,12 +104,12 @@ static ScreenContext Load(string path, DesignApp app)
 /// <summary>Shows the raw review; the Design module owns the real checks.</summary>
 internal sealed class PrintingAdvisor : IDesignAdvisor
 {
-    public Task<string> MeasureAsync(Screenshot region, CancellationToken ct = default) => Task.FromResult("");
+    private readonly DesignAdvisor _real = new();
+    public PrintingAdvisor() => _real.Diagnostic += d => Console.WriteLine($"  ! review: {d}");
+    public Task<string> MeasureAsync(Screenshot region, CancellationToken ct = default) => _real.MeasureAsync(region, ct);
     public DesignReview ParseReview(string json, Screenshot region)
     {
         Console.WriteLine($"  review for {region.Width}x{region.Height}: {json}");
-        try { using var _ = JsonDocument.Parse(json); }
-        catch (JsonException e) { throw new FormatException(e.Message); }
-        return new DesignReview([], [], []);
+        return _real.ParseReview(json, region);
     }
 }

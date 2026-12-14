@@ -14,6 +14,7 @@ public sealed class ClaudeBrain : IBrain
 
     private readonly BrainOptions _options;
     private readonly IDesignAdvisor _advisor;
+    private readonly string _designGuide;
     private readonly IReadOnlyDictionary<DesignApp, string> _actionGuides;
     private readonly SemaphoreSlim _turn = new(1, 1);
     private readonly CancellationTokenSource _disposed = new();
@@ -27,10 +28,13 @@ public sealed class ClaudeBrain : IBrain
     // Cleared only by ResetAsync: a recap still carries what was said about the files and the screen.
     private bool _hasUserFiles, _hasScreen, _searchAllowed;
 
+    /// <param name="designGuide">Design criteria and review format for the system prompt.</param>
     /// <param name="actionGuides">For each app Fuse can edit: the editor's actions and arguments, written for the model.</param>
-    public ClaudeBrain(IDesignAdvisor advisor, IReadOnlyDictionary<DesignApp, string>? actionGuides = null, BrainOptions? options = null)
+    public ClaudeBrain(IDesignAdvisor advisor, string designGuide, IReadOnlyDictionary<DesignApp, string>? actionGuides = null, BrainOptions? options = null)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(designGuide);
         _advisor = advisor;
+        _designGuide = designGuide;
         _actionGuides = actionGuides ?? new Dictionary<DesignApp, string>();
         _options = options ?? new BrainOptions();
         _idle = new Timer(_ => _ = CloseIdleAsync());
@@ -170,7 +174,7 @@ public sealed class ClaudeBrain : IBrain
 
         var process = _process!;
         _hasUserFiles |= request.Attachments.Count > 0;
-        _hasScreen |= request.Screen is not null;
+        _hasScreen |= request.Screen is not null || request.Document is not null;
         try
         {
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
@@ -307,7 +311,7 @@ public sealed class ClaudeBrain : IBrain
         ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
         if (_process is { HasExited: false }) return;
         await StopProcessAsync();
-        _process = ClaudeProcess.Start(_options, language);
+        _process = ClaudeProcess.Start(_options, _designGuide, language);
     }
 
     /// <summary>Stops the running answer but keeps the conversation; a process that does not stop is killed.</summary>
