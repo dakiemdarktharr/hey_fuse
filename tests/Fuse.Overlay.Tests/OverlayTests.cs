@@ -7,6 +7,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Offscreen;
@@ -370,6 +371,183 @@ public class OverlayTests
         Assert.Empty(desk.Overlay.Layer.Marks);
         // The words that came meanwhile were kept behind the review.
         Assert.Contains("Còn chữ tới sau.", desk.Words);
+    });
+
+    // ---- A review that arrives in two parts
+
+    private static readonly DesignReview Early = Samples.Review with { Ideas = [], Palettes = [] };
+
+    private static BitmapSource Draw(Desk desk) => desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
+
+    /// <summary>Nothing hides it. IsVisible is always false without a window.</summary>
+    private static bool IsShown(DependencyObject? e) => e is null || e is not UIElement { Visibility: not Visibility.Visible } && IsShown(VisualTreeHelper.GetParent(e));
+
+    /// <summary>Where every visible piece of the panel lies, including its slip.</summary>
+    private static Dictionary<FrameworkElement, Rect> Places(Desk desk)
+    {
+        Draw(desk);
+        return All<FrameworkElement>(desk.Panel!).Where(e => e is PaperButton or TextBlock or Dab && IsShown(e)).ToDictionary(e => e, e => e.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(e.RenderSize)));
+    }
+
+    private static string[] Tabs(Desk desk) => [.. All<PaperButton>(desk.Panel!).Where(b => b.Visibility == Visibility.Visible && b.Text is "Lỗi" or "Bố cục" or "Màu" && IsShown(b)).Select(b => b.Text)];
+
+    private static async Task Arrive(Desk desk, DesignReview review)
+    {
+        desk.Overlay.ShowReview(review, Samples.Region);
+        await Ui.Settle();
+    }
+
+    [Fact]
+    public Task The_rest_of_a_review_joins_the_open_panel_and_moves_nothing() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Câu mở đầu.");
+        await Arrive(desk, Early);
+        Assert.Equal(["Lỗi"], Tabs(desk));
+        var (panel, bounds, tia, marks) = (desk.Panel!, desk.Stage.Visible(SurfaceLayer.Panel)!.Bounds, desk.Overlay.Layer.TiaBody, desk.Overlay.Layer.Marks);
+        var shown = desk.Stage.Surfaces.Sum(s => s.Shown);
+        var before = Places(desk);
+        desk.Overlay.AppendReply("Chữ giữa hai lần.");
+
+        await Arrive(desk, Samples.Review with { Flaws = [.. Early.Flaws] });
+        Assert.Same(panel, desk.Panel);
+        Assert.Equal((bounds, tia), (desk.Stage.Visible(SurfaceLayer.Panel)!.Bounds, desk.Overlay.Layer.TiaBody));
+        Assert.Equal(shown, desk.Stage.Surfaces.Sum(s => s.Shown));
+        Assert.Same(marks, desk.Overlay.Layer.Marks);
+        Assert.Equal(["Lỗi", "Bố cục", "Màu"], Tabs(desk));
+        var after = Places(desk);
+        Assert.All(before, p => Assert.Equal(p.Value, after[p.Key]));
+
+        // The new tabs work, and what arrived behind the review is there when it is closed.
+        desk.Press("Màu");
+        Draw(desk);
+        desk.Press("#373D36");
+        desk.Press("Đóng");
+        Assert.Contains("Chữ giữa hai lần.", desk.Words);
+    });
+
+    [Fact]
+    public Task The_fix_button_means_the_list_on_the_paper() => OnUi(async desk =>
+    {
+        IReadOnlyList<DesignFlaw>? asked = null;
+        desk.Overlay.FixRequested += flaws => asked = flaws;
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Early);
+        Draw(desk);
+        var fix = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Sửa 2 lỗi");
+        var first = All<Dab>(desk.Panel!).First();
+        DesignFlaw[] final = [Early.Flaws[0], new("Lề quá hẹp", "Nới lề", FlawSeverity.Major, new(10, 10, 50, 50)), new("Ảnh mờ", "Thay ảnh", FlawSeverity.Major, new(90, 90, 50, 50))];
+        await Arrive(desk, Samples.Review with { Flaws = final });
+        Draw(desk);
+        Assert.Contains("Lề quá hẹp. Nới lề.", desk.Words);
+        Assert.DoesNotContain("Hai dòng chân trang", desk.Words);
+        Assert.Same(first, All<Dab>(desk.Panel!).First());
+        Assert.Equal(3, desk.Overlay.Layer.Marks.Count);
+        // The same button, so a press that began before the update still lands.
+        Assert.Equal("Sửa 3 lỗi", fix.Text);
+        Assert.Equal("Sửa 3 lỗi", System.Windows.Automation.AutomationProperties.GetName(fix));
+        desk.Press("Sửa 3 lỗi");
+        Assert.Equal(final, asked);
+
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Early);
+        await Arrive(desk, Samples.Review with { Flaws = [] });
+        Draw(desk);
+        Assert.Contains("Không tìm thấy lỗi nào.", desk.Words);
+        Assert.Empty(desk.Overlay.Layer.Marks);
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Sửa"));
+    });
+
+    [Theory]
+    [InlineData("Sửa 2 lỗi", "fix 2")]
+    [InlineData("Đóng", null)]
+    public Task A_press_between_the_two_parts_keeps_the_review_away(string button, string? logged) => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Early);
+        Draw(desk);
+        desk.Press(button);
+        await Arrive(desk, Samples.Review);
+        Assert.Null(desk.Panel);
+        Assert.Empty(desk.Overlay.Layer.Marks);
+        Assert.Equal(logged is null ? [] : [logged], desk.Log);
+        // The next reply has its own review.
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Samples.Review);
+        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+    });
+
+    [Fact]
+    public Task A_press_already_waiting_when_the_rest_arrives_still_counts() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Early);
+        Draw(desk);
+        // The update is on its way to the UI thread while the user clicks.
+        desk.Overlay.ShowReview(Samples.Review, Samples.Region);
+        desk.Press("Sửa 2 lỗi");
+        await Ui.Settle();
+        Assert.Equal(["fix 2"], desk.Log);
+        Assert.Null(desk.Panel);
+    });
+
+    [Fact]
+    public Task Stopping_before_the_review_keeps_it_away() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        desk.Press("Dừng");
+        await Arrive(desk, Early);
+        Assert.Null(desk.Panel);
+    });
+
+    [Fact]
+    public Task Scrolling_the_open_tab_and_a_chosen_layout_survive_the_rest() => OnUi(async desk =>
+    {
+        DesignFlaw[] many = [.. Enumerable.Range(0, 30).Select(i => new DesignFlaw("Lỗi số " + i, "Sửa chỗ này", FlawSeverity.Minor, new(i, i, 5, 5)))];
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Early with { Flaws = many });
+        Draw(desk);
+        var scroll = All<ScrollViewer>(desk.Panel!).Last(s => s.ScrollableHeight > 0);
+        scroll.ScrollToVerticalOffset(200);
+        Draw(desk);
+        Assert.Equal(200, scroll.VerticalOffset);
+        await Arrive(desk, Samples.Review with { Flaws = [.. many, new("Thêm một lỗi", "Sửa", FlawSeverity.Minor, new(1, 1, 5, 5))] });
+        Draw(desk);
+        Assert.Equal(200, scroll.VerticalOffset);
+        Assert.True(IsShown(scroll));
+
+        desk.Press("Bố cục");
+        Draw(desk);
+        All<LayoutCard>(desk.Panel!).ElementAt(1).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Arrive(desk, Samples.Review with { Flaws = Early.Flaws, Ideas = [.. Samples.Review.Ideas] });
+        Draw(desk);
+        Assert.Contains("Tiêu đề là điểm nhìn đầu tiên.", desk.Words);
+        Assert.Empty(desk.Overlay.Layer.Marks);
+        desk.Press("Áp dụng");
+        Assert.Equal(["idea Canh giữa"], desk.Log);
+    });
+
+    [Fact]
+    public Task Flaws_stay_usable_when_the_rest_fails() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Early);
+        var before = Places(desk);
+        desk.Overlay.ShowError("Claude ngắt giữa chừng. Hãy hỏi lại.");
+        await Ui.Settle();
+        Draw(desk);
+        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+        Assert.Contains("Claude ngắt giữa chừng. Hãy hỏi lại.", desk.Words);
+        Assert.All(before.Keys, e => Assert.True(IsShown(e)));
+        Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
+        desk.Press("Sửa 2 lỗi");
+        Assert.Equal(["fix 2"], desk.Log);
+
+        // With the review put away, the error has its own panel.
+        desk.Overlay.ShowError("Hỏng.");
+        await Ui.Settle();
+        Assert.Equal(PanelKind.Slab, desk.Panel!.Kind);
     });
 
     [Fact]

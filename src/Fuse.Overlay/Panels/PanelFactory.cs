@@ -285,60 +285,7 @@ internal static class PanelFactory
         return new(PanelKind.Slab, Words.Get("Error"), Paper.Column(8, text, undo is null ? null : new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo)), close);
     }
 
-    /// <param name="flawsShown">Called with true while the list of flaws is open, so their places can be marked on the screen.</param>
-    public static PanelView Review(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<bool> flawsShown, Action close)
-    {
-        var tabs = new List<(PaperButton Button, Func<UIElement> Content)>();
-        var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(-6, 0, 20, 10) };
-        var body = new ContentControl { Focusable = false };
-        var selected = -1;
-        void Select(int index)
-        {
-            if (index == selected) return;
-            selected = index;
-            for (var i = 0; i < tabs.Count; i++)
-            {
-                tabs[i].Button.IsSelected = i == index;
-                tabs[i].Button.IsTabStop = i == index;
-            }
-            body.Content = tabs[index].Content();
-            flawsShown(index == 0 && review.Flaws.Count > 0);
-        }
-        void Add(string name, Func<UIElement> content)
-        {
-            var index = tabs.Count;
-            var button = new PaperButton(ButtonLook.Tab, Words.Get(name), () => Select(index)) { Margin = new(index == 0 ? 0 : 2, 0, 0, 0) };
-            tabs.Add((button, content));
-            bar.Children.Add(button);
-        }
-        Add("TabFlaws", () => Flaws(review.Flaws, fix));
-        if (review.Ideas.Count > 0) Add("TabLayouts", () => Layouts(review.Ideas, use));
-        if (review.Palettes.Count > 0) Add("TabColors", () => Colors(review.Palettes, copy));
-        var panel = new PanelView(PanelKind.Notebook, Words.Get("Review"), Paper.Column(0, bar, body), close);
-        bar.PreviewKeyDown += (_, e) =>
-        {
-            int? to = e.Key switch { Key.Right => (selected + 1) % tabs.Count, Key.Left => (selected + tabs.Count - 1) % tabs.Count, Key.Home => 0, Key.End => tabs.Count - 1, _ => null };
-            if (to is not { } index) return;
-            e.Handled = true;
-            Select(index);
-            tabs[index].Button.Focus();
-        };
-        // Nothing to fix: start with what there is.
-        Select(review.Flaws.Count == 0 && tabs.Count > 1 ? 1 : 0);
-        return panel;
-    }
-
-    private static UIElement Flaws(IReadOnlyList<DesignFlaw> flaws, Action<IReadOnlyList<DesignFlaw>> fix)
-    {
-        if (flaws.Count == 0) return Paper.Text(Words.Get("NoFlaws"));
-        var list = Paper.Column(8, [.. flaws.Select((flaw, i) => (UIElement)Paper.Numbered(new Dab(i + 1), Paper.Text(Sentence(flaw.Title) + " " + Sentence(flaw.Fix))))]);
-        var button = new PaperButton(ButtonLook.Main, flaws.Count == 1 ? Words.Get("FixOne") : Words.Get("FixMany", flaws.Count), () => fix(flaws)) { Margin = new(0, 14, 0, 0) };
-        return WithFooter(list, button);
-
-        static string Sentence(string text) => text.Trim() is var t && t.Length > 0 && !".!?…".Contains(t[^1]) ? t + "." : t;
-    }
-
-    private static UIElement Layouts(IReadOnlyList<LayoutIdea> ideas, Action<LayoutIdea> use)
+    public static UIElement Layouts(IReadOnlyList<LayoutIdea> ideas, Action<LayoutIdea> use)
     {
         var choice = 0;
         var why = Paper.Text(ideas[0].Why, size: 12.5);
@@ -361,7 +308,7 @@ internal static class PanelFactory
         return Paper.Column(0, cards, why, new PaperButton(ButtonLook.Main, Words.Get("UseLayout"), () => use(ideas[choice])));
     }
 
-    private static UIElement Colors(IReadOnlyList<Palette> palettes, Action<string> copy)
+    public static UIElement Colors(IReadOnlyList<Palette> palettes, Action<string> copy)
     {
         var hint = Paper.Text(Words.Get("CopyHint"));
         hint.Margin = new(0, 0, 0, 4);
@@ -369,7 +316,7 @@ internal static class PanelFactory
     }
 
     /// <summary>The action stays in view while a long list above it scrolls.</summary>
-    private static UIElement WithFooter(UIElement list, PaperButton button, double right = 0)
+    public static UIElement WithFooter(UIElement list, PaperButton button, double right = 0)
     {
         var scroll = new ScrollViewer { Content = new Border { Child = list, Padding = new(8, 4, 8 + right, 8) }, MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Margin = new(-8, -4, -8, -8) };
         return Paper.Column(0, scroll, button);

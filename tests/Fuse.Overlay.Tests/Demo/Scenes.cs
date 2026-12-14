@@ -43,7 +43,8 @@ internal sealed class Scenes : IDisposable
             [
                 ("Hỏi bằng chữ, thả file", AskAsync),
                 ("Câu trả lời tới từng đoạn", ReplyAsync),
-                ("Review: lỗi, bố cục, màu", Now(() => _overlay.ShowReview(Samples.Review, Region()))),
+                ("Review: lỗi trước, 5 giây sau mới đủ", () => ReviewAsync(false)),
+                ("Review: có lỗi rồi bị ngắt", () => ReviewAsync(true)),
                 ("Duyệt kế hoạch rồi chạy", PlanAsync),
                 ("Hỏi trước khi tìm", async () => _log($"Tìm: {await _overlay.ConfirmSearchAsync("poster hội sách tối giản 2026", _running.Token)}")),
                 ("Ảnh vừa tạo", async () => _log($"Ảnh: {await _overlay.ShowImageAsync(new(Samples.Picture(1536, 1024), .04m), _running.Token)}")),
@@ -150,6 +151,23 @@ internal sealed class Scenes : IDisposable
             await Task.Delay(50, CancellationToken.None);
         }
         _overlay.SetMood(MascotMood.Idle);
+    }
+
+    private async Task ReviewAsync(bool isCutOff)
+    {
+        var ct = _running.Token;
+        var region = Region();
+        _overlay.SetMood(MascotMood.Thinking);
+        _overlay.BeginReply();
+        await Task.Delay(1000, CancellationToken.None);
+        if (ct.IsCancellationRequested) return;
+        _overlay.ShowReview(Samples.Review with { Ideas = [], Palettes = [] }, region);
+        await Task.Delay(5000, CancellationToken.None);
+        if (ct.IsCancellationRequested) return;
+        if (isCutOff) _overlay.ShowError("Claude ngắt giữa chừng nên phần còn lại không tới. Hãy hỏi lại.");
+        else _overlay.ShowReview(Samples.Review, region);
+        _log(isCutOff ? "Phần còn lại bị ngắt" : "Phần còn lại đã tới");
+        _overlay.SetMood(isCutOff ? MascotMood.Confused : MascotMood.Idle);
     }
 
     private async Task PlanAsync()

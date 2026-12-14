@@ -38,6 +38,10 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private PaperButton? _nextStep;
     private bool _ignoreReply;
     private RunningPlan? _plan;
+    // The review of the current reply. It is shown as soon as its flaws are known and updated when the rest arrives.
+    private ReviewPanel? _review;
+    private bool _isReviewDone;
+    private Func<IReadOnlyList<DesignFlaw>, IReadOnlyList<CanvasMark>> _flawBoxes = _ => [];
 
     private readonly Lock _trailLock = new();
     private List<PixelPoint>? _trail;
@@ -141,6 +145,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public void BeginReply() => Post(() =>
     {
         _ignoreReply = false;
+        (_review, _isReviewDone) = (null, false);
         _replyText.Clear();
         _setReplyText = null;
         _nextStep = null;
@@ -198,21 +203,29 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     public void ShowReview(DesignReview review, Screenshot region) => Post(() =>
     {
+        // Put away, acted on or stopped since the reply began: whatever still arrives for it must not come back.
+        if (_isReviewDone || _ignoreReply) return;
+        _flawBoxes = flaws => [.. flaws.Select((flaw, i) => new CanvasMark(MarkKind.Box, Placement.ToScreen(region, flaw.Bounds), (i + 1).ToString(CultureInfo.InvariantCulture), null))];
+        if (_review is not null)
+        {
+            if (_result == _review.Panel) _review.Update(review);
+            return;
+        }
         // Text that arrives from now on waits behind the review.
         if (_setReplyText is null) _reply = null;
         else (_reply, _setReplyText, _nextStep) = (null, null, null);
         _replyText.Clear();
 
-        var boxes = review.Flaws.Select((flaw, i) => new CanvasMark(MarkKind.Box, Placement.ToScreen(region, flaw.Bounds), (i + 1).ToString(CultureInfo.InvariantCulture), null)).ToArray();
-        PanelView? panel = null;
+        ReviewPanel? opened = null;
         void Close()
         {
-            if (_result == panel) _result = null;
+            if (_result == opened?.Panel) _result = null;
+            if (_review == opened) _isReviewDone = true;
             _layer.ShowMarks([]);
             _host.KeepClear = null;
             Refresh();
         }
-        panel = PanelFactory.Review(review, flaws =>
+        _review = opened = new(review, flaws =>
         {
             Close();
             Raise(() => FixRequested?.Invoke(flaws));
@@ -220,8 +233,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             Close();
             Raise(() => IdeaChosen?.Invoke(idea));
-        }, CopyColor, shown => _layer.ShowMarks(shown ? boxes : []), Close);
-        _result = panel;
+        }, CopyColor, flaws => _layer.ShowMarks(_flawBoxes(flaws)), Close);
+        _result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;
         _layer.MoveTia(Placement.BesideRegion(area, new Size(300, 320), new(_layer.TiaBody.X, _layer.TiaBody.Y), Placement.MonitorAt(_stage.Monitors, area.Center)));
@@ -271,6 +284,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _progress = null;
         // Still only dots: there will be no answer.
         if (_setReplyText is null) _reply = null;
+        if (_review is { } review && _result == review.Panel)
+        {
+            review.Tell(userMessage);
+            Refresh();
+            return;
+        }
         _result = PanelFactory.Error(userMessage, canUndo ? Undo : null, CloseResult);
         Refresh();
     });

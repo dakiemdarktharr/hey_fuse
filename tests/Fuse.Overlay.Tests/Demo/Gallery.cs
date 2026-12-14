@@ -20,6 +20,7 @@ internal static class Gallery
         Marks(Path.Combine(folder, "marks.png"));
         Pointing(Path.Combine(folder, "pointing.png"));
         foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
+        Review(Path.Combine(folder, "review.png"));
         Board(Path.Combine(folder, "board.png"));
         Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
         Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true))), Path.Combine(folder, "settings.png"));
@@ -154,6 +155,32 @@ internal static class Gallery
         Drag(Center(1), new PixelPoint(Center(1).X - 120, 760));
         Settle();
         OffscreenStage.Save(stage.Picture(monitor), path);
+    }
+
+    /// <summary>One review as it arrives: flaws alone, then the rest; below, flaws alone and then the request fails.</summary>
+    private static void Review(string path)
+    {
+        var monitor = OffscreenStage.Screen(1000, 1000, 2);
+        var early = Samples.Review with { Ideas = [], Palettes = [] };
+        var sheet = new DrawingVisual();
+        using (var dc = sheet.RenderOpen())
+            for (var row = 0; row < 2; row++)
+            {
+                var stage = new OffscreenStage(monitor);
+                using var overlay = new FuseOverlay(new Samples.Settings(new()), null, stage);
+                overlay.SetMood(MascotMood.Idle);
+                overlay.BeginReply();
+                overlay.ShowReview(early, Samples.Region);
+                Settle();
+                dc.DrawImage(stage.Picture(monitor), new Rect(0, row * 1000, 1000, 1000));
+                if (row == 0) overlay.ShowReview(Samples.Review, Samples.Region);
+                else overlay.ShowError("Claude ngắt giữa chừng nên phần còn lại không tới. Hãy hỏi lại.");
+                Settle();
+                dc.DrawImage(stage.Picture(monitor), new Rect(1000, row * 1000, 1000, 1000));
+            }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(2000, 2000, 96, 96, PixelFormats.Pbgra32);
+        image.Render(sheet);
+        OffscreenStage.Save(image, path);
     }
 
     private static void Moods(string path)

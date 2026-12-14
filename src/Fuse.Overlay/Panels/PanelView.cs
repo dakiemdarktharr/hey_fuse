@@ -86,6 +86,13 @@ internal sealed class PanelView : Grid
     public double ExpectedHeight { get; init; }
 
     public IReadOnlyList<Slip> Slips { get; private set; } = [];
+    private Dictionary<FrameworkElement, Slip> _placed = [], _kept = [];
+
+    /// <summary>The pieces now on the paper stay as they lie while others are added.</summary>
+    public void KeepSlips() => _kept = _placed;
+
+    /// <summary>Other content: every piece is put down anew.</summary>
+    public void NewSlips() => _kept = [];
 
     public void SetSide(PanelSide side, bool tiaOnLeft)
     {
@@ -127,7 +134,10 @@ internal sealed class PanelView : Grid
         var arranged = base.ArrangeOverride(size);
         var pieces = new List<FrameworkElement>();
         Collect(this);
-        Slips = Hand.Slips(Kind.ToString(), [.. pieces.Select(p => (Paper.GetSlip(p), p.RenderSize))]);
+        var loose = pieces.Where(p => !_kept.ContainsKey(p)).ToArray();
+        _placed = loose.Zip(Hand.Slips(Kind.ToString(), [.. loose.Select(p => (Paper.GetSlip(p), p.RenderSize))])).ToDictionary(p => p.First, p => p.Second);
+        foreach (var piece in pieces) _placed.TryAdd(piece, _kept.GetValueOrDefault(piece));
+        Slips = [.. pieces.Select(p => _placed[p])];
         for (var i = 0; i < pieces.Count; i++)
         {
             var matrix = Slips[i].Around(pieces[i].RenderSize.Width / 2, pieces[i].RenderSize.Height / 2);
