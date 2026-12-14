@@ -1,0 +1,501 @@
+using System.Collections;
+using System.Globalization;
+using System.IO;
+using System.Resources;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
+using Fuse.Contracts;
+using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Offscreen;
+using Fuse.Overlay.Panels;
+using Fuse.Overlay.Windows;
+
+namespace Fuse.Overlay.Tests;
+
+public class OverlayTests
+{
+    private sealed class Desk : IDisposable
+    {
+        public Desk(UiLanguage? language = null, params MonitorArea[] monitors)
+        {
+            Stage = new OffscreenStage(monitors);
+            Settings = new(new(language));
+            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text };
+            Overlay.CancelRequested += () => Log.Add("cancel");
+            Overlay.UndoRequested += () => Log.Add("undo");
+            Overlay.NextStepRequested += () => Log.Add("next");
+            Overlay.NewConversationRequested += () => Log.Add("new");
+            Overlay.MenuChosen += choice => Log.Add("menu " + choice);
+            Overlay.IdeaChosen += idea => Log.Add("idea " + idea.Title);
+            Overlay.FixRequested += flaws => Log.Add("fix " + flaws.Count);
+        }
+
+        public OffscreenStage Stage { get; }
+        public Samples.Settings Settings { get; }
+        public FuseOverlay Overlay { get; }
+        public List<string> Log { get; } = [];
+        public string? Copied { get; private set; }
+        public PanelView? Panel => Overlay.Host.Current;
+        public string Words => Panel is null ? "" : string.Join(" | ", Texts(Panel));
+
+        public void Press(string button) => All<PaperButton>(Panel!).Single(b => b.Text == button && b.Visibility == Visibility.Visible).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+        public void ClickTia()
+        {
+            Overlay.Layer.BeginDrag(default);
+            Overlay.Layer.EndDrag();
+        }
+
+        public void Key(Key key) => Panel!.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+        public void Dispose() => Overlay.Dispose();
+    }
+
+    private sealed class NoSource : PresentationSource
+    {
+        protected override CompositionTarget GetCompositionTargetCore() => null!;
+        public override Visual RootVisual { get; set; } = null!;
+        public override bool IsDisposed => false;
+    }
+
+    private static IEnumerable<T> All<T>(DependencyObject from) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+        {
+            var child = VisualTreeHelper.GetChild(from, i);
+            if (child is T match) yield return match;
+            foreach (var deeper in All<T>(child)) yield return deeper;
+        }
+    }
+
+    private static IEnumerable<string> Texts(DependencyObject from) =>
+        All<FrameworkElement>(from).Where(e => e.Visibility == Visibility.Visible).Select(e => e switch { PaperButton b => b.Text, TextBlock t => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text, _ => "" }).Where(t => t.Length > 0);
+
+    private static Task OnUi(Func<Desk, Task> test, UiLanguage? language = null, params MonitorArea[] monitors) => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk(language, monitors);
+        await test(desk);
+    });
+
+    // ---- Reply
+
+    [Fact]
+    public Task Calls_from_other_threads_keep_their_order() => OnUi(async desk =>
+    {
+        var pieces = Enumerable.Range(0, 200).Select(i => i + " ").ToArray();
+        await Task.Run(() =>
+        {
+            desk.Overlay.BeginReply();
+            foreach (var piece in pieces) desk.Overlay.AppendReply(piece);
+            for (var i = 0; i < 500; i++) desk.Overlay.AddTrailPoint(new(i, 10));
+            desk.Overlay.ClearTrail();
+            desk.Overlay.AddTrailPoint(new(5, 5));
+        });
+        await Ui.Settle();
+        Assert.Contains(string.Concat(pieces).Trim(), desk.Words);
+        Assert.Equal(PanelKind.Sheet, desk.Panel!.Kind);
+        Assert.Contains(desk.Overlay.Layer.Canvases, c => !c.IsEmpty);
+    });
+
+    [Fact]
+    public Task A_growing_reply_never_moves_its_window_or_leaves_the_screen() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Một");
+        await Ui.Settle();
+        var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
+        var bounds = surface.Bounds;
+        for (var i = 0; i < 60; i++)
+        {
+            desk.Overlay.AppendReply(" chữ tới từng đoạn nhỏ và dài dần ra");
+            await Ui.Settle();
+            Assert.Equal(bounds, surface.Bounds);
+        }
+        surface.Picture(1);
+        Assert.True(desk.Panel!.ActualHeight <= bounds.Height - 2 * PanelHost.Margin + 1);
+        Assert.True(desk.Panel.ActualHeight > 300);
+    });
+
+    [Fact]
+    public Task Closing_a_reply_cancels_and_drops_the_words_still_coming() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        Assert.Equal(PanelKind.Bubble, desk.Panel!.Kind);
+        desk.Press("Dừng");
+        desk.Overlay.AppendReply("muộn");
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+        Assert.Equal(["cancel"], desk.Log);
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("mới");
+        await Ui.Settle();
+        Assert.Contains("mới", desk.Words);
+    });
+
+    [Fact]
+    public Task Next_step_is_offered_only_while_pointing() => OnUi(async desk =>
+    {
+        desk.Overlay.SetMood(MascotMood.Talking);
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Bấm Align.");
+        await Ui.Settle();
+        Assert.DoesNotContain("Bước tiếp", desk.Words);
+        var target = new PixelRect(700, 500, 90, 30);
+        await desk.Overlay.PointAtAsync(target, "Align");
+        Assert.Contains("Bước tiếp", desk.Words);
+        Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, target));
+        desk.Press("Bước tiếp");
+        Assert.Equal(["next"], desk.Log);
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        Assert.False(desk.Overlay.Layer.IsPointing);
+    });
+
+    // ---- Questions
+
+    [Fact]
+    public Task Every_question_takes_dismissal_as_no() => OnUi(async desk =>
+    {
+        async Task Check<T>(Func<CancellationToken, Task<T>> ask, T dismissed)
+        {
+            foreach (var close in new Action[] { () => desk.Key(Key.Escape), () => desk.Press("Đóng"), desk.ClickTia })
+            {
+                var answer = ask(default);
+                await Ui.Settle();
+                Assert.False(answer.IsCompleted);
+                close();
+                Assert.Equal(dismissed, await answer);
+                await Ui.Settle();
+                Assert.Null(desk.Panel);
+            }
+            using var cancel = new CancellationTokenSource();
+            var cancelled = ask(cancel.Token);
+            await Ui.Settle();
+            await cancel.CancelAsync();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => cancelled);
+            await Ui.Settle();
+            Assert.Null(desk.Panel);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ask(new(true)));
+        }
+        await Check(ct => desk.Overlay.ConfirmPlanAsync(Samples.Plan, ct), false);
+        await Check(ct => desk.Overlay.ConfirmSearchAsync("câu tìm", ct), SearchPermission.Deny);
+        await Check(ct => desk.Overlay.ShowImageAsync(new(Samples.Picture(), null), ct), ImageChoice.Discard);
+        await Check(ct => desk.Overlay.AskForTextAsync(new(400, 400), ct), null);
+    });
+
+    [Fact]
+    public Task Answers_come_back_and_a_newer_question_dismisses_the_older() => OnUi(async desk =>
+    {
+        var plan = desk.Overlay.ConfirmPlanAsync(Samples.Plan);
+        var search = desk.Overlay.ConfirmSearchAsync("poster **hội** `sách`");
+        Assert.False(await plan);
+        Assert.Contains("poster **hội** `sách`", desk.Words);
+        desk.Press("Luôn cho phép trong cuộc trò chuyện này");
+        Assert.Equal(SearchPermission.Conversation, await search);
+        var image = desk.Overlay.ShowImageAsync(new(Samples.Picture(), .04m));
+        await Ui.Settle();
+        Assert.Contains("$0.04", desk.Words);
+        desk.Press("Tạo lại");
+        Assert.Equal(ImageChoice.TryAgain, await image);
+        var broken = desk.Overlay.ShowImageAsync(new([1, 2, 3], null));
+        await Ui.Settle();
+        Assert.Contains("hỏng", desk.Words);
+        Assert.DoesNotContain("Dùng ảnh này", desk.Words);
+        desk.Press("Tạo lại");
+        Assert.Equal(ImageChoice.TryAgain, await broken);
+        var again = desk.Overlay.ConfirmPlanAsync(Samples.Plan);
+        await Ui.Settle();
+        Assert.All(Samples.Plan.Steps, s => Assert.Contains(s.Description, desk.Words));
+        desk.Press("Thực hiện 2 bước");
+        Assert.True(await again);
+    });
+
+    [Fact]
+    public Task The_text_box_sends_text_and_files_and_gives_focus_back() => OnUi(async desk =>
+    {
+        var answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
+        Assert.True(surface.IsActive);
+        var send = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Gửi");
+        Assert.False(send.IsEnabled);
+        var box = All<TextBox>(desk.Panel!).Single();
+        box.Text = "   ";
+        Assert.False(send.IsEnabled);
+        box.Text = " Làm chữ to hơn ";
+        Assert.True(send.IsEnabled);
+        desk.Press("Gửi");
+        var request = await answer;
+        Assert.Equal("Làm chữ to hơn", request!.Text);
+        Assert.Empty(request.Files);
+        Assert.False(surface.IsActive);
+    });
+
+    [Fact]
+    public Task Clicking_outside_closes_the_text_box_except_to_fetch_a_file() => OnUi(async desk =>
+    {
+        var answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
+        desk.Stage.IsExplorerInFront = true;
+        surface.Deactivate();
+        await Ui.Settle();
+        Assert.False(answer.IsCompleted);
+        surface.Activate();
+        desk.Stage.IsExplorerInFront = false;
+        surface.Deactivate();
+        Assert.Null(await answer);
+    });
+
+    // ---- Menu
+
+    [Fact]
+    public Task The_menu_opens_from_Tia_and_answers_to_keys() => OnUi(async desk =>
+    {
+        desk.Overlay.SetMood(MascotMood.Idle);
+        await Ui.Settle();
+        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region") })
+        {
+            desk.ClickTia();
+            Assert.Equal(PanelKind.Menu, desk.Panel!.Kind);
+            desk.Key(key);
+            Assert.Equal("menu " + choice, desk.Log[^1]);
+            Assert.Null(desk.Panel);
+        }
+        desk.ClickTia();
+        desk.ClickTia();
+        Assert.Null(desk.Panel);
+        Assert.Equal(3, desk.Log.Count);
+    });
+
+    // ---- Review
+
+    [Fact]
+    public Task The_review_marks_flaws_and_reports_choices() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowReview(Samples.Review, Samples.Region);
+        desk.Overlay.AppendReply("Còn chữ tới sau.");
+        await Ui.Settle();
+        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+        Assert.Equal(new PixelRect(70, 280, 140, 24), desk.Overlay.Layer.Marks[0].Target);
+        Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, Samples.Region.ScreenBounds));
+        Assert.False(Placement.Overlap(desk.Overlay.Layer.TiaBody, Samples.Region.ScreenBounds));
+
+        desk.Press("Bố cục");
+        Assert.Empty(desk.Overlay.Layer.Marks);
+        desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
+        var cards = All<LayoutCard>(desk.Panel).ToArray();
+        Assert.Equal([true, true, false], cards.Select(c => c.HasPreview));
+        cards[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
+        desk.Press("Màu");
+        desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
+        desk.Press("#373D36");
+        Assert.Equal("#373D36", desk.Copied);
+        Assert.Contains("Đã chép", desk.Words);
+
+        desk.Press("Lỗi");
+        Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
+        desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
+        desk.Press("Sửa 2 lỗi");
+        Assert.Equal(["fix 2"], desk.Log);
+        Assert.Empty(desk.Overlay.Layer.Marks);
+        // The words that came meanwhile were kept behind the review.
+        Assert.Contains("Còn chữ tới sau.", desk.Words);
+    });
+
+    [Fact]
+    public Task A_chosen_layout_is_the_one_reported() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowReview(Samples.Review with { Flaws = [] }, Samples.Region);
+        await Ui.Settle();
+        desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
+        All<LayoutCard>(desk.Panel!).ElementAt(1).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Contains("Tiêu đề là điểm nhìn đầu tiên.", desk.Words);
+        desk.Press("Áp dụng");
+        Assert.Equal(["idea Canh giữa"], desk.Log);
+    });
+
+    [Fact]
+    public Task A_busy_clipboard_is_reported_on_the_color() => Ui.RunAsync(async () =>
+    {
+        var stage = new OffscreenStage();
+        using var overlay = new FuseOverlay(new Samples.Settings(new()), null, stage) { Copy = _ => throw new System.Runtime.InteropServices.COMException() };
+        overlay.ShowReview(Samples.Review with { Flaws = [], Ideas = [] }, Samples.Region);
+        await Ui.Settle();
+        stage.Visible(SurfaceLayer.Panel)!.Picture(1);
+        var swatch = All<PaperButton>(overlay.Host.Current!).Single(b => b.Text == "#C7D27B");
+        swatch.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal("Chưa chép được", swatch.Text);
+    });
+
+    [Fact]
+    public async Task A_bad_mark_color_fails_where_it_was_passed() => await OnUi(desk =>
+    {
+        var error = Assert.Throws<ArgumentException>(() => desk.Overlay.ShowMarks(Samples.Region, [new(MarkKind.Box, new(1, 1, 5, 5), null, "red")]));
+        Assert.Contains("red", error.Message);
+        return Task.CompletedTask;
+    });
+
+    // ---- Plans and errors
+
+    [Fact]
+    public Task A_plan_runs_stops_with_Esc_and_can_be_undone() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        await Ui.Settle();
+        Assert.NotNull(desk.Stage.Escape);
+        desk.ClickTia();
+        Assert.Equal(PanelKind.Ticket, desk.Panel!.Kind);
+
+        desk.Stage.Escape!();
+        Assert.Equal(["cancel"], desk.Log);
+        Assert.Null(desk.Stage.Escape);
+        Assert.Contains("Đã dừng, xong 0/2", desk.Words);
+        // The step that was under way still finishes.
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 1);
+        await Ui.Settle();
+        Assert.Contains("Đã dừng, xong 1/2", desk.Words);
+        desk.Press("Hoàn tác");
+        Assert.Equal(["cancel", "undo"], desk.Log);
+        Assert.Null(desk.Panel);
+
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 2);
+        await Ui.Settle();
+        Assert.Null(desk.Stage.Escape);
+        Assert.Contains("Đã xong 2 bước", desk.Words);
+    });
+
+    [Fact]
+    public Task An_error_during_a_plan_offers_undo_and_frees_Esc() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 1);
+        desk.Overlay.ShowError("PowerPoint đã đóng. Mở lại rồi thử lại.");
+        await Ui.Settle();
+        Assert.Null(desk.Stage.Escape);
+        desk.Press("Hoàn tác");
+        Assert.Equal(["undo"], desk.Log);
+        desk.Overlay.ShowError("Mất mạng.");
+        await Ui.Settle();
+        Assert.DoesNotContain("Hoàn tác", desk.Words);
+    });
+
+    [Fact]
+    public Task Progress_covers_the_reply_and_gives_it_back() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Đang làm.");
+        desk.Overlay.ShowProgress("Đang tạo ảnh");
+        await Ui.Settle();
+        Assert.Contains("Đang tạo ảnh", desk.Words);
+        desk.Overlay.ShowProgress(null);
+        await Ui.Settle();
+        Assert.Contains("Đang làm.", desk.Words);
+    });
+
+    // ---- Text and layout in both languages
+
+    [Fact]
+    public void Both_languages_have_the_same_texts_and_blanks()
+    {
+        var source = new ResourceManager("Fuse.Overlay.Strings", typeof(Words).Assembly);
+        Dictionary<string, string> Read(CultureInfo culture) => source.GetResourceSet(culture, true, false)!.Cast<DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value!);
+        Dictionary<string, string> en = Read(CultureInfo.InvariantCulture), vi = Read(Words.Vietnamese);
+        Assert.Equal(en.Keys.Order(), vi.Keys.Order());
+        foreach (var (key, text) in en)
+        {
+            Assert.False(string.IsNullOrWhiteSpace(vi[key]), key);
+            static IEnumerable<string> Blanks(string t) => System.Text.RegularExpressions.Regex.Matches(t, @"\{\d\}").Select(m => m.Value).Distinct().Order();
+            Assert.Equal(Blanks(text), Blanks(vi[key]));
+        }
+    }
+
+    [Theory]
+    [InlineData(UiLanguage.Vietnamese)]
+    [InlineData(UiLanguage.English)]
+    public Task Long_text_wraps_and_scrolls_inside_the_paper(UiLanguage language) => OnUi(async desk =>
+    {
+        var sentence = string.Concat(Enumerable.Repeat("Căn thẳng toàn bộ các dòng chữ ở chân trang theo mép trái của tiêu đề. ", 6)) + new string('w', 200);
+        var plan = Samples.Plan with { Steps = [.. Enumerable.Repeat(new EditStep(sentence, "a", new Dictionary<string, string>()), 12)] };
+        var review = Samples.Review with { Flaws = [.. Enumerable.Repeat(new DesignFlaw(sentence, sentence, FlawSeverity.Major, new(1, 1, 5, 5)), 12)] };
+        foreach (var show in new Action[] { () => _ = desk.Overlay.ConfirmPlanAsync(plan), () => desk.Overlay.ShowError(sentence), () => desk.Overlay.ShowReview(review, Samples.Region), () => desk.Overlay.ShowProgress(sentence), () => _ = desk.Overlay.ConfirmSearchAsync(sentence) })
+        {
+            show();
+            await Ui.Settle();
+            var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
+            surface.Picture(1.5);
+            var panel = desk.Panel!;
+            var work = desk.Stage.Monitors[0].Work;
+            Assert.True(panel.ActualHeight * 1.5 <= work.Height);
+            foreach (var button in All<PaperButton>(panel).Where(b => b.Visibility == Visibility.Visible))
+            {
+                var place = button.TransformToAncestor(panel).TransformBounds(new Rect(button.RenderSize));
+                Assert.True(place.Left >= -1 && place.Right <= panel.ActualWidth + 1, $"{panel.Kind}: \"{button.Text}\" at {place} of {panel.ActualWidth}");
+            }
+            desk.Overlay.ShowProgress(null);
+        }
+    }, language, OffscreenStage.Screen(1366, 768, 1.5));
+
+    [Fact]
+    public Task Slips_stay_small_and_do_not_change_when_drawn_again() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowReview(Samples.Review, Samples.Region);
+        await Ui.Settle();
+        var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
+        var first = Ui.Pixels(surface.Picture(1));
+        Assert.True(desk.Panel!.Slips.Count >= 4);
+        Assert.InRange(desk.Panel.Slips.Average(s => s.Percent), .0499, .0501);
+        Assert.All(desk.Panel.Slips, s => Assert.True(s.Percent <= .08));
+        Assert.Equal(first, Ui.Pixels(surface.Picture(1)));
+    });
+
+    // ---- Settings
+
+    [Fact]
+    public void Settings_save_each_change_and_say_when_they_cannot() => Ui.Run(() =>
+    {
+        var settings = new Samples.Settings(new(UiLanguage.English));
+        var window = new SettingsWindow(settings);
+        UIElement Content()
+        {
+            var content = (UIElement)window.Content;
+            content.Measure(new(500, 900));
+            content.Arrange(new(content.DesiredSize));
+            return content;
+        }
+        var checks = All<PaperCheck>(Content()).ToArray();
+        Assert.Equal(4, checks.Length);
+        foreach (var check in checks) check.IsChecked = !check.IsChecked;
+        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, true), settings.Current);
+        Assert.Contains(Texts(Content()), t => t == "Choose folder");
+
+        All<PaperButton>(Content()).Single(b => b.Text == "Tiếng Việt").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(UiLanguage.Vietnamese, settings.Current.Language);
+        Assert.Contains(Texts(Content()), t => t == "Chọn thư mục");
+
+        settings.Failure = new IOException("ổ đĩa đầy");
+        var voice = All<PaperCheck>(Content()).First();
+        voice.IsChecked = false;
+        Assert.Contains(Texts(Content()), t => t.Contains("ổ đĩa đầy"));
+        Assert.True(All<PaperCheck>(Content()).First().IsChecked);
+        window.Close();
+    });
+
+    [Fact]
+    public void The_first_launch_window_saves_the_language() => Ui.Run(() =>
+    {
+        var settings = new Samples.Settings(new());
+        var window = new LanguageWindow(settings);
+        var content = (UIElement)window.Content;
+        content.Measure(new(500, 900));
+        content.Arrange(new(content.DesiredSize));
+        All<PaperButton>(content).Single(b => b.Text == "English").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(UiLanguage.English, settings.Current.Language);
+    });
+}

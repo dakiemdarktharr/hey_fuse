@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="MenuAsk" xml:space="preserve"><value>Đặt câu hỏi</value></data>
+  <data name="MenuReview" xml:space="preserve"><value>Nhận xét thiết kế</value></data>
+  <data name="MenuRegion" xml:space="preserve"><value>Khoanh vùng</value></data>
+  <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
+  <data name="Send" xml:space="preserve"><value>Gửi</value></data>
+  <data name="RemoveFile" xml:space="preserve"><value>Bỏ tệp {0}</value></data>
+  <data name="Close" xml:space="preserve"><value>Đóng</value></data>
+  <data name="Stop" xml:space="preserve"><value>Dừng</value></data>
+  <data name="Undo" xml:space="preserve"><value>Hoàn tác</value></data>
+  <data name="Thinking" xml:space="preserve"><value>Đang phân tích</value></data>
+  <data name="Reply" xml:space="preserve"><value>Trả lời</value></data>
+  <data name="NewConversation" xml:space="preserve"><value>Cuộc trò chuyện mới</value></data>
+  <data name="NextStep" xml:space="preserve"><value>Bước tiếp</value></data>
+  <data name="Review" xml:space="preserve"><value>Nhận xét thiết kế</value></data>
+  <data name="TabFlaws" xml:space="preserve"><value>Lỗi</value></data>
+  <data name="TabLayouts" xml:space="preserve"><value>Bố cục</value></data>
+  <data name="TabColors" xml:space="preserve"><value>Màu</value></data>
+  <data name="NoFlaws" xml:space="preserve"><value>Không tìm thấy lỗi nào.</value></data>
+  <data name="FixOne" xml:space="preserve"><value>Sửa lỗi này</value></data>
+  <data name="FixMany" xml:space="preserve"><value>Sửa {0} lỗi</value></data>
+  <data name="UseLayout" xml:space="preserve"><value>Áp dụng</value></data>
+  <data name="PreviewFailed" xml:space="preserve"><value>Không vẽ được bản xem trước</value></data>
+  <data name="CopyHint" xml:space="preserve"><value>Bấm một màu để sao chép mã.</value></data>
+  <data name="CopyColor" xml:space="preserve"><value>Sao chép mã {0}</value></data>
+  <data name="Copied" xml:space="preserve"><value>Đã chép</value></data>
+  <data name="CopyFailed" xml:space="preserve"><value>Chưa chép được</value></data>
+  <data name="PlanSteps" xml:space="preserve"><value>Các bước chỉnh sửa</value></data>
+  <data name="RunOne" xml:space="preserve"><value>Thực hiện</value></data>
+  <data name="RunMany" xml:space="preserve"><value>Thực hiện {0} bước</value></data>
+  <data name="PlanDoneOne" xml:space="preserve"><value>Đã sửa xong</value></data>
+  <data name="PlanDoneMany" xml:space="preserve"><value>Đã xong {0} bước</value></data>
+  <data name="PlanStopped" xml:space="preserve"><value>Đã dừng, xong {0}/{1}</value></data>
+  <data name="SearchAsk" xml:space="preserve"><value>Tìm trên mạng câu này?</value></data>
+  <data name="SearchOnce" xml:space="preserve"><value>Tìm</value></data>
+  <data name="SearchAlways" xml:space="preserve"><value>Luôn cho phép trong cuộc trò chuyện này</value></data>
+  <data name="ImageResult" xml:space="preserve"><value>Ảnh vừa tạo</value></data>
+  <data name="UseImage" xml:space="preserve"><value>Dùng ảnh này</value></data>
+  <data name="TryAgain" xml:space="preserve"><value>Tạo lại</value></data>
+  <data name="ImageBroken" xml:space="preserve"><value>Ảnh nhận về bị hỏng. Bấm Tạo lại.</value></data>
+  <data name="Error" xml:space="preserve"><value>Lỗi</value></data>
+  <data name="Settings" xml:space="preserve"><value>Cài đặt</value></data>
+  <data name="Language" xml:space="preserve"><value>Ngôn ngữ</value></data>
+  <data name="VoiceEnabled" xml:space="preserve"><value>Nói chuyện bằng giọng nói và gọi "Hey Fuse"</value></data>
+  <data name="SaveScreenshots" xml:space="preserve"><value>Lưu ảnh chụp màn hình</value></data>
+  <data name="ChooseFolder" xml:space="preserve"><value>Chọn thư mục</value></data>
+  <data name="NoFolder" xml:space="preserve"><value>Chọn thư mục để bắt đầu lưu.</value></data>
+  <data name="MenuKeyEnabled" xml:space="preserve"><value>Gọi Fuse bằng phím Menu</value></data>
+  <data name="StartWithWindows" xml:space="preserve"><value>Mở Fuse khi Windows khởi động</value></data>
+  <data name="SettingsNotSaved" xml:space="preserve"><value>Không lưu được cài đặt: {0}</value></data>
+  <data name="BoardHint" xml:space="preserve"><value>Kéo vật thể để di chuyển. Nhấn Delete để xóa.</value></data>
+  <data name="BoardSelect" xml:space="preserve"><value>Chọn</value></data>
+  <data name="BoardPen" xml:space="preserve"><value>Bút</value></data>
+  <data name="BoardArrow" xml:space="preserve"><value>Mũi tên</value></data>
+  <data name="BoardText" xml:space="preserve"><value>Chữ</value></data>
+  <data name="BoardUse" xml:space="preserve"><value>Dùng bản này</value></data>
+  <data name="BoardRedo" xml:space="preserve"><value>Làm lại</value></data>
+  <data name="BoardFill" xml:space="preserve"><value>Lấp đẹp hơn</value></data>
+  <data name="BoardFilling" xml:space="preserve"><value>Đang lấp nền</value></data>
+  <data name="BoardNote" xml:space="preserve"><value>Ghi thay đổi bạn muốn</value></data>
+  <data name="BoardFillFailed" xml:space="preserve"><value>Không lấp được nền: {0}</value></data>
+  <data name="BoardFillPrompt" xml:space="preserve"><value>Fill the empty area so the background continues naturally. Keep everything else unchanged.</value></data>
+  <data name="ChangeMoved" xml:space="preserve"><value>Di chuyển {0} {1}.</value></data>
+  <data name="ChangeDeleted" xml:space="preserve"><value>Xóa {0}.</value></data>
+  <data name="ChangeNote" xml:space="preserve"><value>Ghi chú tại ({0}, {1}): "{2}"</value></data>
+  <data name="ChangeArrow" xml:space="preserve"><value>Vẽ mũi tên từ ({0}, {1}) đến ({2}, {3}).</value></data>
+  <data name="ChangePen" xml:space="preserve"><value>Vẽ tay trong vùng ({0}, {1}) đến ({2}, {3}).</value></data>
+  <data name="ToRight" xml:space="preserve"><value>sang phải {0} px</value></data>
+  <data name="ToLeft" xml:space="preserve"><value>sang trái {0} px</value></data>
+  <data name="ToDown" xml:space="preserve"><value>xuống dưới {0} px</value></data>
+  <data name="ToUp" xml:space="preserve"><value>lên trên {0} px</value></data>
+  <data name="And" xml:space="preserve"><value>{0} và {1}</value></data>
+  <data name="CutPiece" xml:space="preserve"><value>phần tách ra tại ({0}, {1})</value></data>
+</root>

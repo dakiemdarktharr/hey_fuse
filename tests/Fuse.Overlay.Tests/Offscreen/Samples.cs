@@ -1,0 +1,62 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Fuse.Contracts;
+
+namespace Fuse.Overlay.Offscreen;
+
+/// <summary>Made-up answers, so every state can be seen without an AI.</summary>
+internal static class Samples
+{
+    public const string Reply = "Chữ chân trang **quá nhạt** và hai dòng bị lệch nhau. Nên sửa hai chỗ này trước khi đổi bố cục.";
+
+    /// <summary>A capture of a 400 x 300 area in the upper left of the screen, at its real size.</summary>
+    public static readonly Screenshot Region = new([], 400, 300, new(40, 40, 400, 300));
+
+    private static string Svg(string body) => $"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 160 100\"><rect width=\"160\" height=\"100\" fill=\"#dde2cd\"/>{body}</svg>";
+
+    public static readonly DesignReview Review = new(
+        [
+            new("Hai cột", "Chữ và hình cạnh nhau, đọc một lượt từ trái sang phải.", Svg("<rect x=\"18\" y=\"18\" width=\"52\" height=\"62\" fill=\"#414b3c\"/><circle cx=\"112\" cy=\"49\" r=\"28\" fill=\"#a6b66c\"/>")),
+            new("Canh giữa", "Tiêu đề là điểm nhìn đầu tiên.", Svg("<g transform=\"translate(32 14)\"><rect width=\"96\" height=\"20\" fill=\"#414b3c\"/><circle cx=\"48\" cy=\"52\" r=\"20\" fill=\"#a6b66c\"/></g>")),
+            new("Chữ lớn", "Hợp khi xem từ xa.", "<svg viewBox='0 0 10 10'><path d='M1 q'/></svg>"),
+        ],
+        [new("Xanh lá", [new("#EFEEE5", "Nền"), new("#373D36", "Chữ"), new("#C7D27B", "Nhấn"), new("#A6B66C", "Phụ")], "Dịu, đủ tương phản.")],
+        [new("Chữ chân trang quá nhạt", "Tăng độ tương phản", FlawSeverity.Major, new(30, 240, 140, 24)), new("Hai dòng chân trang bị lệch", "Căn cùng một hàng", FlawSeverity.Minor, new(230, 236, 130, 24))]);
+
+    public static readonly EditPlan Plan = new("Sửa chân trang", DesignApp.PowerPoint,
+        [new("Tăng tương phản chữ chân trang", "a", new Dictionary<string, string>()), new("Căn thẳng hai dòng chân trang", "b", new Dictionary<string, string>())]);
+
+    public static byte[] Picture(int width = 320, int height = 200)
+    {
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new LinearGradientBrush(Colors.SteelBlue, Colors.Khaki, 60), null, new Rect(0, 0, width, height));
+            dc.DrawEllipse(Brushes.OrangeRed, null, new Point(width * .6, height * .5), height * .25, height * .25);
+        }
+        var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    internal sealed class Settings(FuseSettings current) : ISettingsStore
+    {
+        public FuseSettings Current { get; private set; } = current;
+        public Exception? Failure { get; set; }
+        public event Action<FuseSettings>? Changed;
+
+        public Task SaveAsync(FuseSettings settings, CancellationToken ct = default)
+        {
+            if (Failure is not null) return Task.FromException(Failure);
+            Current = settings;
+            Changed?.Invoke(settings);
+            return Task.CompletedTask;
+        }
+    }
+}

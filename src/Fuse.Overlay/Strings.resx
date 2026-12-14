@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
+  <data name="MenuAsk" xml:space="preserve"><value>Ask a question</value></data>
+  <data name="MenuReview" xml:space="preserve"><value>Review the design</value></data>
+  <data name="MenuRegion" xml:space="preserve"><value>Circle an area</value></data>
+  <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
+  <data name="Send" xml:space="preserve"><value>Send</value></data>
+  <data name="RemoveFile" xml:space="preserve"><value>Remove file {0}</value></data>
+  <data name="Close" xml:space="preserve"><value>Close</value></data>
+  <data name="Stop" xml:space="preserve"><value>Stop</value></data>
+  <data name="Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Thinking" xml:space="preserve"><value>Analyzing</value></data>
+  <data name="Reply" xml:space="preserve"><value>Reply</value></data>
+  <data name="NewConversation" xml:space="preserve"><value>New conversation</value></data>
+  <data name="NextStep" xml:space="preserve"><value>Next step</value></data>
+  <data name="Review" xml:space="preserve"><value>Design review</value></data>
+  <data name="TabFlaws" xml:space="preserve"><value>Issues</value></data>
+  <data name="TabLayouts" xml:space="preserve"><value>Layouts</value></data>
+  <data name="TabColors" xml:space="preserve"><value>Colors</value></data>
+  <data name="NoFlaws" xml:space="preserve"><value>No issues found.</value></data>
+  <data name="FixOne" xml:space="preserve"><value>Fix this issue</value></data>
+  <data name="FixMany" xml:space="preserve"><value>Fix {0} issues</value></data>
+  <data name="UseLayout" xml:space="preserve"><value>Apply</value></data>
+  <data name="PreviewFailed" xml:space="preserve"><value>Preview could not be drawn</value></data>
+  <data name="CopyHint" xml:space="preserve"><value>Click a color to copy its code.</value></data>
+  <data name="CopyColor" xml:space="preserve"><value>Copy {0}</value></data>
+  <data name="Copied" xml:space="preserve"><value>Copied</value></data>
+  <data name="CopyFailed" xml:space="preserve"><value>Not copied</value></data>
+  <data name="PlanSteps" xml:space="preserve"><value>Edit steps</value></data>
+  <data name="RunOne" xml:space="preserve"><value>Run this step</value></data>
+  <data name="RunMany" xml:space="preserve"><value>Run {0} steps</value></data>
+  <data name="PlanDoneOne" xml:space="preserve"><value>Edit done</value></data>
+  <data name="PlanDoneMany" xml:space="preserve"><value>{0} steps done</value></data>
+  <data name="PlanStopped" xml:space="preserve"><value>Stopped, {0} of {1} done</value></data>
+  <data name="SearchAsk" xml:space="preserve"><value>Search the web for this?</value></data>
+  <data name="SearchOnce" xml:space="preserve"><value>Search</value></data>
+  <data name="SearchAlways" xml:space="preserve"><value>Always allow in this conversation</value></data>
+  <data name="ImageResult" xml:space="preserve"><value>New image</value></data>
+  <data name="UseImage" xml:space="preserve"><value>Use this image</value></data>
+  <data name="TryAgain" xml:space="preserve"><value>Try again</value></data>
+  <data name="ImageBroken" xml:space="preserve"><value>The image arrived damaged. Select Try again.</value></data>
+  <data name="Error" xml:space="preserve"><value>Error</value></data>
+  <data name="Settings" xml:space="preserve"><value>Settings</value></data>
+  <data name="Language" xml:space="preserve"><value>Language</value></data>
+  <data name="VoiceEnabled" xml:space="preserve"><value>Talk by voice and call "Hey Fuse"</value></data>
+  <data name="SaveScreenshots" xml:space="preserve"><value>Save screenshots</value></data>
+  <data name="ChooseFolder" xml:space="preserve"><value>Choose folder</value></data>
+  <data name="NoFolder" xml:space="preserve"><value>Choose a folder to start saving.</value></data>
+  <data name="MenuKeyEnabled" xml:space="preserve"><value>Call Fuse with the Menu key</value></data>
+  <data name="StartWithWindows" xml:space="preserve"><value>Open Fuse when Windows starts</value></data>
+  <data name="SettingsNotSaved" xml:space="preserve"><value>Settings could not be saved: {0}</value></data>
+  <data name="BoardHint" xml:space="preserve"><value>Drag an object to move it. Press Delete to remove it.</value></data>
+  <data name="BoardSelect" xml:space="preserve"><value>Select</value></data>
+  <data name="BoardPen" xml:space="preserve"><value>Pen</value></data>
+  <data name="BoardArrow" xml:space="preserve"><value>Arrow</value></data>
+  <data name="BoardText" xml:space="preserve"><value>Text</value></data>
+  <data name="BoardUse" xml:space="preserve"><value>Use this version</value></data>
+  <data name="BoardRedo" xml:space="preserve"><value>Redo</value></data>
+  <data name="BoardFill" xml:space="preserve"><value>Fill better</value></data>
+  <data name="BoardFilling" xml:space="preserve"><value>Filling the background</value></data>
+  <data name="BoardNote" xml:space="preserve"><value>Describe the change you want</value></data>
+  <data name="BoardFillFailed" xml:space="preserve"><value>The background could not be filled: {0}</value></data>
+  <data name="BoardFillPrompt" xml:space="preserve"><value>Fill the empty area so the background continues naturally. Keep everything else unchanged.</value></data>
+  <data name="ChangeMoved" xml:space="preserve"><value>Moved {0} {1}.</value></data>
+  <data name="ChangeDeleted" xml:space="preserve"><value>Deleted {0}.</value></data>
+  <data name="ChangeNote" xml:space="preserve"><value>Note at ({0}, {1}): "{2}"</value></data>
+  <data name="ChangeArrow" xml:space="preserve"><value>Drew an arrow from ({0}, {1}) to ({2}, {3}).</value></data>
+  <data name="ChangePen" xml:space="preserve"><value>Drew by hand in the area ({0}, {1}) to ({2}, {3}).</value></data>
+  <data name="ToRight" xml:space="preserve"><value>right {0} px</value></data>
+  <data name="ToLeft" xml:space="preserve"><value>left {0} px</value></data>
+  <data name="ToDown" xml:space="preserve"><value>down {0} px</value></data>
+  <data name="ToUp" xml:space="preserve"><value>up {0} px</value></data>
+  <data name="And" xml:space="preserve"><value>{0} and {1}</value></data>
+  <data name="CutPiece" xml:space="preserve"><value>the piece cut out at ({0}, {1})</value></data>
+</root>

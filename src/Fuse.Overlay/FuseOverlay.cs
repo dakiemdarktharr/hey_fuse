@@ -1,0 +1,439 @@
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Threading;
+using Fuse.Contracts;
+using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Panels;
+using Fuse.Overlay.Windows;
+
+namespace Fuse.Overlay;
+
+/// <summary>
+/// Tia, her panels and everything drawn on the screen. Create it on the UI thread of an app with per-monitor DPI awareness V2;
+/// after that every member may be called from any thread, and calls take effect in the order they were made.
+/// </summary>
+public sealed class FuseOverlay : IOverlay, IDisposable
+{
+    private readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
+    private readonly ISettingsStore _settings;
+    private readonly IImageGenerator? _images;
+    private readonly IStage _stage;
+    private readonly ScreenLayer _layer;
+    private readonly PanelHost _host;
+
+    // What is open, front to back. The front one is shown; closing it brings back the one behind.
+    private PanelView? _menu;
+    private (PanelView View, Action Dismiss)? _question;
+    private PanelView? _progress;
+    private PanelView? _result;
+    private PanelView? _reply;
+
+    private readonly StringBuilder _replyText = new();
+    private Action<string>? _setReplyText;
+    private PaperButton? _nextStep;
+    private bool _ignoreReply;
+    private RunningPlan? _plan;
+
+    private readonly Lock _trailLock = new();
+    private List<PixelPoint>? _trail;
+
+    private sealed record RunningPlan(EditPlan Plan, int Finished, bool Stopped, IDisposable? Escape);
+
+    /// <param name="images">Lets the board fill holes with a generated picture. Without it that button is not offered.</param>
+    public FuseOverlay(ISettingsStore settings, IImageGenerator? images = null) : this(settings, images, new WindowStage())
+    {
+    }
+
+    internal FuseOverlay(ISettingsStore settings, IImageGenerator? images, IStage stage)
+    {
+        (_settings, _images, _stage) = (settings, images, stage);
+        _layer = new(stage);
+        _host = new(stage, _layer);
+        _layer.TiaClicked += OnTiaClicked;
+        Words.Use(settings.Current.Language);
+        settings.Changed += OnSettingsChanged;
+    }
+
+    internal ScreenLayer Layer => _layer;
+    internal PanelHost Host => _host;
+    /// <summary>Tests replace this so they never touch the user's clipboard.</summary>
+    internal Action<string> Copy { get; init; } = Clipboard.SetText;
+
+    public event Action<LayoutIdea>? IdeaChosen;
+    public event Action<MenuChoice>? MenuChosen;
+    public event Action<IReadOnlyList<DesignFlaw>>? FixRequested;
+    public event Action? NextStepRequested;
+    public event Action? CancelRequested;
+    public event Action? UndoRequested;
+    public event Action? NewConversationRequested;
+
+    private void OnSettingsChanged(FuseSettings settings) => Post(() => Words.Use(settings.Language));
+
+    private void Post(Action action)
+    {
+        // Points already collected belong before this call.
+        lock (_trailLock) _trail = null;
+        _ui.BeginInvoke(action);
+    }
+
+    // ---- Screen
+
+    public void SetCursorGlow(bool on) => Post(() => _layer.SetGlow(on));
+
+    public void AddTrailPoint(PixelPoint point)
+    {
+        // A mouse reports up to a thousand points a second; one drawing call takes all that have arrived.
+        lock (_trailLock)
+        {
+            if (_trail is not null)
+            {
+                _trail.Add(point);
+                return;
+            }
+            List<PixelPoint> batch = _trail = [point];
+            _ui.BeginInvoke(() =>
+            {
+                lock (_trailLock)
+                    if (_trail == batch) _trail = null;
+                _layer.AddTrail(batch);
+            });
+        }
+    }
+
+    public void ClearTrail() => Post(_layer.ClearTrail);
+
+    public void SetMood(MascotMood mood) => Post(() => _layer.SetMood(mood));
+
+    public Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default) => Call(async () =>
+    {
+        _nextStep?.Visibility = Visibility.Collapsed;
+        _host.KeepClear = target;
+        await _layer.PointAtAsync(target, label, ct);
+        if (_layer.IsPointing) _nextStep?.Visibility = Visibility.Visible;
+        return true;
+    }, ct);
+
+    public void ShowMarks(Screenshot source, IReadOnlyList<ScreenMark> marks)
+    {
+        // Read here, so a bad color fails in the caller's hands and not later on the UI thread.
+        var drawn = marks.Select(m => new CanvasMark(m.Kind, Placement.ToScreen(source, m.Bounds), m.Text, ReadColor(m.ColorHex))).ToArray();
+        Post(() => _layer.ShowMarks(drawn));
+    }
+
+    private static Color? ReadColor(string? hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        var digits = hex.AsSpan().TrimStart('#');
+        if (digits.Length != 6 || !uint.TryParse(digits, NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out var rgb))
+            throw new ArgumentException($"\"{hex}\" is not a color like #FF5C00.", nameof(hex));
+        return Color.FromRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+    }
+
+    public void ClearMarks() => Post(() => _layer.ShowMarks([]));
+
+    // ---- Reply
+
+    public void BeginReply() => Post(() =>
+    {
+        _ignoreReply = false;
+        _replyText.Clear();
+        _setReplyText = null;
+        _nextStep = null;
+        _layer.EndPointing();
+        // A plan that is still running keeps its panel and its stop button.
+        if (_plan is null or { Stopped: true }) _result = null;
+        _reply = PanelFactory.Bubble(Words.Get("Thinking"), true, Words.Get("Stop"), CloseReply, CloseReply, false);
+        Refresh();
+    });
+
+    public void AppendReply(string text) => Post(() =>
+    {
+        if (_ignoreReply || text.Length == 0) return;
+        _replyText.Append(text);
+        if (_setReplyText is null)
+        {
+            (_reply, _setReplyText, _nextStep) = PanelFactory.Reply(() => Raise(NextStepRequested), () =>
+            {
+                CloseReply();
+                Raise(NewConversationRequested);
+            }, CloseReply);
+            if (_layer.IsPointing) _nextStep.Visibility = Visibility.Visible;
+        }
+        _setReplyText(_replyText.ToString());
+        Refresh();
+    });
+
+    private void CloseReply()
+    {
+        // Words still on their way belong to an answer the user has put away.
+        _ignoreReply = true;
+        _reply = null;
+        _setReplyText = null;
+        _nextStep = null;
+        _layer.EndPointing();
+        _host.KeepClear = null;
+        Refresh();
+        Raise(CancelRequested);
+    }
+
+    public void ShowProgress(string? message) => Post(() =>
+    {
+        _progress = message is null ? null : PanelFactory.Bubble(message, true, Words.Get("Stop"), Stop, Stop, false);
+        Refresh();
+
+        void Stop()
+        {
+            _progress = null;
+            Refresh();
+            Raise(CancelRequested);
+        }
+    });
+
+    // ---- Results
+
+    public void ShowReview(DesignReview review, Screenshot region) => Post(() =>
+    {
+        // Text that arrives from now on waits behind the review.
+        if (_setReplyText is null) _reply = null;
+        else (_reply, _setReplyText, _nextStep) = (null, null, null);
+        _replyText.Clear();
+
+        var boxes = review.Flaws.Select((flaw, i) => new CanvasMark(MarkKind.Box, Placement.ToScreen(region, flaw.Bounds), (i + 1).ToString(CultureInfo.InvariantCulture), null)).ToArray();
+        PanelView? panel = null;
+        void Close()
+        {
+            if (_result == panel) _result = null;
+            _layer.ShowMarks([]);
+            _host.KeepClear = null;
+            Refresh();
+        }
+        panel = PanelFactory.Review(review, flaws =>
+        {
+            Close();
+            Raise(() => FixRequested?.Invoke(flaws));
+        }, idea =>
+        {
+            Close();
+            Raise(() => IdeaChosen?.Invoke(idea));
+        }, CopyColor, shown => _layer.ShowMarks(shown ? boxes : []), Close);
+        _result = panel;
+        _layer.EndPointing();
+        var area = region.ScreenBounds;
+        _layer.MoveTia(Placement.BesideRegion(area, new Size(300, 320), new(_layer.TiaBody.X, _layer.TiaBody.Y), Placement.MonitorAt(_stage.Monitors, area.Center)));
+        _host.KeepClear = area;
+        Refresh();
+    });
+
+    private void CopyColor(string hex)
+    {
+        string result;
+        try
+        {
+            Copy(hex);
+            result = Words.Get("Copied");
+        }
+        catch (ExternalException)
+        {
+            // Another program is holding the clipboard.
+            result = Words.Get("CopyFailed");
+        }
+        if (_host.Current is not { } panel || FindSwatch(panel, hex) is not { } button) return;
+        button.Text = result;
+        var back = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.4) };
+        back.Tick += (_, _) =>
+        {
+            back.Stop();
+            button.Text = hex;
+        };
+        back.Start();
+
+        static PaperButton? FindSwatch(DependencyObject from, string hex)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+            {
+                var child = VisualTreeHelper.GetChild(from, i);
+                if (child is PaperButton b && b.Text == hex) return b;
+                if (FindSwatch(child, hex) is { } found) return found;
+            }
+            return null;
+        }
+    }
+
+    public void ShowError(string userMessage) => Post(() =>
+    {
+        var canUndo = _plan is { Finished: > 0 };
+        EndPlan();
+        _progress = null;
+        // Still only dots: there will be no answer.
+        if (_setReplyText is null) _reply = null;
+        _result = PanelFactory.Error(userMessage, canUndo ? Undo : null, CloseResult);
+        Refresh();
+    });
+
+    private void CloseResult()
+    {
+        _result = null;
+        Refresh();
+    }
+
+    private void Undo()
+    {
+        CloseResult();
+        Raise(UndoRequested);
+    }
+
+    // ---- Plans
+
+    public Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default) =>
+        AskAsync(answer => PanelFactory.Plan(plan, null, () => answer(true), () => answer(false)), false, ct);
+
+    public void ShowPlanProgress(EditPlan plan, int finishedSteps) => Post(() =>
+    {
+        var isSameRun = _plan is { } p && ReferenceEquals(p.Plan, plan) && finishedSteps > 0;
+        var stopped = isSameRun && _plan!.Stopped;
+        if (!isSameRun) EndPlan();
+        // Esc belongs to whichever app the user is in, so it is borrowed only while Fuse is changing their work.
+        var escape = isSameRun ? _plan!.Escape : _stage.WatchEscape(StopPlan);
+        _plan = new(plan, finishedSteps, stopped, escape);
+        if (finishedSteps >= plan.Steps.Count)
+        {
+            EndPlan();
+            _result = PanelFactory.Bubble(plan.Steps.Count == 1 ? Words.Get("PlanDoneOne") : Words.Get("PlanDoneMany", plan.Steps.Count), false, Words.Get("Undo"), Undo, CloseResult, true);
+        }
+        else if (stopped) ShowStopped();
+        else _result = PanelFactory.Plan(plan, finishedSteps, StopPlan, StopPlan);
+        Refresh();
+    });
+
+    private void StopPlan()
+    {
+        if (_plan is null or { Stopped: true }) return;
+        _plan.Escape?.Dispose();
+        _plan = _plan with { Stopped = true, Escape = null };
+        ShowStopped();
+        Refresh();
+        Raise(CancelRequested);
+    }
+
+    private void ShowStopped()
+    {
+        var (plan, finished, _, _) = _plan!;
+        var text = Words.Get("PlanStopped", finished, plan.Steps.Count);
+        _result = finished > 0 ? PanelFactory.Bubble(text, false, Words.Get("Undo"), Undo, CloseResult, true) : PanelFactory.Bubble(text, false, Words.Get("Close"), CloseResult, CloseResult, false);
+    }
+
+    private void EndPlan()
+    {
+        _plan?.Escape?.Dispose();
+        _plan = null;
+    }
+
+    // ---- Questions
+
+    public Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default) => AskAsync<TypedRequest?>(answer =>
+    {
+        _layer.EndPointing();
+        _layer.MoveTia(Placement.BesideCursor(near, Placement.MonitorAt(_stage.Monitors, near)));
+        return PanelFactory.Ask(answer, () => answer(null));
+    }, null, ct, takeFocus: true);
+
+    public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) =>
+        AskAsync(answer => PanelFactory.Search(query, answer), SearchPermission.Deny, ct);
+
+    public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) =>
+        AskAsync(answer => PanelFactory.Image(image, answer), ImageChoice.Discard, ct);
+
+    public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default) => throw new NotImplementedException();
+
+    /// <summary>Shows a question and waits. A newer question answers this one with <paramref name="dismissed"/>; cancelling throws.</summary>
+    private Task<T> AskAsync<T>(Func<Action<T>, PanelView> build, T dismissed, CancellationToken ct, bool takeFocus = false) => Call(async () =>
+    {
+        _question?.Dismiss();
+        _menu = null;
+        var result = new TaskCompletionSource<T>();
+        PanelView? panel = null;
+        panel = build(value => result.TrySetResult(value));
+        _question = (panel, () => result.TrySetResult(dismissed));
+        Refresh(takeFocus);
+        await using var cancel = ct.Register(() => _ui.BeginInvoke(() => result.TrySetCanceled(ct)));
+        try
+        {
+            return await result.Task;
+        }
+        finally
+        {
+            if (_question?.View == panel) _question = null;
+            _host.ReleaseFocus();
+            Refresh();
+        }
+    }, ct);
+
+    private Task<T> Call<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return Task.FromCanceled<T>(ct);
+        var result = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Post(async () =>
+        {
+            try
+            {
+                ct.ThrowIfCancellationRequested();
+                result.SetResult(await action());
+            }
+            catch (OperationCanceledException)
+            {
+                result.TrySetCanceled(ct);
+            }
+            catch (Exception e)
+            {
+                result.TrySetException(e);
+            }
+        });
+        return result.Task;
+    }
+
+    // ---- Menu and shared
+
+    private void OnTiaClicked()
+    {
+        // A running plan is stopped on purpose, with its button or Esc, never by a stray click.
+        if (_host.Current is { } open)
+        {
+            if (_plan is null or { Stopped: true }) open.Closed?.Invoke();
+            return;
+        }
+        _menu = PanelFactory.Menu(choice =>
+        {
+            CloseMenu();
+            Raise(() => MenuChosen?.Invoke(choice));
+        }, CloseMenu);
+        Refresh(takeFocus: true);
+
+        void CloseMenu()
+        {
+            _menu = null;
+            Refresh();
+        }
+    }
+
+    private void Refresh(bool takeFocus = false) => _host.Show(_menu ?? _question?.View ?? _progress ?? _result ?? _reply, takeFocus);
+
+    /// <summary>The app gets control with the user's own window in front, so what it captures or edits is theirs.</summary>
+    private void Raise(Action? handlers)
+    {
+        _host.ReleaseFocus();
+        handlers?.Invoke();
+    }
+
+    public void Dispose()
+    {
+        _settings.Changed -= OnSettingsChanged;
+        _question?.Dismiss();
+        EndPlan();
+        _host.Dispose();
+        _layer.Dispose();
+        (_stage as IDisposable)?.Dispose();
+    }
+}

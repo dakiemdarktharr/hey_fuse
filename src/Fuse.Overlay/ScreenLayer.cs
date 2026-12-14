@@ -46,6 +46,8 @@ internal sealed class ScreenLayer : IDisposable
 
     public TiaView Tia { get; }
     public bool IsPointing => _pointing;
+    /// <summary>Flying or being dragged.</summary>
+    public bool IsTravelling => _flight is not null || _drag is { Moved: true };
     public IReadOnlyList<CanvasMark> Marks => _marks;
     public IEnumerable<CanvasView> Canvases => _canvases.Select(c => c.View);
 
@@ -62,8 +64,7 @@ internal sealed class ScreenLayer : IDisposable
     }
 
     public event Action? TiaClicked;
-    /// <summary>True when a drag starts, false when she lands.</summary>
-    public event Action<bool>? TiaDragging;
+    /// <summary>She is somewhere else, or has started or stopped travelling.</summary>
     public event Action? TiaMoved;
 
     public MonitorArea Monitor => Placement.MonitorAt(_stage.Monitors, _placed ? _at : _stage.Cursor);
@@ -224,6 +225,7 @@ internal sealed class ScreenLayer : IDisposable
             _flight = null;
             MoveTia(flight.To);
             flight.Arrived();
+            TiaMoved?.Invoke();
         }
         if (!_pointing) return;
         _pointing = false;
@@ -271,6 +273,7 @@ internal sealed class ScreenLayer : IDisposable
             _flight = null;
             MoveTia(f.To);
             f.Arrived();
+            TiaMoved?.Invoke();
             return;
         }
         var t = Rig.EaseInOut(progress);
@@ -297,7 +300,6 @@ internal sealed class ScreenLayer : IDisposable
             if (Math.Sqrt((double)dx * dx + (double)dy * dy) <= 5 * scale) return;
             EndPointing();
             _drag = drag with { Moved = true };
-            TiaDragging?.Invoke(true);
         }
         Tia.Lean(dx / scale);
         MoveTia(Placement.KeepTia(new(drag.Tia.X + dx, drag.Tia.Y + dy), Placement.MonitorAt(_stage.Monitors, cursor)));
@@ -310,7 +312,7 @@ internal sealed class ScreenLayer : IDisposable
         if (drag.Moved)
         {
             Tia.Play(TiaMotion.Splat);
-            TiaDragging?.Invoke(false);
+            TiaMoved?.Invoke();
         }
         else TiaClicked?.Invoke();
     }

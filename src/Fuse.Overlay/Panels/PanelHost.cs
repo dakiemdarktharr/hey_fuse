@@ -1,0 +1,111 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using Fuse.Contracts;
+using Fuse.Overlay.Windows;
+
+namespace Fuse.Overlay.Panels;
+
+/// <summary>
+/// The one window that holds whichever panel is open. It covers all the room on its side of Tia and the paper sits against her,
+/// so text can grow without the window moving. The empty part is fully transparent and lets clicks through.
+/// </summary>
+internal sealed class PanelHost : IDisposable
+{
+    /// <summary>For shadows, tails, tape and slips that stick out of the paper.</summary>
+    public const double Margin = 24;
+
+    private readonly IStage _stage;
+    private readonly ScreenLayer _layer;
+    private readonly ISurface _surface;
+    private readonly Grid _root = new();
+    private PixelRect? _keepClear;
+
+    public PanelHost(IStage stage, ScreenLayer layer)
+    {
+        (_stage, _layer) = (stage, layer);
+        _surface = stage.Create(_root, SurfaceLayer.Panel);
+        _surface.Deactivated += () => _root.Dispatcher.BeginInvoke(() =>
+        {
+            // Files are dragged in from Explorer, so going there must not close the box they are meant for.
+            if (Current is { ClosesOnOutsideClick: true } panel && !_surface.IsActive && !(panel.AllowDrop && _stage.IsExplorerInFront)) panel.Closed?.Invoke();
+        });
+        layer.TiaMoved += Follow;
+        stage.DisplayChanged += Place;
+    }
+
+    public PanelView? Current { get; private set; }
+    public PanelPlace Placed { get; private set; }
+
+    /// <summary>What the panel should not cover: the circled region or the thing being pointed at. Screen pixels.</summary>
+    public PixelRect? KeepClear
+    {
+        get => _keepClear;
+        set
+        {
+            if (value == _keepClear) return;
+            _keepClear = value;
+            Follow();
+        }
+    }
+
+    public void Show(PanelView? panel, bool takeFocus = false)
+    {
+        if (panel == Current) return;
+        var isSameKind = panel is not null && Current?.Kind == panel.Kind;
+        var hadFocus = _root.IsKeyboardFocusWithin;
+        Current = panel;
+        _root.Children.Clear();
+        _layer.HasPanel = panel is not null;
+        if (panel is null)
+        {
+            _surface.Hide();
+            return;
+        }
+        _root.Children.Add(panel);
+        Follow();
+        if (takeFocus) _surface.Activate();
+        if (takeFocus || hadFocus) (panel.FirstFocus ?? panel).Focus();
+        if (!takeFocus && hadFocus) panel.MoveFocus(new(FocusNavigationDirection.First));
+        if (_stage.MotionEnabled && !isSameKind) panel.PlayOpening();
+    }
+
+    /// <summary>The user is done here; the app they came from gets the keyboard back.</summary>
+    public void ReleaseFocus() => _surface.ReleaseFocus();
+
+    private void Follow()
+    {
+        // Out of the way while she flies or is dragged, then beside her again.
+        _root.Visibility = _layer.IsTravelling ? Visibility.Hidden : Visibility.Visible;
+        if (!_layer.IsTravelling) Place();
+    }
+
+    private void Place()
+    {
+        if (Current is not { } panel) return;
+        var monitor = _layer.Monitor;
+        panel.MaxHeight = double.PositiveInfinity;
+        panel.Margin = default;
+        panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var size = new Size(panel.DesiredSize.Width, Math.Max(panel.DesiredSize.Height, panel.ExpectedHeight));
+        Placed = Placement.Panel(_layer.TiaBody, size, monitor, KeepClear);
+        var (bounds, side, tiaOnLeft, room) = Placed;
+        // Beside her the paper hangs from its top edge and may grow to the bottom of the screen.
+        if (side == PanelSide.Beside) room = monitor.Work.Y + monitor.Work.Height - bounds.Y;
+        var top = side == PanelSide.Above ? bounds.Y + bounds.Height - room : bounds.Y;
+        panel.SetSide(side, tiaOnLeft);
+        panel.MaxHeight = Math.Max(1, room / monitor.Scale);
+        panel.VerticalAlignment = side == PanelSide.Above ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        panel.HorizontalAlignment = tiaOnLeft == (side != PanelSide.Beside) || side == PanelSide.Beside && tiaOnLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+        panel.Margin = new(Margin);
+        var pad = Placement.Px(Margin, monitor);
+        _surface.Show(new(bounds.X - pad, top - pad, bounds.Width + pad * 2, room + pad * 2));
+    }
+
+    public void Dispose()
+    {
+        _layer.TiaMoved -= Follow;
+        _stage.DisplayChanged -= Place;
+        _surface.Dispose();
+    }
+}

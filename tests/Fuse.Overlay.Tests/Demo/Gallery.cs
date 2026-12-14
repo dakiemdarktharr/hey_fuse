@@ -17,7 +17,69 @@ internal static class Gallery
         Moods(Path.Combine(folder, "moods.png"));
         Marks(Path.Combine(folder, "marks.png"));
         Pointing(Path.Combine(folder, "pointing.png"));
+        foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
+        Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
+        Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true))), Path.Combine(folder, "settings.png"));
     }
+
+    private static void Window(Window window, string path)
+    {
+        var content = (FrameworkElement)window.Content;
+        window.Content = null;
+        content.SetValue(System.Windows.Documents.TextElement.FontFamilyProperty, Ink.Body);
+        content.SetValue(System.Windows.Documents.TextElement.ForegroundProperty, Ink.Iron);
+        content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        content.Arrange(new Rect(content.DesiredSize));
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen()) dc.DrawRectangle(Ink.Paper, null, new Rect(content.DesiredSize));
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(content.DesiredSize.Width * 2), (int)(content.DesiredSize.Height * 2), 192, 192, PixelFormats.Pbgra32);
+        image.Render(visual);
+        image.Render(content);
+        OffscreenStage.Save(image, path);
+        window.Close();
+    }
+
+    /// <summary>The same states as the prototype, with Tia in the lower right corner.</summary>
+    private static void Panels(string folder, UiLanguage language)
+    {
+        var suffix = language == UiLanguage.English ? "-en" : "";
+        var states = new (string Name, Action<FuseOverlay> Show)[]
+        {
+            ("menu", o => { o.Layer.BeginDrag(new(0, 0)); o.Layer.EndDrag(); }),
+            ("ask", o => _ = o.AskForTextAsync(new(330, 480))),
+            ("thinking", o => { o.SetMood(MascotMood.Thinking); o.BeginReply(); }),
+            ("reply", o => { o.SetMood(MascotMood.Talking); o.BeginReply(); o.AppendReply(Samples.Reply); }),
+            ("flaws", o => o.ShowReview(Samples.Review, Samples.Region)),
+            ("layouts", o => o.ShowReview(Samples.Review with { Flaws = [] }, Samples.Region)),
+            ("colors", o => o.ShowReview(Samples.Review with { Flaws = [], Ideas = [] }, Samples.Region)),
+            ("confirm", o => _ = o.ConfirmPlanAsync(Samples.Plan)),
+            ("steps", o => { o.SetMood(MascotMood.Thinking); o.ShowPlanProgress(Samples.Plan, 0); o.ShowPlanProgress(Samples.Plan, 1); }),
+            ("done", o => { o.SetMood(MascotMood.Happy); o.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count); }),
+            ("search", o => _ = o.ConfirmSearchAsync("poster hội sách tối giản 2026")),
+            ("image", o => _ = o.ShowImageAsync(new(Samples.Picture(), .04m))),
+            ("error", o => { o.SetMood(MascotMood.Confused); o.ShowError("Claude chưa đăng nhập. Mở Terminal, chạy `claude` để đăng nhập, rồi hỏi lại."); }),
+        };
+        var monitor = OffscreenStage.Screen(760, 1100, 2);
+        var sheet = new DrawingVisual();
+        const int columns = 5, width = 760, height = 1000;
+        var rows = (states.Length + columns - 1) / columns;
+        using (var dc = sheet.RenderOpen())
+            for (var i = 0; i < states.Length; i++)
+            {
+                var stage = new OffscreenStage(monitor) { Cursor = new(560, 860) };
+                using var overlay = new FuseOverlay(new Samples.Settings(new(language)), null, stage) { Copy = _ => { } };
+                overlay.SetMood(MascotMood.Idle);
+                states[i].Show(overlay);
+                Settle();
+                var picture = stage.Picture(monitor, crop: new(0, 1100 - height, width, height));
+                dc.DrawImage(picture, new Rect(i % columns * width, i / columns * height, width, height));
+            }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(columns * width, rows * height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(sheet);
+        OffscreenStage.Save(image, Path.Combine(folder, $"panels{suffix}.png"));
+    }
+
+    private static void Settle() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
 
     /// <summary>A light page with a dark half, because marks must show on both.</summary>
     public static void Page(DrawingContext dc, Rect area)

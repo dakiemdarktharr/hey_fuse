@@ -1,0 +1,162 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using Fuse.Overlay.Drawing;
+
+namespace Fuse.Overlay.Panels;
+
+/// <summary>Each job has its own piece of paper.</summary>
+internal enum PanelKind { Menu, Scrap, Bubble, Sheet, Notebook, Ticket, Tray, Slab }
+
+/// <summary>One piece of paper with its content. It has no title; the name is only for screen readers.</summary>
+internal sealed class PanelView : Grid
+{
+    private readonly PaperShape? _shape;
+    private readonly Vector _cast;
+    private readonly ScrollViewer _scroll;
+    private Tail? _tail;
+
+    /// <param name="closed">Adds a close button. Also what Esc does.</param>
+    public PanelView(PanelKind kind, string name, UIElement content, Action? closed = null, bool showClose = true)
+    {
+        Kind = kind;
+        Closed = closed;
+        (_shape, _cast, var padding, var width) = kind switch
+        {
+            PanelKind.Scrap => ((PaperShape?)PaperShape.Scrap, new Vector(3, 5), new Thickness(18, 16, 18, 16), 300.0),
+            PanelKind.Bubble => (PaperShape.Bubble, new(3, 4), new(20, 8, 16, 8), double.NaN),
+            PanelKind.Sheet => (PaperShape.Sheet, new(2, 4), new(20, 30, 20, 16), 300),
+            PanelKind.Notebook => (PaperShape.Card, new(4, 6), new(16, 24, 16, 18), 300),
+            PanelKind.Ticket => (PaperShape.Ticket, new(4, 5), new(18, 20, 18, 30), 280),
+            PanelKind.Tray => (PaperShape.Tray, new(4, 6), new(16, 18, 16, 18), 290),
+            PanelKind.Slab => (PaperShape.Slab, new(5, 6), new(20, 20, 20, 18), 270),
+            _ => (null, default, default, double.NaN),
+        };
+        Width = width;
+        MaxWidth = 340;
+        Resources = Paper.NewTheme();
+        AutomationProperties.SetName(this, name);
+        KeyboardNavigation.SetTabNavigation(this, KeyboardNavigationMode.Cycle);
+        TextElement.SetForeground(this, Ink.Iron);
+        TextElement.SetFontFamily(this, Ink.Body);
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Ideal);
+
+        var hasClose = closed is not null && showClose;
+        _scroll = new ScrollViewer
+        {
+            // Room for a crooked piece, a shadow or a focus ring, which the scroll area would otherwise cut off.
+            Content = new Border { Child = content, Padding = new(8) }, Margin = new(padding.Left - 8, padding.Top - 8, padding.Right - 8, padding.Bottom - 8),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false,
+        };
+        TextElement.SetForeground(_scroll, kind == PanelKind.Slab ? Ink.Paper : Ink.Iron);
+        Children.Add(_scroll);
+        if (hasClose)
+        {
+            // Same center as the rounded corner.
+            var close = new PaperButton(ButtonLook.Close, Words.Get("Close"), closed!) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 11, 11, 0) };
+            TextElement.SetForeground(close, kind == PanelKind.Slab ? Ink.Paper : Ink.Iron);
+            Children.Add(close);
+        }
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape || closed is null) return;
+            e.Handled = true;
+            closed();
+        };
+    }
+
+    public PanelKind Kind { get; }
+    public Action? Closed { get; }
+    /// <summary>Receives the keyboard when the panel opens on purpose, such as the text box.</summary>
+    public UIElement? FirstFocus { get; init; }
+    /// <summary>Clicking anywhere else closes it.</summary>
+    public bool ClosesOnOutsideClick { get; init; }
+    /// <summary>Text still to come; room is kept for it so the panel does not change sides while it grows.</summary>
+    public double ExpectedHeight { get; init; }
+
+    public IReadOnlyList<Slip> Slips { get; private set; } = [];
+
+    public void SetSide(PanelSide side, bool tiaOnLeft)
+    {
+        Tail? tail = side == PanelSide.Beside ? null : new Tail(side == PanelSide.Above, tiaOnLeft);
+        if (tail == _tail) return;
+        _tail = tail;
+        InvalidateVisual();
+    }
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        if (_shape is not { } shape) return;
+        double w = ActualWidth, h = ActualHeight;
+        var isBubble = shape is PaperShape.Bubble or PaperShape.Scrap;
+        var paper = Hand.CutGeometry(shape, w, h, Kind.ToString(), isBubble ? _tail : null);
+        dc.PushTransform(new TranslateTransform(_cast.X, _cast.Y));
+        dc.DrawGeometry(Kind == PanelKind.Slab ? Ink.Orange : Ink.Iron, null, paper);
+        dc.Pop();
+        dc.DrawGeometry(Kind switch { PanelKind.Slab => Ink.Iron, PanelKind.Tray => Ink.Tray, _ => Ink.Paper }, Ink.Pen(Ink.Iron, Kind == PanelKind.Sheet ? 1.5 : 2), paper);
+        if (Kind == PanelKind.Sheet)
+            Smudge.Large.Draw(dc, "tape", new Rect(w * .33, -13, 90, 28), VisualTreeHelper.GetDpi(this).DpiScaleX, d =>
+            {
+                d.PushTransform(new RotateTransform(-3.4, w * .33 + 43, 0));
+                d.DrawRectangle(Ink.Orange, null, new Rect(w * .33, -11, 86, 23));
+            });
+        if (Kind == PanelKind.Notebook)
+            for (var i = 0; i < 7; i++)
+            {
+                var (angle, x, y) = i switch { 2 => (-12.0, 0.0, 1.0), 5 => (-4, 2, -1), _ => (-8, 0, 0) };
+                var left = 42 + x + i * (w - 42 - 46 - 7) / 6;
+                dc.PushTransform(new RotateTransform(angle, left + 3.5, y - .5));
+                dc.DrawRoundedRectangle(Ink.Ring, Ink.Pen(Ink.Iron, 2), new Rect(left + 1, y - 9, 5, 17), 2.5, 2.5);
+                dc.Pop();
+            }
+    }
+
+    protected override Size ArrangeOverride(Size size)
+    {
+        var arranged = base.ArrangeOverride(size);
+        var pieces = new List<FrameworkElement>();
+        Collect(this);
+        Slips = Hand.Slips(Kind.ToString(), [.. pieces.Select(p => (Paper.GetSlip(p), p.RenderSize))]);
+        for (var i = 0; i < pieces.Count; i++)
+        {
+            var matrix = Slips[i].Around(pieces[i].RenderSize.Width / 2, pieces[i].RenderSize.Height / 2);
+            if (pieces[i].RenderTransform.Value != matrix) pieces[i].RenderTransform = new MatrixTransform(matrix);
+        }
+        return arranged;
+
+        void Collect(DependencyObject from)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
+            {
+                var child = VisualTreeHelper.GetChild(from, i);
+                if (child is FrameworkElement { Visibility: Visibility.Visible } e && Paper.GetSlip(e) != SlipKind.None) pieces.Add(e);
+                else Collect(child);
+            }
+        }
+    }
+
+    /// <summary>Unfolds from Tia's side.</summary>
+    public void PlayOpening()
+    {
+        RenderTransformOrigin = new(_tail is { Left: true } ? .08 : .92, _tail is { Below: false } ? 0 : 1);
+        var scale = new ScaleTransform();
+        var turn = new RotateTransform();
+        RenderTransform = new TransformGroup { Children = { scale, turn } };
+        var spring = new BackEase { Amplitude = .4, EasingMode = EasingMode.EaseOut };
+        DoubleAnimation From(double from, double to) => new(from, to, TimeSpan.FromMilliseconds(300)) { EasingFunction = spring };
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, From(.92, 1));
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, From(.92, 1));
+        turn.BeginAnimation(RotateTransform.AngleProperty, From(4, 0));
+        BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(140)));
+    }
+
+    public void ScrollToEnd()
+    {
+        // Follows new text only for someone who is already at the end.
+        if (_scroll.VerticalOffset >= _scroll.ScrollableHeight - 2) _scroll.ScrollToEnd();
+    }
+}

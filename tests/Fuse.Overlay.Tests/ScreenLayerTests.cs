@@ -189,7 +189,7 @@ public class ScreenLayerTests
         layer.SetMood(MascotMood.Idle);
         int clicks = 0, drags = 0;
         layer.TiaClicked += () => clicks++;
-        layer.TiaDragging += _ => drags++;
+        layer.TiaMoved += () => drags += layer.IsTravelling ? 0 : 1;
         layer.BeginDrag(new(500, 500));
         layer.DragTo(new(503, 502));
         layer.EndDrag();
@@ -198,7 +198,7 @@ public class ScreenLayerTests
         layer.BeginDrag(new(500, 500));
         layer.DragTo(new(400, 450));
         layer.EndDrag();
-        Assert.Equal((1, 2), (clicks, drags));
+        Assert.Equal((1, 1), (clicks, drags));
         Assert.Equal((before.X - 100, before.Y - 50), (layer.TiaBody.X, layer.TiaBody.Y));
     });
 

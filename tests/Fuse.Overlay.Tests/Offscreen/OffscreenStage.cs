@@ -121,6 +121,14 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
             Deactivate();
         }
 
+        public int Released { get; private set; }
+
+        public void ReleaseFocus()
+        {
+            Released++;
+            Deactivate();
+        }
+
         public bool Activate() => !stage.RefuseFocus && (IsActive = true);
 
         /// <summary>The user clicked somewhere else.</summary>

@@ -100,6 +100,8 @@ internal sealed class WindowStage : IStage, IDisposable
             _hwnd = new WindowInteropHelper(_window).EnsureHandle();
             var style = Native.GetWindowLongPtr(_hwnd, Native.GwlExStyle) | Native.ExToolWindow;
             if (layer is SurfaceLayer.Canvas or SurfaceLayer.Glow) style |= Native.ExTransparent | Native.ExNoActivate;
+            // Clicking or dragging Tia leaves the user's app in front; only panels take the keyboard.
+            if (layer == SurfaceLayer.Tia) style |= Native.ExNoActivate;
             Native.SetWindowLongPtr(_hwnd, Native.GwlExStyle, style);
             // Keeps Windows from treating a screen-sized drawing as a full-screen app, which would hide the taskbar.
             if (!Native.SetProp(_hwnd, "NonRudeHWND", 1)) throw new Win32Exception();
@@ -159,8 +161,13 @@ internal sealed class WindowStage : IStage, IDisposable
         public void Hide()
         {
             if (!_window.IsVisible) return;
-            if (Native.GetForegroundWindow() == _hwnd && _previous != 0 && Native.IsWindow(_previous)) Native.SetForegroundWindow(_previous);
+            ReleaseFocus();
             _window.Hide();
+        }
+
+        public void ReleaseFocus()
+        {
+            if (Native.GetForegroundWindow() == _hwnd && _previous != 0 && Native.IsWindow(_previous)) Native.SetForegroundWindow(_previous);
         }
 
         private void Remember()

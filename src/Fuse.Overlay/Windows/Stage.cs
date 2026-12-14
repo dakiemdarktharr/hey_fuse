@@ -29,8 +29,10 @@ internal interface ISurface : IDisposable
     PixelRect Bounds { get; }
     /// <summary>Shows or moves without taking focus.</summary>
     void Show(PixelRect bounds);
-    /// <summary>Also gives focus back to the window that had it, if this surface holds it.</summary>
+    /// <summary>Also releases focus.</summary>
     void Hide();
+    /// <summary>Gives the keyboard back to the window that had it, if this surface holds it.</summary>
+    void ReleaseFocus();
     /// <summary>Takes keyboard focus. False when Windows refused; the user can still click in.</summary>
     bool Activate();
     bool IsActive { get; }
