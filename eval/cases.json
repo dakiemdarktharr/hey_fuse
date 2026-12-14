@@ -16,6 +16,8 @@
   {"id":"no-margins","bounds":[0,0,600,800],"says":"lề|mép|sát|margin"},
   {"id":"tiny-contact","bounds":[2,786,224,14],"says":"nhỏ|bé|liên hệ|địa chỉ|hotline|cắt|tiny"}]},
  {"id":"logo-thin","set":"dev","type":"review","image":"../../tests/Fuse.Design.Tests/Samples/logo-thin.png","text":"Logo này dùng được chưa?","runs":2,"flaws":[
+  {"id":"hairline-mark","bounds":[215,55,170,170],"says":"mảnh|mỏng|nét|thu nhỏ|vòng|thin"},
+  {"id":"faint-name","critical":true,"bounds":[225,260,151,24],"says":"tương phản|mờ|nhạt|khó đọc|contrast"}]},
  {"id":"slide-axis","set":"dev","type":"review","image":"slide-axis.png","text":"Có gì cần sửa không?","runs":2,"flaws":[{"id":"cut-axis","critical":true,"bounds":[140,200,990,440],"says":"trục|gốc|từ 0|bắt đầu|phóng đại|cường điệu|90 ?%"},{"id":"tiny-source","bounds":[80,684,212,15],"says":"nhỏ|bé|khó đọc|cỡ chữ"}]},
  {"id":"checkout-covered","set":"dev","type":"review","image":"checkout-covered.png","text":"Có gì cần sửa không?","runs":2,"flaws":[{"id":"covered-total","critical":true,"bounds":[0,606,390,44],"says":"che|khuất|đè|chồng|bị cắt|lấp"},{"id":"faint-eta","bounds":[20,340,278,21],"says":"tương phản|mờ|nhạt|khó đọc"}]},
  {"id":"orders-status","set":"dev","type":"review","image":"orders-status.png","text":"Có gì cần sửa không?","runs":2,"flaws":[{"id":"status-by-color","critical":true,"bounds":[760,120,110,420],"says":"chỉ (có |bằng |dùng |dựa )*(chấm )?màu|chấm|chú thích|mù màu|không có (chữ|nhãn)"}]},
@@ -24,8 +26,6 @@
  {"id":"form-labels","set":"dev","type":"review","image":"form-labels.png","text":"Có gì cần sửa không?","runs":2,"flaws":[{"id":"label-by-wrong-field","critical":true,"bounds":[60,130,480,418],"says":"gần|sát|khoảng cách|cách xa|thuộc|gắn|dính|nhầm ô|nhầm trường"}]},
  {"id":"clean-checkout","set":"dev","type":"review","image":"clean-checkout.png","text":"Có gì cần sửa không?","runs":2,"flaws":[]},
  {"id":"clean-orders","set":"dev","type":"review","image":"clean-orders.png","text":"Có gì cần sửa không?","runs":2,"flaws":[]},
-  {"id":"hairline-mark","bounds":[215,55,170,170],"says":"mảnh|mỏng|nét|thu nhỏ|vòng|thin"},
-  {"id":"faint-name","critical":true,"bounds":[225,260,151,24],"says":"tương phản|mờ|nhạt|khó đọc|contrast"}]},
  {"id":"held-clean-settings","set":"held","type":"review","image":"held-clean-settings.png","lang":"en","runs":2,"flaws":[]},
  {"id":"held-clean-sale","set":"held","type":"review","image":"held-clean-sale.png","runs":2,"flaws":[]},
  {"id":"held-flawed-dashboard","set":"held","type":"review","image":"held-flawed-dashboard.png","runs":2,"flaws":[
