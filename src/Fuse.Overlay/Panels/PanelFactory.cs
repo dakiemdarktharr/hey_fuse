@@ -192,15 +192,35 @@ internal static class PanelFactory
         static bool IsTarget(string name) => name is "shape" or "object" or "node";
     }
 
-    /// <summary>Line breaks and invisible characters, which could hide or reorder text, become visible.</summary>
-    private static string Plain(string text) => string.Concat(text.ReplaceLineEndings("\n").EnumerateRunes().Select(r =>
-        r.Value == '\n' ? "\u21B5" : Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? "\uFFFD" : r.ToString()));
+    /// <summary>Makes everything a reader could miss visible: line breaks, characters that draw nothing or reorder the text, and spaces beyond the single ordinary ones between words.</summary>
+    private static string Plain(string text)
+    {
+        var runes = text.ReplaceLineEndings("\n").EnumerateRunes().ToArray();
+        var plain = new StringBuilder();
+        for (var i = 0; i < runes.Length; i++)
+        {
+            var isBetweenWords = i > 0 && i < runes.Length - 1 && !Rune.IsWhiteSpace(runes[i - 1]);
+            plain.Append(runes[i] switch
+            {
+                { Value: '\n' } => "\u21B5",
+                { Value: ' ' } when isBetweenWords => " ",
+                var r when Rune.GetUnicodeCategory(r) == UnicodeCategory.SpaceSeparator => "\u2423",
+                var r when DrawsNothing(r) => "\uFFFD",
+                var r => r.ToString(),
+            });
+        }
+        return plain.ToString();
+    }
+
+    /// <summary>Besides controls and formats, Unicode has letters, marks and symbols without a shape: joiners, Hangul fillers, variation selectors and the empty Braille cell.</summary>
+    private static bool DrawsNothing(Rune r) => Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+        || r.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2065 or 0x2800 or 0x3164 or (>= 0xFE00 and <= 0xFE0F) or 0xFFA0 or (>= 0xFFF0 and <= 0xFFF8) or (>= 0xE0000 and <= 0xE0FFF);
 
     public static PanelView Search(string query, Action<SearchPermission> answer)
     {
         var exact = Paper.Text("");
-        // The query word for word: nothing in it is read as formatting.
-        exact.Inlines.Add(new Run(query) { FontWeight = FontWeights.Bold });
+        // The query word for word: nothing in it is read as formatting, and nothing in it can hide.
+        exact.Inlines.Add(new Run(Plain(query)) { FontWeight = FontWeights.Bold });
         exact.Margin = new(0, 2, 0, 12);
         var question = Paper.Text(Words.Get("SearchAsk"));
         question.Margin = new(0, 0, 22, 0);

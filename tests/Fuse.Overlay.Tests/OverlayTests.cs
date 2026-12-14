@@ -507,6 +507,38 @@ public class OverlayTests
     }, language, OffscreenStage.Screen(1366, 768, 1.5));
 
     [Theory]
+    [InlineData("poster hội sách 2026", "poster hội sách 2026")]
+    [InlineData("a\r\nb\u2028c", "a↵b↵c")]
+    [InlineData("a\tb\0c\u001Bd", "a\uFFFDb\uFFFDc\uFFFDd")]
+    // Zero-width space, right-to-left override, a tag letter, a variation selector, a Hangul filler and an empty Braille cell.
+    [InlineData("a\u200Bb\u202Ec\U000E0041d\U000E0100e\u3164f\u2800g", "a\uFFFDb\uFFFDc\uFFFDd\uFFFDe\uFFFDf\uFFFDg")]
+    [InlineData(" a  b\u00A0c\u3000d ", "␣a ␣b␣c␣d␣")]
+    public Task A_search_shows_everything_that_will_be_sent(string query, string shown) => OnUi(async desk =>
+    {
+        _ = desk.Overlay.ConfirmSearchAsync(query);
+        await Ui.Settle();
+        Assert.Contains(shown, Texts(desk.Panel!));
+    });
+
+    [Fact]
+    public Task A_long_search_can_be_read_to_its_end() => OnUi(async desk =>
+    {
+        _ = desk.Overlay.ConfirmSearchAsync(string.Concat(Enumerable.Repeat("poster hội sách ", 400)) + new string('w', 500) + " cuối");
+        await Ui.Settle();
+        desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
+        var query = All<TextBlock>(desk.Panel!).Single(t => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text.EndsWith("cuối"));
+        Assert.Equal((TextWrapping.Wrap, TextTrimming.None), (query.TextWrapping, query.TextTrimming));
+        var scroll = All<ScrollViewer>(desk.Panel!).First(s => s.IsAncestorOf(query));
+        Assert.True(scroll.ScrollableHeight > 0);
+        // The whole text lies inside what can be scrolled to, and the buttons come after it.
+        var content = (FrameworkElement)scroll.Content;
+        var place = query.TransformToAncestor(content).TransformBounds(new Rect(query.RenderSize));
+        Assert.InRange(query.ContentEnd.GetCharacterRect(System.Windows.Documents.LogicalDirection.Backward).Bottom, 1, query.ActualHeight + 1);
+        Assert.True(place.Left >= 0 && place.Right <= content.ActualWidth && place.Bottom <= content.ActualHeight);
+        Assert.All(All<PaperButton>(content), b => Assert.True(b.TranslatePoint(default, content).Y >= place.Bottom));
+    });
+
+    [Theory]
     [InlineData(1)]
     [InlineData(1.25)]
     [InlineData(1.5)]
