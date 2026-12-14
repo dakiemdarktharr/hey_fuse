@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Markup;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Fuse.Overlay.Drawing;
 
 namespace Fuse.Overlay.Panels;
@@ -21,6 +22,10 @@ internal sealed class PaperButton : Button
     private readonly Geometry? _icon;
     private string _text;
     private bool _isSelected;
+    private DispatcherTimer? _pause;
+
+    /// <summary>Long enough to notice that what the button acts on is not what it was.</summary>
+    public static readonly TimeSpan PauseLength = TimeSpan.FromSeconds(1.5);
 
     public PaperButton(ButtonLook look, string text, Action click, Geometry? icon = null)
     {
@@ -30,7 +35,10 @@ internal sealed class PaperButton : Button
         Cursor = Cursors.Hand;
         HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(this, text);
-        Click += (_, _) => click();
+        Click += (_, _) =>
+        {
+            if (_pause is not { IsEnabled: true }) click();
+        };
         IsEnabledChanged += (_, _) => InvalidateVisual();
         if (look is not (ButtonLook.Close or ButtonLook.Swatch)) Paper.SetSlip(this, look == ButtonLook.Menu ? SlipKind.Tilt : look == ButtonLook.Send ? SlipKind.None : SlipKind.Any);
     }
@@ -54,6 +62,28 @@ internal sealed class PaperButton : Button
             _isSelected = value;
             InvalidateVisual();
         }
+    }
+
+    /// <summary>
+    /// Pale and deaf for a moment, because what it acts on just changed and a press meant for the old must not approve the new.
+    /// Not disabled, which would take the keyboard away from it.
+    /// </summary>
+    public void Pause()
+    {
+        // A press already under way is for the old one.
+        ReleaseMouseCapture();
+        Opacity = .4;
+        if (_pause is null)
+        {
+            _pause = new() { Interval = PauseLength };
+            _pause.Tick += (_, _) =>
+            {
+                _pause.Stop();
+                Opacity = 1;
+            };
+        }
+        _pause.Stop();
+        _pause.Start();
     }
 
     /// <summary>The menu entry offered first, a little taller.</summary>

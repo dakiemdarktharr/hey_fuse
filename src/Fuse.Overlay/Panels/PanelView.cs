@@ -89,7 +89,12 @@ internal sealed class PanelView : Grid
     private Dictionary<FrameworkElement, Slip> _placed = [], _kept = [];
 
     /// <summary>The pieces now on the paper stay as they lie while others are added.</summary>
-    public void KeepSlips() => _kept = _placed;
+    public void KeepSlips()
+    {
+        _kept = _placed;
+        // A piece added where there already was room changes no size, so nothing else would ask for it to be put down.
+        InvalidateArrange();
+    }
 
     /// <summary>Other content: every piece is put down anew.</summary>
     public void NewSlips() => _kept = [];
@@ -131,9 +136,13 @@ internal sealed class PanelView : Grid
 
     protected override Size ArrangeOverride(Size size)
     {
-        var arranged = base.ArrangeOverride(size);
         var pieces = new List<FrameworkElement>();
         Collect(this);
+        // How crooked a piece lies depends on its size, so everything above a new one has to be laid out now and not after this.
+        foreach (var piece in pieces.Where(p => !p.IsArrangeValid))
+            for (var above = VisualTreeHelper.GetParent(piece); above is not null && above != this; above = VisualTreeHelper.GetParent(above))
+                (above as UIElement)?.InvalidateArrange();
+        var arranged = base.ArrangeOverride(size);
         var loose = pieces.Where(p => !_kept.ContainsKey(p)).ToArray();
         _placed = loose.Zip(Hand.Slips(Kind.ToString(), [.. loose.Select(p => (Paper.GetSlip(p), p.RenderSize))])).ToDictionary(p => p.First, p => p.Second);
         foreach (var piece in pieces) _placed.TryAdd(piece, _kept.GetValueOrDefault(piece));

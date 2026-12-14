@@ -414,7 +414,7 @@ public class OverlayTests
         Assert.Equal((bounds, tia), (desk.Stage.Visible(SurfaceLayer.Panel)!.Bounds, desk.Overlay.Layer.TiaBody));
         Assert.Equal(shown, desk.Stage.Surfaces.Sum(s => s.Shown));
         Assert.Same(marks, desk.Overlay.Layer.Marks);
-        Assert.Equal(["Lỗi", "Bố cục", "Màu"], Tabs(desk));
+        Assert.Equal(["Lỗi", "Màu", "Bố cục"], Tabs(desk));
         var after = Places(desk);
         Assert.All(before, p => Assert.Equal(p.Value, after[p.Key]));
 
@@ -450,7 +450,7 @@ public class OverlayTests
         desk.Press("Sửa 3 lỗi");
         Assert.Null(asked);
         Assert.True(fix.Opacity < 1);
-        await Task.Delay(ReviewPanel.FixPause + TimeSpan.FromSeconds(.3));
+        await Task.Delay(PaperButton.PauseLength + TimeSpan.FromSeconds(.3));
         Assert.Equal(1, fix.Opacity);
         desk.Press("Sửa 3 lỗi");
         Assert.Equal(final, asked);
@@ -539,6 +539,159 @@ public class OverlayTests
         Assert.Empty(desk.Overlay.Layer.Marks);
         desk.Press("Áp dụng");
         Assert.Equal(["idea Canh giữa"], desk.Log);
+    });
+
+    /// <summary>Gives the panel a window that has the keyboard of this thread but exists only for messages, so nothing shows and the user's own window keeps the focus.</summary>
+    private static HwndSource Attach(Desk desk)
+    {
+        const int onlyMessages = -3;
+        var source = new HwndSource(new HwndSourceParameters("test") { ParentWindow = onlyMessages, Width = 900, Height = 900 }) { RootVisual = desk.Stage.Visible(SurfaceLayer.Panel)!.Content };
+        desk.Panel!.UpdateLayout();
+        return source;
+    }
+
+    private static void Space(UIElement on, bool down) => on.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(on)!, Environment.TickCount, System.Windows.Input.Key.Space) { RoutedEvent = down ? Keyboard.KeyDownEvent : Keyboard.KeyUpEvent });
+
+    private static DesignReview Grown(int palettes, int ideas) => Samples.Review with
+    {
+        // New lists with equal contents, as they come from the reply.
+        Flaws = [.. Samples.Review.Flaws.Select(f => f with { })],
+        Palettes = [.. Enumerable.Range(0, palettes).Select(i => new Palette("Bảng " + i, [new("#37" + i + "D36", "Chữ"), new("#EFEEE" + i, "Nền")], "Vì sao"))],
+        Ideas = [.. Samples.Review.Ideas.Append(new("Một tên dài hơn hẳn", "Vì sao", Samples.Review.Ideas[0].PreviewSvg)).Take(ideas).Select(i => i with { })],
+    };
+
+    [Theory]
+    [InlineData("Lỗi", "fix 2")]
+    [InlineData("Màu", null)]
+    [InlineData("Bố cục", "idea Hai cột")]
+    public Task A_press_and_the_keyboard_survive_every_arriving_part(string tab, string? logged) => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, tab == "Lỗi" ? Early : Grown(1, tab == "Bố cục" ? 1 : 0));
+        if (tab != "Lỗi") desk.Press(tab);
+        using var source = Attach(desk);
+        var button = All<PaperButton>(desk.Panel!).Single(b => IsShown(b) && b.Text == tab switch { "Lỗi" => "Sửa 2 lỗi", "Màu" => "#370D36", _ => "Áp dụng" });
+        Assert.Same(button, Keyboard.Focus(button));
+        Space(button, down: true);
+        Assert.True(button.IsPressed);
+        var place = button.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(button.RenderSize));
+
+        foreach (var part in new[] { Grown(1, 0), Grown(2, 0), Grown(2, 1), Grown(2, 2), Grown(2, 3), Grown(2, 4), Grown(2, 4) }.Where(p => p.Ideas.Count > 0 || tab != "Bố cục"))
+        {
+            await Arrive(desk, part);
+            desk.Panel!.UpdateLayout();
+            Assert.True(button.IsPressed && button.IsKeyboardFocused && button.IsMouseCaptured);
+            Assert.Equal(place, button.TransformToAncestor(desk.Panel).TransformBounds(new Rect(button.RenderSize)));
+        }
+        Assert.Equal(["Lỗi", "Màu", "Bố cục"], Tabs(desk));
+        Space(button, down: false);
+        Assert.Equal(logged is null ? [] : [logged], desk.Log);
+        if (logged is null) Assert.Equal("#370D36", desk.Copied);
+    });
+
+    [Fact]
+    public Task A_card_being_pressed_is_the_one_chosen_and_used() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Grown(1, 2));
+        desk.Press("Bố cục");
+        using var source = Attach(desk);
+        var cards = All<LayoutCard>(desk.Panel!).ToArray();
+        Rect Place(LayoutCard c) => c.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(c.RenderSize));
+        var places = cards.Select(Place).ToArray();
+        Keyboard.Focus(cards[1]);
+        Space(cards[1], down: true);
+        await Arrive(desk, Grown(1, 3));
+        await Arrive(desk, Grown(1, 4));
+        desk.Panel!.UpdateLayout();
+        Assert.Equal(cards, All<LayoutCard>(desk.Panel).Take(2));
+        Assert.Equal(4, All<LayoutCard>(desk.Panel).Count());
+        Assert.Equal(places, cards.Select(Place));
+        Assert.True(cards[1].IsPressed && cards[1].IsKeyboardFocused);
+        Space(cards[1], down: false);
+        Assert.Equal([false, true, false, false], All<LayoutCard>(desk.Panel).Select(c => c.IsChosen));
+        // The fourth is below the edge of the list, within reach of the wheel and of Tab.
+        var list = All<ScrollViewer>(desk.Panel).Last(s => s.IsAncestorOf(cards[0]));
+        Assert.True(list.ScrollableHeight > 50);
+        await Arrive(desk, Grown(2, 4));
+        desk.Press("Áp dụng");
+        Assert.Equal(["idea Canh giữa"], desk.Log);
+    });
+
+    [Fact]
+    public Task A_new_card_lies_crooked_at_once_and_the_others_do_not_turn() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Grown(1, 1));
+        desk.Press("Bố cục");
+        Draw(desk);
+        var before = new List<System.Windows.Media.Matrix>();
+        for (var ideas = 1; ideas <= 4; ideas++)
+        {
+            await Arrive(desk, Grown(1, ideas));
+            Draw(desk);
+            var now = All<LayoutCard>(desk.Panel!).Select(c => c.RenderTransform.Value).ToList();
+            Assert.Equal(ideas, now.Count);
+            Assert.Equal(before, now.Take(before.Count));
+            Assert.DoesNotContain(now, m => m.IsIdentity);
+            before = now;
+        }
+    });
+
+    [Fact]
+    public Task A_layout_that_is_replaced_is_not_used_by_a_press_meant_for_the_old_one() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Grown(1, 2));
+        desk.Press("Bố cục");
+        using var source = Attach(desk);
+        var use = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Áp dụng");
+        Keyboard.Focus(use);
+        Space(use, down: true);
+        var changed = Grown(1, 2);
+        await Arrive(desk, changed with { Ideas = [changed.Ideas[0] with { Title = "Ba cột" }, changed.Ideas[1]] });
+        Space(use, down: false);
+        desk.Press("Áp dụng");
+        Assert.Empty(desk.Log);
+        Assert.True(use.IsKeyboardFocused);
+        await Task.Delay(PaperButton.PauseLength + TimeSpan.FromSeconds(.3));
+        desk.Press("Áp dụng");
+        Assert.Equal(["idea Ba cột"], desk.Log);
+    });
+
+    [Fact]
+    public Task The_keyboard_goes_to_the_paper_when_its_piece_is_gone() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Grown(1, 2));
+        desk.Press("Bố cục");
+        using var source = Attach(desk);
+        Keyboard.Focus(All<LayoutCard>(desk.Panel!).Last());
+        await Arrive(desk, Grown(1, 1));
+        Assert.True(desk.Panel!.IsKeyboardFocused);
+    });
+
+    [Fact]
+    public Task A_review_without_flaws_says_so_at_once_and_keeps_the_open_tab() => OnUi(async desk =>
+    {
+        // Zero flaws in any part means there are none.
+        desk.Overlay.BeginReply();
+        await Arrive(desk, new([], [], []));
+        Assert.Contains("Không tìm thấy lỗi nào.", desk.Words);
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Sửa"));
+        foreach (var part in new[] { Grown(1, 0), Grown(1, 1), Grown(1, 3) }) await Arrive(desk, part with { Flaws = [] });
+        Assert.Equal("Lỗi", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
+
+        // With something else to show it opens there, and stays there when the layouts come.
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Grown(1, 0) with { Flaws = [] });
+        Assert.Equal("Màu", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
+        await Arrive(desk, Grown(1, 2) with { Flaws = [] });
+        Assert.Equal("Màu", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
+        Assert.Equal(["Lỗi", "Màu", "Bố cục"], Tabs(desk));
+        desk.Press("Lỗi");
+        Draw(desk);
+        Assert.Contains("Không tìm thấy lỗi nào.", desk.Words);
     });
 
     [Fact]

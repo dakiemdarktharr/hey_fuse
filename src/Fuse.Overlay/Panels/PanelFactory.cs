@@ -285,36 +285,6 @@ internal static class PanelFactory
         return new(PanelKind.Slab, Words.Get("Error"), Paper.Column(8, text, undo is null ? null : new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo)), close);
     }
 
-    public static UIElement Layouts(IReadOnlyList<LayoutIdea> ideas, Action<LayoutIdea> use)
-    {
-        var choice = 0;
-        var why = Paper.Text(ideas[0].Why, size: 12.5);
-        why.Margin = new(0, 6, 0, 10);
-        var cards = new System.Windows.Controls.Primitives.UniformGrid { Columns = Math.Min(3, ideas.Count) };
-        var views = ideas.Select(idea => new LayoutCard(idea)).ToArray();
-        for (var i = 0; i < views.Length; i++)
-        {
-            var index = i;
-            views[i].IsChosen = i == 0;
-            views[i].Margin = new(5, 5, 5, 8);
-            views[i].Click += (_, _) =>
-            {
-                choice = index;
-                foreach (var view in views) view.IsChosen = view == views[index];
-                Paper.SetText(why, ideas[index].Why);
-            };
-            cards.Children.Add(views[i]);
-        }
-        return Paper.Column(0, cards, why, new PaperButton(ButtonLook.Main, Words.Get("UseLayout"), () => use(ideas[choice])));
-    }
-
-    public static UIElement Colors(IReadOnlyList<Palette> palettes, Action<string> copy)
-    {
-        var hint = Paper.Text(Words.Get("CopyHint"));
-        hint.Margin = new(0, 0, 0, 4);
-        return Paper.Column(10, [hint, .. palettes.Where(p => p.Colors.Count > 0).Select(p => (UIElement)new PaintStrip(p, copy))]);
-    }
-
     /// <summary>The action stays in view while a long list above it scrolls.</summary>
     public static UIElement WithFooter(UIElement list, PaperButton button, double right = 0)
     {
@@ -340,12 +310,14 @@ internal sealed class LayoutCard : Button
 
     public LayoutCard(LayoutIdea idea)
     {
+        Idea = idea;
         _title = idea.Title;
         OverridesDefaultStyle = true;
         FocusVisualStyle = null;
         Cursor = Cursors.Hand;
         AutomationProperties.SetName(this, idea.Title);
-        Paper.SetSlip(this, SlipKind.Any);
+        // Only crooked: moved or grown, the frame around the chosen one would leave the list.
+        Paper.SetSlip(this, SlipKind.Tilt);
         try
         {
             var (drawing, box) = SvgDrawing.Parse(idea.PreviewSvg);
@@ -359,6 +331,7 @@ internal sealed class LayoutCard : Button
         }
     }
 
+    public LayoutIdea Idea { get; }
     public bool HasPreview => _preview is not null;
 
     public bool IsChosen
@@ -385,7 +358,8 @@ internal sealed class LayoutCard : Button
     protected override Size MeasureOverride(Size constraint)
     {
         var width = double.IsInfinity(constraint.Width) ? 80 : constraint.Width;
-        return new(width, Math.Min(width * .72, 90) + 8 + Caption(_title, 11.5, width, 2).Height);
+        // Always room for two lines, so a card with a longer name that arrives later moves nothing below it.
+        return new(width, Math.Min(width * .72, 90) + 8 + Caption("1\n2", 11.5, width, 2).Height);
     }
 
     protected override void OnRender(DrawingContext dc)

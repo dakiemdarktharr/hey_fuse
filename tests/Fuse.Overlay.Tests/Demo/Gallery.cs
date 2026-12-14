@@ -6,6 +6,7 @@ using Fuse.Contracts;
 using Fuse.Overlay.Board;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Offscreen;
+using Fuse.Overlay.Panels;
 using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Demo;
@@ -157,30 +158,44 @@ internal static class Gallery
         OffscreenStage.Save(stage.Picture(monitor), path);
     }
 
-    /// <summary>One review as it arrives: flaws alone, then the rest; below, flaws alone and then the request fails.</summary>
+    /// <summary>
+    /// Reviews as they arrive, one overlay per row. The flaws tab stays open; then the layouts tab fills up;
+    /// then a review without flaws, which opens where there is something; last, a request that fails after the flaws.
+    /// </summary>
     private static void Review(string path)
     {
-        var monitor = OffscreenStage.Screen(1000, 1000, 2);
-        var early = Samples.Review with { Ideas = [], Palettes = [] };
+        const int width = 800, height = 1080;
+        var monitor = OffscreenStage.Screen(1000, 1500, 2);
+        var parts = Samples.Parts;
+        var rows = new Action<FuseOverlay>[][]
+        {
+            [Show(parts[0]), Show(parts[1]), Show(parts[2]), Show(parts[^1])],
+            [o => { Show(parts[2])(o); Settle(); Press(o, "Bố cục"); }, Show(parts[3]), Show(parts[4]), Show(parts[5])],
+            [Show(parts[0] with { Flaws = [] }), Show(parts[^1] with { Flaws = [] }), o => { o.BeginReply(); Show(parts[1] with { Flaws = [] })(o); }, Show(parts[^1] with { Flaws = [] })],
+            [Show(parts[0]), o => o.ShowError("Claude ngắt giữa chừng nên phần còn lại không tới. Hãy hỏi lại.")],
+        };
         var sheet = new DrawingVisual();
         using (var dc = sheet.RenderOpen())
-            for (var row = 0; row < 2; row++)
+            for (var row = 0; row < rows.Length; row++)
             {
                 var stage = new OffscreenStage(monitor);
                 using var overlay = new FuseOverlay(new Samples.Settings(new()), null, stage);
                 overlay.SetMood(MascotMood.Idle);
                 overlay.BeginReply();
-                overlay.ShowReview(early, Samples.Region);
-                Settle();
-                dc.DrawImage(stage.Picture(monitor), new Rect(0, row * 1000, 1000, 1000));
-                if (row == 0) overlay.ShowReview(Samples.Review, Samples.Region);
-                else overlay.ShowError("Claude ngắt giữa chừng nên phần còn lại không tới. Hãy hỏi lại.");
-                Settle();
-                dc.DrawImage(stage.Picture(monitor), new Rect(1000, row * 1000, 1000, 1000));
+                for (var i = 0; i < rows[row].Length; i++)
+                {
+                    rows[row][i](overlay);
+                    Settle();
+                    dc.DrawImage(stage.Picture(monitor, crop: new(0, 240, width, height)), new Rect(i * width, row * height, width, height));
+                }
             }
-        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(2000, 2000, 96, 96, PixelFormats.Pbgra32);
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width * 4, height * rows.Length, 96, 96, PixelFormats.Pbgra32);
         image.Render(sheet);
         OffscreenStage.Save(image, path);
+
+        static Action<FuseOverlay> Show(DesignReview review) => o => o.ShowReview(review, Samples.Region);
+        static void Press(FuseOverlay overlay, string text) => Buttons(overlay.Host.Current!).Single(b => b.Text == text).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        static IEnumerable<PaperButton> Buttons(DependencyObject from) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i)).SelectMany(c => c is PaperButton b ? [b] : Buttons(c));
     }
 
     private static void Moods(string path)

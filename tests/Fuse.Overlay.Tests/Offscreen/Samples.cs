@@ -25,6 +25,13 @@ internal static class Samples
         [new("Xanh lá", [new("#EFEEE5", "Nền"), new("#373D36", "Chữ"), new("#C7D27B", "Nhấn"), new("#A6B66C", "Phụ")], "Dịu, đủ tương phản.")],
         [new("Chữ chân trang quá nhạt", "Tăng độ tương phản", FlawSeverity.Major, new(30, 240, 140, 24)), new("Hai dòng chân trang bị lệch", "Căn cùng một hàng", FlawSeverity.Minor, new(230, 236, 130, 24))]);
 
+    /// <summary>The same review as the Brain sends it: flaws, palettes, then one layout at a time, each time with all that came before.</summary>
+    public static IReadOnlyList<DesignReview> Parts { get; } =
+    [
+        Review with { Palettes = [], Ideas = [] },
+        .. Enumerable.Range(0, 5).Select(count => Review with { Ideas = [.. Review.Ideas.Append(new("Một ảnh lớn phủ kín nền", "Hợp khi ảnh đủ đẹp để tự kể chuyện.", Svg("<rect x=\"12\" y=\"64\" width=\"70\" height=\"22\" fill=\"#414b3c\"/>"))).Take(count)] }),
+    ];
+
     public static readonly EditPlan Plan = new("Sửa chân trang", DesignApp.PowerPoint,
         [new("Tăng tương phản chữ chân trang", "set_font", new Dictionary<string, string> { ["shape"] = "#7", ["color"] = "#252421" }), new("Căn thẳng hai dòng chân trang", "place", new Dictionary<string, string> { ["shape"] = "#8", ["x"] = "48", ["y"] = "496" })]);
 
