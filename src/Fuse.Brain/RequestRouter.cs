@@ -5,7 +5,7 @@ namespace Fuse.Brain;
 
 /// <summary>
 /// Picks the request kind from what the user said, without a model call. Anything unclear is a <see cref="RequestKind.Question"/>,
-/// where Claude may still answer with a review, a plan or a picture, so a miss costs polish and not the answer.
+/// where Claude may still answer with a review, a plan or a picture, but a missed edit is planned without the open document.
 /// </summary>
 public static partial class RequestRouter
 {
@@ -14,11 +14,16 @@ public static partial class RequestRouter
         if (string.IsNullOrWhiteSpace(text)) return hasRegion ? RequestKind.RegionSuggestions : RequestKind.Question;
         // Vietnamese can arrive with separate combining marks, which would not match.
         var said = text.Normalize().ToLowerInvariant();
+        // An English request may quote Vietnamese copy, or use a borrowed word.
+        if (!Vietnamese().IsMatch(EnglishRequests.WithoutQuotes(said).Replace("café", "cafe").Replace("décor", "decor").Replace("cliché", "cliche"))) return EnglishRequests.Route(said);
         if (Guidance().IsMatch(said)) return RequestKind.LiveGuidance;
         if (Edit().IsMatch(said)) return RequestKind.EditPlan;
         if (Review().IsMatch(said)) return RequestKind.RegionSuggestions;
         return RequestKind.Question;
     }
+
+    [GeneratedRegex("[àáảãạăằắẳẵặâầấẩẫậđèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵ]")]
+    private static partial Regex Vietnamese();
 
     [GeneratedRegex("""
         từng\ bước | (chỉ|hướng\ dẫn)\ (cho\ )?(tôi|mình|em)\ (cách|làm) | (bấm|nhấn|click|nhấp)\ (vào\ )?(đâu|chỗ\ nào|nút\ nào)
