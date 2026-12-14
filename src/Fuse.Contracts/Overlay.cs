@@ -12,16 +12,39 @@ public interface IOverlay
     Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default);
     void ShowMarks(Screenshot source, IReadOnlyList<ScreenMark> marks);
     void ClearMarks();
+    /// <summary>Clears the previous reply and shows that Fuse is working until text arrives.</summary>
+    void BeginReply();
     void AppendReply(string text);
+    /// <summary>Longer work with a cancel button, such as making a picture. Null hides it.</summary>
+    void ShowProgress(string? message);
     void ShowReview(DesignReview review, Screenshot region);
-    /// <summary>Small text box by the cursor. Null when dismissed.</summary>
-    Task<string?> AskForTextAsync(PixelPoint near, CancellationToken ct = default);
+    /// <summary>Small text box by the cursor that also accepts dropped files. Null when dismissed.</summary>
+    Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default);
     /// <summary>One approval for the whole plan.</summary>
     Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default);
+    /// <summary>Shows progress while a plan runs. When every step is finished, offers one undo for the whole plan.</summary>
+    void ShowPlanProgress(EditPlan plan, int finishedSteps);
+    /// <summary>Shows the exact query before anything is sent. Dismissing means Deny.</summary>
+    Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default);
+    /// <summary>Dismissing means Discard.</summary>
+    Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default);
     /// <summary>The recreate-and-annotate board for large loops. Null when dismissed.</summary>
     Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default);
     void ShowError(string userMessage);
+
+    /// <summary>These may be raised on the UI thread; handlers must return quickly.</summary>
+    event Action<LayoutIdea>? IdeaChosen;
+    /// <summary>The user finished the step being pointed at and wants the next one.</summary>
+    event Action? NextStepRequested;
+    event Action? CancelRequested;
+    event Action? UndoRequested;
+    event Action? NewConversationRequested;
 }
+
+/// <param name="Files">Full paths of files dropped into the box.</param>
+public sealed record TypedRequest(string Text, IReadOnlyList<string> Files);
+
+public enum ImageChoice { Use, TryAgain, Discard }
 
 /// <param name="Image">The arranged and annotated reference.</param>
 /// <param name="Changes">Plain-language list of what was moved, deleted or noted.</param>

@@ -18,10 +18,17 @@ public abstract record BrainEvent
     /// <summary>The answer needs a generated picture. The app turns this into an <see cref="ImageRequest"/>.</summary>
     /// <param name="UsesScreen">Send the circled area as the reference image.</param>
     public sealed record ImageNeeded(string Prompt, bool Portrait, bool UsesScreen) : BrainEvent;
+    /// <summary>
+    /// Claude wants to search the web after seeing the user's screen. The query may carry private text, so the user decides.
+    /// The answer waits until <paramref name="Decide"/> is called once; cancelling the request counts as Deny.
+    /// </summary>
+    public sealed record SearchApproval(string Query, Action<SearchPermission> Decide) : BrainEvent;
     public sealed record Completed : BrainEvent;
     /// <param name="UserMessage">Plain and specific: what failed and what the user can do.</param>
     public sealed record Failed(string UserMessage, string Detail) : BrainEvent;
 }
+
+public enum SearchPermission { Deny, Once, Conversation }
 
 public enum MarkKind { Circle, Box, Arrow, Underline, Highlight, Note }
 
