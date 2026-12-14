@@ -70,8 +70,29 @@ try{
   await send('Input.dispatchMouseEvent',{type:'mousePressed',x:br.x,y:br.y,button:'left',clickCount:1});
   await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:80,y:160,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:80,y:160,button:'left',clickCount:1});
   await assert('buddy drag moves anchor',"parseFloat(document.querySelector('#assistant').style.left)<150");
-  await js("document.querySelector('#buddy').click()");await sleep(400);
+  await sleep(400);await assert('dragging keeps the open menu',"FuseToyetic.getState().mode==='menu'");
   await assert('menu stays in viewport near top left',"(()=>{let a=document.querySelector('.cut-menu').getBoundingClientRect(),s=document.querySelector('#desktop').getBoundingClientRect();return a.left>=s.left&&a.top>=s.top&&a.right<=s.right&&a.bottom<=s.bottom})()");
+  const clear="(()=>{const a=document.querySelector('#assistant-popup').getBoundingClientRect(),b=document.querySelector('#buddy').getBoundingClientRect(),s=document.querySelector('#desktop').getBoundingClientRect();return (a.right<=b.left||a.left>=b.right||a.bottom<=b.top||a.top>=b.bottom)&&a.left>=s.left&&a.right<=s.right&&a.top>=s.top&&a.bottom<=s.bottom})()";
+  for(const [name,x,y] of [['top left',10,44],['top right',1354,44],['middle left',10,370],['middle right',1354,370],['bottom left',10,740],['bottom right',1354,740]]){
+   for(const panel of ['menu','board']){
+    await js(`(()=>{const h=document.querySelector('#assistant');h.style.right=h.style.bottom='auto';h.style.left='${x}px';h.style.top='${y}px';FuseToyetic.reset()})()`);
+    if(panel==='board')await click('board');await sleep(60);await assert(name+' '+panel+' never covers Tia',clear);
+   }
+  }
+  await js("document.querySelector('#assistant').style.cssText='';FuseToyetic.reset()");await js('document.activeElement.blur()');
+  await key('3','Digit3');await assert('menu number key opens layouts',"FuseToyetic.getState().mode==='review'&&FuseToyetic.getState().bookTab==='layout'");
+  await sleep(450);
+  const concentric=sel=>`(()=>{const p=document.querySelector('.notebook'),e=p.querySelector('${sel}'),n=v=>parseFloat(v),c=getComputedStyle(p),k=getComputedStyle(e);return Math.abs(n(c.borderTopLeftRadius)-n(c.borderTopWidth)-n(c.paddingLeft)-n(k.borderTopLeftRadius))<.1})()`;
+  await assert('cards are concentric with the panel',concentric('.layout-card'));await assert('buttons are concentric with the panel',concentric('.solid-button'));
+  await assert('close button shares the corner centre',"(()=>{const p=document.querySelector('.notebook'),a=p.getBoundingClientRect(),b=p.querySelector('.mini-close').getBoundingClientRect(),r=parseFloat(getComputedStyle(p).borderTopLeftRadius);return Math.abs(a.right-r-(b.left+b.right)/2)<.6&&Math.abs(a.top+r-(b.top+b.bottom)/2)<.6})()");
+  await js("document.querySelector('[data-layout=split]').click()");
+  await assert('nothing in the notebook is cut off',"(()=>{const c=document.querySelector('.book-content');return c.scrollWidth<=c.clientWidth&&c.scrollHeight<=c.clientHeight})()");
+  await js("document.querySelector('[data-action=plan]').focus()");await click('plan');
+  await assert('focus follows to the main button',"document.activeElement.dataset.action==='apply'");
+  await js('FuseToyetic.reset()');await click('board');await js("(()=>{const n=document.querySelector('#note-input');n.value='nháp';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-object-choice=art]').click()})()");
+  await assert('unsaved note survives selecting an object',"document.querySelector('#note-input').value==='nháp'");
+  await js('FuseToyetic.reset()');for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,x:1050,y:300,button:'left',clickCount:1});
+  await assert('clicking outside closes the menu',"FuseToyetic.getState().mode==='rest'");
   await js("document.querySelector('#assistant').style.cssText='';FuseToyetic.reset()");
  }
  await click('layouts');await shot('02-notebook');
