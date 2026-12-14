@@ -1,0 +1,105 @@
+using Fuse.Contracts;
+using Fuse.Editing.PowerPoint;
+
+namespace Fuse.Editing.Tests;
+
+public class ActionSetTests
+{
+    private static readonly Say English = new(() => UiLanguage.English);
+
+    private static IReadOnlyList<CheckedStep> Check(params EditStep[] steps) =>
+        PowerPointActions.All.Check(new EditPlan("s", DesignApp.PowerPoint, steps), English);
+
+    internal static EditStep Step(string action, params (string Name, string Value)[] arguments) =>
+        new(action, action, arguments.ToDictionary(a => a.Name, a => a.Value));
+
+    [Fact]
+    public void Accepts_listed_actions_and_reads_values()
+    {
+        var steps = Check(Step("place", ("shape", "#4"), ("x", "12.5"), ("width", "200")), Step("set_fill", ("shape", "#4"), ("color", "none")));
+        Assert.Equal(12.5, steps[0].NumberOrNull("x"));
+        Assert.Null(steps[0].NumberOrNull("y"));
+        Assert.Equal("none", steps[1].Text("color"));
+    }
+
+    public static TheoryData<string, string, string> BadArguments => new()
+    {
+        { "run_macro", "shape", "#4" },
+        { "set_fill", "colour", "#FFFFFF" },
+        { "set_fill", "color", "red" },
+        { "set_fill", "color", "#FFFFFF; x" },
+        { "place", "x", "NaN" },
+        { "place", "x", "1e9" },
+        { "place", "x", "12,5" },
+        { "place", "width", "0" },
+        { "place", "width", "999999" },
+        { "set_font", "bold", "yes" },
+        { "set_font", "align", "middle" },
+        { "set_font", "size", "-4" },
+        { "set_font", "font", "a\u0000b" },
+        { "set_order", "to", "FRONT" },
+    };
+
+    [Theory, MemberData(nameof(BadArguments))]
+    public void Rejects_what_the_model_must_not_send(string action, string name, string value)
+    {
+        var arguments = new Dictionary<string, string> { ["shape"] = "#4", [name] = value };
+        var e = Assert.Throws<EditException>(() => Check(new EditStep("d", action, arguments)));
+        Assert.Contains("nothing was changed", e.UserMessage);
+    }
+
+    [Fact]
+    public void Rejects_steps_that_lack_something()
+    {
+        Assert.Throws<EditException>(() => Check(Step("set_fill", ("color", "#FFFFFF"))));
+        Assert.Throws<EditException>(() => Check(Step("place", ("shape", "#4"))));
+        Assert.Throws<EditException>(() => Check(Step("set_text", ("shape", "#4"), ("text", "  "))));
+    }
+
+    [Fact]
+    public void Rejects_plans_for_another_app_and_plans_of_the_wrong_length()
+    {
+        var step = Step("delete", ("shape", "#4"));
+        Assert.Throws<EditException>(() => PowerPointActions.All.Check(new EditPlan("s", DesignApp.Blender, [step]), English));
+        Assert.Throws<EditException>(() => Check());
+        Assert.Throws<EditException>(() => Check([.. Enumerable.Repeat(step, ActionSet.MaxSteps + 1)]));
+    }
+
+    [Fact]
+    public void Guide_names_every_action_and_marks_optional_arguments()
+    {
+        var guide = PowerPointActions.All.Guide;
+        Assert.Contains("- set_text(shape, text, row?, column?):", guide);
+        Assert.Contains("to=front|back", guide);
+        Assert.Contains("color=color|none", guide);
+    }
+
+    [Theory]
+    [InlineData("#FF8000", 0x0080FF)]
+    [InlineData("#0000FF", 0xFF0000)]
+    public void Colors_convert_to_the_order_office_uses_and_back(string hex, int office)
+    {
+        Assert.Equal(office, PowerPointSession.Bgr(hex));
+        Assert.Equal(hex, PowerPointSession.Hex(office));
+    }
+
+    [Fact]
+    public void Knows_which_fonts_are_installed()
+    {
+        Assert.True(InstalledFonts.Has("Arial"));
+        Assert.False(InstalledFonts.Has("Fuse No Such Font"));
+    }
+
+    [Theory]
+    [InlineData("", "", 0)]
+    [InlineData("", "Fill", 1)]
+    [InlineData("Typing", "Fill,Typing", 1)]
+    [InlineData("Typing", "Typing,Expand,Fill,Typing", 3)]
+    [InlineData("C,B,A", "E,D,C", 2)]
+    [InlineData("C,B,A", "F,E,D", 3)]
+    public void Counts_the_undo_entries_a_plan_added(string before, string after, int added)
+    {
+        static string[] List(string s) => s.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        Assert.Equal(added, PowerPointEditor.AddedEntries(List(before), List(after)));
+    }
+}
