@@ -9,5 +9,10 @@
   ["Shorten this heading","EditPlan"],["Align these boxes to the left","EditPlan"],["Turn the title red","EditPlan"],["Increase the space between the cards","EditPlan"],["Remove the extra line at the bottom","EditPlan"],
   ["Critique this landing page","RegionSuggestions"],["Rate this design","RegionSuggestions"],["Any layout ideas for this screen?","RegionSuggestions"],
   ["Teach me step by step how to mask a photo","LiveGuidance"],["Which button do I press to group these?","LiveGuidance"],
-  ["What does this icon mean?","Question"],["Does this follow our brand colors?","Question"]]
+  ["What does this icon mean?","Question"],["Does this follow our brand colors?","Question"]],
+ "held English, round 1":[
+  ["Can you swap the two photos?","EditPlan"],["I want the subtitle in italics","EditPlan"],["Put the price above the button","EditPlan"],["Less space under the header please","EditPlan"],["Let's use a darker background here","EditPlan"],["Get rid of the shadow on this card","EditPlan"],
+  ["Is there anything off about this banner?","RegionSuggestions"],["Tell me what you think of my flyer","RegionSuggestions"],
+  ["I'm lost, how do I get to the animation pane?","LiveGuidance"],["Take me through exporting a PDF","LiveGuidance"],
+  ["What does kerning mean?","Question"],["Can I use this font commercially?","Question"],["Why is the text on my slide blurry after I resize it?","Question"]]
 }
