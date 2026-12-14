@@ -54,11 +54,18 @@
       "maxItems": 4,
       "items": {
         "type": "object",
-        "required": ["title", "why", "previewSvg"],
+        "required": ["title", "why", "size", "sketch"],
         "properties": {
           "title": { "type": "string", "minLength": 1 },
           "why": { "type": "string" },
-          "previewSvg": { "type": "string", "maxLength": 20000 }
+          "size": {
+            "type": "array",
+            "description": "width and height of the sketch",
+            "items": { "type": "number", "exclusiveMinimum": 0, "maximum": 10000 },
+            "minItems": 2,
+            "maxItems": 2
+          },
+          "sketch": { "type": "array", "description": "one shape per line", "items": { "type": "string" }, "maxItems": 80 }
         }
       }
     }
