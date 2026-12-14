@@ -8,8 +8,10 @@ using System.Text.Json.Nodes;
 namespace Fuse.Editing.Blender;
 
 /// <summary>Where one running Blender listens. The add-on writes this file when it starts.</summary>
-internal sealed record BlenderLink(int Port, string Token, int Pid)
+internal sealed record BlenderLink(int Port, string Token, int Pid) : IBridge
 {
+    public string Id => $"blender {Pid}";
+
     private const int MaxReply = 1024 * 1024;
     /// <summary>Longer than the add-on's own limit, so its explanation arrives first.</summary>
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);

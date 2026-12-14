@@ -1,0 +1,13 @@
+{
+  "name": "Fuse Bridge",
+  "id": "fuse-bridge-dev",
+  "api": "1.0.0",
+  "main": "code.js",
+  "ui": "ui.html",
+  "editorType": ["figma"],
+  "documentAccess": "dynamic-page",
+  "networkAccess": {
+    "allowedDomains": ["http://localhost:47811"],
+    "reasoning": "Talks to the Fuse app on the same computer. Nothing is sent over the internet."
+  }
+}

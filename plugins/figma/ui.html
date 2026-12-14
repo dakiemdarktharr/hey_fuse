@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+  body { margin: 0; padding: 16px; font: 12px/1.5 Inter, "Segoe UI", sans-serif; color: var(--figma-color-text, #1e1e1e); background: var(--figma-color-bg, #fff); }
+  p { margin: 0 0 12px; }
+  label { display: block; margin-bottom: 4px; }
+  form { display: flex; gap: 8px; }
+  input { flex: 1; min-width: 0; padding: 6px 8px; font: inherit; letter-spacing: 1px; text-transform: uppercase; color: inherit; background: transparent; border: 1px solid var(--figma-color-border-strong, #767676); border-radius: 5px; }
+  button { padding: 6px 12px; font: inherit; border: 0; border-radius: 5px; color: var(--figma-color-text-onbrand, #fff); background: var(--figma-color-bg-brand, #0b6bcb); }
+  :focus-visible { outline: 2px solid var(--figma-color-border-selected, #0b6bcb); outline-offset: 2px; }
+</style>
+<p id="status" role="status"></p>
+<form id="pair">
+  <div style="flex: 1">
+    <label for="code" id="label"></label>
+    <div style="display: flex; gap: 8px">
+      <input id="code" autocomplete="off" spellcheck="false" maxlength="9">
+      <button id="connect"></button>
+    </div>
+  </div>
+</form>
+<script>
+  const FUSE = "http://localhost:47811/figma/";
+  const RETRY_MS = 2000;
+  const vietnamese = (navigator.language || "").toLowerCase().startsWith("vi");
+  const say = (vi, en) => (vietnamese ? vi : en);
+  const status = document.getElementById("status");
+  const form = document.getElementById("pair");
+  const input = document.getElementById("code");
+  const session = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+  const waiting = new Map();
+  let code = "";
+  let running = false;
+
+  document.getElementById("label").textContent = say("Mã kết nối trong Fuse", "Connection code from Fuse");
+  document.getElementById("connect").textContent = say("Kết nối", "Connect");
+
+  function show(text, askForCode) {
+    if (status.textContent !== text) status.textContent = text;
+    form.hidden = !askForCode;
+    form.style.display = askForCode ? "flex" : "none";
+  }
+
+  const post = (path, body) => fetch(FUSE + path, {
+    method: "POST",
+    headers: { "Authorization": "Bearer " + code, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+
+  /** Hands a request to the plugin code, which is the only part that can reach the file. */
+  const ask = (id, request) => new Promise(resolve => {
+    waiting.set(id, resolve);
+    parent.postMessage({ pluginMessage: { type: "request", id, request } }, "*");
+  });
+
+  async function run() {
+    if (running) return;
+    running = true;
+    while (code) {
+      try {
+        const response = await post("poll", { session });
+        if (response.status === 401) {
+          code = "";
+          show(say("Mã không đúng. Hãy xem lại mã trong Fuse.", "That code is wrong. Check the code in Fuse."), true);
+          break;
+        }
+        if (!response.ok && response.status !== 204) throw new Error("status " + response.status);
+        show(say("Đã kết nối với Fuse. Giữ cửa sổ này mở khi muốn Fuse sửa file.", "Connected to Fuse. Keep this window open while Fuse edits this file."), false);
+        if (response.status === 200) {
+          const job = await response.json();
+          await post("reply", { session, id: job.id, reply: await ask(job.id, job.request) });
+        }
+      } catch (error) {
+        show(say("Chưa thấy Fuse. Hãy mở Fuse trên máy này; nếu trình duyệt hỏi quyền truy cập thiết bị trong mạng cục bộ, hãy cho phép.",
+          "Can't reach Fuse. Open Fuse on this computer, and allow local network access if the browser asks."), false);
+        await new Promise(resolve => setTimeout(resolve, RETRY_MS));
+      }
+    }
+    running = false;
+  }
+
+  form.addEventListener("submit", event => {
+    event.preventDefault();
+    code = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!code) return;
+    parent.postMessage({ pluginMessage: { type: "save", code } }, "*");
+    run();
+  });
+
+  window.addEventListener("message", event => {
+    const message = event.data && event.data.pluginMessage;
+    if (!message) return;
+    if (message.type === "code") {
+      code = message.code || "";
+      if (code) run();
+      else show(say("Nhập mã đang hiện trong Fuse để kết nối.", "Enter the code shown in Fuse to connect."), true);
+    } else if (message.type === "reply" && waiting.has(message.id)) {
+      waiting.get(message.id)(message.reply);
+      waiting.delete(message.id);
+    }
+  });
+
+  parent.postMessage({ pluginMessage: { type: "ready" } }, "*");
+</script>

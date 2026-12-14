@@ -179,7 +179,7 @@ public sealed class BlenderLiveTests : IAsyncLifetime
             Assert.Contains(says, (await Assert.ThrowsAsync<EditException>(() => Apply(steps))).UserMessage);
 
         var move = Step("move", ("object", "Cube"), ("x", "5"));
-        await Refused("isn't in the open scene", move, Step("delete", ("object", "Nope")));
+        await Refused("isn't in what you have open", move, Step("delete", ("object", "Nope")));
         await User("o = bpy.data.objects['Light']; o.keyframe_insert('location')");
         await Refused("is animated", move, Step("move", ("object", "Light"), ("x", "1")));
         Assert.Equal("0.0", await CubeX());

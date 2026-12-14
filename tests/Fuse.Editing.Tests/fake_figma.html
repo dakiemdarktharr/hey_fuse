@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>Fake Figma for tests</title>
+<script>
+  // Just enough of Figma's plugin API to run the real plugin: layers, fonts, undo history, change events.
+  const mixed = Symbol("mixed");
+  const nodes = new Map();
+  const listeners = { currentpagechange: [], nodechange: [] };
+  const storage = new Map();
+  const tick = () => new Promise(resolve => setTimeout(resolve, 5));
+  let nextId = 1, loaded = new Set(), history = [], changes = [], flushing = false;
+
+  function changed(node) {
+    changes.push({ origin: window.remoteEdit ? "REMOTE" : "LOCAL", type: "PROPERTY_CHANGE", id: node.id });
+    if (flushing) return;
+    flushing = true;
+    setTimeout(() => { flushing = false; const batch = changes; changes = []; listeners.nodechange.forEach(f => f({ nodeChanges: batch })); }, 20);
+  }
+
+  const FONTS = [["Inter", "Regular"], ["Inter", "Bold"], ["Roboto", "Regular"]].map(([family, style]) => ({ family, style }));
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+  class Node {
+    constructor(type, name, extra) {
+      const data = Object.assign({ type, name, x: 0, y: 0, width: 100, height: 100, rotation: 0, opacity: 1, visible: true, locked: false, removed: false,
+        fills: [], strokes: [], strokeWeight: 1 }, extra);
+      this.id = "1:" + nextId++;
+      this.data = data;
+      this.parent = null;
+      nodes.set(this.id, this);
+      return new Proxy(this, {
+        has: (t, key) => key in t.data || key in t || (key === "children" && !!t.data.kids),
+        get: (t, key, self) => key === "children" ? t.data.kids && t.data.kids.map(id => proxies.get(id)) : key in t.data ? t.data[key] : Reflect.get(t, key, self),
+        set: (t, key, value) => {
+          if (key === "parent") { t.parent = value; return true; }
+          if (!(key in t.data) || key === "width" || key === "height") throw new Error("in set_" + String(key) + ": no such property");
+          if ((key === "fontSize" || key === "fontName") && t.data.type === "TEXT") { needFonts(t); t.data.letters.forEach(l => l[key] = value); }
+          t.data[key] = value; changed(t); return true;
+        },
+      });
+    }
+    get absoluteBoundingBox() { return { x: this.data.x, y: this.data.y, width: this.data.width, height: this.data.height }; }
+  }
+  const proxies = new Map();
+  const make = (type, name, extra) => { const node = new Node(type, name, extra); proxies.set(node.id, node); return node; };
+
+  function detach(node) { if (node.parent) { node.parent.data.kids = node.parent.data.kids.filter(id => id !== node.id); node.parent = null; } }
+  const methods = {
+    resize(width, height) { this.data.width = width; this.data.height = height; changed(this); },
+    remove() { detach(this); this.data.removed = true; changed(this); },
+    appendChild(child) { detach(child); this.data.kids.push(child.id); child.parent = this; changed(child); },
+    insertChild(at, child) { detach(child); this.data.kids.splice(at, 0, child.id); child.parent = this; changed(child); },
+    on(event, f) { listeners[event].push(f); },
+  };
+  Object.assign(Node.prototype, methods);
+
+  function needFonts(node) {
+    const t = node.data;
+    for (const l of t.letters.length ? t.letters : [{ fontName: t.fontName }])
+      if (!loaded.has(l.fontName.family + l.fontName.style)) throw new Error("unloaded font \"" + l.fontName.family + " " + l.fontName.style + "\"");
+  }
+  function makeText(characters, styles) {
+    const node = make("TEXT", characters.slice(0, 20), { letters: [], fontName: FONTS[0], fontSize: 12, hasMissingFont: false, textAlignHorizontal: "LEFT", textAutoResize: "NONE", fills: solid(0, 0, 0) });
+    const t = node.data;
+    t.letters = [...characters].map((c, i) => Object.assign({ c, fontName: FONTS[0], fontSize: 12 }, styles ? styles(i) : {}));
+    const one = key => t.letters.length && t.letters.some(l => !same(l[key], t.letters[0][key])) ? mixed : t.letters.length ? t.letters[0][key] : undefined;
+    for (const key of ["fontName", "fontSize"]) {
+      let empty = t[key];
+      Object.defineProperty(t, key, { enumerable: true, get: () => { const v = one(key); return v === undefined ? empty : v; }, set: v => { empty = v; } });
+    }
+    Object.defineProperty(t, "characters", { enumerable: true, get: () => t.letters.map(l => l.c).join(""), set: v => { needFonts(node); const first = t.letters[0] || { fontName: t.fontName, fontSize: t.fontSize }; t.letters = [...v].map(c => Object.assign({}, first, { c })); } });
+    Object.assign(Object.getPrototypeOf(node), {
+      getRangeAllFontNames(a, b) { return this.data.letters.slice(a, b).map(l => l.fontName).filter((f, i, all) => all.findIndex(g => same(f, g)) === i); },
+      getRangeFontName(a) { return this.data.letters[a].fontName; },
+      insertCharacters(at, text, use) { needFonts(this); const like = this.data.letters[use === "AFTER" ? at : at - 1]; this.data.letters.splice(at, 0, ...[...text].map(c => Object.assign({}, like, { c }))); changed(this); },
+      deleteCharacters(a, b) { needFonts(this); this.data.letters.splice(a, b - a); changed(this); },
+      getStyledTextSegments() { return this.data.letters.map(l => [l.c, l.fontName, l.fontSize]); },
+    });
+    return node;
+  }
+
+  const solid = (r, g, b) => [{ type: "SOLID", color: { r, g, b } }];
+  const boxy = { cornerRadius: 0 };
+  const frame = (name, extra) => make("FRAME", name, Object.assign({ kids: [], layoutMode: "NONE", itemSpacing: 0, paddingLeft: 0, paddingRight: 0, paddingTop: 0, paddingBottom: 0, fills: solid(1, 1, 1) }, boxy, extra));
+  const page = make("PAGE", "Page 1", { kids: [], selection: [] });
+  const other = make("PAGE", "Page 2", { kids: [], selection: [] });
+
+  const save = () => JSON.stringify([...nodes.values()].map(n => [n.id, Object.assign({}, n.data, n.data.type === "PAGE" ? { selection: n.data.selection.map(s => s.id) } : {}), n.parent && n.parent.id]));
+  function load(text) {
+    const saved = new Map(JSON.parse(text).map(e => [e[0], e]));
+    for (const [id, node] of nodes) {
+      const entry = saved.get(id);
+      if (!entry) { detach(node); node.data.removed = true; continue; }
+      const [, data, parent] = entry;
+      for (const key of Object.keys(data)) {
+        if (key === "characters") continue;
+        if ((key === "fontName" || key === "fontSize") && !data[key]) continue;
+        node.data[key] = key === "selection" ? data[key].map(i => proxies.get(i)) : data[key];
+      }
+      node.parent = parent ? proxies.get(parent) : null;
+      changed(node);
+    }
+  }
+  const commit = () => { const now = save(); if (history[history.length - 1] !== now) history.push(now); };
+
+  window.figma = {
+    mixed, currentPage: page, viewport: { bounds: { x: 0, y: 0, width: 2000, height: 1500 } },
+    on: (event, f) => listeners[event].push(f),
+    getNodeByIdAsync: async id => { await tick(); const n = nodes.get(id); return n && !n.data.removed ? proxies.get(id) : null; },
+    commitUndo: commit,
+    triggerUndo() { commit(); if (history.length > 1) { history.pop(); load(history[history.length - 1]); } },
+    listAvailableFontsAsync: async () => FONTS.map(fontName => ({ fontName })),
+    loadFontAsync: async f => { await tick(); if (!FONTS.some(g => same(f, g))) throw new Error("no such font"); loaded.add(f.family + f.style); },
+    createText: () => { const n = makeText(""); page.appendChild(n); return n; },
+    createRectangle: () => { const n = make("RECTANGLE", "Rectangle", Object.assign({}, boxy)); page.appendChild(n); return n; },
+    createEllipse: () => { const n = make("ELLIPSE", "Ellipse", {}); page.appendChild(n); return n; },
+    createFrame: () => { const n = frame("Frame"); page.appendChild(n); return n; },
+    base64Decode: s => Uint8Array.from(atob(s), c => c.charCodeAt(0)),
+    createImage: bytes => ({ hash: "image" + bytes.length, getSizeAsync: async () => ({ width: 200, height: 100 }) }),
+    clientStorage: { getAsync: async k => storage.get(k), setAsync: async (k, v) => { storage.set(k, v); } },
+    ui: { onmessage: null, postMessage: message => document.querySelector("iframe").contentWindow.postMessage({ pluginMessage: message }, "*") },
+    showUI(html) {
+      const window_ = document.createElement("iframe");
+      window_.sandbox = "allow-scripts allow-forms"; // like Figma: no origin of its own
+      window_.srcdoc = html;
+      document.body.append(window_);
+    },
+  };
+  window.addEventListener("message", e => { if (e.data.pluginMessage) figma.ui.onmessage(e.data.pluginMessage); });
+
+  // A small design
+  window.hero = frame("Hero", { width: 800, height: 600 });
+  page.appendChild(hero);
+  window.title = makeText("Xin chào\nFuse", i => i < 8 ? { fontName: FONTS[1], fontSize: 40 } : { fontSize: 20 });
+  window.box = make("RECTANGLE", "Box", Object.assign({ x: 50, y: 300, fills: solid(1, 0, 0) }, boxy));
+  window.row = frame("Row", { layoutMode: "HORIZONTAL", itemSpacing: 8, y: 450 });
+  window.chip = make("RECTANGLE", "Chip", Object.assign({}, boxy));
+  window.fixed = make("RECTANGLE", "Fixed", Object.assign({ locked: true }, boxy));
+  for (const n of [title, box, row, fixed]) hero.appendChild(n);
+  row.appendChild(chip);
+  page.selection = [box];
+  commit();
+  window.start = (code, html) => { window.__html__ = html; window.onerror = text => { window.broken = text; }; const s = document.createElement("script"); s.textContent = code; document.body.append(s); };
+</script>
+<body></body>
