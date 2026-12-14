@@ -7,10 +7,20 @@ Dành cho Codex hoặc bất kỳ agent nào nhận việc design, UI và tạo 
 | Mục | Giá trị |
 |---|---|
 | Mascot | **Tia — đã chọn ngày 2026-12-14** |
-| Giao diện | **Toyetic — hướng mới đã yêu cầu; palette và hình thức đang chờ xem HTML** |
-| Muốn chỉnh | UI trợ lý thật gọn; trắng cardboard, đen gang, cam neon. Menu nhãn cắt lệch (ảnh tham chiếu 1–3); Tia chuyển động nén–giãn linh hoạt (ảnh 4); panel như sổ nhỏ với tab giấy (ảnh 5–7). |
+| Giao diện | **Toyetic, đã duyệt ngày 2026-12-14** (màu và hình thức) |
+| Màu | Cardboard `#F4F0E6`, đen gang `#252421`, cam neon `#FF5C00` |
 
-Người dùng đã chọn Tia và yêu cầu tự diễn giải palette toyetic thành HTML để họ xem. Tiếp tục dựng bản thử, không hỏi lại lựa chọn đã có. Màu HEX trong bản thử là đề xuất, chưa phải màu được duyệt. Bản thử hiện hành: `toyetic/index.html`. Ba hướng cũ ở `index.html` là lịch sử khám phá.
+Bản chuẩn: `toyetic/index.html`. Ba hướng cũ ở `index.html` là lịch sử khám phá.
+
+### Quy tắc giao diện (người dùng yêu cầu, áp dụng cho cả bản WPF)
+
+- **Chữ.** Chỉ giữ chữ người dùng phải đọc để hiểu hoặc dùng được tính năng: hướng dẫn thao tác, lỗi kèm cách sửa, tên hành động. Không tiêu đề panel, hero, khẩu hiệu, phụ đề, lời chào, giới thiệu nhân vật hay chữ trang trí. Giọng chuyên nghiệp.
+- **Nút.** Menu ba mục: Đặt câu hỏi, Nhận xét thiết kế, Khoanh vùng. Mỗi panel có một hành động chính, nhiều nhất thêm một hành động phụ, và nút đóng. Danh sách lỗi chính là kế hoạch: bấm "Sửa 2 lỗi" là duyệt cả lượt, không có màn hình xác nhận thêm. Esc dừng, một lần hoàn tác trả lại cả lượt.
+- **Không đồng phục.** Mỗi việc một dáng giấy: sổ lò xo (nhận xét), bong bóng (hỏi, đang chạy, kết quả), giấy dán băng keo (trả lời), vé răng cưa (các bước sửa), bìa cắt góc (bản nháp), tấm gang (lỗi).
+- **Lệch tay.** Mỗi phần tử một sai số nhỏ: nghiêng, lệch hàng hoặc lệch cỡ. Trung bình 5%, trần 8%, tính theo `humanize()`. Sai số cố định theo seed, không nhảy khi vẽ lại. Không làm lệch vị trí chỉ trỏ, khung chọn hay tọa độ trên bài của người dùng.
+- **Màu gặp nhau.** Có nét đen ngăn thì mép sạch. Không có nét đen thì hai màu kéo vệt vào nhau như sơn dầu ướt (bộ lọc `smudge` trong `template.html`). Chữ không bao giờ bị lọc.
+- **Đặt chỗ.** Panel không che Tia: trên, rồi dưới, rồi bên cạnh. Kéo Tia giữ nguyên panel đang mở. Nút đóng đồng tâm với góc bo.
+- **Phím.** 1, 2, C chọn mục menu; mũi tên di chuyển; Esc đóng hoặc dừng; Ctrl+Z hoàn tác.
 
 ## Fuse là gì
 
@@ -55,7 +65,7 @@ Mascot vẽ trong khung 96 x 96, hiện thật ở **40 px** cạnh cursor, ph�
 
 Giá trị đầy đủ nằm ở các khối `[data-dir=...]` trong CSS của `index.html`.
 
-Câu chữ: ngắn, động từ rõ, nút nói đúng việc sẽ xảy ra ("Sửa cả 3 chỗ", không phải "Xác nhận"). Báo lỗi nói cái gì hỏng và phải làm gì.
+Câu chữ: ngắn, động từ rõ, nút nói đúng việc sẽ xảy ra ("Sửa 2 lỗi", không phải "Xác nhận"). Báo lỗi nói cái gì hỏng và phải làm gì.
 
 ## Luật
 

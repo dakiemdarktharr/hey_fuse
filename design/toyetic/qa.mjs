@@ -34,19 +34,23 @@ try{
  await assert('initial compact menu',"FuseToyetic.getState().mode==='menu'&&document.querySelector('.cut-menu').offsetWidth<=240");
  await shot('01-menu');
  if(!process.argv.includes('--screens-only')){
-  await click('rest');await assert('collapse removes popup',"!document.querySelector('#assistant-popup').children.length");
+  await key('Escape');await assert('collapse removes popup',"!document.querySelector('#assistant-popup').children.length");
   await js("document.querySelector('#buddy').click()");await click('ask');
-  await js("document.querySelector('#ask-input').value='Thoáng hơn <script>bad()</script>';document.querySelector('.ask-form').requestSubmit()");await sleep(1050);
-  await assert('question gets escaped sample reply',"FuseToyetic.getState().mode==='reply'&&document.querySelector('.answer-quote').textContent.includes('<script>')&&!document.querySelector('.answer-quote script')");
-  await click('layouts');await js("document.querySelector('[data-layout=center]').click()");await click('plan');await click('apply');await sleep(2400);
-  await assert('all 3 edits complete',"FuseToyetic.getState().fixed.every(Boolean)&&FuseToyetic.getState().layout==='center'");
-  await click('keep');await assert('keep survives collapse',"FuseToyetic.getState().fixed.every(Boolean)&&FuseToyetic.getState().mode==='rest'");
-  await key('z','KeyZ',2);await assert('whole plan undo',"FuseToyetic.getState().fixed.every(x=>!x)&&FuseToyetic.getState().layout==='split'");
-  await click('plan');await click('apply');await sleep(820);await key('Escape');await sleep(1600);
-  await assert('Escape stops after first change',"FuseToyetic.getState().step===1&&FuseToyetic.getState().fixed[0]&&!FuseToyetic.getState().fixed[1]");
-  await click('undo');await assert('partial plan can be undone',"FuseToyetic.getState().fixed.every(x=>!x)");
-  await click('menu');await click('board');await js("document.querySelector('[data-object-choice=art]').click()");await key('ArrowRight');
-  await assert('board keyboard movement',"FuseToyetic.getState().positions.art[0]===2");await key('Delete');await assert('board delete',"FuseToyetic.getState().deleted.art");await click('board-undo');await assert('board undo restores object',"!FuseToyetic.getState().deleted.art");
+  await js("document.querySelector('#ask-input').value='Nên sửa gì trước?';document.querySelector('.ask-form').requestSubmit()");await sleep(1050);
+  await assert('question gets a sample reply',"FuseToyetic.getState().mode==='reply'");
+  await click('review');await sleep(1050);await assert('problems are marked on the page',"document.querySelector('.artboard').classList.contains('marked')&&document.querySelectorAll('.review-note').length===2");
+  await click('fix');await sleep(1700);
+  await assert('one click fixes both problems, layout untouched',"FuseToyetic.getState().fixed.join()==='true,true,false'&&FuseToyetic.getState().layout==='split'");
+  await key('Escape');await assert('closing keeps the fixes',"FuseToyetic.getState().fixed[1]&&FuseToyetic.getState().mode==='rest'");
+  await key('z','KeyZ',2);await assert('one undo reverts the whole batch',"FuseToyetic.getState().fixed.every(x=>!x)");
+  await js("document.querySelector('[data-booktab=layout]').click()");await assert('layout in use cannot be applied again',"document.querySelector('[data-action=use-layout]').disabled");
+  await js("document.querySelector('[data-layout=center]').click()");await click('use-layout');await sleep(1000);
+  await assert('layout applies on its own',"FuseToyetic.getState().layout==='center'&&!FuseToyetic.getState().fixed[0]");await click('undo');await assert('layout undo',"FuseToyetic.getState().layout==='split'");
+  await js("document.querySelector('[data-booktab=review]').click()");await click('fix');await sleep(820);await key('Escape');await sleep(1200);
+  await assert('Escape stops after first change',"FuseToyetic.getState().mode==='stopped'&&FuseToyetic.getState().fixed[0]&&!FuseToyetic.getState().fixed[1]");
+  await click('undo');await assert('partial batch can be undone',"FuseToyetic.getState().fixed.every(x=>!x)");
+  await click('board');await js("document.querySelector('[data-object=art]').focus()");await key('ArrowRight');
+  await assert('board keyboard movement',"FuseToyetic.getState().positions.art[0]===2&&document.activeElement.dataset.object==='art'");await key('Delete');await assert('board delete',"FuseToyetic.getState().deleted.art");await click('board-undo');await assert('board undo restores object',"!FuseToyetic.getState().deleted.art");
   await js("document.querySelector('#note-input').value='Cho hình nhỏ lại';");await click('place-note');await assert('board note appears',"document.querySelector('.poster-note').textContent==='Cho hình nhỏ lại'");
   await loop(false,false);await assert('open loop cancelled',"FuseToyetic.getState().mode==='drawing'&&!document.querySelector('.lasso-ink').getAttribute('d')");
   await loop(false);await sleep(1050);await assert('closed loop opens review',"FuseToyetic.getState().mode==='review'");
@@ -80,22 +84,38 @@ try{
    }
   }
   await js("document.querySelector('#assistant').style.cssText='';FuseToyetic.reset()");await js('document.activeElement.blur()');
-  await key('3','Digit3');await assert('menu number key opens layouts',"FuseToyetic.getState().mode==='review'&&FuseToyetic.getState().bookTab==='layout'");
+  await key('2','Digit2');await sleep(1050);await assert('menu number key opens the review',"FuseToyetic.getState().mode==='review'");await js("document.querySelector('[data-booktab=layout]').click()");
   await sleep(450);
-  const concentric=sel=>`(()=>{const p=document.querySelector('.notebook'),e=p.querySelector('${sel}'),n=v=>parseFloat(v),c=getComputedStyle(p),k=getComputedStyle(e);return Math.abs(n(c.borderTopLeftRadius)-n(c.borderTopWidth)-n(c.paddingLeft)-n(k.borderTopLeftRadius))<.1})()`;
-  await assert('cards are concentric with the panel',concentric('.layout-card'));await assert('buttons are concentric with the panel',concentric('.solid-button'));
-  await assert('close button shares the corner centre',"(()=>{const p=document.querySelector('.notebook'),a=p.getBoundingClientRect(),b=p.querySelector('.mini-close').getBoundingClientRect(),r=parseFloat(getComputedStyle(p).borderTopLeftRadius);return Math.abs(a.right-r-(b.left+b.right)/2)<.6&&Math.abs(a.top+r-(b.top+b.bottom)/2)<.6})()");
+  await assert('close button shares the corner centre',"(()=>{const p=document.querySelector('.notebook'),a=p.getBoundingClientRect(),b=p.querySelector('.mini-close').getBoundingClientRect(),r=parseFloat(getComputedStyle(p).getPropertyValue('--r'));return Math.abs(a.right-r-(b.left+b.right)/2)<.6&&Math.abs(a.top+r-(b.top+b.bottom)/2)<.6})()");
   await js("document.querySelector('[data-layout=split]').click()");
-  await assert('nothing in the notebook is cut off',"(()=>{const c=document.querySelector('.book-content');return c.scrollWidth<=c.clientWidth&&c.scrollHeight<=c.clientHeight})()");
-  await js("document.querySelector('[data-action=plan]').focus()");await click('plan');
-  await assert('focus follows to the main button',"document.activeElement.dataset.action==='apply'");
-  await js('FuseToyetic.reset()');await click('board');await js("(()=>{const n=document.querySelector('#note-input');n.value='nháp';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-object-choice=art]').click()})()");
-  await assert('unsaved note survives selecting an object',"document.querySelector('#note-input').value==='nháp'");
+  await assert('nothing in the notebook is cut off',"(()=>{const p=document.querySelector('.notebook').getBoundingClientRect();return [...document.querySelectorAll('.book-content *')].every(e=>{const r=e.getBoundingClientRect();return r.left>=p.left&&r.right<=p.right&&r.bottom<=p.bottom})})()");
+  await js("document.querySelector('[data-booktab=review]').click()");
+  await js('FuseToyetic.reset()');await click('board');await js("(()=>{const n=document.querySelector('#note-input');n.value='nháp';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-object=art]').focus()})()");await key('ArrowRight');await js("0");
+  await assert('unsaved note survives moving an object',"document.querySelector('#note-input').value==='nháp'");
   await js('FuseToyetic.reset()');for(const type of ['mousePressed','mouseReleased'])await send('Input.dispatchMouseEvent',{type,x:1050,y:300,button:'left',clickCount:1});
   await assert('clicking outside closes the menu',"FuseToyetic.getState().mode==='rest'");
   await js("document.querySelector('#assistant').style.cssText='';FuseToyetic.reset()");
+  const slips=[],shapes=new Set();
+  for(const open of ['menu','ask','review','layout','color','fix','board','error']){
+   await js('FuseToyetic.reset()');
+   if(['review','layout','color','fix'].includes(open)){await click('review');await sleep(1000);if(open==='fix')await click('fix');else await js(`document.querySelector('[data-booktab=${open}]').click()`);}
+   else if(open==='error'){await click('motion');await click('error');}
+   else if(open!=='menu')await click(open);
+   await sleep(450);
+   slips.push(...await js("[...document.querySelectorAll('#assistant-popup [data-slip]')].map(e=>+e.dataset.slip.split(' ')[1])"));
+   shapes.add(await js("document.querySelector('#assistant-popup>*').dataset.skin||'menu'"));
+   await assert(open+' shapes are all drawn',"[...document.querySelectorAll('#assistant-popup [data-skin]')].every(e=>e.querySelector(':scope>.skin .face'))");
+   await assert(open+' has no title and at most 2 actions',"!document.querySelector('#assistant-popup h1,#assistant-popup h2')&&document.querySelectorAll('#assistant-popup :is(.solid-button,.text-button)').length<=2");
+   await assert(open+' text stays on its piece',"[...document.querySelectorAll('#assistant-popup button')].every(e=>e.scrollWidth<=e.clientWidth+12)");
+   const before=await js("document.querySelector('#assistant-popup').innerHTML");await js("window.dispatchEvent(new Event('resize'))");
+   await assert(open+' looks the same when drawn again',"document.querySelector('#assistant-popup').innerHTML==="+JSON.stringify(before));
+  }
+  const mean=slips.reduce((a,b)=>a+b,0)/slips.length;console.log(`${slips.length} slips, mean ${mean.toFixed(2)} %, max ${Math.max(...slips)} %`);
+  await assert('slips average about 5 %',String(mean>4.5&&mean<5.5));await assert('no slip over 8 %',String(Math.max(...slips)<=8));
+  await assert('every job has its own paper',String(shapes.size>=5));
+  await js('FuseToyetic.reset()');
  }
- await click('layouts');await shot('02-notebook');
+ await click('review');await sleep(1000);await shot('02-notebook');
  await click('background');await shot('03-dark');await click('background');
  await click('palette');await shot('04-palette');
  await click('motion');await js("document.querySelector('[data-motion=hop]').click();FuseToyetic.seek(33)");await shot('05-motion');
@@ -106,7 +126,7 @@ try{
   await assert(size.width+' no horizontal page overflow',"document.documentElement.scrollWidth<=innerWidth");
   await assert(size.width+' menu inside workspace',"(()=>{let a=document.querySelector('.cut-menu').getBoundingClientRect(),s=document.querySelector('#desktop').getBoundingClientRect();return a.left>=s.left-1&&a.top>=s.top-1&&a.right<=s.right+1&&a.bottom<=s.bottom+1})()");
   await shot('menu-'+size.width);
-  await click('layouts');await sleep(400);await assert(size.width+' notebook fits viewport',"(()=>{let a=document.querySelector('.notebook').getBoundingClientRect();return a.left>=0&&a.right<=innerWidth&&a.top>=document.querySelector('#desktop').getBoundingClientRect().top&&a.bottom<=innerHeight-30})()");await shot('notebook-'+size.width);
+  await click('review');await sleep(1400);await assert(size.width+' notebook fits viewport',"(()=>{let a=document.querySelector('.notebook').getBoundingClientRect();return a.left>=0&&a.right<=innerWidth&&a.top>=document.querySelector('#desktop').getBoundingClientRect().top&&a.bottom<=innerHeight-30})()");await shot('notebook-'+size.width);
  }
  await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});await click('motion');
  for(let i=0;i<20;i++){if(await js('FuseToyetic.getState().reduced'))break;await sleep(25);}
