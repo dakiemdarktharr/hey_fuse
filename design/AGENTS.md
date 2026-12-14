@@ -6,11 +6,11 @@ Dành cho Codex hoặc bất kỳ agent nào nhận việc design, UI và tạo 
 
 | Mục | Giá trị |
 |---|---|
-| Mascot | **CHƯA CHỌN** (`tia`, `khung` hoặc `tacke`; đề xuất `tia`) |
-| Giao diện | **CHƯA CHỌN** (`xam`, `can` hoặc `nhan`; đề xuất `xam`) |
-| Muốn chỉnh | chưa có |
+| Mascot | **Tia — đã chọn ngày 2026-12-14** |
+| Giao diện | **Toyetic — hướng mới đã yêu cầu; palette và hình thức đang chờ xem HTML** |
+| Muốn chỉnh | UI trợ lý thật gọn; trắng cardboard, đen gang, cam neon. Menu nhãn cắt lệch (ảnh tham chiếu 1–3); Tia chuyển động nén–giãn linh hoạt (ảnh 4); panel như sổ nhỏ với tab giấy (ảnh 5–7). |
 
-Còn chữ CHƯA CHỌN thì hỏi người dùng đúng một câu: chọn mascot nào và giao diện nào. Có câu trả lời thì sửa bảng này rồi mới làm. Không tự chọn thay.
+Người dùng đã chọn Tia và yêu cầu tự diễn giải palette toyetic thành HTML để họ xem. Tiếp tục dựng bản thử, không hỏi lại lựa chọn đã có. Màu HEX trong bản thử là đề xuất, chưa phải màu được duyệt. Bản thử hiện hành: `toyetic/index.html`. Ba hướng cũ ở `index.html` là lịch sử khám phá.
 
 ## Fuse là gì
 
@@ -28,7 +28,8 @@ Giao diện có tiếng Việt và tiếng Anh. Người dùng là designer: h�
 
 | Đường dẫn | Nội dung |
 |---|---|
-| `index.html` | Bản mẫu bấm được: 3 mascot, 3 giao diện, 11 trạng thái. Đây là chuẩn về hình thức: màu, font, khoảng cách, câu chữ |
+| `toyetic/index.html` | Hướng hiện hành: Tia + toyetic, palette chỉnh trực tiếp, menu gọn, sổ tay và motion nhiều lớp. Xem `toyetic/README.md` để build và kiểm tra |
+| `index.html` | Bản mẫu khám phá trước khi chọn: 3 mascot, 3 giao diện, 11 trạng thái. Giữ để tham khảo, không tự áp màu cũ lên hướng toyetic |
 | `mascots/build.py` | Nguồn của mọi SVG mascot. Sửa hình thì sửa ở đây, chạy `python design/mascots/build.py` để ghi lại 21 file |
 | `mascots/<tên>/<mood>.svg` | Kết quả do `build.py` tạo. Không sửa tay |
 | `references/mascot-<tên>.png` | 7 tâm trạng của từng mascot, để xem và làm ảnh tham chiếu khi tạo ảnh |

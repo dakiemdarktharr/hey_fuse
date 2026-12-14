@@ -4,6 +4,7 @@
 
 | Mã | Việc | Cần trước | Trạng thái |
 |---|---|---|---|
+| T1 | HTML Tia + toyetic nhỏ gọn theo 7 ảnh tham chiếu | Người dùng chọn Tia và brief mới 2026-12-14 | đã dựng `toyetic/index.html`; 46 kiểm tra browser đạt; chờ người dùng đánh giá palette/motion |
 | A1 | Tìm nét vẽ cuối cho mascot | người dùng chọn mascot | chưa làm |
 | A2 | Hoàn thiện mascot SVG | A1 | chưa làm |
 | A3 | Icon app và icon khay hệ thống | A2 | chưa làm |
@@ -16,6 +17,8 @@
 | C4 | Chế độ demo và bàn giao | C2, C3 | chưa làm |
 
 Nhóm A và B chỉ đụng `design/`. Nhóm C là code C#.
+
+**Cập nhật 2026-12-14:** Người dùng chọn Tia, yêu cầu hướng toyetic trắng cardboard / đen gang / cam neon. T1 ưu tiên bản HTML nhỏ gọn để kiểm tra cảm giác trước khi hoàn thiện mascot/WPF. Palette đề xuất `#F4F0E6 / #252421 / #FF5C00`, chưa được duyệt. Handoff và giới hạn nằm trong `toyetic/README.md`; chưa đánh dấu A1–A5/B1/C1–C4 hoàn tất chỉ từ prototype này.
 
 ---
 

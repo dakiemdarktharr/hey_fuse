@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#252421"><title>Fuse / Tia — Toyetic playground</title>
+<style>/* INLINE_CSS */</style>
+</head>
+<body>
+<header class="preview-bar">
+ <a class="wordmark" href="#" aria-label="Fuse — về chế độ nghỉ">fu<span>s</span>e<span class="brand-stop">.</span></a>
+ <div class="concept-label"><b>TOYETIC / 01</b><span>trợ lý nhỏ, ý tưởng lớn.</span></div>
+ <nav class="preview-controls" aria-label="Điều khiển bản thử">
+  <button data-action="palette" class="palette-launch"><i></i><i></i><i></i><span>Bảng màu</span></button>
+  <button data-action="motion">Tia & motion <span aria-hidden="true">↗</span></button>
+  <button data-action="background" aria-pressed="false" title="Đổi nền ứng dụng sáng / tối">Nền tối</button>
+  <button data-action="focus" aria-pressed="false" title="Ẩn các điều khiển demo">Tập trung</button>
+ </nav>
+ <span class="prototype-badge">BẢN THỬ</span>
+</header>
+<main>
+ <div class="studio-bar"><div><span class="studio-mark">▧</span><b>Canvas studio</b><span class="studio-divider"></span><span>small things / poster 04</span></div><div class="studio-actions"><button data-action="board" title="Thử kéo và chú thích">Chú thích</button><span>100%</span><span class="studio-divider"></span><span>01 / 03</span></div></div>
+ <section class="desktop" id="desktop" aria-label="Vùng làm việc mẫu">
+  <aside class="tools-rail" aria-label="Công cụ tài liệu mẫu"><button data-action="select" aria-label="Chọn vật thể" title="Chọn vật thể">↖</button><button data-action="arm" aria-label="Khoanh vùng gọi Tia" title="Khoanh vùng gọi Tia">◌</button><button data-action="board" aria-label="Ghi chú trên bản mẫu" title="Ghi chú trên bản mẫu">✎</button><span></span><span class="rail-color"></span></aside>
+  <div class="canvas-caption"><span>POSTER / 04</span><span>960 × 640</span></div>
+  <article class="artboard" id="artboard" data-layout="split" aria-label="Poster mẫu có thể sửa">
+   <div class="poster-meta">THE EVERYDAY STUDIO <span>VOL. 004 — 2026</span></div>
+   <div class="poster-title board-object" data-object="title" tabindex="-1"><h1>A little<br>space.<br><em>A big idea.</em></h1></div>
+   <div class="poster-art board-object" data-object="art" tabindex="-1" aria-label="Minh họa hình khối"><svg viewBox="0 0 380 390" role="img" aria-label="Hình khối sáng tạo trừu tượng"><defs><pattern id="poster-lines" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M0 0v12" stroke="#373d36" stroke-width="1" opacity=".18"/></pattern></defs><path d="M190 20 225 114 325 81 291 181 380 215 286 249 319 350 219 315 185 390 151 303 45 334 83 234 0 200 94 166 61 65 162 99Z" fill="#c7d27b"/><circle cx="190" cy="203" r="105" fill="#ecebdd"/><circle cx="190" cy="203" r="105" fill="url(#poster-lines)"/><ellipse cx="190" cy="203" rx="46" ry="103" fill="#373d36"/><path d="M190 100v206" stroke="#ecebdd" stroke-width="2"/><path d="M87 203h206" stroke="#373d36" stroke-width="2"/></svg><span class="art-stamp">MAKE ROOM<br>FOR WHAT MATTERS.</span></div>
+   <div class="poster-footer board-object" data-object="footer" tabindex="-1"><span>A collection of small, meaningful things.</span><span>Take a breath. Start again. ↗</span></div>
+   <div class="poster-note" hidden></div>
+  </article>
+  <div class="canvas-bottom"><span>một chút khoảng trống cho ý tưởng tiếp theo.</span><span>← Tài liệu mẫu, không phải giao diện Fuse</span></div>
+  <svg class="lasso-layer" aria-hidden="true"><path class="lasso-border"/><path class="lasso-ink"/></svg>
+  <div class="circle-hint" hidden>Kéo một vòng kín. <kbd>Esc</kbd> để hủy.</div>
+  <div class="assistant" id="assistant">
+   <div class="assistant-popup" id="assistant-popup"></div>
+   <div class="buddy-caption" id="buddy-caption">cần mình không?</div>
+   <button class="buddy" id="buddy" aria-label="Tia — bấm mở menu, kéo để di chuyển" aria-expanded="true"><span class="buddy-art"></span><span class="buddy-ground"></span></button>
+   <span class="buddy-label">TIA / FUSE</span>
+  </div>
+  <aside class="inspector" id="inspector" hidden aria-label="Phòng thử thiết kế"></aside>
+  <div class="toast" id="toast" role="status" hidden></div>
+ </section>
+</main>
+<footer class="preview-footer"><div><span class="live-dot"></span><span id="space-readout">Tia chỉ chiếm một góc nhỏ.</span></div><div><kbd>C</kbd> Khoanh vùng <span>·</span> <kbd>Esc</kbd> Thu gọn <span>·</span> Kéo Tia để đổi chỗ</div><span>HTML LOCAL / KHÔNG GỌI AI</span></footer>
+<div class="sr-only" id="status" role="status" aria-live="polite"></div>
+<script>/* INLINE_ART */
+/* INLINE_JS */</script>
+</body></html>
