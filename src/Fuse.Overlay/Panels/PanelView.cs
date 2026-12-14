@@ -68,7 +68,7 @@ internal sealed class PanelView : Grid
         {
             if (e.Key != Key.Escape || closed is null) return;
             e.Handled = true;
-            closed();
+            (Escaped ?? closed)();
         };
     }
 
@@ -80,6 +80,8 @@ internal sealed class PanelView : Grid
     public IReadOnlyDictionary<Key, Action>? BorrowedKeys { get; init; }
     /// <summary>Clicking anywhere else closes it.</summary>
     public bool ClosesOnOutsideClick { get; init; }
+    /// <summary>Esc does this instead of closing. A click on Tia then leaves the panel open too, because closing would lose work.</summary>
+    public Action? Escaped { get; init; }
     /// <summary>Text still to come; room is kept for it so the panel does not change sides while it grows.</summary>
     public double ExpectedHeight { get; init; }
 

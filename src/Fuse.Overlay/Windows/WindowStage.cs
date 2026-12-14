@@ -16,6 +16,8 @@ internal sealed class WindowStage : IStage, IDisposable
     private IReadOnlyList<MonitorArea> _monitors;
     private readonly Dictionary<int, Action> _keys = [];
     private int _lastKey;
+    /// <summary>The window the user was in before any of Fuse's. Shared, because the keyboard can go from one of ours to another.</summary>
+    private nint _previous;
 
     public WindowStage()
     {
@@ -121,7 +123,6 @@ internal sealed class WindowStage : IStage, IDisposable
         private readonly SurfaceLayer _layer;
         private readonly Window _window;
         private readonly nint _hwnd;
-        private nint _previous;
         private bool _disposed;
 
         public Surface(WindowStage stage, FrameworkElement content, SurfaceLayer layer)
@@ -210,13 +211,13 @@ internal sealed class WindowStage : IStage, IDisposable
 
         public void ReleaseFocus()
         {
-            if (Native.GetForegroundWindow() == _hwnd && _previous != 0 && Native.IsWindow(_previous)) Native.SetForegroundWindow(_previous);
+            if (Native.GetForegroundWindow() == _hwnd && _stage._previous != 0 && Native.IsWindow(_stage._previous)) Native.SetForegroundWindow(_stage._previous);
         }
 
         private void Remember()
         {
             var front = Native.GetForegroundWindow();
-            if (_stage._surfaces.All(s => s._hwnd != front)) _previous = front;
+            if (_stage._surfaces.All(s => s._hwnd != front)) _stage._previous = front;
         }
 
         public bool Activate()
@@ -225,7 +226,7 @@ internal sealed class WindowStage : IStage, IDisposable
             if (!TakeFocus())
             {
                 // Windows only lets the app the user is working in hand over the keyboard, so join its input queue for a moment.
-                uint front = Native.GetWindowThreadProcessId(_previous, out _), own = Native.GetCurrentThreadId();
+                uint front = Native.GetWindowThreadProcessId(_stage._previous, out _), own = Native.GetCurrentThreadId();
                 if (front == 0 || front == own || !Native.AttachThreadInput(own, front, true)) return false;
                 try
                 {

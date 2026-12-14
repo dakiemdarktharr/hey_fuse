@@ -54,6 +54,7 @@
   <data name="StartWithWindows" xml:space="preserve"><value>Mở Fuse khi Windows khởi động</value></data>
   <data name="SettingsNotSaved" xml:space="preserve"><value>Không lưu được cài đặt: {0}</value></data>
   <data name="BoardHint" xml:space="preserve"><value>Kéo vật thể để di chuyển. Nhấn Delete để xóa.</value></data>
+  <data name="BoardTools" xml:space="preserve"><value>Công cụ</value></data>
   <data name="BoardSelect" xml:space="preserve"><value>Chọn</value></data>
   <data name="BoardPen" xml:space="preserve"><value>Bút</value></data>
   <data name="BoardArrow" xml:space="preserve"><value>Mũi tên</value></data>
@@ -63,8 +64,8 @@
   <data name="BoardFill" xml:space="preserve"><value>Lấp đẹp hơn</value></data>
   <data name="BoardFilling" xml:space="preserve"><value>Đang lấp nền</value></data>
   <data name="BoardNote" xml:space="preserve"><value>Ghi thay đổi bạn muốn</value></data>
+  <data name="BoardFillBroken" xml:space="preserve"><value>ảnh nhận về bị hỏng. Hãy thử lại.</value></data>
   <data name="BoardFillFailed" xml:space="preserve"><value>Không lấp được nền: {0}</value></data>
-  <data name="BoardFillPrompt" xml:space="preserve"><value>Fill the empty area so the background continues naturally. Keep everything else unchanged.</value></data>
   <data name="ChangeMoved" xml:space="preserve"><value>Di chuyển {0} {1}.</value></data>
   <data name="ChangeDeleted" xml:space="preserve"><value>Xóa {0}.</value></data>
   <data name="ChangeNote" xml:space="preserve"><value>Ghi chú tại ({0}, {1}): "{2}"</value></data>

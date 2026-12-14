@@ -61,7 +61,7 @@ public class OverlayTests
         public override bool IsDisposed => false;
     }
 
-    private static IEnumerable<T> All<T>(DependencyObject from) where T : DependencyObject
+    internal static IEnumerable<T> All<T>(DependencyObject from) where T : DependencyObject
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
         {
@@ -71,7 +71,7 @@ public class OverlayTests
         }
     }
 
-    private static IEnumerable<string> Texts(DependencyObject from) =>
+    internal static IEnumerable<string> Texts(DependencyObject from) =>
         All<FrameworkElement>(from).Where(e => e.Visibility == Visibility.Visible).Select(e => e switch { PaperButton b => b.Text, TextBlock t => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text, _ => "" }).Where(t => t.Length > 0);
 
     private static Task OnUi(Func<Desk, Task> test, UiLanguage? language = null, params MonitorArea[] monitors) => Ui.RunAsync(async () =>
@@ -505,6 +505,27 @@ public class OverlayTests
             desk.Overlay.ShowProgress(null);
         }
     }, language, OffscreenStage.Screen(1366, 768, 1.5));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    public Task No_paper_is_cut_off_by_its_window(double scale) => OnUi(async desk =>
+    {
+        foreach (var show in new Func<Task>[] { () => desk.Overlay.ConfirmPlanAsync(Samples.Plan), () => desk.Overlay.ShowImageAsync(new(Samples.Picture(), null)), () => desk.Overlay.ConfirmSearchAsync("q"), () => desk.Overlay.AskForTextAsync(new(500, 500)) })
+        {
+            var asked = show();
+            await Ui.Settle();
+            Assert.False(asked.IsCompleted);
+            desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(scale);
+            // WPF clips an element to its slot when that is even a fraction of a unit too small.
+            var slot = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(desk.Panel!);
+            var margin = desk.Panel!.Margin;
+            Assert.True(slot.Width - margin.Left - margin.Right >= desk.Panel.ActualWidth, $"{desk.Panel.Kind}: {desk.Panel.ActualWidth} in {slot.Width}");
+            Assert.True(slot.Height - margin.Top - margin.Bottom >= desk.Panel.ActualHeight, $"{desk.Panel.Kind}: {desk.Panel.ActualHeight} in {slot.Height}");
+        }
+    }, null, OffscreenStage.Screen(1920, 1200, scale));
 
     [Fact]
     public Task Slips_stay_small_and_do_not_change_when_drawn_again() => OnUi(async desk =>

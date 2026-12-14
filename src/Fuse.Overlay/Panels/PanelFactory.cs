@@ -11,6 +11,7 @@ using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using Fuse.Contracts;
+using Fuse.Overlay.Board;
 using Fuse.Overlay.Drawing;
 
 namespace Fuse.Overlay.Panels;
@@ -233,6 +234,28 @@ internal static class PanelFactory
         };
         if (image.CostUsd is { } cost) row.Children.Add(new TextBlock { Text = "$" + cost.ToString("0.00#", CultureInfo.InvariantCulture), FontSize = 12, Foreground = Ink.Iron, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) });
         return new(PanelKind.Tray, Words.Get("ImageResult"), Paper.Column(0, picture, row), () => answer(ImageChoice.Discard));
+    }
+
+    /// <returns>The panel, the undo button that shows only when there is something to undo, and a place for a message.</returns>
+    public static (PanelView Panel, PaperButton Use, PaperButton Undo, Action<string?> Tell) Board(Action<BoardTool> choose, Action use, Action undo, Action escape, Action close)
+    {
+        var hint = Paper.Text(Words.Get("BoardHint"));
+        hint.Margin = new(0, 0, 22, 0);
+        Keycap Key(BoardTool tool) => new(Words.Get("Board" + tool), tool == BoardTool.Select, () => choose(tool));
+        var tools = new KeyTray(Words.Get("BoardTools"), 4, Key(BoardTool.Select), Key(BoardTool.Pen), Key(BoardTool.Arrow), Key(BoardTool.Text)) { Margin = new(0, 12, 0, 0) };
+        var message = Paper.Text("", SlipKind.None, 12.5);
+        message.Margin = new(0, 10, 0, 0);
+        message.Visibility = Visibility.Collapsed;
+        AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
+        var useButton = new PaperButton(ButtonLook.Main, Words.Get("BoardUse"), use) { Margin = new(0, 0, 12, 0) };
+        var undoButton = new PaperButton(ButtonLook.Quiet, Words.Get("Undo"), undo) { Visibility = Visibility.Hidden };
+        var panel = new PanelView(PanelKind.Tray, Words.Get("BoardTools"), Paper.Column(0, hint, tools, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 330 };
+        return (panel, useButton, undoButton, text =>
+        {
+            message.Inlines.Clear();
+            if (text is not null) message.Inlines.Add(new Run(text));
+            message.Visibility = text is null ? Visibility.Collapsed : Visibility.Visible;
+        });
     }
 
     public static PanelView Error(string message, Action? undo, Action close)

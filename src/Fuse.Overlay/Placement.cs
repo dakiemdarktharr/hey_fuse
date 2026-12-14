@@ -31,7 +31,8 @@ internal static class Placement
     /// <param name="panel">WPF units.</param>
     public static PanelPlace Panel(PixelRect tia, Size panel, MonitorArea monitor, PixelRect? keepClear = null)
     {
-        int gap = Px(Gap, monitor), edge = Px(Edge, monitor), w = Px(panel.Width, monitor), h = Px(panel.Height, monitor);
+        // Rounded up: half a pixel too little and WPF cuts the paper off at its edge.
+        int gap = Px(Gap, monitor), edge = Px(Edge, monitor), w = (int)Math.Ceiling(panel.Width * monitor.Scale - 1e-6), h = (int)Math.Ceiling(panel.Height * monitor.Scale - 1e-6);
         var work = monitor.Work;
         int left = work.X + edge, top = work.Y + edge, right = work.X + work.Width - edge, bottom = work.Y + work.Height - edge;
         var onLeft = tia.Center.X < work.Center.X;

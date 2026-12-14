@@ -19,6 +19,7 @@ internal static class Ink
     public static readonly Brush Tray = Solid(Mix(PaperColor, Color.FromRgb(0xB8, 0x8A, 0x55), .86));
     public static readonly Brush Ring = Solid(Mix(PaperColor, IronColor, .70));
     public static readonly Brush SoftCast = Solid(Color.FromArgb(77, IronColor.R, IronColor.G, IronColor.B));
+    public static readonly Brush Shade = Solid(Color.FromArgb(120, IronColor.R, IronColor.G, IronColor.B));
     public static readonly Brush Ground = Solid(Color.FromArgb(0x25, IronColor.R, IronColor.G, IronColor.B));
 
     public static readonly FontFamily Body = new("Segoe UI");

@@ -6,6 +6,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Fuse.Contracts;
+using Fuse.Overlay.Board;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Panels;
 using Fuse.Overlay.Windows;
@@ -353,10 +354,27 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.Image(image, answer), ImageChoice.Discard, ct);
 
-    public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default) => throw new NotImplementedException();
+    public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default)
+    {
+        BoardWindow? board = null;
+        return AskAsync<ReferenceBoardResult?>(answer =>
+        {
+            board = new(_stage, context, region, _images is { IsConfigured: true } ? _images : null, answer);
+            _layer.EndPointing();
+            _layer.ShowMarks([]);
+            _layer.MoveTia(board.TiaPlace(new(_layer.TiaBody.X, _layer.TiaBody.Y)));
+            _host.KeepClear = region;
+            return board.Panel;
+        }, null, ct, shown: () => board!.Show(), closed: () =>
+        {
+            if (board is null) return;
+            board.Dispose();
+            if (_host.KeepClear == region) _host.KeepClear = null;
+        });
+    }
 
     /// <summary>Shows a question and waits. A newer question answers this one with <paramref name="dismissed"/>; cancelling throws.</summary>
-    private Task<T> AskAsync<T>(Func<Action<T>, PanelView> build, T dismissed, CancellationToken ct, bool takeFocus = false) => Call(async () =>
+    private Task<T> AskAsync<T>(Func<Action<T>, PanelView> build, T dismissed, CancellationToken ct, bool takeFocus = false, Action? shown = null, Action? closed = null) => Call(async () =>
     {
         _question?.Dismiss();
         _menu = null;
@@ -364,6 +382,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         PanelView? panel = null;
         panel = build(value => result.TrySetResult(value));
         _question = (panel, () => result.TrySetResult(dismissed));
+        shown?.Invoke();
         Refresh(takeFocus);
         await using var cancel = ct.Register(() => _ui.BeginInvoke(() => result.TrySetCanceled(ct)));
         try
@@ -372,9 +391,14 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }
         finally
         {
-            if (_question?.View == panel) _question = null;
-            _host.ReleaseFocus();
-            Refresh();
+            closed?.Invoke();
+            // When a newer question took over, the keyboard is already its.
+            if (_question?.View == panel)
+            {
+                _question = null;
+                _host.ReleaseFocus();
+                Refresh();
+            }
         }
     }, ct);
 
@@ -408,6 +432,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         // A running plan is stopped on purpose, with its button or Esc, never by a stray click.
         if (_host.Current is { } open)
         {
+            if (open.Escaped is not null) return;
             if (_plan is null or { Stopped: true }) open.Closed?.Invoke();
             return;
         }

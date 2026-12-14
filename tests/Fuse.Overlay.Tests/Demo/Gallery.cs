@@ -3,8 +3,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Media;
 using Fuse.Contracts;
+using Fuse.Overlay.Board;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Offscreen;
+using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Demo;
 
@@ -18,6 +20,7 @@ internal static class Gallery
         Marks(Path.Combine(folder, "marks.png"));
         Pointing(Path.Combine(folder, "pointing.png"));
         foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
+        Board(Path.Combine(folder, "board.png"));
         Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
         Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true))), Path.Combine(folder, "settings.png"));
     }
@@ -86,6 +89,71 @@ internal static class Gallery
     {
         dc.DrawRectangle(Brushes.White, null, area);
         dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x20, 0x24, 0x2C)), null, new Rect(area.Width / 2, 0, area.Width / 2, area.Height));
+    }
+
+    /// <summary>A light page with a card, a gradient banner and a caption, as a screenshot Windows could have described.</summary>
+    public static (ScreenContext Context, PixelRect Region) Reference(MonitorArea monitor)
+    {
+        double w = monitor.Bounds.Width, h = monitor.Bounds.Height;
+        Rect At(double x, double y, double width, double height) => new(Math.Round(w * x), Math.Round(h * y), Math.Round(w * width), Math.Round(h * height));
+        var banner = At(.12, .14, .5, .36);
+        var circle = At(.46, .19, .13, .26);
+        var title = At(.15, .2, .25, .1);
+        var card = At(.66, .14, .22, .52);
+        var price = At(.69, .5, .1, .07);
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            void Write(string text, Rect place, double size, Brush ink) => dc.DrawText(new FormattedText(text, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(Ink.Body, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal), size * w, ink, 1), place.TopLeft);
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xEC, 0xED, 0xE8)), null, new Rect(0, 0, w, h));
+            dc.DrawRectangle(new LinearGradientBrush(Color.FromRgb(0x2E, 0x5E, 0x8C), Color.FromRgb(0xA9, 0xC4, 0x7A), 20), null, banner);
+            dc.DrawEllipse(Brushes.White, null, new Point(circle.X + circle.Width / 2, circle.Y + circle.Height / 2), circle.Width / 2, circle.Height / 2);
+            Write("Hội sách", title, .04, Brushes.White);
+            dc.DrawRoundedRectangle(Brushes.White, new Pen(Brushes.LightGray, 2), card, 12, 12);
+            Write("120k", price, .025, Ink.Iron);
+        }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(monitor.Bounds.Width, monitor.Bounds.Height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        PixelRect Pixels(Rect r) => new(monitor.Bounds.X + (int)r.X, monitor.Bounds.Y + (int)r.Y, (int)r.Width, (int)r.Height);
+        var elements = new[] { ("Ảnh bìa", banner), ("Vòng tròn", circle), ("Hội sách", title), ("Thẻ giá", card), ("120k", price) }.Select((e, i) => new UiElement(i, "Image", e.Item1, Pixels(e.Item2))).ToArray();
+        return (new(new(BoardArt.Encode(image), image.PixelWidth, image.PixelHeight, monitor.Bounds), new(0, "", "", DesignApp.Unknown, null), elements), Pixels(At(.08, .08, .84, .78)));
+    }
+
+    private sealed class NoPainter : IImageGenerator
+    {
+        public bool IsConfigured => true;
+        public Task<GeneratedImage> GenerateAsync(ImageRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private static void Board(string path)
+    {
+        var monitor = OffscreenStage.Screen(1920, 1200, 1.25);
+        var stage = new OffscreenStage(monitor);
+        using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage);
+        overlay.SetMood(MascotMood.Idle);
+        var (context, region) = Reference(monitor);
+        _ = overlay.OpenBoardAsync(context, region);
+        Settle();
+        var view = (BoardView)stage.Visible(SurfaceLayer.Board)!.Content;
+        var editor = view.Editor;
+        PixelPoint Center(int element) => context.Elements[element].Bounds.Center;
+        void Drag(PixelPoint from, params PixelPoint[] to)
+        {
+            editor.Press(from);
+            foreach (var p in to) editor.Drag(p);
+            editor.Release();
+        }
+        editor.Use(BoardTool.Pen);
+        Drag(new(300, 900), [.. Enumerable.Range(1, 60).Select(i => new PixelPoint(300 + i * 6, 900 + (int)(30 * Math.Sin(i / 5.0))))]);
+        editor.Use(BoardTool.Arrow);
+        Drag(new(1250, 820), new PixelPoint(1500, 700));
+        editor.Write(null, new(900, 860), "Đưa giá lên cao hơn và tăng cỡ chữ để đọc được từ xa");
+        editor.Use(BoardTool.Select);
+        Drag(Center(4), new PixelPoint(Center(4).X, 300));
+        editor.Use(BoardTool.Select);
+        Drag(Center(1), new PixelPoint(Center(1).X - 120, 760));
+        Settle();
+        OffscreenStage.Save(stage.Picture(monitor), path);
     }
 
     private static void Moods(string path)

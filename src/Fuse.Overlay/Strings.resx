@@ -54,6 +54,7 @@
   <data name="StartWithWindows" xml:space="preserve"><value>Open Fuse when Windows starts</value></data>
   <data name="SettingsNotSaved" xml:space="preserve"><value>Settings could not be saved: {0}</value></data>
   <data name="BoardHint" xml:space="preserve"><value>Drag an object to move it. Press Delete to remove it.</value></data>
+  <data name="BoardTools" xml:space="preserve"><value>Tools</value></data>
   <data name="BoardSelect" xml:space="preserve"><value>Select</value></data>
   <data name="BoardPen" xml:space="preserve"><value>Pen</value></data>
   <data name="BoardArrow" xml:space="preserve"><value>Arrow</value></data>
@@ -63,8 +64,8 @@
   <data name="BoardFill" xml:space="preserve"><value>Fill better</value></data>
   <data name="BoardFilling" xml:space="preserve"><value>Filling the background</value></data>
   <data name="BoardNote" xml:space="preserve"><value>Describe the change you want</value></data>
+  <data name="BoardFillBroken" xml:space="preserve"><value>the image arrived damaged. Try again.</value></data>
   <data name="BoardFillFailed" xml:space="preserve"><value>The background could not be filled: {0}</value></data>
-  <data name="BoardFillPrompt" xml:space="preserve"><value>Fill the empty area so the background continues naturally. Keep everything else unchanged.</value></data>
   <data name="ChangeMoved" xml:space="preserve"><value>Moved {0} {1}.</value></data>
   <data name="ChangeDeleted" xml:space="preserve"><value>Deleted {0}.</value></data>
   <data name="ChangeNote" xml:space="preserve"><value>Note at ({0}, {1}): "{2}"</value></data>
