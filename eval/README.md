@@ -13,7 +13,7 @@ Nothing here opens or edits a user's app. Plans are checked against the editor's
 
 ## What is in it
 - `cases.json`: every question, how often it is asked, and what a right answer is. `routes.json`: sentences and the kind they should be routed to.
-- `designs/`: pictures drawn from the HTML pages next to them (`render.ps1`). `documents/`: what an editor would describe, in its own format.
+- `designs/`: pictures drawn from the HTML pages next to them (`render.ps1`, or `render.ps1 -Only clean-login` for one). `documents/`: what an editor would describe, in its own format.
 - `results/`: raw answers, one JSON line per call.
 
 ## How it is scored
