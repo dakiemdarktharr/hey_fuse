@@ -1,0 +1,22 @@
+# secrets
+.env
+.env.*
+!.env.example
+
+# local tools, caches and models
+.tools/
+receipts/
+review-receipts/
+.claude/settings.local.json
+.claude/worktrees/
+
+# build
+bin/
+obj/
+publish/
+TestResults/
+*.user
+.vs/
+
+# session instructions with paths from this machine
+CLAUDE.md

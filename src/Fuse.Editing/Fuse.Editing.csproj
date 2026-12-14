@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
+  </ItemGroup>
+</Project>
