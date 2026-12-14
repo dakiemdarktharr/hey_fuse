@@ -6,7 +6,7 @@ const defaults={paper:'#F4F0E6',iron:'#252421',orange:'#FF5C00'};
 const storageKey='fuse-toyetic-v1';
 let colors={...defaults},mode='menu',bookTab='review',choice='split',layout='split';
 let fixed=[false,false,false],beforePlan=null,step=0,batch=[],workTimer=null,toastTimer=null,generation=0;
-let reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,paused=false,motion='hop',inspector=null,frameId=0;
+let reduced=matchMedia('(prefers-reduced-motion: reduce)').matches,paused=false,rate=1,motion='hop',inspector=null,frameId=0;
 let objectPositions={title:[0,0],art:[0,0],footer:[0,0]},objectDeleted={title:false,art:false,footer:false},selectedObject='title',note='',noteDraft=null,history=[];
 const stage=$('#desktop'),buddy=$('#buddy');
 let points=null,buddyDrag=null,objectDrag=null,dragMoved=false;
@@ -16,8 +16,8 @@ try{const data=JSON.parse(localStorage.getItem(storageKey)||'null');if(data){for
 const poseFor={idle:'idle',hop:'happy',splat:'idle',stretch:'listening',spin:'happy',thinking:'thinking',point:'pointing',confused:'confused',talk:'talking'};
 const motionNames={idle:'Nghỉ',hop:'Nhảy',splat:'Nén',stretch:'Vươn',spin:'Xoay',thinking:'Phân tích',point:'Chỉ vị trí',confused:'Báo lỗi'};
 const durationFor={idle:2400,hop:920,splat:1100,stretch:900,spin:1100,thinking:1800,point:760,confused:1200,talk:900};
-const skinFor={'solid-button':'cut','soft-button':'round'};
-const button=(action,text,cls='soft-button',more='')=>`<button type="button" class="${cls}" data-action="${action}" ${skinFor[cls]?`data-skin="${skinFor[cls]}"`:''} ${more}>${text}</button>`;
+const skinFor={'solid-button':'cut','soft-button':'round',key:'key'};
+const button=(action,text,cls='soft-button',more='')=>`<button type="button" class="${cls}" data-action="${action}" ${skinFor[cls.split(' ')[0]]?`data-skin="${skinFor[cls.split(' ')[0]]}"`:''} ${more}>${text}</button>`;
 const icon=d=>`<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const icons={
  ask:icon('<path d="M4 5h16v11H11l-5 4v-4H4z"/>'),
@@ -108,24 +108,32 @@ function outline(shape,w,h,rnd,tail){
  }
  throw new Error('Unknown shape: '+shape);
 }
+// A keycap seen from above: four sloping sides that run into each other, and a dished top where the label sits.
+let capId=0;
+function keycap(w,h,rnd){
+ const off=m=>(rnd()-.5)*2*m,body=cutPath([[1+off(.8),1,8],[w-1+off(.8),1+off(.8),9],[w-1,h-1,10],[1,h-1+off(.8),9]],rnd);
+ const l=9+off(1),t=4+off(.6),R=w-9+off(1),b=h-12+off(.8),id='cap'+capId++,side=(name,p)=>`<polygon class="${name}" points="${p}"/>`;
+ return `<clipPath id="${id}"><path d="${body}"/></clipPath><g class="cap"><g clip-path="url(#${id})"><path class="front" d="${body}"/><g filter="url(#smudge-small)">${side('back',`0,0 ${w},0 ${R},${t+3} ${l},${t+3}`)}${side('left',`0,0 ${l+3},${t} ${l+3},${b} 0,${h}`)}${side('right',`${w},0 ${R-3},${t} ${R-3},${b} ${w},${h}`)}</g></g><path class="rim" d="${body}"/><path class="dish" d="${cutPath([[l,t,8],[R,t,8],[R-1,b,9],[l+1,b,9]],rnd)}"/></g>`;
+}
 const castOf={card:[4,6],scrap:[3,5],bubble:[3,4],sheet:[2,4],ticket:[4,5],tray:[4,6],slab:[5,6],cut:[2.5,3.5]};
 function paint(root){
  const host=$('#assistant');
  $$('[data-skin]',root).forEach((el,i)=>{
   const shape=el.dataset.skin,w=el.offsetWidth,h=el.offsetHeight;if(!w||!h)return;
+  const draw=html=>{let svg=$(':scope>.skin',el);if(!svg){svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','skin');svg.setAttribute('aria-hidden','true');el.prepend(svg);}svg.innerHTML=html;};
+  if(shape==='key'){draw(keycap(w,h,random('key'+i)));return;}
   const tail=['up','down'].includes(host.dataset.side)?{side:host.dataset.side,left:host.dataset.h==='left'}:null;
   const d=cutPath(outline(shape,w,h,random(shape+i+el.textContent.length),tail),random('bow'+shape+i)),[x,y]=castOf[shape]||[0,0];
-  let svg=$(':scope>.skin',el);if(!svg){svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','skin');svg.setAttribute('aria-hidden','true');el.prepend(svg);}
-  svg.innerHTML=`${x?`<path class="cast" d="${d}" transform="translate(${x} ${y})"/>`:''}<path class="face" d="${d}"/>`;
+  draw(`${x?`<path class="cast" d="${d}" transform="translate(${x} ${y})"/>`:''}<path class="face" d="${d}"/>`);
  });
 }
 // One slip per element: crooked, out of line, or a little off in size. 2 to 8 %, 5 % on average.
-const handPlaced='.menu-item,.panel p,.solid-button,.text-button,.book-tabs button,.review-note,.layout-card,.plan-steps li,.paint-box,.ask-form';
+const handPlaced='.menu-item,.key,.panel p,.solid-button,.text-button,.book-tabs button,.review-note,.layout-card,.plan-steps li,.paint-box,.ask-form';
 function humanize(root,key){
  const all=$$(handPlaced,root),pick=random(key),order=all.map((_,i)=>[pick(),i]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
  order.forEach((n,rank)=>{
   const el=all[n],pct=.02+.06*(rank+.5)/all.length,sign=pick()<.5?-1:1,w=el.offsetWidth,h=el.offsetHeight;
-  const wide=el.matches('p,.ask-form,.paint-box'),kind=el.matches('.menu-item')?'tilt':wide?'shift':['tilt','shift','size'][Math.floor(pick()*3)];
+  const wide=el.matches('p,.ask-form,.paint-box'),kind=el.matches('.menu-item,.key')?'tilt':wide?'shift':['tilt','shift','size'][Math.floor(pick()*3)];
   // Wide pieces are judged over 160 px, or a 5 % slip would look like a fall.
   if(kind==='tilt')el.style.rotate=(sign*Math.atan(pct*Math.min(w,160)/w)*180/Math.PI).toFixed(2)+'deg';
   if(kind==='shift')el.style.translate=`${((wide?1:sign)*pct*Math.min(w,110)).toFixed(1)}px ${(sign*pct*Math.min(h,40)).toFixed(1)}px`;
@@ -198,12 +206,49 @@ function luminance(hex){const a=hex.slice(1).match(/../g).map(v=>parseInt(v,16)/
 function contrast(a,b){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
 function contrastReadout(){if(!$('#contrast-readout'))return;const paper=contrast(colors.iron,colors.paper),orange=contrast(colors.iron,colors.orange);$('#contrast-readout').textContent=Math.min(paper,orange)>=4.5?'':'Chữ khó đọc trên nền này. Chọn màu chữ đậm hơn hoặc nền sáng hơn.';}
 function applyColors(){for(const[k,v]of Object.entries(colors))document.documentElement.style.setProperty('--'+k,v);contrastReadout();}
-function displayMotion(){inspector='motion';setMode('rest');const box=$('#inspector-body');$('#inspector').hidden=false;box.innerHTML=`${button('close-inspector','×','mini-close','aria-label="Đóng"')}<div class="motion-sandbox"><div class="motion-actor" id="motion-actor"></div></div><div class="motion-actions">${Object.entries(motionNames).map(([k,n])=>`<button data-motion="${k}" aria-pressed="${motion===k}">${n}</button>`).join('')}</div><div class="scrubber">${button('motion-play','Tạm dừng','text-button')}<input id="scrubber" type="range" min="0" max="100" value="0" aria-label="Vị trí trong chuyển động"><output id="time-readout">0%</output></div><label class="toggle"><input type="checkbox" id="reduce-motion" ${reduced?'checked':''}>Giảm chuyển động</label>${button('error','Xem thông báo lỗi','text-button')}`;paint(box);playTestMotion(motion);}
-function playTestMotion(action){motion=action;paused=false;cancelRig(testAnimations);testAnimations=animateRig($('#motion-actor'),action,{loop:action==='idle'||action==='thinking'});$$('[data-motion]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.motion===action)));$('[data-action=motion-play]').textContent='Tạm dừng';cancelAnimationFrame(frameId);motionFrame();}
-function motionFrame(){if(inspector!=='motion')return;const a=testAnimations[0];const time=a?Number(a.currentTime)||0:0;const duration=durationFor[motion];const p=motion==='idle'||motion==='thinking'?(time%duration)/duration:Math.min(time/duration,1);if($('#scrubber')){$('#scrubber').value=Math.round(p*100);$('#time-readout').textContent=Math.round(p*100)+'%';}frameId=requestAnimationFrame(motionFrame);}
+function displayMotion(){inspector='motion';setMode('rest');const box=$('#inspector-body');$('#inspector').hidden=false;box.innerHTML=`${button('close-inspector','×','mini-close','aria-label="Đóng"')}<div class="motion-sandbox"><div class="motion-actor" id="motion-actor"></div></div><div class="keyboard" role="group" aria-label="Chuyển động">${Object.entries(motionNames).map(([k,n])=>`<button class="key" data-skin="key" data-motion="${k}" aria-pressed="${motion===k}"><span>${n}</span></button>`).join('')}${button('motion-replay','<span>Phát lại</span>','key')}${button('motion-play','<span>Tạm dừng</span>','key space')}</div><div class="playback">${thumbwheel()}${dropdown('speed','Tốc độ',speeds,rate)}</div><label class="toggle"><input type="checkbox" id="reduce-motion" ${reduced?'checked':''}>Giảm chuyển động</label>${button('error','Xem thông báo lỗi','text-button')}`;paint(box);humanize(box,'motion');playTestMotion(motion);}
+// Thumbwheel: a ribbed drum seen edge-on. Dragging turns it; the bars above show the value.
+const ribs=44,bars=14;
+const thumbwheel=()=>`<div class="wheel" id="scrubber" role="slider" tabindex="0" aria-label="Vị trí trong chuyển động" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 190 64" aria-hidden="true"><g class="bars">${Array.from({length:bars},(_,i)=>{const h=3+i*i*.085;return `<path d="M${14+i*11.8} ${21-h}l8 -${(h*.12).toFixed(1)}v${(h*1.12).toFixed(1)}h-8z"/>`;}).join('')}</g><path class="slot" d="M5 27Q3 26 8 25L183 26Q188 26 187 31L188 58Q188 62 183 62L8 61Q3 62 4 57Z"/><path class="drum" d="M15 32Q95 27 175 32V54Q95 61 15 54Z"/><path class="ribs"/><path class="gleam" d="M15 34Q95 29 175 34V38Q95 34 15 38Z"/></svg></div>`;
+function turnWheel(percent){
+ const wheel=$('#scrubber'),value=Math.round(percent);wheel.setAttribute('aria-valuenow',value);wheel.setAttribute('aria-valuetext',value+'%');
+ $$('.bars path',wheel).forEach((bar,i)=>bar.classList.toggle('on',percent>0&&percent/100*bars>=i+.5));
+ // The turn is a whole number of ribs, so a looping motion wraps without a jump.
+ const pitch=Math.PI*2/ribs,shift=percent/100*12%1*pitch;let d='';
+ for(let a=-Math.PI/2+shift;a<Math.PI/2;a+=pitch){const x=95+80*Math.sin(a),bulge=3*Math.cos(a);d+=`M${x.toFixed(1)} ${(32.5-bulge).toFixed(1)}V${(53.5+bulge).toFixed(1)}`;}
+ $('.ribs',wheel).setAttribute('d',d);
+}
+let wheelDrag=null;
+const wheelValue=()=>Number($('#scrubber').getAttribute('aria-valuenow')),seekWheel=value=>{const v=Math.max(0,Math.min(100,value));seekMotion(v);turnWheel(v);};
+document.addEventListener('pointerdown',e=>{const wheel=e.target.closest('.wheel');if(!wheel||e.button!==0)return;wheelDrag={x:e.clientX,value:wheelValue()};wheel.setPointerCapture(e.pointerId);seekWheel(wheelDrag.value);});
+document.addEventListener('pointermove',e=>{if(wheelDrag&&$('#scrubber'))seekWheel(wheelDrag.value+(e.clientX-wheelDrag.x)/2);});
+for(const type of ['pointerup','pointercancel'])document.addEventListener(type,()=>wheelDrag=null);
+document.addEventListener('wheel',e=>{if(!e.target.closest('.wheel'))return;e.preventDefault();seekWheel(wheelValue()-Math.sign(e.deltaY)*4);},{passive:false});
+// Dropdown: the choices fan out like a stack of cut cards, the current one sticking out in orange.
+const speeds=[[.25,'0,25×'],[.5,'0,5×'],[1,'1×'],[1.5,'1,5×']];
+const dropdown=(id,label,options,value)=>`<div class="pick" id="${id}"><button type="button" class="pick-now" data-skin="cut" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="${id}-list" aria-label="${label}"><small>${label}</small><b>${options.find(o=>o[0]===value)[1]}</b></button><div class="pick-list" id="${id}-list" role="listbox" aria-label="${label}" hidden>${options.map(([v,text],i)=>`<div class="pick-option" id="${id}-${i}" data-skin="cut" role="option" data-value="${v}" aria-selected="${v===value}" style="--i:${i}">${text}</div>`).join('')}</div></div>`;
+function openPick(pick,open){const list=$('.pick-list',pick),now=$('.pick-now',pick);list.hidden=!open;now.setAttribute('aria-expanded',String(open));if(open){paint(list);hoverPick(pick,$$('.pick-option',pick).findIndex(o=>o.ariaSelected==='true'));}else now.removeAttribute('aria-activedescendant');}
+function hoverPick(pick,index){const options=$$('.pick-option',pick);options.forEach((o,i)=>o.classList.toggle('at',i===index));$('.pick-now',pick).setAttribute('aria-activedescendant',options[index].id);}
+function choosePick(pick,option){$$('.pick-option',pick).forEach(o=>o.setAttribute('aria-selected',String(o===option)));$('.pick-now b',pick).textContent=option.textContent;openPick(pick,false);pick.dispatchEvent(new CustomEvent('pick',{bubbles:true,detail:Number(option.dataset.value)}));}
+document.addEventListener('pointerdown',e=>{$$('.pick').forEach(p=>{if(!p.contains(e.target)&&!$('.pick-list',p).hidden)openPick(p,false);});});
+document.addEventListener('pointerover',e=>{const o=e.target.closest('.pick-option');if(o)hoverPick(o.closest('.pick'),$$('.pick-option',o.parentElement).indexOf(o));});
+document.addEventListener('click',e=>{const pick=e.target.closest('.pick');if(!pick)return;const option=e.target.closest('.pick-option');if(option)choosePick(pick,option);else if(e.target.closest('.pick-now'))openPick(pick,$('.pick-list',pick).hidden);});
+document.addEventListener('pick',e=>{if(e.target.id==='speed'){rate=e.detail;testAnimations.forEach(a=>a.updatePlaybackRate(rate));}});
+// True when the key belonged to a wheel or a dropdown.
+function controlKey(e){
+ if(e.target.matches?.('.wheel')){const by={ArrowRight:2,ArrowUp:2,ArrowLeft:-2,ArrowDown:-2,PageUp:10,PageDown:-10}[e.key],to={Home:0,End:100}[e.key];if(by===undefined&&to===undefined)return false;e.preventDefault();seekWheel(to??wheelValue()+by);return true;}
+ const pick=e.target.closest?.('.pick');if(!pick)return false;
+ const options=$$('.pick-option',pick),open=!$('.pick-list',pick).hidden,at=options.findIndex(o=>o.classList.contains('at'));
+ if(open&&['Escape','Tab'].includes(e.key)){openPick(pick,false);if(e.key==='Escape')e.preventDefault();return true;}
+ if(open&&['Enter',' '].includes(e.key)){e.preventDefault();choosePick(pick,options[at]);return true;}
+ if(['ArrowDown','ArrowUp','Home','End'].includes(e.key)){e.preventDefault();if(!open)openPick(pick,true);else hoverPick(pick,e.key==='Home'?0:e.key==='End'?options.length-1:Math.max(0,Math.min(options.length-1,at+(e.key==='ArrowDown'?1:-1))));return true;}
+ return false;
+}
+function playTestMotion(action){motion=action;paused=false;cancelRig(testAnimations);testAnimations=animateRig($('#motion-actor'),action,{loop:action==='idle'||action==='thinking',speed:rate});$$('[data-motion]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.motion===action)));$('[data-action=motion-play] span').textContent='Tạm dừng';cancelAnimationFrame(frameId);motionFrame();}
+function motionFrame(){if(inspector!=='motion')return;const a=testAnimations[0];const time=a?Number(a.currentTime)||0:0;const duration=durationFor[motion];const p=motion==='idle'||motion==='thinking'?(time%duration)/duration:Math.min(time/duration,1);if($('#scrubber'))turnWheel(p*100);frameId=requestAnimationFrame(motionFrame);}
 function closeInspector(){inspector=null;$('#inspector').hidden=true;cancelRig(testAnimations);testAnimations=[];cancelAnimationFrame(frameId);}
-function pauseMotion(){paused=!paused;testAnimations.forEach(a=>paused?a.pause():a.play());$('[data-action=motion-play]').textContent=paused?'Chạy':'Tạm dừng';}
-function seekMotion(percent){paused=true;testAnimations.forEach(a=>{a.pause();a.currentTime=durationFor[motion]*percent/100;});$('[data-action=motion-play]').textContent='Chạy';}
+function pauseMotion(){paused=!paused;testAnimations.forEach(a=>paused?a.pause():a.play());$('[data-action=motion-play] span').textContent=paused?'Chạy':'Tạm dừng';}
+function seekMotion(percent){paused=true;testAnimations.forEach(a=>{a.pause();a.currentTime=durationFor[motion]*percent/100;});$('[data-action=motion-play] span').textContent='Chạy';}
 function savePalette(){try{localStorage.setItem(storageKey,JSON.stringify({colors}));storageOK=true;toast('Đã lưu màu.');}catch{storageOK=false;toast('Trình duyệt chặn lưu trữ nên màu chưa được lưu.');}}
 async function copy(text){try{await navigator.clipboard.writeText(text);toast('Đã sao chép.');}catch{const field=document.createElement('textarea');field.value=text;field.style.cssText='position:fixed;left:0;bottom:0;width:1px;height:1px';document.body.append(field);field.select();let ok=false;try{ok=document.execCommand('copy');}catch{}field.remove();toast(ok?'Đã sao chép.':'Không sao chép được. Hãy chép mã thủ công.');}}
 function moveObject(k,dx,dy){const el=$(`[data-object="${k}"]`),a=$('#artboard').getBoundingClientRect(),r=el.getBoundingClientRect();objectPositions[k][0]+=Math.max(a.left-r.left,Math.min(a.right-r.right,dx));objectPositions[k][1]+=Math.max(a.top-r.top,Math.min(a.bottom-r.bottom,dy));updateArtboard();}
@@ -235,6 +280,7 @@ document.addEventListener('click',async e=>{
  if(action==='background'){const dark=document.body.classList.toggle('dark');b.textContent=dark?'Nền sáng':'Nền tối';b.setAttribute('aria-pressed',String(dark));return;}
  if(action==='reset-palette'){colors={...defaults};applyColors();displayPalette();return;}
  if(action==='save-palette'){savePalette();return;}
+ if(action==='motion-replay'){playTestMotion(motion);return;}
  if(action==='motion-play'){pauseMotion();return;}
  if(action==='error'){closeInspector();setMode('error');return;}
  if(action==='retry'){bookTab='review';thinking();return;}
@@ -243,7 +289,6 @@ document.addEventListener('submit',e=>{if(!e.target.matches('.ask-form'))return;
 document.addEventListener('input',e=>{
  if(e.target.dataset.colorKey){const k=e.target.dataset.colorKey;colors[k]=e.target.value.toUpperCase();$('#hex-'+k).textContent=colors[k];applyColors();}
  if(e.target.id==='note-input')noteDraft=e.target.value;
- if(e.target.id==='scrubber')seekMotion(Number(e.target.value));
 });
 document.addEventListener('change',e=>{
  if(e.target.id==='reduce-motion'){reduced=e.target.checked;applyReducedMotion();}
@@ -278,6 +323,7 @@ stage.addEventListener('pointerup',()=>{
 });
 stage.addEventListener('pointercancel',()=>{points=null;setTrail('');if(objectDrag)restore(objectDrag.before);objectDrag=null;});
 document.addEventListener('keydown',e=>{
+ if(controlKey(e))return;
  if(e.key==='Escape'){e.preventDefault();if(mode==='applying'){stop();return;}if(inspector){closeInspector();setMode('rest');}else setMode('rest');buddy.focus();return;}
  if(e.target.matches?.('[data-booktab]')&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key)){e.preventDefault();const tabs=['review','layout','color'];const index=tabs.indexOf(bookTab);bookTab=e.key==='Home'?'review':e.key==='End'?'color':tabs[(index+(e.key==='ArrowRight'?1:2))%3];renderPopup();$(`[data-booktab=${bookTab}]`).focus();return;}
  if(e.target.matches?.('input,textarea,select'))return;
@@ -295,7 +341,7 @@ document.addEventListener('keydown',e=>{
 });
 addEventListener('resize',()=>requestAnimationFrame(clampBuddy));
 addEventListener('blur',()=>{points=null;setTrail('');if(objectDrag)restore(objectDrag.before);objectDrag=null;endBuddyDrag();});
-window.FuseToyetic={getState:()=>({mode,bookTab,choice,layout,fixed:[...fixed],step,colors:{...colors},inspector,motion,reduced,positions:structuredClone(objectPositions),deleted:{...objectDeleted}}),reset:resetDocument,seek:seekMotion};
+window.FuseToyetic={getState:()=>({rate,mode,bookTab,choice,layout,fixed:[...fixed],step,colors:{...colors},inspector,motion,reduced,positions:structuredClone(objectPositions),deleted:{...objectDeleted}}),reset:resetDocument,seek:seekMotion};
 applyColors();document.body.classList.toggle('reduced',reduced);renderPopup();updateArtboard();buddyMotion('idle',true);
 if(!storageOK)toast('Trình duyệt chặn lưu trữ nên màu đã chọn sẽ không được giữ lại.');
 })();

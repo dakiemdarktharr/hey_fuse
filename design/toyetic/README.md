@@ -32,6 +32,6 @@ python design/toyetic/build.py
 node design/toyetic/qa.mjs
 ```
 
-QA chạy Edge ẩn với profile riêng: 103 kiểm tra đạt, gồm các luồng trên, độ lệch tay (trung bình 5%, cao nhất 7,6%), mỗi panel không quá hai hành động, không che Tia ở sáu vị trí, và ba cỡ khung. Ảnh ghi vào `qa/`, không commit.
+QA chạy Edge ẩn với profile riêng: 111 kiểm tra đạt, gồm các luồng trên, độ lệch tay (trung bình 5%, cao nhất 7,6%), mỗi panel không quá hai hành động, không che Tia ở sáu vị trí, và ba cỡ khung. Ảnh ghi vào `qa/`, không commit.
 
 Phản hồi trong bản này là dữ liệu mẫu, chưa nối AI hay app thật. Chưa có tiếng Anh.

@@ -61,6 +61,17 @@ try{
    await assert('motion '+action+' separate body and tail',"document.querySelector('#motion-actor').getAnimations({subtree:true}).length>=3");
    await assert('motion '+action+' scrub pauses',"document.querySelector('#motion-actor').getAnimations({subtree:true}).every(a=>a.playState==='paused')");
   }
+  await assert('every key sits on the grid with a drawn cap',"(()=>{const k=[...document.querySelectorAll('.keyboard .key')],x=new Set(k.map(e=>e.offsetLeft));return k.length===10&&x.size===4&&k.every(e=>e.querySelector('.dish')&&(r=>{r.selectNodeContents(e.querySelector('span'));return r.getBoundingClientRect().width<=e.offsetWidth-18})(document.createRange()))})()");
+  const wheel=await js("(()=>{const r=document.querySelector('.wheel').getBoundingClientRect();return {x:r.x+40,y:r.y+r.height-18}})()");
+  await js("document.querySelector('[data-motion=hop]').click();FuseToyetic.seek(0)");await sleep(60);
+  await send('Input.dispatchMouseEvent',{type:'mousePressed',...wheel,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:wheel.x+60,y:wheel.y,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:wheel.x+60,y:wheel.y,button:'left',clickCount:1});
+  await assert('turning the wheel scrubs the motion',"document.querySelector('.wheel').ariaValueNow==='30'&&Math.abs(document.querySelector('#motion-actor').getAnimations({subtree:true})[0].currentTime-276)<2");
+  await js("document.querySelector('.wheel').focus()");await key('ArrowRight');await assert('wheel arrow keys',"document.querySelector('.wheel').ariaValueNow==='32'");await key('End');await assert('wheel End key',"document.querySelector('.wheel').ariaValueNow==='100'");
+  await js("document.querySelector('.pick-now').focus()");await key('ArrowDown');await sleep(350);
+  await assert('dropdown opens inside the panel',"(()=>{const p=document.querySelector('.inspector').getBoundingClientRect();return document.querySelector('.pick-now').ariaExpanded==='true'&&[...document.querySelectorAll('.pick-option')].every(e=>{const r=e.getBoundingClientRect(),hit=document.elementFromPoint(r.x+r.width/2,r.y+r.height/2);return r.left>p.left&&r.right<p.right&&e.contains(hit)})})()");
+  await shot('06-dropdown');await key('ArrowUp');await key('Enter');await assert('dropdown keyboard choice',"FuseToyetic.getState().rate===.5&&document.querySelector('.pick-list').hidden&&document.querySelector('.pick-now b').textContent==='0,5×'");
+  await js("document.querySelector('.pick-now').click()");await key('Escape');await assert('Escape closes only the dropdown',"document.querySelector('.pick-list').hidden&&FuseToyetic.getState().inspector==='motion'");
+  await js("document.querySelector('.pick-now').click();document.querySelector('[data-value=\"1\"]').click()");await assert('dropdown click choice',"FuseToyetic.getState().rate===1");
   await js("document.querySelector('[data-motion=hop]').click();FuseToyetic.seek(100)");
   await assert('hop returns to stable anchor',"(()=>{const m=new DOMMatrix(getComputedStyle(document.querySelector('#motion-actor')).transform);return Math.abs(m.e)<.01&&Math.abs(m.f)<.01&&Math.abs(m.a-1)<.01})()");
   await js("document.querySelector('#reduce-motion').checked=true;document.querySelector('#reduce-motion').dispatchEvent(new Event('change',{bubbles:true}))");
