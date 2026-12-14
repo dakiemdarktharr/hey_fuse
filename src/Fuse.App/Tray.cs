@@ -1,0 +1,34 @@
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace Fuse.App;
+
+/// <summary>The icon by the clock: settings, the Figma code and quit.</summary>
+internal sealed class Tray : IDisposable
+{
+    private readonly NotifyIcon _icon;
+
+    /// <param name="text">Picks the Vietnamese or the English text.</param>
+    public Tray(Func<string, string, string> text, Action openSettings, Func<string> figmaCode, Action quit)
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add("…"); // an empty menu never opens
+        // Filled each time it opens, so it follows the language setting.
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            menu.Items.Add(text("Cài đặt", "Settings"), null, (_, _) => openSettings());
+            if (figmaCode() is { Length: > 0 } code)
+                menu.Items.Add(text("Sao chép mã nối Figma", "Copy the Figma code"), null, (_, _) => Clipboard.SetText(code));
+            menu.Items.Add(text("Thoát Fuse", "Quit Fuse"), null, (_, _) => quit());
+        };
+        _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "Fuse", ContextMenuStrip = menu, Visible = true };
+        _icon.DoubleClick += (_, _) => openSettings();
+    }
+
+    public void Dispose()
+    {
+        _icon.Visible = false; // otherwise it stays by the clock until the mouse passes over it
+        _icon.Dispose();
+    }
+}

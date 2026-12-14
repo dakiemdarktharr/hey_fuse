@@ -16,4 +16,5 @@
   <Project Path="src/Fuse.Overlay/Fuse.Overlay.csproj" />
   <Project Path="tests/Fuse.Overlay.Tests/Fuse.Overlay.Tests.csproj" />
   <Project Path="src/Fuse.App/Fuse.App.csproj" />
+  <Project Path="tests/Fuse.App.Tests/Fuse.App.Tests.csproj" />
 </Solution>

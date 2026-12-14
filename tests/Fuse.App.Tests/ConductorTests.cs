@@ -1,0 +1,417 @@
+using System.IO;
+using System.Runtime.CompilerServices;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Fuse.Contracts;
+using Fuse.Editing;
+
+namespace Fuse.App.Tests;
+
+public class ConductorTests
+{
+    private static readonly PixelRect Monitor = new(0, 0, 400, 300), Circled = new(100, 50, 200, 100);
+    private static readonly EditPlan TwoSteps = new("Sửa", DesignApp.PowerPoint, [Step("a"), Step("b")]);
+    private static readonly DesignFlaw Flaw = new("Chữ nhỏ", "Tăng lên 24", FlawSeverity.Major, new(1, 2, 3, 4));
+
+    private readonly FakeKeys _keys = new();
+    private readonly FakeOverlay _overlay = new();
+    private readonly FakeBrain _brain = new();
+    private readonly FakeEditor _editor = new();
+    private readonly FakeImages _images = new();
+    private readonly List<Uri> _opened = [];
+    private readonly List<string> _log = [];
+    private readonly Conductor _conductor;
+    private PixelRect? _window = new(0, 0, 400, 300);
+    private int _forgotten;
+
+    public ConductorTests()
+    {
+        var screen = new FakeScreen();
+        _conductor = new(new(new FakeSettings(), _keys, screen, screen, screen, _brain, _images, _overlay, [_editor], new PictureShelf(),
+            _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
+            png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
+            _opened.Add, m => { lock (_log) _log.Add(m); }));
+    }
+
+    private static EditStep Step(string name) => new(name, "set_text", new Dictionary<string, string>());
+
+    private void Circle(PixelRect? area = null)
+    {
+        _keys.Start(new(10, 10));
+        _keys.Draw(new(11, 11));
+        _keys.Complete(new([], area ?? Circled, Monitor));
+        _keys.End(ActivationEnd.LassoCompleted);
+    }
+
+    private async Task Type(string text, params string[] files)
+    {
+        _overlay.Typed = new(text, files);
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        await _conductor.Job;
+    }
+
+    [Fact]
+    public async Task A_loop_gets_a_review_placed_on_the_circled_area()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        var request = Assert.Single(_brain.Requests);
+        Assert.Equal((RequestKind.RegionSuggestions, Circled), (request.Kind, request.Region));
+        Assert.Equal(Circled, _overlay.ReviewArea);
+        Assert.Contains("trail", _overlay.Calls);
+        Assert.Equal("glow off", _overlay.Calls.Last(c => c.StartsWith("glow", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task A_cancelled_hold_asks_nothing_even_after_a_loop()
+    {
+        _keys.Start(new(10, 10));
+        _keys.Complete(new([], Circled, Monitor));
+        _keys.End(ActivationEnd.Cancelled);
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests);
+        Assert.DoesNotContain("begin", _overlay.Calls);
+    }
+
+    [Fact]
+    public async Task Typing_an_edit_sends_the_document_and_runs_the_approved_plan()
+    {
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        await Type("đổi tiêu đề thành Xin chào");
+        Assert.Equal("the open slide", Assert.Single(_brain.Requests).Document);
+        Assert.Equal(["progress 0", "progress 1", "progress 2"], _overlay.Calls.Where(c => c.StartsWith("progress", StringComparison.Ordinal)));
+        Assert.Equal(1, _overlay.PlansConfirmed);
+    }
+
+    [Fact]
+    public async Task A_refused_plan_changes_nothing()
+    {
+        _overlay.ApprovesPlans = false;
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        await Type("đổi tiêu đề thành Xin chào");
+        Assert.Equal(0, _editor.Applied);
+    }
+
+    [Fact]
+    public async Task Closing_the_text_box_asks_nothing()
+    {
+        _overlay.Typed = null;
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests);
+    }
+
+    [Fact]
+    public async Task Fixing_flaws_runs_without_asking_again()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        Assert.Equal(0, _overlay.PlansConfirmed);
+        Assert.Equal(2, _editor.Applied);
+        Assert.Contains("Tăng lên 24", _brain.Requests[^1].Text);
+    }
+
+    [Fact]
+    public async Task Without_a_working_editor_Claude_is_not_offered_its_actions()
+    {
+        _editor.IsOpen = false;
+        await Type("đổi tiêu đề thành Xin chào");
+        var request = Assert.Single(_brain.Requests);
+        Assert.Equal(DesignApp.Unknown, request.Screen!.App.App);
+        Assert.Null(request.Document);
+    }
+
+    [Fact]
+    public async Task Stopping_an_edit_keeps_finished_steps_for_one_undo()
+    {
+        _editor.AfterStep = _overlay.Cancel;
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        await Type("đổi tiêu đề thành Xin chào");
+        Assert.Equal(1, _editor.Applied);
+        Assert.DoesNotContain("error", _overlay.Calls);
+        _overlay.Undo();
+        await _conductor.Job;
+        Assert.Equal(1, _editor.Undone);
+    }
+
+    [Fact]
+    public async Task Nothing_interrupts_an_edit_except_the_user_stopping_it()
+    {
+        _editor.AfterStep = () => Circle();
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        await Type("đổi tiêu đề thành Xin chào");
+        Assert.Equal(2, _editor.Applied);
+        Assert.Single(_brain.Requests);
+    }
+
+    [Fact]
+    public async Task A_new_question_replaces_the_one_being_answered()
+    {
+        _brain.Hang();
+        Circle();
+        await _brain.Asked.WaitAsync(TimeSpan.FromSeconds(5));
+        _brain.Answer(new BrainEvent.TextDelta("second"));
+        Circle();
+        await _conductor.Job.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, _brain.Requests.Count);
+        Assert.Equal("second", _overlay.Reply);
+    }
+
+    [Fact]
+    public async Task Failures_reach_the_user_in_plain_words()
+    {
+        _brain.Answer(new BrainEvent.Failed("Claude Code chưa đăng nhập.", "detail"));
+        Circle();
+        await _conductor.Job;
+        Assert.Equal("Claude Code chưa đăng nhập.", _overlay.Error);
+
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _editor.Fails = new EditException("Không tìm thấy tiêu đề.", "shape 7");
+        await Type("đổi tiêu đề thành Xin chào");
+        Assert.Equal("Không tìm thấy tiêu đề.", _overlay.Error);
+    }
+
+    [Fact]
+    public async Task A_large_loop_opens_the_board_and_sends_what_the_user_arranged()
+    {
+        var arranged = new Screenshot(Png(40, 30), 40, 30, Monitor);
+        _overlay.Board = new(arranged, ["Dời logo sang trái"]);
+        Circle(Monitor);
+        await _conductor.Job;
+        var request = Assert.Single(_brain.Requests);
+        Assert.Same(arranged, request.Screen!.Screenshot);
+        Assert.Contains("Dời logo sang trái", request.Text);
+    }
+
+    [Fact]
+    public async Task Next_step_keeps_the_goal()
+    {
+        await Type("chỉ cho mình cách thêm bóng đổ");
+        _overlay.NextStep();
+        await _conductor.Job;
+        Assert.Equal(["chỉ cho mình cách thêm bóng đổ", ""], _brain.Requests.Select(r => r.Text));
+        Assert.All(_brain.Requests, r => Assert.Equal(RequestKind.LiveGuidance, r.Kind));
+    }
+
+    [Fact]
+    public async Task A_kept_picture_is_inserted_into_the_open_file()
+    {
+        _overlay.ImageChoices.Enqueue(ImageChoice.TryAgain);
+        _overlay.ImageChoices.Enqueue(ImageChoice.Use);
+        _brain.Answer(new BrainEvent.ImageNeeded("a fox", false, UsesScreen: true));
+        await Type("vẽ một con cáo");
+        Assert.Equal(2, _images.Requests.Count);
+        Assert.Single(_images.Requests[0].References);
+        Assert.Equal(RequestKind.EditPlan, _brain.Requests[^1].Kind);
+        Assert.Matches("\"[0-9a-f]{32}\\.png\"", _brain.Requests[^1].Text);
+    }
+
+    [Theory]
+    [InlineData("tìm trên Pinterest", "Đây: https://www.pinterest.com/search/pins/?q=minimal%20poster nhé", "https://www.pinterest.com/search/pins/?q=minimal%20poster")]
+    [InlineData("tìm ảnh mẫu", "https://www.pinterest.com/search/pins/?q=poster", null)]
+    [InlineData("tìm trên Pinterest", "https://www.pinterest.com.evil.test/search/pins/?q=poster", null)]
+    public async Task Only_a_Pinterest_search_the_user_asked_for_is_opened(string text, string reply, string? opened)
+    {
+        _brain.Answer(new BrainEvent.TextDelta(reply));
+        await Type(text);
+        Assert.Equal(opened is null ? [] : [opened], _opened.Select(u => u.OriginalString));
+    }
+
+    [Fact]
+    public async Task The_menu_reviews_the_active_window_or_says_there_is_none()
+    {
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        Assert.Equal(_window, Assert.Single(_brain.Requests).Region);
+        _window = null;
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        Assert.Single(_brain.Requests);
+        Assert.NotNull(_overlay.Error);
+        _overlay.Menu(MenuChoice.Region);
+        Assert.Equal(1, _keys.Drawings);
+    }
+
+    [Fact]
+    public async Task A_new_conversation_forgets_the_old_one()
+    {
+        _overlay.NewConversation();
+        await _conductor.Job;
+        Assert.Equal(1, _forgotten);
+    }
+
+    [Fact]
+    public async Task A_dropped_file_that_is_no_picture_is_refused_by_name()
+    {
+        var file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        await File.WriteAllTextAsync(file, "not a picture");
+        try
+        {
+            await Type("chèn ảnh này", file);
+            Assert.Contains(Path.GetFileName(file), _overlay.Error);
+            Assert.Empty(_brain.Requests);
+        }
+        finally { File.Delete(file); }
+    }
+
+    internal static byte[] Png(int width, int height)
+    {
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, new byte[width * height * 4], width * 4)));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return stream.ToArray();
+    }
+
+    private sealed class FakeSettings : ISettingsStore
+    {
+        public FuseSettings Current { get; } = new(UiLanguage.Vietnamese);
+        public event Action<FuseSettings>? Changed { add { } remove { } }
+        public Task SaveAsync(FuseSettings settings, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeKeys : IActivationSource
+    {
+        public int Drawings;
+        public event Action<PixelPoint>? Started;
+        public event Action<PixelPoint>? Drawing;
+        public event Action<LassoGesture>? LassoCompleted;
+        public event Action<ActivationEnd>? Ended;
+        public void Start(PixelPoint at) => Started?.Invoke(at);
+        public void Draw(PixelPoint at) => Drawing?.Invoke(at);
+        public void Complete(LassoGesture loop) => LassoCompleted?.Invoke(loop);
+        public void End(ActivationEnd end) => Ended?.Invoke(end);
+        public void Start() { }
+        public void StartDrawing() => Drawings++;
+        public void Dispose() { }
+    }
+
+    private sealed class FakeScreen : IScreenCapture, IScreenReader, IPointResolver
+    {
+        public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default) => Task.FromResult(new Screenshot(Png(400, 300), 400, 300, Monitor));
+        public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct = default) =>
+            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, "POWERPNT", "Deck", DesignApp.PowerPoint, null), []));
+        public PixelRect Resolve(ScreenContext context, PointTarget target) => new(1, 1, 1, 1);
+    }
+
+    private sealed class FakeBrain : IBrain
+    {
+        private readonly TaskCompletionSource _asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private BrainEvent[] _next = [];
+        private bool _hangs;
+        public List<BrainRequest> Requests { get; } = [];
+        public Task Asked => _asked.Task;
+        public void Answer(params BrainEvent[] events) => (_next, _hangs) = (events, false);
+        public void Hang() => _hangs = true;
+
+        public async IAsyncEnumerable<BrainEvent> AskAsync(BrainRequest request, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            Requests.Add(request);
+            var (events, hangs) = (_next, _hangs);
+            _next = [];
+            _asked.TrySetResult();
+            if (hangs) await Task.Delay(Timeout.Infinite, ct);
+            foreach (var e in events) yield return e;
+            yield return new BrainEvent.Completed();
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+
+    private sealed class FakeEditor : IAppEditor
+    {
+        public bool IsOpen = true;
+        public int Applied, Undone;
+        public Action? AfterStep;
+        public Exception? Fails;
+        public DesignApp App => DesignApp.PowerPoint;
+        public string ActionGuide => "";
+        public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsOpen);
+        public Task<string> DescribeAsync(CancellationToken ct = default) => Task.FromResult("the open slide");
+
+        public async IAsyncEnumerable<EditStep> ApplyAsync(EditPlan plan, [EnumeratorCancellation] CancellationToken ct = default)
+        {
+            if (Fails is not null) throw Fails;
+            foreach (var step in plan.Steps)
+            {
+                await Task.Yield();
+                ct.ThrowIfCancellationRequested();
+                Applied++;
+                AfterStep?.Invoke();
+                yield return step;
+            }
+        }
+
+        public Task UndoLastPlanAsync(CancellationToken ct = default)
+        {
+            Undone++;
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeImages : IImageGenerator
+    {
+        public List<ImageRequest> Requests { get; } = [];
+        public bool IsConfigured => true;
+        public Task<GeneratedImage> GenerateAsync(ImageRequest request, CancellationToken ct = default)
+        {
+            Requests.Add(request);
+            return Task.FromResult(new GeneratedImage(Png(8, 8), null));
+        }
+    }
+
+    private sealed class FakeOverlay : IOverlay
+    {
+        public List<string> Calls { get; } = [];
+        public TypedRequest? Typed;
+        public bool ApprovesPlans = true;
+        public int PlansConfirmed;
+        public PixelRect? ReviewArea;
+        public string Reply = "";
+        public string? Error;
+        public ReferenceBoardResult? Board;
+        public Queue<ImageChoice> ImageChoices { get; } = [];
+
+        private void Add(string call) { lock (Calls) Calls.Add(call); }
+        public void SetCursorGlow(bool on) => Add(on ? "glow on" : "glow off");
+        public void AddTrailPoint(PixelPoint point) => Add("trail");
+        public void ClearTrail() { }
+        public void SetMood(MascotMood mood) { }
+        public Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default) => Task.CompletedTask;
+        public void ShowMarks(Screenshot source, IReadOnlyList<ScreenMark> marks) { }
+        public void ClearMarks() { }
+        public void BeginReply() { Reply = ""; Add("begin"); }
+        public void AppendReply(string text) => Reply += text;
+        public void ShowProgress(string? message) { }
+        public void ShowReview(DesignReview review, Screenshot region) => ReviewArea = region.ScreenBounds;
+        public Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default) => Task.FromResult(Typed);
+        public Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default) { PlansConfirmed++; return Task.FromResult(ApprovesPlans); }
+        public void ShowPlanProgress(EditPlan plan, int finishedSteps) => Add($"progress {finishedSteps}");
+        public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) => Task.FromResult(SearchPermission.Deny);
+        public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) => Task.FromResult(ImageChoices.Dequeue());
+        public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default) => Task.FromResult(Board);
+        public void ShowError(string userMessage) { Error = userMessage; Add("error"); }
+
+        public event Action<LayoutIdea>? IdeaChosen { add { } remove { } }
+        public event Action<MenuChoice>? MenuChosen;
+        public event Action<IReadOnlyList<DesignFlaw>>? FixRequested;
+        public event Action? NextStepRequested;
+        public event Action? CancelRequested;
+        public event Action? UndoRequested;
+        public event Action? NewConversationRequested;
+        public void Menu(MenuChoice choice) => MenuChosen?.Invoke(choice);
+        public void Fix(IReadOnlyList<DesignFlaw> flaws) => FixRequested?.Invoke(flaws);
+        public void NextStep() => NextStepRequested?.Invoke();
+        public void Cancel() => CancelRequested?.Invoke();
+        public void Undo() => UndoRequested?.Invoke();
+        public void NewConversation() => NewConversationRequested?.Invoke();
+    }
+}

@@ -3,8 +3,15 @@
     <OutputType>WinExe</OutputType>
     <AssemblyName>Fuse</AssemblyName>
     <UseWPF>true</UseWPF>
+    <!-- Only for the tray icon. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+    <InternalsVisibleTo Include="Fuse.App.Tests" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
     <ProjectReference Include="..\Fuse.Core\Fuse.Core.csproj" />

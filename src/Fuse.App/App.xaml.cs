@@ -1,14 +1,149 @@
+using System.Diagnostics;
+using System.IO;
 using System.Windows;
+using Fuse.Brain;
+using Fuse.Contracts;
+using Fuse.Core;
+using Fuse.Design;
+using Fuse.Editing;
+using Fuse.Editing.Blender;
+using Fuse.Editing.Figma;
+using Fuse.Editing.PowerPoint;
+using Fuse.Overlay;
+using Fuse.Pointing;
+using Microsoft.Win32;
 
 namespace Fuse.App;
 
 /// <summary>Composition root. Modules are wired together here and nowhere else.</summary>
 public partial class App : Application
 {
+    private const string InstanceName = "Fuse.Designer.Open", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
+
+    private readonly List<IDisposable> _owned = [];
+    private readonly Log _log = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt"));
+    private SettingsStore _settings = null!;
+    private ClaudeBrain? _brain;
+    private FuseOverlay? _overlay;
+    private SettingsWindow? _settingsWindow;
+
+    private UiLanguage Language => _settings.Current.Language ?? UiLanguage.Vietnamese;
+    private string T(string vi, string en) => Language == UiLanguage.Vietnamese ? vi : en;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        // No module is wired yet, so there is nothing to keep the process alive for.
-        Shutdown();
+        // Opening Fuse while it runs shows its settings, because a tray icon is easy to miss.
+        var open = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName, out var isFirst);
+        _owned.Add(open);
+        if (!isFirst)
+        {
+            open.Set();
+            Shutdown();
+            return;
+        }
+
+        _settings = new SettingsStore();
+        DispatcherUnhandledException += (_, x) =>
+        {
+            _log.Write(x.Exception.ToString());
+            if (_overlay is null) return; // startup failed: let Windows report it
+            _overlay.ShowError(T("Fuse gặp lỗi. Hãy thử lại.", "Something went wrong. Try again."));
+            x.Handled = true;
+        };
+        if (_settings.Current.Language is null) new LanguageWindow(_settings).ShowDialog();
+        if (_settings.Current.Language is null)
+        {
+            Shutdown();
+            return;
+        }
+        Compose();
+        ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Dispatcher.BeginInvoke(ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
+    }
+
+    private void Compose()
+    {
+        var pictures = new PictureShelf();
+        var figma = new FigmaEditor(() => Language, pictures);
+        _owned.Add(figma);
+        IAppEditor[] editors = [new PowerPointEditor(() => Language, pictures), new BlenderEditor(() => Language), figma];
+
+        var advisor = new DesignAdvisor();
+        advisor.Diagnostic += _log.Write;
+        var brain = _brain = new ClaudeBrain(advisor, DesignAdvisor.Guide, editors.ToDictionary(x => x.App, x => x.ActionGuide));
+        brain.Diagnostic += _log.Write;
+        var images = new CodexImageGenerator(() => Language);
+        images.Diagnostic += _log.Write;
+        var reader = new ScreenReader();
+        reader.Diagnostic += _log.Write;
+        var overlay = _overlay = new FuseOverlay(_settings, images);
+        _owned.Add(overlay);
+        var activation = new ActivationSource(_settings);
+        _owned.Add(activation);
+
+        _owned.Add(new Conductor(new(
+            _settings, activation, new ScreenCapture(_settings), reader, new PointResolver(), brain, images, overlay, editors, pictures,
+            ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
+            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write)));
+
+        _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
+        _owned.Add(new Tray(T, ShowSettings, () => figma.ConnectionCode, Shutdown));
+        overlay.SetMood(MascotMood.Idle);
+
+        if (_settings.UnreadableFile is { } damaged)
+            overlay.ShowError(T($"File cài đặt bị hỏng nên Fuse dùng cài đặt mặc định. Bản cũ được giữ ở {damaged}.", $"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}."));
+        try
+        {
+            figma.Start();
+        }
+        catch (EditException x)
+        {
+            _log.Write(x.ToString());
+            overlay.ShowError(x.UserMessage);
+        }
+        // Last, so its message wins: without the keys only the menu works.
+        try
+        {
+            activation.Start();
+        }
+        catch (InvalidOperationException x)
+        {
+            _log.Write(x.ToString());
+            overlay.ShowError(x.Message); // written for the user, see ActivationSource.Start
+        }
+    }
+
+    private void ShowSettings()
+    {
+        if (_settingsWindow is null)
+        {
+            _settingsWindow = new SettingsWindow(_settings);
+            _settingsWindow.Closed += (_, _) => _settingsWindow = null;
+            _settingsWindow.Show();
+        }
+        _settingsWindow.Activate();
+    }
+
+    private string SavePicture(byte[] png)
+    {
+        var folder = Path.Combine(_settings.Current.ScreenshotFolder ?? ScreenCapture.DefaultFolder, "Generated");
+        Directory.CreateDirectory(folder);
+        var path = Path.Combine(folder, $"fuse-{DateTime.Now:yyyyMMdd-HHmmss}.png");
+        File.WriteAllBytes(path, png);
+        return path;
+    }
+
+    private static void ApplyStartWithWindows(bool on)
+    {
+        using var run = Registry.CurrentUser.CreateSubKey(RunKey);
+        if (on) run.SetValue("Fuse", $"\"{Environment.ProcessPath}\"");
+        else run.DeleteValue("Fuse", throwOnMissingValue: false);
+    }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        foreach (var part in Enumerable.Reverse(_owned)) part.Dispose();
+        if (_brain is { } brain) Task.Run(async () => await brain.DisposeAsync()).Wait(TimeSpan.FromSeconds(5));
+        base.OnExit(e);
     }
 }

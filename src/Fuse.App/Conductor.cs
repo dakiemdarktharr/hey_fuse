@@ -1,0 +1,452 @@
+using System.IO;
+using System.Text.RegularExpressions;
+using Fuse.Brain;
+using Fuse.Contracts;
+using Fuse.Editing;
+
+namespace Fuse.App;
+
+/// <summary>What the conductor needs from the rest of the program, so tests can stand in for it.</summary>
+/// <param name="PrepareBrain">Starts Claude ahead of the question.</param>
+/// <param name="ForgetConversation">Starts a new conversation.</param>
+/// <param name="ActiveWindow">Visible bounds of the window the user is working in. Null when there is none, such as on the desktop.</param>
+/// <param name="SavePicture">Writes a picture the user kept and returns its path.</param>
+internal sealed record Parts(
+    ISettingsStore Settings, IActivationSource Activation, IScreenCapture Capture, IScreenReader Reader, IPointResolver Resolver,
+    IBrain Brain, IImageGenerator Images, IOverlay Overlay, IReadOnlyList<IAppEditor> Editors, PictureShelf Pictures,
+    Func<CancellationToken, Task> PrepareBrain, Func<Task> ForgetConversation,
+    Func<PixelRect?> ActiveWindow, Func<PixelPoint> Cursor, Func<byte[], string> SavePicture, Action<Uri> OpenPage, Action<string> Log);
+
+/// <summary>
+/// Turns what the user does into requests and answers into drawings. One job runs at a time: a new one replaces the old one,
+/// except while the user's file is being changed, which only the user's own stop ends.
+/// </summary>
+internal sealed partial class Conductor : IDisposable
+{
+    private static readonly TimeSpan ReadBudget = TimeSpan.FromMilliseconds(800);
+
+    /// <param name="At">Where the user was pointing, which decides the monitor and the app.</param>
+    /// <param name="Reference">Shown to Claude instead of the screen: the result the user arranged on the board.</param>
+    /// <param name="IsApproved">The user has already agreed to the edits, so the plan is not shown for approval.</param>
+    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, bool IsApproved = false);
+
+    private readonly Parts _parts;
+    private readonly Lock _lock = new();
+    private CancellationTokenSource? _stop;
+    private Task _job = Task.CompletedTask;
+    private bool _isEditing, _isDisposed;
+    private volatile Ask? _last;
+    private volatile IAppEditor? _lastEditor;
+
+    // Only touched by activation events, which arrive in order on one thread.
+    private PixelPoint _startedAt;
+    private LassoGesture? _loop;
+    private bool _isIgnoringHold;
+
+    public Conductor(Parts parts)
+    {
+        _parts = parts;
+        parts.Activation.Started += OnStarted;
+        parts.Activation.Drawing += OnDrawing;
+        parts.Activation.LassoCompleted += OnLassoCompleted;
+        parts.Activation.Ended += OnEnded;
+        parts.Overlay.CancelRequested += Cancel;
+        parts.Overlay.UndoRequested += OnUndo;
+        parts.Overlay.NextStepRequested += OnNextStep;
+        parts.Overlay.NewConversationRequested += OnNewConversation;
+        parts.Overlay.MenuChosen += OnMenu;
+        parts.Overlay.FixRequested += OnFix;
+        parts.Overlay.IdeaChosen += OnIdea;
+    }
+
+    private UiLanguage Language => _parts.Settings.Current.Language ?? UiLanguage.Vietnamese;
+    private string T(string vi, string en) => Language == UiLanguage.Vietnamese ? vi : en;
+
+    /// <summary>The newest job, for tests. Never faults.</summary>
+    internal Task Job { get { lock (_lock) return _job; } }
+
+    // ---- What the user does
+
+    private void OnStarted(PixelPoint at)
+    {
+        lock (_lock) _isIgnoringHold = _isEditing;
+        if (_isIgnoringHold) return;
+        (_startedAt, _loop) = (at, null);
+        _parts.Overlay.SetCursorGlow(true);
+        _parts.Overlay.SetMood(MascotMood.Listening);
+        _ = PrepareAsync(at);
+    }
+
+    /// <summary>Hides the slow first start of Claude and of reading the window while the user is still holding the keys.</summary>
+    private async Task PrepareAsync(PixelPoint at)
+    {
+        try
+        {
+            await Task.WhenAll(_parts.PrepareBrain(CancellationToken.None), _parts.Reader.ReadAsync(at, ReadBudget));
+        }
+        catch (Exception e)
+        {
+            // The question itself runs into the same problem and tells the user.
+            _parts.Log($"Preparing failed: {e.Message}");
+        }
+    }
+
+    private void OnDrawing(PixelPoint at)
+    {
+        if (!_isIgnoringHold) _parts.Overlay.AddTrailPoint(at);
+    }
+
+    private void OnLassoCompleted(LassoGesture loop) => _loop = loop;
+
+    private void OnEnded(ActivationEnd end)
+    {
+        if (_isIgnoringHold) return;
+        _parts.Overlay.SetCursorGlow(false);
+        _parts.Overlay.ClearTrail();
+        var (at, loop) = (_startedAt, _loop);
+        if (end == ActivationEnd.Cancelled) _parts.Overlay.SetMood(MascotMood.Idle);
+        else if (loop is null) Start(ct => TypeAsync(at, ct));
+        else if (loop.IsLarge) Start(ct => ArrangeAsync(loop, ct));
+        else Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", loop.Bounds.Center, loop.Bounds), ct));
+    }
+
+    private void OnMenu(MenuChoice choice)
+    {
+        switch (choice)
+        {
+            case MenuChoice.Region:
+                _parts.Activation.StartDrawing();
+                break;
+            case MenuChoice.Ask:
+                // The cursor is on Tia, so the question is about the window the user is working in.
+                var at = _parts.ActiveWindow()?.Center ?? _parts.Cursor();
+                Start(ct => TypeAsync(at, ct));
+                break;
+            case MenuChoice.Review when _parts.ActiveWindow() is { } window:
+                Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", window.Center, window), ct));
+                break;
+            case MenuChoice.Review:
+                _parts.Overlay.ShowError(T("Không có cửa sổ nào đang mở để nhận xét. Mở thiết kế của bạn rồi thử lại.", "No window is open to review. Open your design, then try again."));
+                break;
+        }
+    }
+
+    private void OnNextStep()
+    {
+        if (_last is not { } last) return;
+        // Claude keeps the goal of a guidance in progress; after any other answer the goal is what the user asked.
+        var text = last.Kind == RequestKind.LiveGuidance ? "" : last.Text;
+        Start(ct => AnswerAsync(new(RequestKind.LiveGuidance, text, last.At), ct));
+    }
+
+    private void OnFix(IReadOnlyList<DesignFlaw> flaws)
+    {
+        if (_last is not { } last || flaws.Count == 0) return;
+        var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
+        var text = T("Sửa các lỗi này, không đổi gì khác:\n", "Fix these problems and change nothing else:\n") + list;
+        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, IsApproved: true), ct));
+    }
+
+    private void OnIdea(LayoutIdea idea)
+    {
+        if (_last is not { } last) return;
+        var text = T($"Xếp lại theo phương án này: {idea.Title}. {idea.Why}\nBản phác:\n", $"Rearrange it like this option: {idea.Title}. {idea.Why}\nSketch:\n") + idea.PreviewSvg;
+        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region), ct));
+    }
+
+    private void OnUndo() => Start(async ct =>
+    {
+        if (_lastEditor is not { } editor) return;
+        SetEditing(true);
+        try
+        {
+            _parts.Overlay.ShowProgress(T("Đang hoàn tác…", "Undoing…"));
+            await editor.UndoLastPlanAsync(ct);
+        }
+        finally
+        {
+            _parts.Overlay.ShowProgress(null);
+            SetEditing(false);
+        }
+    });
+
+    private void OnNewConversation() => Start(async _ =>
+    {
+        _last = null;
+        await _parts.ForgetConversation();
+    });
+
+    // ---- One job at a time
+
+    private void Cancel()
+    {
+        lock (_lock) _stop?.Cancel();
+    }
+
+    private void SetEditing(bool on)
+    {
+        lock (_lock) _isEditing = on;
+    }
+
+    private void Start(Func<CancellationToken, Task> work)
+    {
+        lock (_lock)
+        {
+            if (_isEditing || _isDisposed) return;
+            _stop?.Cancel();
+            var stop = _stop = new CancellationTokenSource();
+            var before = _job;
+            _job = Task.Run(() => RunAsync(before, work, stop));
+        }
+    }
+
+    private async Task RunAsync(Task before, Func<CancellationToken, Task> work, CancellationTokenSource stop)
+    {
+        await before; // another RunAsync, so it never throws
+        try
+        {
+            stop.Token.ThrowIfCancellationRequested();
+            if (await Succeeds()) _parts.Overlay.SetMood(MascotMood.Idle);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            _parts.Overlay.SetMood(MascotMood.Idle);
+        }
+        finally
+        {
+            lock (_lock)
+            {
+                if (_stop == stop) _stop = null;
+                stop.Dispose();
+            }
+        }
+
+        async Task<bool> Succeeds()
+        {
+            try
+            {
+                await work(stop.Token);
+                return true;
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
+            {
+                _parts.Log(e.ToString());
+                _parts.Overlay.ShowError(e switch
+                {
+                    BrainException b => b.UserMessage,
+                    EditException b => b.UserMessage,
+                    _ => T("Fuse gặp lỗi nên chưa làm xong. Hãy thử lại.", "Something went wrong and Fuse couldn't finish. Try again."),
+                });
+                _parts.Overlay.SetMood(MascotMood.Confused);
+                return false;
+            }
+        }
+    }
+
+    // ---- Jobs
+
+    private async Task TypeAsync(PixelPoint at, CancellationToken ct)
+    {
+        _parts.Overlay.SetMood(MascotMood.Listening);
+        if (await _parts.Overlay.AskForTextAsync(at, ct) is not { } typed) return;
+        await AnswerAsync(new(RequestRouter.Route(typed.Text, hasRegion: false), typed.Text, at, Files: typed.Files), ct);
+    }
+
+    private async Task ArrangeAsync(LassoGesture loop, CancellationToken ct)
+    {
+        var at = loop.Bounds.Center;
+        if (await _parts.Overlay.OpenBoardAsync(await LookAsync(at, ct), loop.Bounds, ct) is not { } board) return;
+        var changes = string.Concat(board.Changes.Select(c => "\n- " + c));
+        var text = T("Ảnh là bản mình muốn đạt được. Làm thiết kế của mình giống như vậy.", "The image is the result I want. Make my design match it.") + changes;
+        await AnswerAsync(new(RequestKind.EditPlan, text, at, Reference: board.Image), ct);
+    }
+
+    private async Task<ScreenContext> LookAsync(PixelPoint at, CancellationToken ct)
+    {
+        var shot = _parts.Capture.CaptureMonitorAsync(at, ct);
+        var read = _parts.Reader.ReadAsync(at, ReadBudget, ct);
+        await Task.WhenAll(shot, read);
+        var (app, elements) = await read;
+        return new(await shot, app, elements);
+    }
+
+    private async Task AnswerAsync(Ask ask, CancellationToken ct)
+    {
+        _last = ask;
+        var overlay = _parts.Overlay;
+        overlay.ClearMarks();
+        overlay.BeginReply();
+        overlay.SetMood(MascotMood.Thinking);
+
+        var screen = await LookAsync(ask.At, ct);
+        var app = screen.App.App;
+        var editor = _parts.Editors.FirstOrDefault(e => e.App == app);
+        if (editor is not null && !await editor.IsAvailableAsync(ct)) editor = null;
+        // Claude is offered the actions of the named app. Without a working editor it must explain the steps by hand.
+        if (editor is null) screen = screen with { App = screen.App with { App = DesignApp.Unknown } };
+        if (ask.Reference is { } wanted) screen = screen with { Screenshot = wanted, Elements = [] };
+
+        var pictures = ShelvePictures(ask.Files ?? []);
+        var document = editor is not null && ask.Kind == RequestKind.EditPlan ? await editor.DescribeAsync(ct) : null;
+
+        // Places in the answer are pixels of the image Claude saw, which for a review is only the circled area.
+        var isReview = ask.Kind == RequestKind.RegionSuggestions;
+        var seen = isReview && ask.Region is { } circled ? RegionImage.Crop(screen.Screenshot, circled) : screen.Screenshot;
+        var view = screen with { Screenshot = seen };
+
+        var marks = new List<ScreenMark>();
+        var reply = "";
+        EditPlan? plan = null;
+        BrainEvent.ImageNeeded? picture = null;
+        var pointing = Task.CompletedTask;
+        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, ask.Region, ask.Files ?? [], Language, document), ct))
+        {
+            switch (e)
+            {
+                case BrainEvent.TextDelta text:
+                    if (reply.Length == 0) overlay.SetMood(MascotMood.Talking);
+                    reply += text.Text;
+                    overlay.AppendReply(text.Text);
+                    break;
+                case BrainEvent.Point point:
+                    // Text keeps arriving while Tia walks; a second place waits for the first.
+                    pointing = PointAfterAsync(pointing, _parts.Resolver.Resolve(view, point.Target), point.Target.Label, ct);
+                    break;
+                case BrainEvent.Mark mark:
+                    marks.Add(mark.Value);
+                    overlay.ShowMarks(seen, [.. marks]);
+                    break;
+                case BrainEvent.Suggestions found:
+                    overlay.ShowReview(found.Review, seen);
+                    break;
+                case BrainEvent.Plan found:
+                    plan = found.Value;
+                    break;
+                case BrainEvent.ImageNeeded needed:
+                    picture = needed;
+                    break;
+                case BrainEvent.SearchApproval search:
+                    search.Decide(await overlay.ConfirmSearchAsync(search.Query, ct));
+                    break;
+                case BrainEvent.Failed failed:
+                    throw new BrainException(failed.UserMessage, failed.Detail);
+            }
+        }
+        await pointing;
+
+        if (editor is null && ask.Kind == RequestKind.EditPlan && HowToConnect(app) is { } hint) overlay.AppendReply("\n" + hint);
+        if (ask.Text.Contains("pinterest", StringComparison.OrdinalIgnoreCase) && PinterestSearch().Match(reply) is { Success: true } page) _parts.OpenPage(new(page.Value));
+        if (plan is not null) await EditAsync(plan, ask.IsApproved, ct);
+        else if (picture is not null)
+        {
+            var reference = !picture.UsesScreen ? null : !isReview && ask.Region is { } part ? RegionImage.Crop(seen, part) : seen;
+            await DrawAsync(picture, ask, reference, pictures, editor, ct);
+        }
+    }
+
+    private async Task PointAfterAsync(Task before, PixelRect place, string label, CancellationToken ct)
+    {
+        await before;
+        _parts.Overlay.SetMood(MascotMood.Pointing);
+        await _parts.Overlay.PointAtAsync(place, label, ct);
+    }
+
+    private string? HowToConnect(DesignApp app) => app switch
+    {
+        DesignApp.FigmaWeb => T("Để Fuse sửa trực tiếp, mở plugin Fuse trong Figma rồi nhập mã lấy từ biểu tượng Fuse cạnh đồng hồ.", "To let Fuse edit this for you, run the Fuse plugin in Figma and enter the code from the Fuse icon by the clock."),
+        DesignApp.Blender => T("Để Fuse sửa trực tiếp, bật add-on Fuse trong Blender và chỉ mở một cửa sổ Blender.", "To let Fuse edit this for you, turn on the Fuse add-on in Blender and keep one Blender window open."),
+        _ => null,
+    };
+
+    /// <summary>Pictures the user dropped in can be inserted by a plan and used as references for a generated one.</summary>
+    private List<string> ShelvePictures(IReadOnlyList<string> files)
+    {
+        var pictures = files.Where(f => Path.GetExtension(f).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg").ToList();
+        foreach (var file in pictures)
+        {
+            try
+            {
+                _parts.Pictures.Add(file);
+            }
+            catch (ArgumentException e)
+            {
+                throw new BrainException(T($"Không dùng được ảnh {Path.GetFileName(file)}. Hãy thả ảnh PNG hoặc JPEG dưới 50 MB nằm trên máy này.",
+                    $"Fuse can't use {Path.GetFileName(file)}. Drop a PNG or JPEG under 50 MB that is on this PC."), e.Message, e);
+            }
+        }
+        return pictures;
+    }
+
+    private async Task EditAsync(EditPlan plan, bool isApproved, CancellationToken ct)
+    {
+        var editor = _parts.Editors.FirstOrDefault(e => e.App == plan.App) ?? throw new InvalidOperationException($"No editor for {plan.App}.");
+        if (!isApproved && !await _parts.Overlay.ConfirmPlanAsync(plan, ct)) return;
+        SetEditing(true);
+        try
+        {
+            _lastEditor = editor;
+            var finished = 0;
+            _parts.Overlay.ShowPlanProgress(plan, finished);
+            await foreach (var _ in editor.ApplyAsync(plan, ct)) _parts.Overlay.ShowPlanProgress(plan, ++finished);
+        }
+        finally
+        {
+            SetEditing(false);
+        }
+    }
+
+    private async Task DrawAsync(BrainEvent.ImageNeeded needed, Ask ask, Screenshot? reference, IReadOnlyList<string> pictures, IAppEditor? editor, CancellationToken ct)
+    {
+        if (!_parts.Images.IsConfigured)
+            throw new BrainException(T("Cần Codex để tạo ảnh. Cài Codex, đăng nhập bằng tài khoản ChatGPT rồi thử lại.", "Making pictures needs Codex. Install it, sign in with your ChatGPT account, then try again."), "Codex was not found");
+        List<byte[]> references = [];
+        if (reference is not null) references.Add(reference.Png);
+        foreach (var file in pictures) references.Add(await File.ReadAllBytesAsync(file, ct));
+
+        GeneratedImage image;
+        ImageChoice choice;
+        do
+        {
+            _parts.Overlay.SetMood(MascotMood.Thinking);
+            _parts.Overlay.ShowProgress(T("Đang tạo ảnh, thường mất khoảng một phút…", "Making the picture, usually about a minute…"));
+            try
+            {
+                image = await _parts.Images.GenerateAsync(new(needed.Prompt, ImageTier.Draft, references, null, needed.Portrait), ct);
+            }
+            finally
+            {
+                _parts.Overlay.ShowProgress(null);
+            }
+            choice = await _parts.Overlay.ShowImageAsync(image, ct);
+        }
+        while (choice == ImageChoice.TryAgain);
+        if (choice != ImageChoice.Use) return;
+
+        var path = _parts.SavePicture(image.Png);
+        if (editor is null)
+        {
+            _parts.Overlay.BeginReply();
+            _parts.Overlay.AppendReply(T($"Đã lưu ảnh: {path}", $"Picture saved: {path}"));
+            return;
+        }
+        var name = _parts.Pictures.Add(path);
+        await AnswerAsync(new(RequestKind.EditPlan, T($"Chèn ảnh \"{name}\" vào chỗ hợp với yêu cầu: {ask.Text}", $"Insert the picture \"{name}\" where it fits this request: {ask.Text}"), ask.At, ask.Region), ct);
+    }
+
+    /// <summary>The only page an answer can open, and only when the user asked for Pinterest.</summary>
+    [GeneratedRegex(@"https://www\.pinterest\.com/search/pins/\?q=[A-Za-z0-9%+\-_]{1,150}")]
+    private static partial Regex PinterestSearch();
+
+    public void Dispose()
+    {
+        _parts.Activation.Started -= OnStarted;
+        _parts.Activation.Drawing -= OnDrawing;
+        _parts.Activation.LassoCompleted -= OnLassoCompleted;
+        _parts.Activation.Ended -= OnEnded;
+        lock (_lock)
+        {
+            _isDisposed = true;
+            _stop?.Cancel();
+        }
+    }
+}
