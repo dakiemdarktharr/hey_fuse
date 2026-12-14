@@ -1,0 +1,231 @@
+"""Runs one plan at a time and undoes it as a whole."""
+
+import math
+import time
+import zlib
+
+import bpy
+
+from . import actions
+from .actions import Refused
+
+ABANDONED_SECONDS = 60
+MAX_LISTED = 150
+MAX_SELECTION_STEPS = 30
+
+
+class Plans:
+    def __init__(self):
+        self.forget()
+
+    def forget(self):
+        self._before = None
+        self._after = None
+        self._last_seen = None  # set while a plan is running
+
+    # Commands
+
+    def describe(self, _request):
+        with screen() as (scene, layer):
+            return {"text": describe(scene, layer)}
+
+    def start(self, request):
+        self._close()
+        with screen() as (scene, _):
+            ready()
+            actions.check(scene, request.get("steps"))
+            bpy.ops.ed.undo_push(message="Before Fuse")
+            self._before, self._after = fingerprint(scene), None
+            self._last_seen = time.monotonic()
+
+    def step(self, request):
+        if self._last_seen is None:
+            raise Refused("closed", "no plan is running")
+        with screen() as (scene, layer):
+            ready()
+            try:
+                actions.run(scene, layer, request.get("step"))
+            finally:
+                layer.update()
+                redraw()
+                self._last_seen = time.monotonic()
+
+    def finish(self, _request):
+        if self._last_seen is None:
+            raise Refused("closed", "no plan is running")
+        self._close()
+
+    def undo(self, _request):
+        self._close()
+        if self._after is None:
+            raise Refused("nothing", "no plan was applied")
+        with screen() as (scene, _):
+            ready()
+            if fingerprint(scene) != self._after:
+                raise Refused("changed", "the scene changed after the plan")
+        # A click to select something is also an entry. Step back over those, and only those.
+        steps = 0
+        while True:
+            selected = selection()
+            if not self._move(bpy.ops.ed.undo):
+                break
+            steps += 1
+            now = current()
+            if now == self._before:
+                self._before = self._after = None
+                redraw()
+                return
+            if now != self._after or selection() == selected or steps >= MAX_SELECTION_STEPS:
+                break
+        for _ in range(steps):
+            self._move(bpy.ops.ed.redo)
+        redraw()
+        raise Refused("changed", "the newest undo entry is not the plan")
+
+    def close_abandoned(self):
+        if self._last_seen is not None and time.monotonic() - self._last_seen > ABANDONED_SECONDS:
+            self._close()
+
+    # Parts
+
+    def _close(self):
+        """Ends a running plan, so its steps become one undo entry even if Fuse disappeared."""
+        if self._last_seen is None:
+            return
+        self._last_seen = None
+        with screen() as (scene, _):
+            bpy.ops.ed.undo_push(message="Fuse")
+            self._after = fingerprint(scene)
+
+    @staticmethod
+    def _move(operator):
+        with screen():
+            return operator.poll() and "FINISHED" in operator()
+
+
+class screen:
+    """Blender runs the bridge outside any window, but undo and the active collection need one."""
+
+    def __enter__(self):
+        windows = bpy.context.window_manager.windows
+        if not windows:
+            raise Refused("busy", "Blender has no window")
+        self._override = bpy.context.temp_override(window=windows[0])
+        self._override.__enter__()
+        return bpy.context.scene, bpy.context.view_layer
+
+    def __exit__(self, *error):
+        return self._override.__exit__(*error)
+
+
+def ready():
+    if not bpy.context.preferences.edit.use_global_undo:
+        raise Refused("undo_off", "Global Undo is off in Preferences")
+    if bpy.context.mode != "OBJECT":
+        raise Refused("mode", f"Blender is in {bpy.context.mode}")
+    for window in bpy.context.window_manager.windows:
+        if any(o.bl_idname != "SCREEN_OT_animation_step" for o in window.modal_operators):
+            raise Refused("busy", "a tool is in use")
+
+
+def redraw():
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            area.tag_redraw()
+
+
+def current():
+    with screen() as (scene, _):
+        return fingerprint(scene)
+
+
+def selection():
+    with screen() as (_, layer):
+        active = layer.objects.active
+        return active.name if active else "", sorted(o.name for o in layer.objects if o.select_get())
+
+
+def plain(value):
+    if isinstance(value, float):
+        return round(value, 5)
+    if isinstance(value, (bool, int, str)):
+        return value
+    try:
+        return tuple(plain(v) for v in value)
+    except TypeError:
+        return getattr(value, "name", "")
+
+
+def nodes_of(tree):
+    if tree is None:
+        return ()
+    return tuple(
+        (n.name, n.type, tuple((s.identifier, s.is_linked, plain(getattr(s, "default_value", None))) for s in n.inputs))
+        for n in tree.nodes)
+
+
+def fingerprint(scene):
+    """What Fuse or the user is likely to change, to notice later work and to prove that an undo was complete."""
+    objects = []
+    for o in sorted(scene.objects, key=lambda o: o.name):
+        facts = [o.name, o.type, plain(o.location), plain(o.rotation_euler), plain(o.rotation_quaternion), plain(o.rotation_axis_angle),
+                 plain(o.scale), o.parent.name if o.parent else "", o.hide_viewport, o.hide_render,
+                 tuple((m.name, m.type, tuple(plain(getattr(m, p.identifier)) for p in m.bl_rna.properties
+                                             if p.type in {"FLOAT", "INT", "BOOLEAN", "ENUM"} and not p.is_readonly and not getattr(p, "is_enum_flag", False)))
+                       for m in o.modifiers),
+                 tuple((s.material.name, plain(s.material.diffuse_color), nodes_of(s.material.node_tree)) if s.material else None for s in o.material_slots)]
+        data = o.data
+        if o.type == "MESH" and o.mode == "OBJECT":
+            points = [0.0] * (len(data.vertices) * 3)
+            data.vertices.foreach_get("co", points)
+            flat = [False] * len(data.polygons)
+            data.polygons.foreach_get("use_smooth", flat)
+            facts += [len(data.vertices), len(data.polygons), zlib.crc32(repr(points).encode()), zlib.crc32(bytes(flat))]
+        elif o.type == "FONT":
+            facts += [data.body, plain(data.size), plain(data.extrude)]
+        elif o.type == "LIGHT":
+            facts += [data.type, plain(data.energy), plain(data.color)]
+        elif o.type == "CAMERA":
+            facts += [plain(data.lens)]
+        objects.append(tuple(facts))
+    world = scene.world
+    return objects, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
+
+
+def quote(text, longest=80):
+    line = text.replace("\n", "\\n").replace('"', "'")
+    return f'"{line}"' if len(line) <= longest else f'"{line[:longest]}" (cut, {len(line)} characters)'
+
+
+def describe(scene, layer):
+    def row(values):
+        return ", ".join(f"{round(v, 4) + 0.0:.4g}" for v in values)
+
+    lines = [f"Scene {quote(scene.name)}, mode {bpy.context.mode}, camera {quote(scene.camera.name) if scene.camera else 'none'}",
+             "Objects (name type; at x, y, z; turned in degrees; size width, depth, height):"]
+    listed = [o for o in layer.objects]
+    active = layer.objects.active
+    for o in listed[:MAX_LISTED]:
+        turned = o.rotation_euler if len(o.rotation_mode) == 3 else o.matrix_basis.to_euler()
+        line = f"{quote(o.name)} {o.type.lower()}; at {row(o.location)}; turned {row(math.degrees(a) for a in turned)}"
+        if max(o.dimensions) > 0:
+            line += f"; size {row(o.dimensions)}"
+        for slot in o.material_slots:
+            node = actions.shader(slot.material) if slot.material else None
+            if node:
+                line += (f"; material {quote(slot.material.name)} {actions.hex_of(node.inputs['Base Color'].default_value)}"
+                         f" metallic {node.inputs['Metallic'].default_value:.2g} roughness {node.inputs['Roughness'].default_value:.2g}")
+        if o.type == "FONT":
+            line += f"; text {quote(o.data.body, 600)}"
+        elif o.type == "LIGHT":
+            line += f"; {o.data.type.lower()} power {o.data.energy:.4g} {actions.hex_of(o.data.color)}"
+        elif o.type == "CAMERA":
+            line += f"; lens {o.data.lens:.3g} mm"
+        if o.select_get():
+            line += "; active" if o == active else "; selected"
+        if not o.visible_get():
+            line += "; hidden"
+        lines.append(line)
+    if len(listed) > MAX_LISTED:
+        lines.append(f"{len(listed) - MAX_LISTED} more objects are not listed.")
+    return "\n".join(lines)

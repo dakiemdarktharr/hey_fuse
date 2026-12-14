@@ -1,0 +1,15 @@
+schema_version = "1.0.0"
+id = "fuse_bridge"
+version = "0.1.0"
+name = "Fuse Bridge"
+tagline = "Lets the Fuse assistant make the changes you approve"
+maintainer = "dakiemdarktharr"
+type = "add-on"
+website = "https://github.com/dakiemdarktharr/hey_fuse"
+tags = ["Object", "Scene"]
+blender_version_min = "5.0.0"
+license = ["SPDX:MIT"]
+
+[permissions]
+network = "Talk to Fuse on this computer only"
+files = "Tell Fuse which port to use"
