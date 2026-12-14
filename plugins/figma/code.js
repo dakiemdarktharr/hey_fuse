@@ -455,8 +455,8 @@ let last = Promise.resolve();
 
 figma.showUI(__html__, { width: 280, height: 150, themeColors: true });
 figma.ui.onmessage = async message => {
-  if (message.type === "ready") figma.ui.postMessage({ type: "code", code: await figma.clientStorage.getAsync("code") });
-  else if (message.type === "save") await figma.clientStorage.setAsync("code", String(message.code));
+  if (message.type === "ready") figma.ui.postMessage({ type: "key", key: await figma.clientStorage.getAsync("key") });
+  else if (message.type === "save") await figma.clientStorage.setAsync("key", String(message.key));
   else if (message.type === "request") last = last.then(async () => figma.ui.postMessage({ type: "reply", id: message.id, reply: await answer(message.request) }));
 };
 

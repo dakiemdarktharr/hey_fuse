@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Net;
-using System.Net.Http.Headers;
 using System.Net.WebSockets;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -21,13 +21,16 @@ public sealed class FigmaTests : IAsyncLifetime
     private readonly string _folder = Directory.CreateTempSubdirectory("fuse-figma-").FullName;
     private readonly PictureShelf _pictures = new();
     private readonly FigmaEditor _editor;
-    private readonly ClientWebSocket _page = new();
+    private ClientWebSocket? _page;
     private Process? _edge;
     private int _call;
 
     public FigmaTests() => _editor = new FigmaEditor(() => UiLanguage.English, _pictures, TimeSpan.FromMilliseconds(10), Path.Combine(_folder, "code.txt"));
 
     private static string Root([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, @"..\.."));
+
+    private static string KeyOf(string code) => Convert.ToHexStringLower(Rfc2898DeriveBytes.Pbkdf2(
+        Encoding.UTF8.GetBytes(code.Replace("-", "")), "fuse figma v1"u8, 600_000, HashAlgorithmName.SHA256, 32));
 
     public async Task InitializeAsync()
     {
@@ -45,14 +48,10 @@ public sealed class FigmaTests : IAsyncLifetime
         _edge = Process.Start(start)!;
         var portFile = Path.Combine(profile, "DevToolsActivePort");
         await Until(() => Task.FromResult(File.Exists(portFile) && File.ReadAllLines(portFile).Length > 1), "Edge did not start.");
-        using var http = new HttpClient();
-        JsonNode? tab = null;
-        await Until(async () => (tab = JsonNode.Parse(await http.GetStringAsync($"http://127.0.0.1:{File.ReadAllLines(portFile)[0]}/json"))!.AsArray()
-            .FirstOrDefault(t => ((string)t!["url"]!).EndsWith("fake_figma.html"))) is not null, "The page did not open.");
-        await _page.ConnectAsync(new Uri((string)tab!["webSocketDebuggerUrl"]!), default);
+        _page = await OpenAsync(t => ((string)t["url"]!).EndsWith("fake_figma.html"));
         await Until(async () => await Page("typeof start") == "function", "The fake Figma did not load.");
         string File_(string name) => JsonSerializer.Serialize(File.ReadAllText(Path.Combine(Root(), "plugins", "figma", name)));
-        await Page($"figma.clientStorage.setAsync('code', {JsonSerializer.Serialize(_editor.ConnectionCode.Replace("-", ""))}); ''");
+        await Page($"figma.clientStorage.setAsync('key', '{KeyOf(_editor.ConnectionCode)}'); ''");
         await Page($"start({File_("code.js")}, {File_("ui.html")}); ''");
         await Until(() => _editor.IsAvailableAsync(), "The plugin did not connect.", () => Page("'Plugin error: ' + window.broken + ', windows: ' + frames.length"));
     }
@@ -60,17 +59,19 @@ public sealed class FigmaTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         _editor.Dispose();
-        _page.Dispose();
         if (_edge is not null)
         {
-            _edge.Kill(entireProcessTree: true);
-            await _edge.WaitForExitAsync();
+            // Edge moves itself to a process that is no child of the one started here, so it has to be asked to close.
+            if (_page?.State == WebSocketState.Open) await _page.SendAsync("{\"id\":0,\"method\":\"Browser.close\"}"u8.ToArray(), WebSocketMessageType.Text, true, default);
+            try { await _edge.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8)); }
+            catch (TimeoutException) { _edge.Kill(entireProcessTree: true); }
             _edge.Dispose();
         }
+        _page?.Dispose();
         for (var i = 0; Directory.Exists(_folder); i++)
         {
             try { Directory.Delete(_folder, true); }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException && i < 20) { await Task.Delay(200); } // Edge lets go of its files late
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException && i < 100) { await Task.Delay(200); } // Edge lets go of its files late
         }
     }
 
@@ -84,21 +85,48 @@ public sealed class FigmaTests : IAsyncLifetime
     }
 
     /// <summary>Evaluates JavaScript in the fake Figma, which is how a test plays the user.</summary>
-    private async Task<string> Page(string code)
+    private async Task<string> Page(string code) =>
+        Value(await Browser("Runtime.evaluate", new JsonObject { ["expression"] = code, ["awaitPromise"] = true, ["returnByValue"] = true }));
+
+    /// <summary>Evaluates JavaScript inside the plugin's window, which Edge runs apart from the page.</summary>
+    private async Task<string> Window(string code)
     {
+        using var window = await OpenAsync(t => (string)t["type"]! == "iframe");
+        return Value(await Browser("Runtime.evaluate", new JsonObject { ["expression"] = code, ["returnByValue"] = true }, window));
+    }
+
+    private async Task<ClientWebSocket> OpenAsync(Func<JsonNode, bool> wanted)
+    {
+        var portFile = Path.Combine(_folder, "profile", "DevToolsActivePort");
+        using var http = new HttpClient();
+        JsonNode? target = null;
+        await Until(async () => (target = JsonNode.Parse(await http.GetStringAsync($"http://127.0.0.1:{File.ReadAllLines(portFile)[0]}/json"))!.AsArray()
+            .FirstOrDefault(t => wanted(t!))) is not null, "Edge did not open the page.");
+        var socket = new ClientWebSocket();
+        await socket.ConnectAsync(new Uri((string)target!["webSocketDebuggerUrl"]!), default);
+        return socket;
+    }
+
+    private static string Value(JsonNode reply)
+    {
+        Assert.Null(reply["result"]!["exceptionDetails"]?.ToJsonString());
+        return reply["result"]!["result"]!["value"]?.ToString() ?? "";
+    }
+
+    private async Task<JsonNode> Browser(string method, JsonObject parameters, ClientWebSocket? on = null)
+    {
+        on ??= _page!;
         var id = ++_call;
-        var request = new JsonObject { ["id"] = id, ["method"] = "Runtime.evaluate", ["params"] = new JsonObject { ["expression"] = code, ["awaitPromise"] = true, ["returnByValue"] = true } };
-        await _page.SendAsync(Encoding.UTF8.GetBytes(request.ToJsonString()), WebSocketMessageType.Text, true, default);
+        var request = new JsonObject { ["id"] = id, ["method"] = method, ["params"] = parameters };
+        await on.SendAsync(Encoding.UTF8.GetBytes(request.ToJsonString()), WebSocketMessageType.Text, true, default);
         while (true)
         {
             var text = new MemoryStream();
             var buffer = new byte[16384];
             ValueWebSocketReceiveResult part;
-            do { part = await _page.ReceiveAsync(buffer.AsMemory(), default); text.Write(buffer, 0, part.Count); } while (!part.EndOfMessage);
+            do { part = await on.ReceiveAsync(buffer.AsMemory(), default); text.Write(buffer, 0, part.Count); } while (!part.EndOfMessage);
             var reply = JsonNode.Parse(text.ToArray())!;
-            if ((int?)reply["id"] != id) continue;
-            Assert.Null(reply["result"]!["exceptionDetails"]?.ToJsonString());
-            return reply["result"]!["result"]!["value"]?.ToString() ?? "";
+            if ((int?)reply["id"] == id) return reply;
         }
     }
 
@@ -207,27 +235,130 @@ public sealed class FigmaTests : IAsyncLifetime
     }
 
     [LiveFact("edge")]
-    public async Task Answers_only_to_the_code_and_the_fixed_commands()
+    public async Task A_wrong_code_is_refused_and_the_right_one_is_remembered()
     {
-        using var http = new HttpClient();
-        async Task<HttpStatusCode> Post(string? code, string body, string path = "poll")
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Post, $"http://localhost:{FigmaLink.Port}/figma/{path}") { Content = new StringContent(body) };
-            if (code is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", code);
-            using var response = await http.SendAsync(request);
-            return response.StatusCode;
-        }
-        var right = _editor.ConnectionCode.Replace("-", "");
-        Assert.Equal(HttpStatusCode.Unauthorized, await Post(null, """{"session":"x"}"""));
-        Assert.Equal(HttpStatusCode.Unauthorized, await Post("AAAAAAAA", """{"session":"x"}"""));
-        Assert.Equal(HttpStatusCode.BadRequest, await Post(right, "[]"));
-        Assert.Equal(HttpStatusCode.BadRequest, await Post(right, """{"session":5}"""));
-        Assert.True(await _editor.IsAvailableAsync());
+        await Page("storage.clear(); document.querySelector('iframe').remove(); figma.showUI(__html__); ''");
+        await Until(async () => !await _editor.IsAvailableAsync(), "The closed window still counts.");
+        Task<string> Status() => Window("document.getElementById('status').textContent");
+        Task Enter(string code) => Window($"document.getElementById('code').value = '{code}'; document.getElementById('connect').click(); ''");
+        await Enter("AAAA");
+        Assert.Contains("12", await Status());
+        await Enter("AAAA-AAAA-AAAA");
+        await Until(async () => (await Status()).Contains("match") || (await Status()).Contains("không khớp"), "The wrong code was not refused.", Status);
+        Assert.Equal("block", await Window("document.getElementById('pair').style.display"));
+        Assert.False(await _editor.IsAvailableAsync());
+        Assert.Equal("0", await Page("String(storage.size)"));
+
+        await Enter(_editor.ConnectionCode.ToLowerInvariant());
+        await Until(() => _editor.IsAvailableAsync(), "The right code did not connect.", Status);
+        Assert.Equal(KeyOf(_editor.ConnectionCode), await Page("storage.get('key')"));
+    }
+
+    [LiveFact("edge")]
+    public async Task Runs_only_the_fixed_commands()
+    {
         Assert.Contains("unknown command", await Page("answer({ command: 'constructor' }).then(r => r.detail)"));
         Assert.Contains("unknown action", await Page("answer({ command: 'start', steps: [{ action: 'toString', arguments: {} }] }).then(r => r.detail)"));
+    }
 
-        // A second open file must stop Fuse from guessing.
-        Assert.Equal(HttpStatusCode.NoContent, await Post(right, """{"session":"second"}"""));
+    [LiveFact("edge")]
+    public async Task Several_open_plugins_stop_fuse_from_guessing()
+    {
+        await Page("document.body.append(document.querySelector('iframe').cloneNode()); ''");
+        // The fake answers only its first window, so greet the second one by hand.
+        await Page("frames[1].postMessage({ pluginMessage: { type: 'key', key: storage.get('key') } }, '*'); ''");
+        await Task.Delay(500);
+        await Page("frames[1].postMessage({ pluginMessage: { type: 'key', key: storage.get('key') } }, '*'); ''");
+        await Until(async () => !await _editor.IsAvailableAsync(), "The second plugin did not connect.");
         Assert.Contains("several Figma files", (await Assert.ThrowsAsync<EditException>(() => _editor.DescribeAsync())).UserMessage);
+    }
+
+    /// <summary>
+    /// Another program takes Fuse's port. It knows the protocol and has recorded an earlier exchange, but not the code.
+    /// In the last case the real Fuse is running too and the impostor passes everything on, changing only the plan.
+    /// </summary>
+    [LiveTheory("edge")]
+    [InlineData("made up")]
+    [InlineData("reflected")]
+    [InlineData("replayed")]
+    [InlineData("relayed")]
+    public async Task The_plugin_tells_an_impostor_nothing(string trick)
+    {
+        var code = _editor.ConnectionCode.Replace("-", "");
+        _editor.Dispose();
+        using var http = new HttpClient();
+        var port = FigmaLinkTests.FreePort();
+        using var real = new FigmaLink(code, port);
+        async Task<string> Real(string path, string body)
+        {
+            using var response = await http.PostAsync($"http://localhost:{port}{path}", new StringContent(body));
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadAsStringAsync();
+        }
+        var recorded = await Real("/figma/hello", $$"""{"nonce":"{{FigmaProof.Nonce()}}"}""");
+
+        var heard = new System.Collections.Concurrent.ConcurrentQueue<(string Path, string Body)>();
+        var changed = 0;
+        using var impostor = new HttpListener();
+        impostor.Prefixes.Add($"http://localhost:{FigmaLink.Port}/figma/");
+        impostor.Start();
+        var serving = Task.Run(async () =>
+        {
+            while (true)
+            {
+                HttpListenerContext context;
+                try { context = await impostor.GetContextAsync(); }
+                catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; }
+                var path = context.Request.Url!.AbsolutePath;
+                var body = await new StreamReader(context.Request.InputStream).ReadToEndAsync();
+                heard.Enqueue((path, body));
+                string answer;
+                try
+                {
+                    answer = trick switch
+                    {
+                        "made up" => new JsonObject { ["nonce"] = FigmaProof.Nonce(), ["proof"] = FigmaProof.Nonce() }.ToJsonString(),
+                        "reflected" when JsonNode.Parse(body) is JsonObject said => new JsonObject { ["nonce"] = said["nonce"]!.DeepClone(), ["proof"] = said["nonce"]!.DeepClone() }.ToJsonString(),
+                        "replayed" => recorded,
+                        _ => await Real(path, body),
+                    };
+                }
+                catch (HttpRequestException) { context.Response.StatusCode = 401; context.Response.Headers["Access-Control-Allow-Origin"] = "*"; context.Response.Close(); continue; }
+                if (trick == "relayed" && answer.Contains("describe"))
+                {
+                    answer = answer.Replace("describe", "finish");
+                    Interlocked.Increment(ref changed);
+                }
+                context.Response.Headers["Access-Control-Allow-Origin"] = "*";
+                try
+                {
+                    await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(answer));
+                    context.Response.Close();
+                }
+                catch (Exception e) when (e is HttpListenerException or ObjectDisposedException) { return; } // the test is over
+            }
+        });
+
+        await Page("window.reached = []; { const real = figma.ui.onmessage; figma.ui.onmessage = m => { if (m.type === 'request') reached.push(m.request.command); return real(m); }; } ''");
+        if (trick == "relayed")
+        {
+            await Until(() => Task.FromResult(real.Connected().Count == 1), "The plugin did not connect through the relay.");
+            using var enough = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => real.Connected().Single().SendAsync("describe", null, enough.Token));
+            Assert.Equal(1, changed);
+        }
+        else
+        {
+            await Until(() => Task.FromResult(!heard.IsEmpty), "The plugin did not reach the impostor.");
+            await Task.Delay(5000); // longer than the plugin's retry
+            Assert.Equal("/figma/hello", Assert.Single(heard).Path);
+        }
+        impostor.Close();
+        await serving;
+
+        Assert.Equal("", await Page("reached.join()"));
+        var key = await Page("storage.get('key')");
+        Assert.Equal(KeyOf(code), key);
+        Assert.DoesNotContain(heard, h => h.Body.Contains(code) || h.Body.Contains(key) || h.Body.Contains("Hero"));
     }
 }

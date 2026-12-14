@@ -4,32 +4,60 @@
   body { margin: 0; padding: 16px; font: 12px/1.5 Inter, "Segoe UI", sans-serif; color: var(--figma-color-text, #1e1e1e); background: var(--figma-color-bg, #fff); }
   p { margin: 0 0 12px; }
   label { display: block; margin-bottom: 4px; }
-  form { display: flex; gap: 8px; }
   input { flex: 1; min-width: 0; padding: 6px 8px; font: inherit; letter-spacing: 1px; text-transform: uppercase; color: inherit; background: transparent; border: 1px solid var(--figma-color-border-strong, #767676); border-radius: 5px; }
   button { padding: 6px 12px; font: inherit; border: 0; border-radius: 5px; color: var(--figma-color-text-onbrand, #fff); background: var(--figma-color-bg-brand, #0b6bcb); }
   :focus-visible { outline: 2px solid var(--figma-color-border-selected, #0b6bcb); outline-offset: 2px; }
 </style>
 <p id="status" role="status"></p>
-<form id="pair">
+<div id="pair">
   <div style="flex: 1">
     <label for="code" id="label"></label>
     <div style="display: flex; gap: 8px">
-      <input id="code" autocomplete="off" spellcheck="false" maxlength="9">
-      <button id="connect"></button>
+      <input id="code" autocomplete="off" spellcheck="false" maxlength="20">
+      <button id="connect" type="button"></button>
     </div>
   </div>
-</form>
+</div>
+<script>
+/*
+@noble/hashes 2.5.0: sha256, hmac and pbkdf2, unchanged, bundled by esbuild as the global "noble".
+Here because crypto.subtle is missing when a page in the chain is not secure, and Figma does not promise it.
+
+The MIT License (MIT)
+
+Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the “Software”), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+*/
+var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescriptor;var rt=Object.getOwnPropertyNames;var ot=Object.prototype.hasOwnProperty;var st=(e,t,n)=>t in e?H(e,t,{enumerable:!0,configurable:!0,writable:!0,value:n}):e[t]=n;var ct=(e,t)=>{for(var n in t)H(e,n,{get:t[n],enumerable:!0})},it=(e,t,n,s)=>{if(t&&typeof t=="object"||typeof t=="function")for(let r of rt(t))!ot.call(e,r)&&r!==n&&H(e,r,{get:()=>t[r],enumerable:!(s=nt(t,r))||s.enumerable});return e};var ft=e=>it(H({},"__esModule",{value:!0}),e);var d=(e,t,n)=>st(e,typeof t!="symbol"?t+"":t,n);var Lt={};ct(Lt,{hmac:()=>V,pbkdf2Async:()=>et,sha256:()=>tt});var at=e=>e/2**32|0,ut=e=>e>>>0;function C(e,t,n,s){let r=at(n),i=ut(n);e.setUint32(t,s?i:r,s),e.setUint32(t+4,s?r:i,s)}function K(e){return e instanceof Uint8Array||ArrayBuffer.isView(e)&&e.constructor.name==="Uint8Array"&&"BYTES_PER_ELEMENT"in e&&e.BYTES_PER_ELEMENT===1}var L=e=>e?`"${e}" `:"",M=(e,t)=>Object.prototype.hasOwnProperty.call(e,t);function y(e,t=""){if(typeof e!="number")throw new TypeError(L(t)+"expected number, got "+typeof e);if(!Number.isSafeInteger(e)||e<0)throw new RangeError(L(t)+"expected integer >= 0, got "+e);return e}function O(e,t="outputLen"){if(y(e,t),e>=2**29)throw new RangeError(L(t)+"expected fewer than 2^29 bytes");return e}function G(e,t=""){if(typeof e!="boolean")throw new TypeError(L(t)+"expected boolean, got type="+typeof e);return e}function _(e,t,n=""){if(K(e)&&(t===void 0||e.length===t))return e;t!==void 0&&y(t,"length");let s=K(e),r=t!==void 0?` of length ${t}`:"",i=s?`length=${e.length}`:`type=${typeof e}`,c=L(n)+"expected Uint8Array"+r+", got "+i;throw s?new RangeError(c):new TypeError(c)}function k(e){if(typeof e!="function"||typeof e.create!="function")throw new TypeError("expected hash wrapped by utils.createHasher");if(Object.prototype.hasOwnProperty.call(e,"tupleMode")&&e.tupleMode)throw new TypeError("expected a byte-stream hash");if(y(e.outputLen),y(e.blockLen),e.outputLen<1||e.blockLen<1)throw new Error("hash blockLen / outputLen must be >= 1")}var lt=(e,t)=>{if(e===null||typeof e!="object"||Array.isArray(e)||Object.prototype.toString.call(e)!=="[object Object]")throw new TypeError(L(t==="object"?"":t)+"expected object, got type="+typeof e)},X=(e,t)=>{if(lt(e,t),ArrayBuffer.isView(e))throw new TypeError(`"${t}" expected object, got ArrayBuffer view`);if(M(e,"__proto__"))throw new TypeError(`"${t}.__proto__" is not allowed`)};function A(e,t=!0){if(t!==!0&&t!==!1)throw new TypeError('"checkFinished" expected boolean, got type='+typeof t);if(e.destroyed)throw new Error("hash was destroyed");if(t&&e.finished)throw new Error("digest() was already called")}function U(e,t){_(e,void 0,"output");let n=t.outputLen;if(!(e.length>=n))throw new RangeError('"output" expected length >= '+n)}function w(...e){for(let t=0;t<e.length;t++)e[t].fill(0)}function I(e){return new DataView(e.buffer,e.byteOffset,e.byteLength)}function pt(e){let t=globalThis;if(typeof t.scheduler?.yield=="function"){let n=t.scheduler.yield();return e&&n.catch(e),n}return new Promise(n=>t.setTimeout(n,0))}async function Y(e,t,n,s){if(y(e,"iters"),y(t,"tick"),typeof n!="function")throw new TypeError("callback must be a function");let r=Date.now();for(let i=0;i<e;i++){n(i);let c=Date.now()-r;c>=0&&c<t||(await pt(s),r=Date.now())}}function ht(e){if(typeof e!="string")throw new TypeError("string expected");let t=new TextEncoder().encode(e);try{return new Uint8Array(t)}finally{w(t)}}function R(e,t=""){return typeof e=="string"?ht(e):_(e,void 0,t)}function z(e,t,n="opts",s=[]){X(e,"defaults"),t!==void 0&&X(t,n);let r=Object.assign(Object.create(null),e,t);if(t===void 0)return r;let i=Object.getPrototypeOf(t);if((i===Object.prototype||i===null)&&Object.getOwnPropertyNames(t).length===Object.keys(t).length)return r;for(let c of s.concat(Object.keys(e)))if(M(t,c))Object.prototype.propertyIsEnumerable.call(t,c)||(r[c]=t[c]);else if(c in t){for(let o=i;o!==null;o=Object.getPrototypeOf(o))if(M(o,c)){if(o===Object.prototype)break;throw new TypeError(`"${c}" option must be an own property`)}}return r}function J(e,t){try{return O(e.outputLen),e.update(t).digest()}catch(n){throw e.destroy(),n}}function q(e){let t;try{return t=new Uint8Array(O(e.outputLen)),e.digestInto(t),t}catch(n){throw t&&w(t),e.destroy(),n}}function Q(e,t,n,s=!1){let r=Uint8Array.prototype,i=Object.getPrototypeOf,c=ArrayBuffer.isView,o=Object.prototype.hasOwnProperty,a=Object.getOwnPropertyDescriptor(i(r),Symbol.toStringTag).get;return Object.freeze(Object.assign((f,l)=>s&&l!==void 0||!c(f)||i(f)!==r||a.call(f)!=="Uint8Array"||o.call(f,"length")||o.call(f,"buffer")||o.call(f,"byteOffset")||o.call(f,"byteLength")||f.length>t?e(f,l):n(f,f.length),e))}function dt(e,t,n){let s=t(void 0);return e.outputLen=s.outputLen,e.blockLen=s.blockLen,e.canXOF=s.canXOF,e.create=r=>t(r),n&&Object.assign(e,n),Object.freeze(e)}function Z(e,t){return dt((s,r)=>{let i=e(r);try{return i.update(s).digest()}catch(c){throw i.destroy(),c}},e,t)}var v=e=>({oid:Uint8Array.from([6,9,96,134,72,1,101,3,4,2,e])});var T=class{constructor(t,n,s,r){d(this,"blockLen");d(this,"outputLen");d(this,"canXOF",!1);d(this,"padOffset");d(this,"isLE");d(this,"buffer");d(this,"view");d(this,"finished",!1);d(this,"length",0);d(this,"pos",0);d(this,"destroyed",!1);y(t,"blockLen"),y(n,"outputLen"),y(s,"padOffset"),G(r,"isLE"),this.blockLen=t,this.outputLen=n,this.padOffset=s,this.isLE=r,this.buffer=new Uint8Array(t),this.view=I(this.buffer)}update(t){A(this),_(t);let{view:n,buffer:s,blockLen:r}=this,i=t.length,c=!1;for(let o=0;o<i;){let a=Math.min(r-this.pos,i-o);if(a===r){if(i-o<2*r&&t.byteLength-o>=r){s.set(i===r?t:t.subarray(o,o+r)),this.process(n,0),s.fill(0),o+=r,c=!0;continue}let u=I(t);for(;r<=i-o;o+=r)this.process(u,o);c=!0;continue}s.set(o===0&&a===i?t:t.subarray(o,o+a),this.pos),this.pos+=a,o+=a,this.pos===r&&(this.process(n,0),this.pos=0,c=!0)}return this.length+=t.length,c&&this.roundClean(),this}digestInto(t){A(this),U(t,this),this.finished=!0;let{buffer:n,view:s,blockLen:r,isLE:i}=this,{pos:c}=this;n[c++]=128,n.fill(0,c),this.padOffset>r-c&&(this.process(s,0),n.fill(0)),C(s,r-8,this.length*8,i),this.process(s,0),this.roundClean();let o=this.outputLen,a=o/4,u=this.get();if(o%4||a>u.length)throw new Error("invalid outputLen");for(let f=0,l=0;f<a;f++,l+=4){let p=u[f];i?(t[l]=p,t[l+1]=p>>>8,t[l+2]=p>>>16,t[l+3]=p>>>24):(t[l]=p>>>24,t[l+1]=p>>>16,t[l+2]=p>>>8,t[l+3]=p)}}digest(){let{buffer:t,outputLen:n}=this;this.digestInto(t);let s=t.slice(0,n);return this.destroy(),s}_cloneIntoMeta(t){let{buffer:n,length:s,finished:r,destroyed:i,pos:c}=this;return t.destroyed=i,t.finished=r,t.length=s,t.pos=c,c&&t.buffer.set(n),t}clone(){return this._cloneInto()}};function P(e,t,n){let s=0;for(let r=2,i=0;i<e.length;r++){let c=2;for(;r%c;)c++;if(c===r){let o=t(r)%1*4294967296|0;e[i++]=o,s=(s<<5)-s+o|0}}if(s!==n)throw new Error("invalid SHA2 constants");return e}var $=P(new Uint32Array(8),Math.sqrt,-1516613119);var S=P(new Int32Array(64),Math.cbrt,-366505483),j=new Int32Array(new ArrayBuffer(64)),N=!1;function yt(e,t,n){e[t]=n>>>24,e[t+1]=n>>>16,e[t+2]=n>>>8,e[t+3]=n}var xt=new Int32Array(8);function W(e,t){let n=e[0],s=e[1],r=e[2],i=e[3],c=e[4],o=e[5],a=e[6],u=e[7],f=0,l=0;for(let p=0;p<64;p+=2){let h=p&15,m=t[h];if(p>=16){let x=t[h+1&15],b=t[h+14&15];m=(m+((x>>>7|x<<25)^(x>>>18|x<<14)^x>>>3)|0)+(t[h+9&15]+((b>>>17|b<<15)^(b>>>19|b<<13)^b>>>10)|0)|0,t[h]=m}f=((u+S[p]|0)+m|0)+(a^c&(o^a))|0,f=f+((c>>>6|c<<26)^(c>>>11|c<<21)^(c>>>25|c<<7))|0,l=((n>>>2|n<<30)^(n>>>13|n<<19)^(n>>>22|n<<10))+(n&s^r&(n^s))|0,u=a,a=o,o=c,c=i+f|0,i=r,r=s,s=n,n=f+l|0;let g=p+1&15,E=t[g];if(p>=16){let x=t[g+1&15],b=t[g+14&15];E=(E+((x>>>7|x<<25)^(x>>>18|x<<14)^x>>>3)|0)+(t[g+9&15]+((b>>>17|b<<15)^(b>>>19|b<<13)^b>>>10)|0)|0,t[g]=E}f=((u+S[p+1]|0)+E|0)+(a^c&(o^a))|0,f=f+((c>>>6|c<<26)^(c>>>11|c<<21)^(c>>>25|c<<7))|0,l=((n>>>2|n<<30)^(n>>>13|n<<19)^(n>>>22|n<<10))+(n&s^r&(n^s))|0,u=a,a=o,o=c,c=i+f|0,i=r,r=s,s=n,n=f+l|0}e[0]=n+e[0]|0,e[1]=s+e[1]|0,e[2]=r+e[2]|0,e[3]=i+e[3]|0,e[4]=c+e[4]|0,e[5]=o+e[5]|0,e[6]=a+e[6]|0,e[7]=u+e[7]|0}function bt(e,t,n,s,r,i){i.set(n);for(let o=0;;o+=64){let a=Math.min(64,Math.max(0,t-o)),u=0;for(;u+4<=a;u+=4){let h=o+u;r[u>>>2]=e[h]<<24|e[h+1]<<16|e[h+2]<<8|e[h+3]}for(let h=u>>>2;h<16;h++)r[h]=0;let f=0,l=24;for(;u<a;u++,l-=8)f|=e[o+u]<<l;t>=o&&a<64&&(r[u>>>2]=f|128<<l);let p=t-o<56;if(p&&(r[15]=t*8),W(i,r),p)break}let c=new Uint8Array(s);for(let o=0;o<s;o+=4)yt(c,o,i[o>>>2]);return c}function wt(e,t,n,s){let r=!N,i=r?j:new Int32Array(16),c=r?xt:new Int32Array(8);r&&(N=!0);try{return bt(e,t,n,s,i,c)}finally{for(let o=0;o<16;o++)i[o]=0;for(let o=0;o<8;o++)c[o]=0;r&&(N=!1)}}function gt(e,t){let n=e.outputLen;return Q(e,119,(s,r)=>wt(s,r,t,n))}var D=class extends T{constructor(n,s){super(64,n,8,!1);d(this,"S");let r=new Int32Array(8);r.set(s),this.S=r}get(){return this.S}_cloneInto(n){return(n||(n=new this.constructor)).S.set(this.S),this._cloneIntoMeta(n)}process(n,s){for(let r=0;r<16;r++,s+=4)j[r]=n.getInt32(s,!1);W(this.S,j)}roundClean(){for(let n=0;n<16;n++)j[n]=0}destroy(){this.destroyed=!0,this.buffer.fill(0);for(let n=0;n<8;n++)this.S[n]=0}},F=class extends D{constructor(){super(32,$)}};var tt=gt(Z(()=>new F,v(1)),$);var B=class{constructor(t,n){d(this,"oHash");d(this,"iHash");d(this,"blockLen");d(this,"outputLen");d(this,"canXOF",!1);d(this,"finished",!1);d(this,"destroyed",!1);if(k(t),_(n,void 0,"key"),this.iHash=t.create(),typeof this.iHash.update!="function")throw new Error("expected Hash instance");this.blockLen=this.iHash.blockLen,this.outputLen=this.iHash.outputLen;let s=this.blockLen,r=new Uint8Array(s),i,c;try{if(n.length>s){let o=t.create();try{i=new Uint8Array(O(o.outputLen)),o.update(n).digestInto(i)}finally{o.destroy()}}r.set(i??n);for(let o=0;o<r.length;o++)r[o]^=54;this.iHash.update(r),this.oHash=c=t.create();for(let o=0;o<r.length;o++)r[o]^=106;c.update(r)}catch(o){throw this.iHash.destroy(),c?.destroy(),o}finally{w(r),i&&w(i)}}update(t){return A(this),this.iHash.update(t),this}digestInto(t){A(this),U(t,this),this.finished=!0;let n=t.subarray(0,this.outputLen);this.iHash.digestInto(n),this.oHash.update(n),this.oHash.digestInto(n),this.destroy()}digest(){return A(this),q(this)}_cloneInto(t){let n=t;t||(t=Object.create(Object.getPrototypeOf(this),{}));let{oHash:s,iHash:r,finished:i,destroyed:c,blockLen:o,outputLen:a,canXOF:u}=this;return t=t,t.finished=i,t.destroyed=c,t.blockLen=o,t.outputLen=a,t.canXOF=u,t.oHash=s._cloneInto(n?.oHash),t.iHash=r._cloneInto(n?.iHash),t}clone(){return this._cloneInto()}destroy(){this.destroyed=!0,this.oHash.destroy(),this.iHash.destroy()}},V=(()=>{let e=((t,n,s)=>J(new B(t,n),s));return e.create=(t,n)=>new B(t,n),e})();function At(e,t,n,s){k(e);let r=z({dkLen:32,asyncTick:10},s,"opts",["c"]),{c:i,dkLen:c,asyncTick:o}=r;if(y(i,"c"),y(c,"dkLen"),y(o,"asyncTick"),i<1)throw new Error('"c" (iterations) must be >= 1');if(c<1)throw new RangeError('"dkLen" must be >= 1');if(c>(2**32-1)*e.outputLen)throw new RangeError("derived key too long");O(c,"dkLen");let a=R(t,"password");try{let u=R(n,"salt");try{let f=new Uint8Array(c),{iHash:l,oHash:p,outputLen:h}=V.create(e,a),m=new Uint8Array(h),g=mt(l,p,u,m);return{c:i,dkLen:c,asyncTick:o,DK:f,outputLen:h,eng:g}}finally{typeof n=="string"&&w(u)}}finally{typeof t=="string"&&w(a)}}function mt(e,t,n,s){let r=new Uint8Array(4),i=I(r),c=e._cloneInto().update(n),o=t._cloneInto(),a=e._cloneInto,u=t._cloneInto;return{u1:(f,l)=>{i.setInt32(0,f,!1),c._cloneInto(o).update(r).digestInto(s),t._cloneInto(o).update(s).digestInto(s),l.set(s.subarray(0,l.length))},rounds:(f,l)=>{for(let p=1;p<f;p++){a.call(e,o).update(s).digestInto(s),u.call(t,o).update(s).digestInto(s);for(let h=0;h<l.length;h++)l[h]^=s[h]}},output:f=>(e.destroy(),t.destroy(),c.destroy(),o.destroy(),w(s),f)}}async function et(e,t,n,s){let{c:r,dkLen:i,asyncTick:c,DK:o,outputLen:a,eng:u}=At(e,t,n,s),f=()=>{u.output(o),w(o)};for(let l=1,p=0;p<i;l++,p+=a){let h=o.subarray(p,p+a);u.u1(l,h),await Y(r-1,c,()=>{u.rounds(2,h)},f)}return u.output(o)}return ft(Lt);})();
+</script>
 <script>
   const FUSE = "http://localhost:47811/figma/";
   const RETRY_MS = 2000;
+  const CODE_LENGTH = 12;
   const vietnamese = (navigator.language || "").toLowerCase().startsWith("vi");
   const say = (vi, en) => (vietnamese ? vi : en);
   const status = document.getElementById("status");
   const form = document.getElementById("pair");
   const input = document.getElementById("code");
-  const session = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
   const waiting = new Map();
-  let code = "";
+  let key = null;
   let running = false;
 
   document.getElementById("label").textContent = say("Mã kết nối trong Fuse", "Connection code from Fuse");
@@ -37,15 +65,51 @@
 
   function show(text, askForCode) {
     if (status.textContent !== text) status.textContent = text;
-    form.hidden = !askForCode;
-    form.style.display = askForCode ? "flex" : "none";
+    form.style.display = askForCode ? "block" : "none";
+    if (askForCode) input.focus();
   }
 
-  const post = (path, body) => fetch(FUSE + path, {
-    method: "POST",
-    headers: { "Authorization": "Bearer " + code, "Content-Type": "application/json" },
-    body: JSON.stringify(body),
-  });
+  // Both sides prove they know the code; it is never sent. The same steps are in FigmaProof.cs, which explains them.
+
+  const bytes = text => new TextEncoder().encode(text);
+  const toHex = data => Array.from(data, b => b.toString(16).padStart(2, "0")).join("");
+  const fromHex = text => Uint8Array.from(text.match(/../g), pair => parseInt(pair, 16));
+  const random = () => toHex(crypto.getRandomValues(new Uint8Array(32)));
+  const mac = (secret, ...parts) => noble.hmac(noble.sha256, secret, bytes(parts.join("\n")));
+  const isHex = text => typeof text === "string" && /^[0-9a-f]{64}$/.test(text);
+
+  function same(expected, given) {
+    if (!isHex(given)) return false;
+    let difference = 0;
+    for (let i = 0; i < 64; i++) difference |= expected.charCodeAt(i) ^ given.charCodeAt(i);
+    return difference === 0;
+  }
+
+  class Stranger extends Error {}
+  const me = random();
+
+  async function post(path, body) {
+    const response = await fetch(FUSE + path, { method: "POST", headers: { "Content-Type": "text/plain" }, body });
+    if (response.status !== 200) throw new Error("status " + response.status);
+    return response.text();
+  }
+
+  async function connect() {
+    const mine = random();
+    const fuse = JSON.parse(await post("hello", JSON.stringify({ nonce: mine })));
+    if (!isHex(fuse.nonce) || !same(toHex(mac(key, "fuse proof", mine, fuse.nonce)), fuse.proof)) throw new Stranger();
+    await post("prove", JSON.stringify({ nonce: fuse.nonce, window: me, proof: toHex(mac(key, "plugin proof", mine, fuse.nonce, me)) }));
+    return { mine: mac(key, "plugin key", mine, fuse.nonce), theirs: mac(key, "fuse key", mine, fuse.nonce), number: 0 };
+  }
+
+  async function talk(link, kind, value) {
+    const number = ++link.number;
+    const body = JSON.stringify(value);
+    const answer = await post(kind, me + " " + number + " " + toHex(mac(link.mine, kind, number, body)) + "\n" + body);
+    const text = answer.slice(65);
+    if (answer[64] !== "\n" || !same(toHex(mac(link.theirs, "answer", number, text)), answer.slice(0, 64))) throw new Error("forged answer");
+    return JSON.parse(text);
+  }
 
   /** Hands a request to the plugin code, which is the only part that can reach the file. */
   const ask = (id, request) => new Promise(resolve => {
@@ -56,21 +120,24 @@
   async function run() {
     if (running) return;
     running = true;
-    while (code) {
+    let link = null;
+    while (key) {
       try {
-        const response = await post("poll", { session });
-        if (response.status === 401) {
-          code = "";
-          show(say("Mã không đúng. Hãy xem lại mã trong Fuse.", "That code is wrong. Check the code in Fuse."), true);
+        if (!link) {
+          link = await connect();
+          parent.postMessage({ pluginMessage: { type: "save", key: toHex(key) } }, "*");
+          show(say("Đã kết nối với Fuse. Giữ cửa sổ này mở khi muốn Fuse sửa file.", "Connected to Fuse. Keep this window open while Fuse edits this file."), false);
+        }
+        const job = await talk(link, "poll", {});
+        if (job.request) await talk(link, "reply", { id: job.id, reply: await ask(job.id, job.request) });
+      } catch (error) {
+        link = null;
+        if (error instanceof Stranger) {
+          key = null;
+          show(say("Mã không khớp với Fuse. Hãy nhập lại mã đang hiện trong Fuse. Nếu mã đã đúng, một chương trình khác đang giả làm Fuse: hãy khởi động lại máy.",
+            "The code doesn't match Fuse. Enter the code Fuse shows now. If it is right, another program is posing as Fuse: restart this computer."), true);
           break;
         }
-        if (!response.ok && response.status !== 204) throw new Error("status " + response.status);
-        show(say("Đã kết nối với Fuse. Giữ cửa sổ này mở khi muốn Fuse sửa file.", "Connected to Fuse. Keep this window open while Fuse edits this file."), false);
-        if (response.status === 200) {
-          const job = await response.json();
-          await post("reply", { session, id: job.id, reply: await ask(job.id, job.request) });
-        }
-      } catch (error) {
         show(say("Chưa thấy Fuse. Hãy mở Fuse trên máy này; nếu trình duyệt hỏi quyền truy cập thiết bị trong mạng cục bộ, hãy cho phép.",
           "Can't reach Fuse. Open Fuse on this computer, and allow local network access if the browser asks."), false);
         await new Promise(resolve => setTimeout(resolve, RETRY_MS));
@@ -79,20 +146,27 @@
     running = false;
   }
 
-  form.addEventListener("submit", event => {
-    event.preventDefault();
-    code = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
-    if (!code) return;
-    parent.postMessage({ pluginMessage: { type: "save", code } }, "*");
+  // Not a form: a sandboxed window may not submit one.
+  input.addEventListener("keydown", event => { if (event.key === "Enter") enter(); });
+  document.getElementById("connect").addEventListener("click", enter);
+
+  async function enter() {
+    const code = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (code.length !== CODE_LENGTH) {
+      show(say("Mã có " + CODE_LENGTH + " ký tự. Hãy xem lại mã trong Fuse.", "The code has " + CODE_LENGTH + " characters. Check it in Fuse."), true);
+      return;
+    }
+    show(say("Đang kết nối", "Connecting"), false);
+    key = await noble.pbkdf2Async(noble.sha256, bytes(code), bytes("fuse figma v1"), { c: 600000, dkLen: 32 });
     run();
-  });
+  }
 
   window.addEventListener("message", event => {
     const message = event.data && event.data.pluginMessage;
     if (!message) return;
-    if (message.type === "code") {
-      code = message.code || "";
-      if (code) run();
+    if (message.type === "key") {
+      key = isHex(message.key) ? fromHex(message.key) : null;
+      if (key) run();
       else show(say("Nhập mã đang hiện trong Fuse để kết nối.", "Enter the code shown in Fuse to connect."), true);
     } else if (message.type === "reply" && waiting.has(message.id)) {
       waiting.get(message.id)(message.reply);

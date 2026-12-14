@@ -15,7 +15,7 @@ public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures
     private readonly string _codeFile = codeFile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "figma-code.txt");
     private FigmaLink? _link;
 
-    /// <summary>What the user types into the plugin, like ABCD-2345. Empty until <see cref="Start"/>.</summary>
+    /// <summary>What the user types into the plugin, like ABCD-EFGH-2345. It never leaves this PC. Empty until <see cref="Start"/>.</summary>
     public string ConnectionCode { get; private set; } = "";
 
     /// <summary>Starts waiting for the plugin. Call once when the app starts.</summary>
@@ -29,7 +29,7 @@ public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures
             throw Say.Fail("Fuse không mở được kết nối cho Figma. Có thể một bản Fuse khác đang chạy; hãy đóng bản đó rồi mở lại Fuse.",
                 "Fuse couldn't open its connection for Figma. Another Fuse may be running; close it and start Fuse again.", $"Port {FigmaLink.Port}: {e.Message}", e);
         }
-        ConnectionCode = $"{code[..4]}-{code[4..]}";
+        ConnectionCode = $"{code[..4]}-{code[4..8]}-{code[8..]}";
     }
 
     public void Dispose() => _link?.Dispose();
@@ -38,8 +38,8 @@ public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures
 
     private string ReadCode()
     {
-        if (File.Exists(_codeFile) && File.ReadAllText(_codeFile).Trim() is { Length: 8 } saved && saved.All(Letters.Contains)) return saved;
-        var code = RandomNumberGenerator.GetString(Letters, 8);
+        if (File.Exists(_codeFile) && File.ReadAllText(_codeFile).Trim() is { Length: FigmaProof.CodeLength } saved && saved.All(Letters.Contains)) return saved;
+        var code = RandomNumberGenerator.GetString(Letters, FigmaProof.CodeLength);
         Directory.CreateDirectory(Path.GetDirectoryName(_codeFile)!);
         File.WriteAllText(_codeFile, code);
         return code;

@@ -121,7 +121,7 @@
     ui: { onmessage: null, postMessage: message => document.querySelector("iframe").contentWindow.postMessage({ pluginMessage: message }, "*") },
     showUI(html) {
       const window_ = document.createElement("iframe");
-      window_.sandbox = "allow-scripts allow-forms"; // like Figma: no origin of its own
+      window_.sandbox = "allow-scripts"; // like Figma: no origin of its own
       window_.srcdoc = html;
       document.body.append(window_);
     },
