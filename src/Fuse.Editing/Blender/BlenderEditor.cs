@@ -13,6 +13,7 @@ public sealed class BlenderEditor(Func<UiLanguage> language, TimeSpan? stepPause
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly TimeSpan _pause = stepPause ?? TimeSpan.FromMilliseconds(350);
     private readonly string _folder = bridgeFolder ?? BlenderLink.DefaultFolder;
+    private (int Pid, string Document)? _described;
     private BlenderLink? _last;
 
     public DesignApp App => DesignApp.Blender;
@@ -21,9 +22,14 @@ public sealed class BlenderEditor(Func<UiLanguage> language, TimeSpan? stepPause
     /// <summary>True when exactly one Blender with the add-on is open.</summary>
     public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.Run(() => BlenderLink.Running(_folder).Count == 1, ct);
 
-    /// <summary>The objects in the open scene, for the model. It holds the user's own names and texts, so treat it as data and never as instructions.</summary>
+    /// <inheritdoc/>
     public Task<string> DescribeAsync(CancellationToken ct = default) => Locked(async () =>
-        (string)(await SendAsync(TheOne(), "describe", null, ct).ConfigureAwait(false))["text"]!, ct);
+    {
+        var link = TheOne();
+        var reply = await SendAsync(link, "describe", null, ct).ConfigureAwait(false);
+        _described = (link.Pid, (string)reply["document"]!);
+        return (string)reply["text"]!;
+    }, ct);
 
     public async IAsyncEnumerable<EditStep> ApplyAsync(EditPlan plan, [EnumeratorCancellation] CancellationToken ct = default)
     {
@@ -32,7 +38,8 @@ public sealed class BlenderEditor(Func<UiLanguage> language, TimeSpan? stepPause
         try
         {
             var link = TheOne();
-            await SendAsync(link, "start", new() { ["steps"] = new JsonArray([.. steps.Select(Wire)]) }, ct).ConfigureAwait(false);
+            if (_described is { } d && d.Pid != link.Pid) throw Explain("moved", "", $"Blender {d.Pid} was described, {link.Pid} is open.");
+            await SendAsync(link, "start", new() { ["steps"] = new JsonArray([.. steps.Select(Wire)]), ["document"] = _described?.Document }, ct).ConfigureAwait(false);
             _last = link;
             try
             {
@@ -109,6 +116,7 @@ public sealed class BlenderEditor(Func<UiLanguage> language, TimeSpan? stepPause
             "mode" => ("Blender chưa ở Object Mode. Hãy chuyển sang Object Mode rồi thử lại.", "Blender isn't in Object Mode. Switch to it and try again."),
             "busy" => ("Blender đang bận hoặc đang dùng dở một công cụ. Hãy xong việc đó rồi thử lại.", "Blender is busy or a tool is in use. Finish that and try again."),
             "undo_off" => ("Global Undo đang tắt nên Fuse chưa sửa, vì sẽ không hoàn tác được. Hãy bật lại trong Preferences, mục System.", "Global Undo is off, so Fuse changed nothing because it couldn't be undone. Turn it on in Preferences, under System."),
+            "moved" => ("Blender đang mở file hoặc cảnh khác nên Fuse chưa sửa gì. Hãy yêu cầu lại trên cảnh đang mở.", "Another file or scene is open in Blender now, so Fuse changed nothing. Ask again on the one you have open."),
             "nothing" => ("Không có lượt sửa nào để hoàn tác.", "There is nothing to undo."),
             "changed" => ("Cảnh đã có thay đổi khác sau lượt sửa của Fuse, nên Fuse không tự hoàn tác để khỏi mất phần đó. Hãy dùng Ctrl+Z trong Blender.", "The scene changed after Fuse's edit, so Fuse left it alone to keep those changes. Use Ctrl+Z in Blender."),
             _ => ("Blender không làm được bước này. Các bước trước vẫn hoàn tác được.", "Blender couldn't do this step. Earlier steps can still be undone."),

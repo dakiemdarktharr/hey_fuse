@@ -16,9 +16,11 @@ MAX_SELECTION_STEPS = 30
 
 class Plans:
     def __init__(self):
+        self._files = 0
         self.forget()
 
     def forget(self):
+        self._files += 1
         self._before = None
         self._after = None
         self._last_seen = None  # set while a plan is running
@@ -27,12 +29,14 @@ class Plans:
 
     def describe(self, _request):
         with screen() as (scene, layer):
-            return {"text": describe(scene, layer)}
+            return {"text": describe(scene, layer), "document": self._document(scene)}
 
     def start(self, request):
         self._close()
         with screen() as (scene, _):
             ready()
+            if request.get("document") not in (None, self._document(scene)):
+                raise Refused("moved", "another file or scene is open now")
             actions.check(scene, request.get("steps"))
             bpy.ops.ed.undo_push(message="Before Fuse")
             self._before, self._after = fingerprint(scene), None
@@ -87,6 +91,9 @@ class Plans:
             self._close()
 
     # Parts
+
+    def _document(self, scene):
+        return f"{self._files}:{scene.name}"
 
     def _close(self):
         """Ends a running plan, so its steps become one undo entry even if Fuse disappeared."""

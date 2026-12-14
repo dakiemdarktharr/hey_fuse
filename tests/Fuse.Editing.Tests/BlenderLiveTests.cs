@@ -194,6 +194,20 @@ public sealed class BlenderLiveTests : IAsyncLifetime
     }
 
     [LiveFact("blender")]
+    public async Task Refuses_a_plan_made_for_another_file()
+    {
+        await _editor.DescribeAsync();
+        await User("bpy.app.timers.register(lambda: bpy.ops.wm.read_homefile(use_factory_startup=True) and None, first_interval=0.1)");
+        await Task.Delay(2000);
+        var move = Step("move", ("object", "Cube"), ("x", "5"));
+        Assert.Contains("Another file", (await Assert.ThrowsAsync<EditException>(() => Apply(move))).UserMessage);
+        Assert.Equal("0.0", await CubeX());
+        await _editor.DescribeAsync();
+        await Apply(move);
+        Assert.Equal("5.0", await CubeX());
+    }
+
+    [LiveFact("blender")]
     public async Task Answers_only_to_the_token_and_the_fixed_commands()
     {
         var link = BlenderLink.Running(_folder).Single();
