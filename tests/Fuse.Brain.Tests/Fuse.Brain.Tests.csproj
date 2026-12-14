@@ -16,6 +16,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Fuse.Brain\Fuse.Brain.csproj" />
     <ProjectReference Include="..\..\src\Fuse.Contracts\Fuse.Contracts.csproj" />
+    <!-- The real review rules, so early flaws are checked against what the app will accept. -->
+    <ProjectReference Include="..\..\src\Fuse.Design\Fuse.Design.csproj" />
     <ProjectReference Include="FakeClaude\FakeClaude.csproj" />
     <ProjectReference Include="FakeCodex\FakeCodex.csproj" />
     <Content Include="..\..\data\questions.json" CopyToOutputDirectory="PreserveNewest" />

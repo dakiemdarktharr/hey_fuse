@@ -23,6 +23,9 @@ internal sealed class ReplyParser
 
     private readonly StringBuilder _pending = new();
 
+    /// <summary>A block whose end has not arrived yet, with what has arrived of it.</summary>
+    public ReplyPart.Block? Open { get; private set; }
+
     public IReadOnlyList<ReplyPart> Push(string chunk)
     {
         _pending.Append(chunk);
@@ -33,6 +36,7 @@ internal sealed class ReplyParser
 
     private List<ReplyPart> Read(bool atEnd)
     {
+        Open = null;
         var parts = new List<ReplyPart>();
         var text = new StringBuilder();
         var input = _pending.ToString();
@@ -70,7 +74,11 @@ internal sealed class ReplyParser
             var end = input.IndexOf(closing, bodyStart, StringComparison.Ordinal);
             if (end < 0)
             {
-                if (!atEnd) break;
+                if (!atEnd)
+                {
+                    if (isBlock) Open = new ReplyPart.Block(name, input[bodyStart..]);
+                    break;
+                }
                 EndText();
                 parts.Add(new ReplyPart.Unfinished(name, isBlock));
                 at = input.Length;

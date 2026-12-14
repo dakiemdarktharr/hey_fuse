@@ -1,4 +1,5 @@
 using Fuse.Contracts;
+using Fuse.Design;
 
 namespace Fuse.Brain.Tests;
 
@@ -93,4 +94,72 @@ public class ReplyTests
     [Fact]
     public void Image_requests_are_read() =>
         Assert.Equal(new BrainEvent.ImageNeeded("A cat", true, false), Read("[IMAGE]{\"prompt\":\"A cat\",\"portrait\":true,\"usesScreen\":false}[/IMAGE]").Single());
+
+    private const string Flaws = """[{"title":"Chữ \"nhỏ\" ] }","fix":"24 px","severity":"major","bounds":[90,40,50,50]},{"title":"Lệch","fix":"Căn trái","severity":"minor","bounds":[500,0,5,5]}]""";
+    private const string Rest = ""","palettes":[{"name":"Ấm","why":"","colors":[{"hex":"#FFFFFF","role":"nền"},{"hex":"#000000","role":"chữ"}]}],"ideas":[]}[/REVIEW]""";
+
+    private static (ReplyReader Reader, List<BrainEvent> Events) Review()
+    {
+        var request = TestData.Ask("", RequestKind.RegionSuggestions, TestData.Screen(), new PixelRect(-600, 200, 200, 100)); // a 100x50 crop
+        return (new ReplyReader(request, RegionImage.Crop(request.Screen!.Screenshot, request.Region!.Value), [], new DesignAdvisor(), _ => { }), []);
+    }
+
+    [Theory]
+    [InlineData("{\"flaws\":", 1)]
+    [InlineData("```json\n{ \"flaws\" : ", 7)]
+    public void Flaws_are_shown_once_when_their_list_ends_and_again_with_the_rest(string start, int chunk)
+    {
+        var (reader, events) = Review();
+        void Push(string text) { foreach (var c in text.Chunk(chunk)) events.AddRange(reader.Push(new string(c))); }
+
+        Push("Một câu. [REVIEW]" + start + Flaws[..^1]);
+        Assert.Empty(events.OfType<BrainEvent.Suggestions>());
+        events.AddRange(reader.Push("]"));
+        var early = events.OfType<BrainEvent.Suggestions>().Single().Review;
+        // The same rules as for the whole review: cut to the crop, and dropped when outside it.
+        Assert.Equal(new DesignFlaw("Chữ \"nhỏ\" ] }", "24 px", FlawSeverity.Major, new PixelRect(90, 40, 10, 10)), early.Flaws.Single());
+        Assert.Empty(early.Palettes);
+        Assert.Empty(early.Ideas);
+
+        Push(start[0] == '`' ? Rest.Replace("[/REVIEW]", "\n```[/REVIEW]") : Rest);
+        events.AddRange(reader.Finish());
+        var all = events.OfType<BrainEvent.Suggestions>().Select(s => s.Review).ToList();
+        Assert.Equal(2, all.Count);
+        Assert.Equal(early.Flaws, all[1].Flaws);
+        Assert.Single(all[1].Palettes);
+        Assert.Equal("Một câu. ", events.TextOf());
+    }
+
+    [Fact]
+    public void A_review_that_breaks_after_its_flaws_still_fails()
+    {
+        var (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"flaws\":" + Flaws + ",\"palettes\":["));
+        Assert.Single(events);
+        Assert.Throws<BrainException>(() => reader.Finish().ToList());
+        (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"flaws\":" + Flaws + ","));
+        Assert.Single(events);
+        Assert.Throws<BrainException>(() => reader.Push("nope}[/REVIEW]").ToList());
+    }
+
+    [Theory]
+    [InlineData("{\"flaws\":[]")]                 // a clean design: nothing to show yet
+    [InlineData("{\"flaws\":[{\"title\":\"x\"}]")] // nothing usable
+    [InlineData("{\"ideas\":[{\"flaws\":[1]}]")]    // not the review's own list
+    [InlineData("{\"flaws\":[nope]")]
+    public void Nothing_is_shown_early_without_usable_flaws(string body)
+    {
+        var (reader, events) = Review();
+        foreach (var c in "[REVIEW]" + body + ",") events.AddRange(reader.Push(c.ToString()));
+        Assert.Empty(events);
+    }
+
+    [Fact]
+    public void A_review_that_arrives_whole_is_shown_once()
+    {
+        var (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"flaws\":" + Flaws + Rest));
+        Assert.Single(events);
+    }
 }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Fuse.Contracts;
 
@@ -11,6 +12,7 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
     { ["red"] = "#E5484D", ["orange"] = "#F76B15", ["yellow"] = "#FFC53D", ["green"] = "#30A46C", ["blue"] = "#0090FF", ["purple"] = "#8E4EC6" };
 
     private readonly ReplyParser _parser = new();
+    private bool _triedFlaws;
 
     public IEnumerable<BrainEvent> Push(string chunk) => Read(_parser.Push(chunk));
     public IEnumerable<BrainEvent> Finish() => Read(_parser.Finish());
@@ -31,7 +33,47 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
                     else report($"Unusable tag [{tag.Name}:{tag.Body}]");
                     break;
             }
+            if (part is ReplyPart.Block) _triedFlaws = false;
         }
+        if (!_triedFlaws && _parser.Open is { Name: "REVIEW" } review && ReadFlaws(review.Body) is { } flaws) yield return flaws;
+    }
+
+    /// <summary>
+    /// Flaws come first in a review and the rest takes many seconds more, so they are shown as soon as their list is complete.
+    /// Null while it is not, and when it can't be used alone: the whole block decides later whether the answer is damaged.
+    /// </summary>
+    private BrainEvent.Suggestions? ReadFlaws(string body)
+    {
+        try
+        {
+            if (CompleteFlaws(body) is not { } list) return null;
+            _triedFlaws = true;
+            return image is null ? null : new BrainEvent.Suggestions(advisor.ParseReview($"{{\"flaws\":{list}}}", image));
+        }
+        catch (Exception e) when (e is FormatException or JsonException)
+        {
+            _triedFlaws = true;
+            return null;
+        }
+    }
+
+    /// <returns>The "flaws" value of a JSON object that may still be arriving, or null until all of it is there.</returns>
+    private static string? CompleteFlaws(string body)
+    {
+        var start = body.IndexOf('{'); // a Markdown fence may come before it
+        if (start < 0) return null;
+        var bytes = Encoding.UTF8.GetBytes(body[start..]);
+        var json = new Utf8JsonReader(bytes, isFinalBlock: false, new JsonReaderState(new JsonReaderOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }));
+        if (!json.Read()) return null;
+        while (json.Read() && json.TokenType == JsonTokenType.PropertyName)
+        {
+            var isFlaws = json.ValueTextEquals("flaws");
+            if (!json.Read()) return null;
+            var from = (int)json.TokenStartIndex;
+            if (!json.TrySkip()) return null;
+            if (isFlaws) return Encoding.UTF8.GetString(bytes, from, (int)json.BytesConsumed - from);
+        }
+        return null;
     }
 
     private BrainEvent? ReadTag(ReplyPart.Tag tag)
