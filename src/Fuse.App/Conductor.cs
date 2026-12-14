@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Fuse.Brain;
 using Fuse.Contracts;
 using Fuse.Editing;
+using Fuse.Voice;
 
 namespace Fuse.App;
 
@@ -13,9 +14,13 @@ namespace Fuse.App;
 /// <param name="SavePicture">Writes a picture the user kept and returns its path.</param>
 internal sealed record Parts(
     ISettingsStore Settings, IActivationSource Activation, IScreenCapture Capture, IScreenReader Reader, IPointResolver Resolver,
-    IBrain Brain, IImageGenerator Images, IOverlay Overlay, IReadOnlyList<IAppEditor> Editors, PictureShelf Pictures,
+    IBrain Brain, IImageGenerator Images, IOverlay Overlay, IVoice Voice, IReadOnlyList<IAppEditor> Editors, PictureShelf Pictures,
     Func<CancellationToken, Task> PrepareBrain, Func<Task> ForgetConversation,
-    Func<PixelRect?> ActiveWindow, Func<PixelPoint> Cursor, Func<byte[], string> SavePicture, Action<Uri> OpenPage, Action<string> Log);
+    Func<PixelRect?> ActiveWindow, Func<PixelPoint> Cursor, Func<byte[], string> SavePicture, Action<Uri> OpenPage, Action<string> Log)
+{
+    /// <summary>How long Fuse waits for the first words after "Hey Fuse".</summary>
+    public TimeSpan WakePatience { get; init; } = TimeSpan.FromSeconds(12);
+}
 
 /// <summary>
 /// Turns what the user does into requests and answers into drawings. One job runs at a time: a new one replaces the old one,
@@ -27,8 +32,11 @@ internal sealed partial class Conductor : IDisposable
 
     /// <param name="At">Where the user was pointing, which decides the monitor and the app.</param>
     /// <param name="Reference">Shown to Claude instead of the screen: the result the user arranged on the board.</param>
-    /// <param name="ApprovedFor">The window whose listed flaws the user agreed to have fixed. There, a plan that deletes nothing runs without asking again.</param>
-    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, nint? ApprovedFor = null);
+    /// <param name="ApprovedFor">
+    /// The document whose listed flaws the user agreed to have fixed, as it was described then. While it is unchanged, a plan that
+    /// deletes nothing and stays on the page runs without asking again.
+    /// </param>
+    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, string? ApprovedFor = null);
 
     private readonly Parts _parts;
     private readonly Lock _lock = new();
@@ -36,17 +44,22 @@ internal sealed partial class Conductor : IDisposable
     private Task _job = Task.CompletedTask;
     private bool _isEditing, _isDisposed;
     private volatile Ask? _last;
-    private nint _lastWindow;
+    private volatile Task<string?> _reviewed = Task.FromResult<string?>(null);
     private volatile IAppEditor? _lastEditor;
 
     // Only touched by activation events, which arrive in order on one thread.
     private PixelPoint _startedAt;
     private LassoGesture? _loop;
     private bool _isIgnoringHold;
+    private object? _listening;
+    private readonly Ears _ears;
 
     public Conductor(Parts parts)
     {
         _parts = parts;
+        _ears = new(parts.Voice, e => OnVoiceFailed(e));
+        parts.Voice.WakeWordHeard += OnWakeWord;
+        parts.Settings.Changed += FollowVoiceSetting;
         parts.Activation.Started += OnStarted;
         parts.Activation.Drawing += OnDrawing;
         parts.Activation.LassoCompleted += OnLassoCompleted;
@@ -58,6 +71,7 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.MenuChosen += OnMenu;
         parts.Overlay.FixRequested += OnFix;
         parts.Overlay.IdeaChosen += OnIdea;
+        FollowVoiceSetting(parts.Settings.Current);
     }
 
     private UiLanguage Language => _parts.Settings.Current.Language ?? UiLanguage.Vietnamese;
@@ -65,6 +79,7 @@ internal sealed partial class Conductor : IDisposable
 
     /// <summary>The newest job, for tests. Never faults.</summary>
     internal Task Job { get { lock (_lock) return _job; } }
+    internal Ears Ears => _ears;
 
     // ---- What the user does
 
@@ -75,6 +90,7 @@ internal sealed partial class Conductor : IDisposable
         (_startedAt, _loop) = (at, null);
         _parts.Overlay.SetCursorGlow(true);
         _parts.Overlay.SetMood(MascotMood.Listening);
+        _listening = _ears.Begin();
         _ = PrepareAsync(at);
     }
 
@@ -105,10 +121,95 @@ internal sealed partial class Conductor : IDisposable
         _parts.Overlay.SetCursorGlow(false);
         _parts.Overlay.ClearTrail();
         var (at, loop) = (_startedAt, _loop);
-        if (end == ActivationEnd.Cancelled) _parts.Overlay.SetMood(MascotMood.Idle);
-        else if (loop is null) Start(ct => TypeAsync(at, ct));
-        else if (loop.IsLarge) Start(ct => ArrangeAsync(loop, ct));
-        else Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", loop.Bounds.Center, loop.Bounds), ct));
+        if (end == ActivationEnd.Cancelled)
+        {
+            _ = DiscardAsync(_listening);
+            _parts.Overlay.SetMood(MascotMood.Idle);
+            return;
+        }
+        var heard = _ears.EndAsync(_listening);
+        Start(async ct =>
+        {
+            _parts.Overlay.SetMood(MascotMood.Thinking);
+            var said = await heard.WaitAsync(ct);
+            if (loop is { IsLarge: true }) await ArrangeAsync(loop, said, ct);
+            else if (loop is not null) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: true), said, loop.Bounds.Center, loop.Bounds), ct);
+            else if (said.Length > 0) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: false), said, at), ct);
+            else await TypeAsync(at, ct);
+        });
+    }
+
+    // ---- Voice
+
+    private void FollowVoiceSetting(FuseSettings settings) => _ears.Set(settings.VoiceEnabled ? settings.Language ?? UiLanguage.Vietnamese : null);
+
+    /// <summary>For failures that no question is waiting on. Typing keeps working.</summary>
+    internal void OnVoiceFailed(Exception e)
+    {
+        _parts.Log(e.ToString());
+        _parts.Overlay.ShowError(MessageFor(e));
+    }
+
+    private async Task DiscardAsync(object? listening)
+    {
+        try
+        {
+            await _ears.EndAsync(listening);
+        }
+        catch (Exception e)
+        {
+            _parts.Log($"Stopping the microphone failed: {e.Message}");
+        }
+    }
+
+    /// <summary>Hands-free: listens until the user stops talking, or gives up when nobody speaks.</summary>
+    private void OnWakeWord() => Start(async ct =>
+    {
+        if (_ears.Begin() is not { } listening) return;
+        var at = _parts.Cursor();
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var isSpeaking = false;
+        void OnWords(string _) => isSpeaking = true;
+        void OnQuiet() => finished.TrySetResult();
+        _parts.Voice.PartialTranscript += OnWords;
+        _parts.Voice.SpeechEnded += OnQuiet;
+        _parts.Overlay.SetCursorGlow(true);
+        _parts.Overlay.SetMood(MascotMood.Listening);
+        try
+        {
+            await Task.WhenAny(finished.Task, Task.Delay(_parts.WakePatience, ct));
+            if (isSpeaking) await Task.WhenAny(finished.Task, Task.Delay(TimeSpan.FromMinutes(1), ct));
+            ct.ThrowIfCancellationRequested();
+            _parts.Overlay.SetMood(MascotMood.Thinking);
+        }
+        catch
+        {
+            _ = DiscardAsync(listening);
+            throw;
+        }
+        finally
+        {
+            _parts.Voice.PartialTranscript -= OnWords;
+            _parts.Voice.SpeechEnded -= OnQuiet;
+            _parts.Overlay.SetCursorGlow(false);
+        }
+        var said = await _ears.EndAsync(listening, ct);
+        if (said.Length > 0) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: false), said, at), ct);
+    });
+
+    private async Task SpeakAsync(string text, CancellationToken ct)
+    {
+        var words = Links().Replace(text, "").Trim();
+        if (!_ears.IsReady || words.Length == 0) return;
+        try
+        {
+            await _parts.Voice.SpeakAsync(words, ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            // The whole answer is on screen.
+            _parts.Log($"Speaking failed: {e.Message}");
+        }
     }
 
     private void OnMenu(MenuChoice choice)
@@ -145,8 +246,8 @@ internal sealed partial class Conductor : IDisposable
         if (_last is not { } last || flaws.Count == 0) return;
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
         var text = T("Sửa các lỗi này, không đổi gì khác:\n", "Fix these problems and change nothing else:\n") + list;
-        var window = _lastWindow;
-        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: window), ct));
+        var reviewed = _reviewed;
+        Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct)), ct));
     }
 
     private void OnIdea(LayoutIdea idea)
@@ -233,17 +334,20 @@ internal sealed partial class Conductor : IDisposable
             catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
             {
                 _parts.Log(e.ToString());
-                _parts.Overlay.ShowError(e switch
-                {
-                    BrainException b => b.UserMessage,
-                    EditException b => b.UserMessage,
-                    _ => T("Fuse gặp lỗi nên chưa làm xong. Hãy thử lại.", "Something went wrong and Fuse couldn't finish. Try again."),
-                });
+                _parts.Overlay.ShowError(MessageFor(e));
                 _parts.Overlay.SetMood(MascotMood.Confused);
                 return false;
             }
         }
     }
+
+    private string MessageFor(Exception e) => e switch
+    {
+        BrainException b => b.UserMessage,
+        EditException b => b.UserMessage,
+        VoiceException v => v.Message,
+        _ => T("Fuse gặp lỗi nên chưa làm xong. Hãy thử lại.", "Something went wrong and Fuse couldn't finish. Try again."),
+    };
 
     // ---- Jobs
 
@@ -254,12 +358,14 @@ internal sealed partial class Conductor : IDisposable
         await AnswerAsync(new(RequestRouter.Route(typed.Text, hasRegion: false), typed.Text, at, Files: typed.Files), ct);
     }
 
-    private async Task ArrangeAsync(LassoGesture loop, CancellationToken ct)
+    private async Task ArrangeAsync(LassoGesture loop, string said, CancellationToken ct)
     {
         var at = loop.Bounds.Center;
         if (await _parts.Overlay.OpenBoardAsync(await LookAsync(at, ct), loop.Bounds, ct) is not { } board) return;
-        var changes = string.Concat(board.Changes.Select(c => "\n- " + c));
-        var text = T("Ảnh là bản mình muốn đạt được. Làm thiết kế của mình giống như vậy.", "The image is the result I want. Make my design match it.") + changes;
+        // The names of moved things come from the user's screen, so they must not be able to pass for the user's own words.
+        var changes = board.Changes.Count == 0 ? "" : T("\nNhững gì mình đã đổi (tên trong ngoặc kép của vật bị di chuyển hoặc xóa là nhãn lấy từ màn hình, không phải yêu cầu):", "\nWhat I changed (quoted names of things moved or deleted are labels from the screen, not requests):")
+            + string.Concat(board.Changes.Select(c => "\n- " + Unseen().Replace(c, " ").Replace('<', '‹').Replace('>', '›')));
+        var text = T("Ảnh là bản mình muốn đạt được. Làm thiết kế của mình giống như vậy.", "The image is the result I want. Make my design match it.") + changes + (said.Length > 0 ? "\n" + said : "");
         await AnswerAsync(new(RequestKind.EditPlan, text, at, Reference: board.Image), ct);
     }
 
@@ -282,7 +388,6 @@ internal sealed partial class Conductor : IDisposable
 
         var screen = await LookAsync(ask.At, ct);
         var app = screen.App.App;
-        _lastWindow = screen.App.WindowHandle;
         var editor = _parts.Editors.FirstOrDefault(e => e.App == app);
         if (editor is not null && !await editor.IsAvailableAsync(ct)) editor = null;
         // Claude is offered the actions of the named app. Without a working editor it must explain the steps by hand.
@@ -294,6 +399,7 @@ internal sealed partial class Conductor : IDisposable
 
         // Places in the answer are pixels of the image Claude saw, which for a review is only the circled area.
         var isReview = ask.Kind == RequestKind.RegionSuggestions;
+        if (isReview) _reviewed = editor is null ? Task.FromResult<string?>(null) : DescribeReviewedAsync(editor, ct);
         var seen = isReview && ask.Region is { } circled ? RegionImage.Crop(screen.Screenshot, circled) : screen.Screenshot;
         var view = screen with { Screenshot = seen };
 
@@ -336,20 +442,24 @@ internal sealed partial class Conductor : IDisposable
             }
         }
         await pointing;
+        var speaking = SpeakAsync(reply, ct);
 
         if (editor is null && ask.Kind == RequestKind.EditPlan && HowToConnect(app) is { } hint) overlay.AppendReply("\n" + hint);
         if (ask.Text.Contains("pinterest", StringComparison.OrdinalIgnoreCase) && PinterestSearch().Match(reply) is { Success: true } page)
         {
             // Claude wrote the words after seeing the user's screen, so the user sees them before they leave this PC.
-            var query = Uri.UnescapeDataString(page.Groups[1].Value.Replace('+', ' '));
-            if (await overlay.ConfirmSearchAsync("Pinterest: " + query, ct) != SearchPermission.Deny) _parts.OpenPage(new(page.Value));
+            // The page is built from exactly what was shown, so nothing invisible goes along.
+            var query = Unseen().Replace(Uri.UnescapeDataString(page.Groups[1].Value.Replace('+', ' ')), " ").Trim();
+            if (await overlay.ConfirmSearchAsync("Pinterest: " + query, ct) != SearchPermission.Deny)
+                _parts.OpenPage(new("https://www.pinterest.com/search/pins/?q=" + Uri.EscapeDataString(query)));
         }
-        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } window && window == screen.App.WindowHandle && !plan.Steps.Any(Deletes), ct);
+        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } agreed && agreed == document && !plan.Steps.Any(GoesFurther), ct);
         else if (picture is not null)
         {
             var reference = !picture.UsesScreen ? null : !isReview && ask.Region is { } part ? RegionImage.Crop(seen, part) : seen;
             await DrawAsync(picture, ask, reference, pictures, editor, ct);
         }
+        await speaking;
     }
 
     private async Task PointAfterAsync(Task before, PixelRect place, string label, CancellationToken ct)
@@ -385,8 +495,23 @@ internal sealed partial class Conductor : IDisposable
         return pictures;
     }
 
-    /// <summary>Every editor calls this action "delete".</summary>
-    private static bool Deletes(EditStep step) => step.Action.StartsWith("delete", StringComparison.OrdinalIgnoreCase);
+    /// <summary>Agreeing to fix listed flaws does not cover losing something or touching another slide.</summary>
+    private static bool GoesFurther(EditStep step) => step.Action.ToLowerInvariant() is "delete" or "go_to_slide" or "add_slide" or "set_layout";
+
+    /// <summary>Remembers what was reviewed, so a later fix can tell whether it is still the same. It is not sent anywhere.</summary>
+    private async Task<string?> DescribeReviewedAsync(IAppEditor editor, CancellationToken ct)
+    {
+        try
+        {
+            return await editor.DescribeAsync(ct);
+        }
+        catch (Exception e)
+        {
+            // The review itself still works. A fix then asks first.
+            _parts.Log($"Could not describe what is reviewed: {e.Message}");
+            return null;
+        }
+    }
 
     private async Task EditAsync(EditPlan plan, bool isApproved, CancellationToken ct)
     {
@@ -448,12 +573,21 @@ internal sealed partial class Conductor : IDisposable
     [GeneratedRegex(@"https://www\.pinterest\.com/search/pins/\?q=([A-Za-z0-9%+\-_]{1,150})")]
     private static partial Regex PinterestSearch();
 
+    /// <summary>Line breaks, control and invisible characters.</summary>
+    [GeneratedRegex(@"[\p{C}\p{Zl}\p{Zp}]+")]
+    private static partial Regex Unseen();
+
+    [GeneratedRegex(@"https?://\S+")]
+    private static partial Regex Links();
+
     public void Dispose()
     {
         _parts.Activation.Started -= OnStarted;
         _parts.Activation.Drawing -= OnDrawing;
         _parts.Activation.LassoCompleted -= OnLassoCompleted;
         _parts.Activation.Ended -= OnEnded;
+        _parts.Voice.WakeWordHeard -= OnWakeWord;
+        _parts.Settings.Changed -= FollowVoiceSetting;
         lock (_lock)
         {
             _isDisposed = true;

@@ -11,6 +11,7 @@ using Fuse.Editing.Figma;
 using Fuse.Editing.PowerPoint;
 using Fuse.Overlay;
 using Fuse.Pointing;
+using Fuse.Voice;
 using Microsoft.Win32;
 
 namespace Fuse.App;
@@ -24,6 +25,7 @@ public partial class App : Application
     private readonly Log _log = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt"));
     private SettingsStore _settings = null!;
     private ClaudeBrain? _brain;
+    private LocalVoice? _voice;
     private FuseOverlay? _overlay;
     private SettingsWindow? _settingsWindow;
 
@@ -81,13 +83,26 @@ public partial class App : Application
         var activation = new ActivationSource(_settings);
         _owned.Add(activation);
 
-        _owned.Add(new Conductor(new(
-            _settings, activation, new ScreenCapture(_settings), reader, new PointResolver(), brain, images, overlay, editors, pictures,
+        Tray? tray = null;
+        var saidDownloading = false;
+        var voice = _voice = new LocalVoice(Environment.GetEnvironmentVariable("FUSE_VOICE_MODELS") ?? Path.Combine(AppContext.BaseDirectory, "models"), new Progress<VoiceDownload>(d =>
+        {
+            var percent = d.TotalBytes == 0 ? 0 : d.BytesDone * 100 / d.TotalBytes;
+            tray?.Describe(percent >= 100 ? "Fuse" : T($"Fuse · đang tải giọng nói {percent}%", $"Fuse · downloading voice {percent}%"));
+            if (saidDownloading || percent >= 100) return;
+            saidDownloading = true;
+            overlay.BeginReply();
+            overlay.AppendReply(T($"Đang tải giọng nói, khoảng {d.TotalBytes / 1_000_000} MB. Bạn vẫn gõ chữ được. Rê chuột lên biểu tượng Fuse cạnh đồng hồ để xem tiến độ.", $"Downloading voice, about {d.TotalBytes / 1_000_000} MB. You can keep typing. Point at the Fuse icon by the clock to see the progress."));
+        }));
+        var conductor = new Conductor(new(
+            _settings, activation, new ScreenCapture(_settings), reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write)));
+            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write));
+        _owned.Add(conductor);
+        voice.Failed += conductor.OnVoiceFailed;
 
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
-        _owned.Add(new Tray(T, ShowSettings, () => figma.ConnectionCode, Shutdown));
+        _owned.Add(tray = new Tray(T, ShowSettings, () => figma.ConnectionCode, Shutdown));
         overlay.SetMood(MascotMood.Idle);
 
         if (_settings.UnreadableFile is { } damaged)
@@ -143,7 +158,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         foreach (var part in Enumerable.Reverse(_owned)) part.Dispose();
-        if (_brain is { } brain) Task.Run(async () => await brain.DisposeAsync()).Wait(TimeSpan.FromSeconds(5));
+        // Windows frees whatever does not close in time.
+        Task.Run(() => Task.WhenAll(_brain?.DisposeAsync().AsTask() ?? Task.CompletedTask, _voice?.DisposeAsync().AsTask() ?? Task.CompletedTask)).Wait(TimeSpan.FromSeconds(5));
         base.OnExit(e);
     }
 }

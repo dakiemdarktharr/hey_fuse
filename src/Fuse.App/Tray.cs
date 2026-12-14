@@ -26,6 +26,9 @@ internal sealed class Tray : IDisposable
         _icon.DoubleClick += (_, _) => openSettings();
     }
 
+    /// <summary>Shown when the mouse points at the icon.</summary>
+    public void Describe(string text) => _icon.Text = text;
+
     public void Dispose()
     {
         _icon.Visible = false; // otherwise it stays by the clock until the mouse passes over it
