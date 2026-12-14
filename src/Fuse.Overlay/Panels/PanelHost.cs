@@ -20,6 +20,7 @@ internal sealed class PanelHost : IDisposable
     private readonly ISurface _surface;
     private readonly Grid _root = new();
     private PixelRect? _keepClear;
+    private IDisposable? _keys, _clicks;
 
     public PanelHost(IStage stage, ScreenLayer layer)
     {
@@ -56,6 +57,9 @@ internal sealed class PanelHost : IDisposable
         var hadFocus = _root.IsKeyboardFocusWithin;
         Current = panel;
         _root.Children.Clear();
+        _keys?.Dispose();
+        _clicks?.Dispose();
+        (_keys, _clicks) = (null, null);
         _layer.HasPanel = panel is not null;
         if (panel is null)
         {
@@ -63,6 +67,13 @@ internal sealed class PanelHost : IDisposable
             return;
         }
         _root.Children.Add(panel);
+        _surface.KeepsAppInFront = panel.BorrowedKeys is not null;
+        if (panel.BorrowedKeys is { } keys)
+        {
+            _surface.ReleaseFocus();
+            _keys = _stage.WatchKeys([.. keys.Keys], key => keys[key]());
+            if (panel.ClosesOnOutsideClick) _clicks = _stage.WatchClicksElsewhere(() => panel.Closed?.Invoke());
+        }
         Follow();
         if (takeFocus) _surface.Activate();
         if (takeFocus || hadFocus) FocusFor(panel, takeFocus).Focus();
@@ -108,6 +119,8 @@ internal sealed class PanelHost : IDisposable
     {
         _layer.TiaMoved -= Follow;
         _stage.DisplayChanged -= Place;
+        _keys?.Dispose();
+        _clicks?.Dispose();
         _surface.Dispose();
     }
 }

@@ -76,6 +76,8 @@ internal sealed class PanelView : Grid
     public Action? Closed { get; }
     /// <summary>Receives the keyboard when the panel opens on purpose, such as the text box.</summary>
     public UIElement? FirstFocus { get; init; }
+    /// <summary>Opening it and clicking in it leave the user's app in front. Its keys are borrowed while it is open.</summary>
+    public IReadOnlyDictionary<Key, Action>? BorrowedKeys { get; init; }
     /// <summary>Clicking anywhere else closes it.</summary>
     public bool ClosesOnOutsideClick { get; init; }
     /// <summary>Text still to come; room is kept for it so the panel does not change sides while it grows.</summary>

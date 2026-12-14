@@ -290,22 +290,50 @@ public class OverlayTests
     // ---- Menu
 
     [Fact]
-    public Task The_menu_opens_from_Tia_and_answers_to_keys() => OnUi(async desk =>
+    public Task The_menu_answers_to_keys_without_taking_the_users_app_away() => OnUi(async desk =>
     {
         desk.Overlay.SetMood(MascotMood.Idle);
         await Ui.Settle();
-        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region") })
+        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region"), (Key.Enter, "Review") })
         {
             desk.ClickTia();
             Assert.Equal(PanelKind.Menu, desk.Panel!.Kind);
-            desk.Key(key);
+            var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
+            Assert.False(surface.IsActive);
+            Assert.True(surface.KeepsAppInFront);
+            desk.Stage.Borrowed(key)!();
             Assert.Equal("menu " + choice, desk.Log[^1]);
             Assert.Null(desk.Panel);
+            Assert.Null(desk.Stage.Borrowed(key));
         }
         desk.ClickTia();
+        desk.Stage.Borrowed(Key.Down)!();
+        desk.Stage.Borrowed(Key.Down)!();
+        desk.Stage.Borrowed(Key.Enter)!();
+        Assert.Equal("menu Ask", desk.Log[^1]);
+        foreach (var close in new Action[] { desk.ClickTia, desk.Stage.ClickElsewhere, () => desk.Stage.Escape!() })
+        {
+            desk.ClickTia();
+            close();
+            Assert.Null(desk.Panel);
+            Assert.Null(desk.Stage.Escape);
+        }
+        Assert.Equal(5, desk.Log.Count);
+
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Assert.False(desk.Stage.Visible(SurfaceLayer.Panel)!.KeepsAppInFront);
+    });
+
+    [Fact]
+    public Task A_plan_that_starts_while_the_menu_is_open_still_gets_Esc() => OnUi(async desk =>
+    {
         desk.ClickTia();
-        Assert.Null(desk.Panel);
-        Assert.Equal(3, desk.Log.Count);
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        await Ui.Settle();
+        Assert.Equal(PanelKind.Ticket, desk.Panel!.Kind);
+        desk.Stage.Escape!();
+        Assert.Equal(["cancel"], desk.Log);
     });
 
     // ---- Review

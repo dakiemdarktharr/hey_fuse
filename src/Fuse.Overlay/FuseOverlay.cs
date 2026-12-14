@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using Fuse.Contracts;
@@ -296,7 +297,13 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var stopped = isSameRun && _plan!.Stopped;
         if (!isSameRun) EndPlan();
         // Esc belongs to whichever app the user is in, so it is borrowed only while Fuse is changing their work.
-        var escape = isSameRun ? _plan!.Escape : _stage.WatchEscape(StopPlan);
+        if (!isSameRun)
+        {
+            // An open menu would still be holding Esc.
+            _menu = null;
+            Refresh();
+        }
+        var escape = isSameRun ? _plan!.Escape : _stage.WatchKeys([Key.Escape], _ => StopPlan());
         _plan = new(plan, finishedSteps, stopped, escape);
         if (finishedSteps >= plan.Steps.Count)
         {
@@ -409,7 +416,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             CloseMenu();
             Raise(() => MenuChosen?.Invoke(choice));
         }, CloseMenu);
-        Refresh(takeFocus: true);
+        Refresh();
 
         void CloseMenu()
         {

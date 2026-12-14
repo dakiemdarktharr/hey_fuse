@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Input;
 using Fuse.Contracts;
 
 namespace Fuse.Overlay.Windows;
@@ -14,8 +15,10 @@ internal interface IStage
     /// <summary>False when the user turned animations off in Windows.</summary>
     bool MotionEnabled { get; }
     ISurface Create(FrameworkElement content, SurfaceLayer layer);
-    /// <summary>Calls back when Esc is pressed in any app, until disposed. Null when another program already owns the key.</summary>
-    IDisposable? WatchEscape(Action pressed);
+    /// <summary>Borrows these keys from whichever app is in front until disposed. A key another program already owns is left out.</summary>
+    IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed);
+    /// <summary>Calls back when the user clicks anything that is not Fuse, until disposed.</summary>
+    IDisposable WatchClicksElsewhere(Action clicked);
     /// <summary>The window the user is working in belongs to File Explorer or the desktop, where a drag into Fuse may start.</summary>
     bool IsExplorerInFront { get; }
     /// <summary>Monitors were added, removed, moved or rescaled.</summary>
@@ -36,5 +39,7 @@ internal interface ISurface : IDisposable
     /// <summary>Takes keyboard focus. False when Windows refused; the user can still click in.</summary>
     bool Activate();
     bool IsActive { get; }
+    /// <summary>Clicks reach the content while the user's own app stays in front.</summary>
+    bool KeepsAppInFront { get; set; }
     event Action? Deactivated;
 }

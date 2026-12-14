@@ -27,22 +27,27 @@ internal static class PanelFactory
         PaperButton Entry(MenuChoice choice, string key, Geometry icon, bool featured, double left) =>
             new(ButtonLook.Menu, Words.Get(key), () => choose(choice), icon) { IsFeatured = featured, Margin = new(left, 0, 0, 0) };
         var entries = Paper.Column(7, Entry(MenuChoice.Ask, "MenuAsk", AskIcon, false, 0), Entry(MenuChoice.Review, "MenuReview", ReviewIcon, true, 0), Entry(MenuChoice.Region, "MenuRegion", RegionIcon, false, 4));
-        var panel = new PanelView(PanelKind.Menu, "Fuse", entries, close, showClose: false) { ClosesOnOutsideClick = true, FirstFocus = entries.Children[1] };
-        panel.PreviewKeyDown += (_, e) =>
+        var buttons = entries.Children.Cast<PaperButton>().ToArray();
+        var at = 1;
+        void Move(int step)
         {
-            MenuChoice? choice = e.Key switch { Key.D1 or Key.NumPad1 => MenuChoice.Ask, Key.D2 or Key.NumPad2 => MenuChoice.Review, Key.C => MenuChoice.Region, _ => null };
-            if (choice is { } c)
+            buttons[at].IsSelected = false;
+            at = (at + step + buttons.Length) % buttons.Length;
+            buttons[at].IsSelected = true;
+        }
+        Move(0);
+        // App reads the window in front when an entry is chosen, so the menu never takes its place.
+        return new(PanelKind.Menu, "Fuse", entries, close, showClose: false)
+        {
+            ClosesOnOutsideClick = true,
+            BorrowedKeys = new Dictionary<Key, Action>
             {
-                e.Handled = true;
-                choose(c);
-            }
-            else if (e.Key is Key.Up or Key.Down)
-            {
-                e.Handled = true;
-                (Keyboard.FocusedElement as UIElement)?.MoveFocus(new(e.Key == Key.Down ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous));
-            }
+                [Key.D1] = () => choose(MenuChoice.Ask), [Key.NumPad1] = () => choose(MenuChoice.Ask),
+                [Key.D2] = () => choose(MenuChoice.Review), [Key.NumPad2] = () => choose(MenuChoice.Review),
+                [Key.C] = () => choose(MenuChoice.Region),
+                [Key.Up] = () => Move(-1), [Key.Down] = () => Move(1), [Key.Enter] = () => choose((MenuChoice)at), [Key.Escape] = close,
+            },
         };
-        return panel;
     }
 
     /// <summary>One line and one action, with moving dots while Fuse works.</summary>

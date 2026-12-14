@@ -1,7 +1,9 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Fuse.Contracts;
 
 namespace Fuse.Overlay.Windows;
@@ -12,7 +14,8 @@ internal sealed class WindowStage : IStage, IDisposable
     private readonly List<Surface> _surfaces = [];
     private readonly HwndSource _messages;
     private IReadOnlyList<MonitorArea> _monitors;
-    private Action? _escape;
+    private readonly Dictionary<int, Action> _keys = [];
+    private int _lastKey;
 
     public WindowStage()
     {
@@ -37,23 +40,56 @@ internal sealed class WindowStage : IStage, IDisposable
         return surface;
     }
 
-    public IDisposable? WatchEscape(Action pressed)
+    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed)
     {
-        const int id = 1, escape = 0x1B, alreadyRegistered = 1409;
-        if (_escape is not null) throw new InvalidOperationException("Esc is already being watched.");
-        if (!Native.RegisterHotKey(_messages.Handle, id, 0, escape))
-            return Marshal.GetLastPInvokeError() is var error && error == alreadyRegistered ? null : throw new Win32Exception(error);
-        _escape = pressed;
-        return new Release(() =>
+        const int alreadyRegistered = 1409;
+        var ids = new List<int>();
+        var release = new Release(() =>
         {
-            _escape = null;
-            Native.UnregisterHotKey(_messages.Handle, id);
+            foreach (var id in ids)
+            {
+                _keys.Remove(id);
+                Native.UnregisterHotKey(_messages.Handle, id);
+            }
         });
+        foreach (var key in keys)
+        {
+            // Ids for an app's own hot keys end at 0xBFFF.
+            var id = _lastKey = _lastKey % 0xBFFF + 1;
+            if (!Native.RegisterHotKey(_messages.Handle, id, 0, (uint)KeyInterop.VirtualKeyFromKey(key)))
+            {
+                var error = Marshal.GetLastPInvokeError();
+                if (error == alreadyRegistered) continue;
+                release.Dispose();
+                throw new Win32Exception(error);
+            }
+            ids.Add(id);
+            _keys[id] = () => pressed(key);
+        }
+        return release;
+    }
+
+    public IDisposable WatchClicksElsewhere(Action clicked)
+    {
+        // Looking at the buttons a few times a second is enough here, and unlike a mouse hook it can never slow the pointer down.
+        int[] buttons = [0x01, 0x02, 0x04];
+        bool Pressed() => buttons.Aggregate(false, (any, b) => Native.GetAsyncKeyState(b) != 0 || any);
+        Pressed();
+        var timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
+        timer.Tick += (_, _) =>
+        {
+            if (!Pressed()) return;
+            var at = Native.Cursor();
+            var window = Native.WindowFromPoint(new() { X = at.X, Y = at.Y });
+            if (_surfaces.All(s => s.Handle != window)) clicked();
+        };
+        timer.Start();
+        return new Release(timer.Stop);
     }
 
     private nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
     {
-        if (message == Native.WmHotkey) _escape?.Invoke();
+        if (message == Native.WmHotkey) _keys.GetValueOrDefault((int)wParam)?.Invoke();
         else if (message is Native.WmDisplayChange or Native.WmSettingChange)
         {
             var now = Native.Monitors();
@@ -121,6 +157,8 @@ internal sealed class WindowStage : IStage, IDisposable
             };
         }
 
+        public nint Handle => _hwnd;
+        public bool KeepsAppInFront { get; set; }
         public bool IsVisible => _window.IsVisible;
         public bool IsActive { get; private set; }
         public PixelRect Bounds { get; private set; }
@@ -128,7 +166,12 @@ internal sealed class WindowStage : IStage, IDisposable
 
         private nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
         {
-            const int mouseActivate = 0x21;
+            const int mouseActivate = 0x21, noActivate = 3;
+            if (message == mouseActivate && KeepsAppInFront)
+            {
+                handled = true;
+                return noActivate;
+            }
             // About to take focus from the app the user is in: note which one, to give it back.
             if (message == mouseActivate) Remember();
             return 0;

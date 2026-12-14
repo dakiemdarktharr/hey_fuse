@@ -56,10 +56,10 @@ internal sealed class PaperButton : Button
         }
     }
 
-    /// <summary>The menu entry offered first, orange before anyone points at it.</summary>
+    /// <summary>The menu entry offered first, a little taller.</summary>
     public bool IsFeatured { get; init; }
 
-    private bool IsHot => IsFeatured || IsMouseOver || IsKeyboardFocused;
+    private bool IsHot => IsSelected || IsMouseOver;
 
     private FormattedText Format(Brush brush) => _look switch
     {
@@ -158,7 +158,6 @@ internal sealed class PaperButton : Button
                 d.Pop();
                 d.DrawGeometry(Ink.Orange, null, shape);
             });
-            if (IsKeyboardFocused) dc.DrawGeometry(null, Ink.Pen(Ink.Iron, 2), shape);
         }
         else
         {

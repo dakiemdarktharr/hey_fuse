@@ -37,6 +37,8 @@ internal static class Native
     [DllImport("kernel32")] public static extern uint GetCurrentThreadId();
     [DllImport("user32", SetLastError = true)] public static extern bool RegisterHotKey(nint hwnd, int id, uint modifiers, uint key);
     [DllImport("user32")] public static extern bool UnregisterHotKey(nint hwnd, int id);
+    [DllImport("user32")] public static extern short GetAsyncKeyState(int key);
+    [DllImport("user32")] public static extern nint WindowFromPoint(Point point);
     [DllImport("user32", EntryPoint = "GetClassNameW", CharSet = CharSet.Unicode)] public static extern int GetClassName(nint hwnd, [Out] char[] name, int count);
 
     public static List<MonitorArea> Monitors()

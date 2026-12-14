@@ -75,4 +75,30 @@ public class WindowTests
             Native.SetThreadDpiAwarenessContext(old);
         }
     });
+
+    [Fact]
+    public void A_click_on_the_menu_does_not_bring_Fuse_to_the_front() => OnOwnThread(stage =>
+    {
+        const int mouseActivate = 0x21, noActivate = 3;
+        var content = new Border();
+        using var surface = stage.Create(content, SurfaceLayer.Panel);
+        surface.Show(new(-20000, -20000, 50, 50));
+        surface.KeepsAppInFront = true;
+        Assert.Equal(noActivate, SendMessage(Handle(content), mouseActivate, 0, 1 | 0x201 << 16));
+    });
+
+    [Fact]
+    public void Borrowed_keys_are_given_back_and_a_taken_key_is_left_alone() => OnOwnThread(stage =>
+    {
+        // F24 is on no keyboard, so nothing the user types is caught.
+        var first = stage.WatchKeys([System.Windows.Input.Key.F24], _ => { });
+        stage.WatchKeys([System.Windows.Input.Key.F24], _ => { }).Dispose();
+        Assert.False(Native.RegisterHotKey(0, 1, 0, 0x87));
+        first.Dispose();
+        Assert.True(Native.RegisterHotKey(0, 1, 0, 0x87));
+        Native.UnregisterHotKey(0, 1);
+        stage.WatchClicksElsewhere(() => { }).Dispose();
+    });
+
+    [System.Runtime.InteropServices.DllImport("user32", EntryPoint = "SendMessageW")] private static extern nint SendMessage(nint hwnd, int message, nint wParam, nint lParam);
 }

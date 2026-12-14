@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Fuse.Contracts;
@@ -20,7 +21,15 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
     public bool MotionEnabled { get; set; }
     public bool IsExplorerInFront { get; set; }
     public bool RefuseFocus { get; set; }
-    public Action? Escape { get; private set; }
+    private readonly List<(IReadOnlyList<Key> Keys, Action<Key> Pressed)> _keys = [];
+    private readonly List<Action> _clicks = [];
+    /// <summary>Not null while Esc is borrowed.</summary>
+    public Action? Escape => Borrowed(Key.Escape);
+    public Action? Borrowed(Key key) => _keys.Where(k => k.Keys.Contains(key)).Select(k => (Action)(() => k.Pressed(key))).FirstOrDefault();
+    public void ClickElsewhere()
+    {
+        foreach (var clicked in _clicks.ToArray()) clicked();
+    }
     public event Action? DisplayChanged;
 
     public void ChangeDisplay(params MonitorArea[] now)
@@ -36,15 +45,23 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
         return surface;
     }
 
-    public IDisposable? WatchEscape(Action pressed)
+    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed)
     {
-        Escape = pressed;
-        return new Release(this);
+        // As in Windows, a key belongs to whoever took it first.
+        var watch = ((IReadOnlyList<Key>)[.. keys.Where(k => Borrowed(k) is null)], pressed);
+        _keys.Add(watch);
+        return new Release(() => _keys.Remove(watch));
     }
 
-    private sealed class Release(OffscreenStage stage) : IDisposable
+    public IDisposable WatchClicksElsewhere(Action clicked)
     {
-        public void Dispose() => stage.Escape = null;
+        _clicks.Add(clicked);
+        return new Release(() => _clicks.Remove(clicked));
+    }
+
+    private sealed class Release(Action release) : IDisposable
+    {
+        public void Dispose() => release();
     }
 
     public Surface? Visible(SurfaceLayer layer) => Surfaces.FirstOrDefault(s => s.Layer == layer && s.IsVisible);
@@ -121,6 +138,7 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
             Deactivate();
         }
 
+        public bool KeepsAppInFront { get; set; }
         public int Released { get; private set; }
 
         public void ReleaseFocus()
