@@ -22,22 +22,42 @@ internal sealed class ReplyParser
         [.. Tags.Select(t => ($"[{t}:", t, false)), .. Blocks.Select(b => ($"[{b}]", b, true))];
 
     private readonly StringBuilder _pending = new();
+    // A block can be thousands of characters in hundreds of chunks, so its text is kept apart and only its end is searched again.
+    private readonly StringBuilder _body = new();
+    private string? _blockName;
 
-    /// <summary>A block whose end has not arrived yet, with what has arrived of it.</summary>
+    /// <summary>A block whose end has not arrived yet, with the part of it that the last chunk brought.</summary>
     public ReplyPart.Block? Open { get; private set; }
 
     public IReadOnlyList<ReplyPart> Push(string chunk)
     {
-        _pending.Append(chunk);
-        return Read(atEnd: false);
+        Open = null;
+        if (_blockName is not { } name)
+        {
+            _pending.Append(chunk);
+            return Read([], atEnd: false);
+        }
+        var closing = $"[/{name}]";
+        var from = Math.Max(0, _body.Length - closing.Length + 1);
+        _body.Append(chunk);
+        var end = _body.ToString(from, _body.Length - from).IndexOf(closing, StringComparison.Ordinal);
+        if (end < 0)
+        {
+            Open = new ReplyPart.Block(name, chunk);
+            return [];
+        }
+        end += from;
+        var block = new ReplyPart.Block(name, _body.ToString(0, end));
+        _pending.Append(_body, end + closing.Length, _body.Length - end - closing.Length);
+        _body.Clear();
+        _blockName = null;
+        return Read([block], atEnd: false);
     }
 
-    public IReadOnlyList<ReplyPart> Finish() => Read(atEnd: true);
+    public IReadOnlyList<ReplyPart> Finish() => _blockName is { } name ? [new ReplyPart.Unfinished(name, IsBlock: true)] : Read([], atEnd: true);
 
-    private List<ReplyPart> Read(bool atEnd)
+    private List<ReplyPart> Read(List<ReplyPart> parts, bool atEnd)
     {
-        Open = null;
-        var parts = new List<ReplyPart>();
         var text = new StringBuilder();
         var input = _pending.ToString();
         var at = 0;
@@ -76,7 +96,11 @@ internal sealed class ReplyParser
             {
                 if (!atEnd)
                 {
-                    if (isBlock) Open = new ReplyPart.Block(name, input[bodyStart..]);
+                    if (!isBlock) break;
+                    _blockName = name;
+                    _body.Append(input, bodyStart, input.Length - bodyStart);
+                    Open = new ReplyPart.Block(name, input[bodyStart..]);
+                    at = input.Length;
                     break;
                 }
                 EndText();

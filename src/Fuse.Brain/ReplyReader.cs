@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using Fuse.Contracts;
 
@@ -12,7 +11,10 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
     { ["red"] = "#E5484D", ["orange"] = "#F76B15", ["yellow"] = "#FFC53D", ["green"] = "#30A46C", ["blue"] = "#0090FF", ["purple"] = "#8E4EC6" };
 
     private readonly ReplyParser _parser = new();
-    private bool _triedFlaws;
+    private const string SecondReview = "The answer has a second review, which could replace flaws the user already acted on.";
+    private readonly ReviewStream _review = new();
+    private DesignReview? _shown;
+    private bool _isReviewed;
 
     public IEnumerable<BrainEvent> Push(string chunk) => Read(_parser.Push(chunk));
     public IEnumerable<BrainEvent> Finish() => Read(_parser.Finish());
@@ -33,47 +35,42 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
                     else report($"Unusable tag [{tag.Name}:{tag.Body}]");
                     break;
             }
-            if (part is ReplyPart.Block) _triedFlaws = false;
         }
-        if (!_triedFlaws && _parser.Open is { Name: "REVIEW" } review && ReadFlaws(review.Body) is { } flaws) yield return flaws;
+        if (_parser.Open is { Name: "REVIEW" } review)
+        {
+            if (_isReviewed) throw Unusable(SecondReview);
+            if (_review.Add(review.Body) is { } soFar && ReadSoFar(soFar) is { } shown) yield return shown;
+        }
     }
 
     /// <summary>
-    /// Flaws come first in a review and the rest takes many seconds more, so they are shown as soon as their list is complete.
-    /// Null while it is not, and when it can't be used alone: the whole block decides later whether the answer is damaged.
+    /// A review takes many seconds to write, so each part is shown as soon as it is complete. Every event holds all of it so far.
+    /// Null when nothing usable was added: the whole block decides later whether the answer is damaged.
     /// </summary>
-    private BrainEvent.Suggestions? ReadFlaws(string body)
+    private BrainEvent.Suggestions? ReadSoFar(string json)
     {
+        if (image is null) return null;
         try
         {
-            if (CompleteFlaws(body) is not { } list) return null;
-            _triedFlaws = true;
-            return image is null ? null : new BrainEvent.Suggestions(advisor.ParseReview($"{{\"flaws\":{list}}}", image));
+            var review = advisor.ParseReview(json, image);
+            if (_shown is { } old && (old.Flaws.Count, old.Palettes.Count, old.Ideas.Count) == (review.Flaws.Count, review.Palettes.Count, review.Ideas.Count)) return null;
+            _shown = review;
+            return new BrainEvent.Suggestions(review);
         }
-        catch (Exception e) when (e is FormatException or JsonException)
+        catch (FormatException)
         {
-            _triedFlaws = true;
             return null;
         }
     }
 
-    /// <returns>The "flaws" value of a JSON object that may still be arriving, or null until all of it is there.</returns>
-    private static string? CompleteFlaws(string body)
+    private BrainEvent.Suggestions ReadReview(string body)
     {
-        var start = body.IndexOf('{'); // a Markdown fence may come before it
-        if (start < 0) return null;
-        var bytes = Encoding.UTF8.GetBytes(body[start..]);
-        var json = new Utf8JsonReader(bytes, isFinalBlock: false, new JsonReaderState(new JsonReaderOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }));
-        if (!json.Read()) return null;
-        while (json.Read() && json.TokenType == JsonTokenType.PropertyName)
-        {
-            var isFlaws = json.ValueTextEquals("flaws");
-            if (!json.Read()) return null;
-            var from = (int)json.TokenStartIndex;
-            if (!json.TrySkip()) return null;
-            if (isFlaws) return Encoding.UTF8.GetString(bytes, from, (int)json.BytesConsumed - from);
-        }
-        return null;
+        if (_isReviewed) throw new FormatException(SecondReview);
+        _isReviewed = true;
+        var review = advisor.ParseReview(ReviewStream.Whole(body), image ?? throw new FormatException("A review needs a screenshot."));
+        // The user may already have asked for the flaws on screen to be fixed.
+        if (_shown is not null && !_shown.Flaws.SequenceEqual(review.Flaws)) throw new FormatException("The finished review has other flaws than the ones already shown.");
+        return new BrainEvent.Suggestions(review);
     }
 
     private BrainEvent? ReadTag(ReplyPart.Tag tag)
@@ -135,7 +132,7 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
         try
         {
             if (block.Name == "REVIEW")
-                return new BrainEvent.Suggestions(advisor.ParseReview(block.Body, image ?? throw new FormatException("A review needs a screenshot.")));
+                return ReadReview(block.Body);
             using var json = JsonDocument.Parse(block.Body);
             return block.Name == "PLAN" ? ReadPlan(json.RootElement) : ReadImage(json.RootElement);
         }

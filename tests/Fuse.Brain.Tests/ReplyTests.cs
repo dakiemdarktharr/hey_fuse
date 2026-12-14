@@ -124,9 +124,8 @@ public class ReplyTests
         Push(start[0] == '`' ? Rest.Replace("[/REVIEW]", "\n```[/REVIEW]") : Rest);
         events.AddRange(reader.Finish());
         var all = events.OfType<BrainEvent.Suggestions>().Select(s => s.Review).ToList();
-        Assert.Equal(2, all.Count);
-        Assert.Equal(early.Flaws, all[1].Flaws);
-        Assert.Single(all[1].Palettes);
+        Assert.Equal([(1, 0), (1, 1), (1, 1)], all.Select(r => (r.Flaws.Count, r.Palettes.Count)));
+        Assert.All(all, r => Assert.Equal(early.Flaws, r.Flaws));
         Assert.Equal("Một câu. ", events.TextOf());
     }
 
@@ -160,6 +159,139 @@ public class ReplyTests
     {
         var (reader, events) = Review();
         events.AddRange(reader.Push("[REVIEW]{\"flaws\":" + Flaws + Rest));
+        Assert.Single(events);
+    }
+
+    private const string Palettes = """[{"name":"Ấm","why":"","colors":[{"hex":"#FFFFFF","role":"nền"},{"hex":"#000000","role":"chữ"}]}]""";
+    private static string Idea(string title) => $$"""{"title":"{{title}}","why":"a, b] }","previewSvg":"<svg viewBox='0 0 320 180'><text x='1' y='9'>[\"{]</text></svg>"}""";
+    private static string Whole(string flaws) => $$"""{"flaws":{{flaws}},"palettes":{{Palettes}},"ideas":[{{Idea("Một")}}, {{Idea("Hai")}},{{Idea("Ba")}}]}""";
+
+    private static (int, int, int) Size(DesignReview r) => (r.Flaws.Count, r.Palettes.Count, r.Ideas.Count);
+
+    [Fact]
+    public void Each_part_is_shown_at_its_last_character()
+    {
+        var (reader, _) = Review();
+        var shown = new List<(string Until, DesignReview Review)>();
+        var said = "[REVIEW]";
+        Assert.Empty(reader.Push(said));
+        foreach (var c in Whole(Flaws) + "[/REVIEW]")
+        {
+            said += c;
+            foreach (var e in reader.Push(c.ToString()).Cast<BrainEvent.Suggestions>()) shown.Add((said, e.Review));
+        }
+        Assert.Empty(reader.Finish());
+        Assert.Equal([(1, 0, 0), (1, 1, 0), (1, 1, 1), (1, 1, 2), (1, 1, 3), (1, 1, 3)], shown.Select(s => Size(s.Review)));
+        Assert.EndsWith(Flaws, shown[0].Until);
+        Assert.EndsWith(Palettes, shown[1].Until);
+        Assert.EndsWith(Idea("Một"), shown[2].Until);
+        Assert.EndsWith(Idea("Hai"), shown[3].Until);
+        Assert.EndsWith(Idea("Ba"), shown[4].Until);
+        Assert.EndsWith("[/REVIEW]", shown[5].Until);
+        // Nothing shown early differs from the finished review.
+        var last = shown[^1].Review;
+        Assert.All(shown, s =>
+        {
+            Assert.Equal(last.Flaws, s.Review.Flaws);
+            Assert.Equal(last.Ideas.Take(s.Review.Ideas.Count), s.Review.Ideas);
+            Assert.All(s.Review.Palettes, p => Assert.Equal(last.Palettes[0].Colors, p.Colors));
+        });
+    }
+
+    [Fact]
+    public void A_review_ends_the_same_wherever_it_is_cut()
+    {
+        for (var chunk = 1; chunk < 60; chunk++)
+        {
+            var (reader, events) = Review();
+            foreach (var piece in ("Một câu. [REVIEW]" + Whole(Flaws) + "[/REVIEW] Xong.").Chunk(chunk)) events.AddRange(reader.Push(new string(piece)));
+            events.AddRange(reader.Finish());
+            Assert.Equal("Một câu.  Xong.", events.TextOf());
+            var sizes = events.OfType<BrainEvent.Suggestions>().Select(s => Size(s.Review)).ToList();
+            Assert.Equal((1, 1, 3), sizes[^1]);
+            Assert.Equal(sizes.Order(), sizes);
+        }
+    }
+
+    [Fact]
+    public void Without_flaws_the_palettes_come_first()
+    {
+        var (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"flaws\":[]"));
+        Assert.Empty(events);
+        events.AddRange(reader.Push(",\"palettes\":" + Palettes));
+        Assert.Equal((0, 1, 0), Size(((BrainEvent.Suggestions)events.Single()).Review));
+    }
+
+    [Fact]
+    public void Parts_written_before_the_flaws_wait_for_them()
+    {
+        var (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"palettes\":" + Palettes + ","));
+        Assert.Empty(events);
+        events.AddRange(reader.Push("\"flaws\":" + Flaws));
+        Assert.Equal((1, 1, 0), Size(((BrainEvent.Suggestions)events.Single()).Review));
+    }
+
+    [Fact]
+    public void An_idea_that_cannot_be_used_is_not_announced()
+    {
+        var (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"flaws\":" + Flaws + ",\"ideas\":["));
+        events.AddRange(reader.Push("{\"title\":\"\"}"));
+        Assert.Single(events);
+        events.AddRange(reader.Push("," + Idea("Hai")));
+        Assert.Equal("Hai", ((BrainEvent.Suggestions)events[^1]).Review.Ideas.Single().Title);
+
+        (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"flaws\":" + Flaws));
+        events.AddRange(reader.Push(",\"ideas\":{\"a\":" + Idea("Một") + "}")); // not a list, so the finished review has no ideas
+        Assert.Single(events);
+    }
+
+    private const string Other = """[{"title":"Khác","fix":"Xóa hết","severity":"critical","bounds":[0,0,9,9]}]""";
+
+    [Theory]
+    [InlineData("\"flaws\":" + Flaws + ",\"flaws\":" + Other)]
+    [InlineData("\"flaws\":" + Flaws + ",\"fl\\u0061ws\":" + Other)]
+    [InlineData("\"flaws\":" + Flaws + ",\"palettes\":[],\"palettes\":" + Palettes)]
+    [InlineData("\"note\":1,\"flaws\":" + Flaws + ",\"note\":2")]
+    [InlineData("/* \"flaws\":" + Flaws + ", */ \"flaws\":" + Other)] // shown early from a comment, so the end differs
+    public void A_review_that_could_change_its_flaws_is_refused(string inside)
+    {
+        foreach (var chunk in (int[])[1, 10_000])
+        {
+            var (reader, events) = Review();
+            var refused = Assert.Throws<BrainException>(() =>
+            {
+                foreach (var piece in ("[REVIEW]{" + inside + "}").Chunk(chunk)) events.AddRange(reader.Push(new string(piece)));
+                events.AddRange(reader.Push("[/REVIEW]"));
+            });
+            Assert.Contains("Hãy hỏi lại", refused.UserMessage);
+            Assert.DoesNotContain(events.OfType<BrainEvent.Suggestions>(), s => s.Review.Flaws.Any(f => f.Title == "Khác"));
+        }
+    }
+
+    [Fact]
+    public void A_second_review_cannot_replace_the_first()
+    {
+        var (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]" + Whole(Flaws) + "[/REVIEW]"));
+        Assert.Single(events);
+        Assert.Throws<BrainException>(() => reader.Push("[REVIEW]{\"flaws\":" + Other).ToList());
+        (reader, _) = Review();
+        Assert.Throws<BrainException>(() => reader.Push("[REVIEW]" + Whole(Flaws) + "[/REVIEW][REVIEW]" + Whole(Other) + "[/REVIEW]").ToList());
+    }
+
+    [Fact]
+    public void Reading_time_grows_with_the_length_and_not_its_square()
+    {
+        // One long drawing, one character at a time. Rereading it all each time would look at 80 billion characters.
+        var (reader, events) = Review();
+        foreach (var e in reader.Push("[REVIEW]{\"flaws\":" + Flaws + ",\"ideas\":[{\"previewSvg\":\"")) events.Add(e);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        for (var i = 0; i < 400_000; i++) foreach (var e in reader.Push("x")) events.Add(e);
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
         Assert.Single(events);
     }
 }
