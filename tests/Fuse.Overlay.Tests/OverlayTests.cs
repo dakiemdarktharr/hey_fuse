@@ -443,11 +443,24 @@ public class OverlayTests
         Assert.DoesNotContain("Hai dòng chân trang", desk.Words);
         Assert.Same(first, All<Dab>(desk.Panel!).First());
         Assert.Equal(3, desk.Overlay.Layer.Marks.Count);
-        // The same button, so a press that began before the update still lands.
+        // The same button, so it keeps the keyboard.
         Assert.Equal("Sửa 3 lỗi", fix.Text);
         Assert.Equal("Sửa 3 lỗi", System.Windows.Automation.AutomationProperties.GetName(fix));
+        // A press meant for the two flaws that were there a moment ago approves nothing.
+        desk.Press("Sửa 3 lỗi");
+        Assert.Null(asked);
+        Assert.True(fix.Opacity < 1);
+        await Task.Delay(ReviewPanel.FixPause + TimeSpan.FromSeconds(.3));
+        Assert.Equal(1, fix.Opacity);
         desk.Press("Sửa 3 lỗi");
         Assert.Equal(final, asked);
+
+        // The usual case: the same flaws again, so there is nothing new to read and no pause.
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Early);
+        await Arrive(desk, Samples.Review with { Flaws = [.. Early.Flaws] });
+        desk.Press("Sửa 2 lỗi");
+        Assert.Equal(Early.Flaws, asked);
 
         desk.Overlay.BeginReply();
         await Arrive(desk, Early);

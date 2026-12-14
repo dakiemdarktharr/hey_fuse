@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Threading;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 
@@ -14,6 +15,10 @@ namespace Fuse.Overlay.Panels;
 /// </summary>
 internal sealed class ReviewPanel
 {
+    /// <summary>Pressing Fix is the user's only approval, so it must not land on a list that changed under their finger.</summary>
+    public static readonly TimeSpan FixPause = TimeSpan.FromSeconds(1.5);
+
+    private readonly DispatcherTimer _pause = new() { Interval = FixPause };
     private readonly Action<LayoutIdea> _use;
     private readonly Action<string> _copy;
     private readonly Action<IReadOnlyList<DesignFlaw>> _flawsShown;
@@ -38,7 +43,15 @@ internal sealed class ReviewPanel
     {
         (_use, _copy, _flawsShown) = (use, copy, flawsShown);
         // Always the list on the paper, never the one that was there when the button was made.
-        _fix = new(ButtonLook.Main, "", () => fix(_review.Flaws)) { Margin = new(0, 14, 0, 0) };
+        _fix = new(ButtonLook.Main, "", () =>
+        {
+            if (!_pause.IsEnabled) fix(_review.Flaws);
+        }) { Margin = new(0, 14, 0, 0) };
+        _pause.Tick += (_, _) =>
+        {
+            _pause.Stop();
+            _fix.Opacity = 1;
+        };
         _flawList = Paper.Column(0, _noFlaws, PanelFactory.WithFooter(_flawRows, _fix));
         _tabs = [.. new[] { "TabFlaws", "TabLayouts", "TabColors" }.Select((name, i) => new Tab(new(ButtonLook.Tab, Words.Get(name), () => Select(i)) { Margin = new(i == 0 ? 0 : 2, 0, 0, 0) }))];
         _tabs[0].Content = _flawList;
@@ -70,9 +83,20 @@ internal sealed class ReviewPanel
         Panel.KeepSlips();
         var hasNewFlaws = !_review.Flaws.SequenceEqual(review.Flaws);
         Fill(review);
+        if (hasNewFlaws) PauseFix();
         if (!IsThere(_selected)) Select(0);
         else if (_body.Content != _tabs[_selected].Content) _body.Content = Content(_selected);
         if (hasNewFlaws && _selected == 0) _flawsShown(review.Flaws);
+    }
+
+    /// <summary>Pale and deaf for a moment. Not disabled, which would take the keyboard away from it.</summary>
+    private void PauseFix()
+    {
+        // A press already under way is for the old list.
+        _fix.ReleaseMouseCapture();
+        _fix.Opacity = .4;
+        _pause.Stop();
+        _pause.Start();
     }
 
     /// <summary>What went wrong after the review was shown, on the same paper so that the review stays usable.</summary>
@@ -81,7 +105,7 @@ internal sealed class ReviewPanel
         Panel.KeepSlips();
         Paper.SetText(_errorText, error);
         _error.Visibility = Visibility.Visible;
-        _error.Dispatcher.BeginInvoke(() => _error.BringIntoView(), System.Windows.Threading.DispatcherPriority.Loaded);
+        _error.Dispatcher.BeginInvoke(() => _error.BringIntoView(), DispatcherPriority.Loaded);
         UIElementAutomationPeer.CreatePeerForElement(_errorText)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
