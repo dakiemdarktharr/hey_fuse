@@ -199,11 +199,11 @@ function outline(shape,w,h,rnd,tail){
  throw new Error('Unknown shape: '+shape);
 }
 // A keycap seen from above: four sloping sides that run into each other, and a dished top where the label sits.
+// Keys are machine-made: every cap has the same straight, level outline. Only other pieces get slips.
 let capId=0;
-function keycap(w,h,rnd){
- const off=m=>(rnd()-.5)*2*m,body=cutPath([[1+off(.8),1,8],[w-1+off(.8),1+off(.8),9],[w-1,h-1,10],[1,h-1+off(.8),9]],rnd);
- const l=9+off(1),t=4+off(.6),R=w-9+off(1),b=h-12+off(.8),id='cap'+capId++,side=(name,p)=>`<polygon class="${name}" points="${p}"/>`;
- return `<clipPath id="${id}"><path d="${body}"/></clipPath><g class="cap"><g clip-path="url(#${id})"><path class="front" d="${body}"/><g filter="url(#smudge-small)">${side('back',`0,0 ${w},0 ${R},${t+3} ${l},${t+3}`)}${side('left',`0,0 ${l+3},${t} ${l+3},${b} 0,${h}`)}${side('right',`${w},0 ${R-3},${t} ${R-3},${b} ${w},${h}`)}</g></g><path class="rim" d="${body}"/><path class="dish" d="${cutPath([[l,t,8],[R,t,8],[R-1,b,9],[l+1,b,9]],rnd)}"/></g>`;
+function keycap(w,h){
+ const straight=()=>.5,body=cutPath([[1,1,9],[w-1,1,9],[w-1,h-1,9],[1,h-1,9]],straight),l=9,t=4,R=w-9,b=h-12,id='cap'+capId++,side=(name,p)=>`<polygon class="${name}" points="${p}"/>`;
+ return `<clipPath id="${id}"><path d="${body}"/></clipPath><g class="cap"><g clip-path="url(#${id})"><path class="front" d="${body}"/><g filter="url(#smudge-small)">${side('back',`0,0 ${w},0 ${R},${t+3} ${l},${t+3}`)}${side('left',`0,0 ${l+3},${t} ${l+3},${b} 0,${h}`)}${side('right',`${w},0 ${R-3},${t} ${R-3},${b} ${w},${h}`)}</g></g><path class="rim" d="${body}"/><path class="dish" d="${cutPath([[l,t,8],[R,t,8],[R,b,8],[l,b,8]],straight)}"/></g>`;
 }
 const castOf={card:[4,6],scrap:[3,5],bubble:[3,4],sheet:[2,4],ticket:[4,5],tray:[4,6],slab:[5,6],cut:[2.5,3.5]};
 function paint(root){
@@ -211,19 +211,19 @@ function paint(root){
  $$('[data-skin]',root).forEach((el,i)=>{
   const shape=el.dataset.skin,w=el.offsetWidth,h=el.offsetHeight;if(!w||!h)return;
   const draw=html=>{let svg=$(':scope>.skin',el);if(!svg){svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('class','skin');svg.setAttribute('aria-hidden','true');el.prepend(svg);}svg.innerHTML=html;};
-  if(shape==='key'){draw(keycap(w,h,random('key'+i)));return;}
+  if(shape==='key'){draw(keycap(w,h));return;}
   const tail=['up','down'].includes(host.dataset.side)?{side:host.dataset.side,left:host.dataset.h==='left'}:null;
   const d=cutPath(outline(shape,w,h,random(shape+i+el.textContent.length),tail),random('bow'+shape+i)),[x,y]=castOf[shape]||[0,0];
   draw(`${x?`<path class="cast" d="${d}" transform="translate(${x} ${y})"/>`:''}<path class="face" d="${d}"/>`);
  });
 }
 // One slip per element: crooked, out of line, or a little off in size. 2 to 8 %, 5 % on average.
-const handPlaced='.menu-item,.key,.panel p,.solid-button,.text-button,.book-tabs button,.review-note,.layout-card,.plan-steps li,.paint-box,.ask-form';
+const handPlaced='.menu-item,.panel p,.solid-button,.text-button,.book-tabs button,.review-note,.layout-card,.plan-steps li,.paint-box,.ask-form';
 function humanize(root,key){
  const all=$$(handPlaced,root),pick=random(key),order=all.map((_,i)=>[pick(),i]).sort((a,b)=>a[0]-b[0]).map(x=>x[1]);
  order.forEach((n,rank)=>{
   const el=all[n],pct=.02+.06*(rank+.5)/all.length,sign=pick()<.5?-1:1,w=el.offsetWidth,h=el.offsetHeight;
-  const wide=el.matches('p,.ask-form,.paint-box'),kind=el.matches('.menu-item,.key')?'tilt':wide?'shift':['tilt','shift','size'][Math.floor(pick()*3)];
+  const wide=el.matches('p,.ask-form,.paint-box'),kind=el.matches('.menu-item')?'tilt':wide?'shift':['tilt','shift','size'][Math.floor(pick()*3)];
   // Wide pieces are judged over 160 px, or a 5 % slip would look like a fall.
   if(kind==='tilt')el.style.rotate=(sign*Math.atan(pct*Math.min(w,160)/w)*180/Math.PI).toFixed(2)+'deg';
   if(kind==='shift')el.style.translate=`${((wide?1:sign)*pct*Math.min(w,110)).toFixed(1)}px ${(sign*pct*Math.min(h,40)).toFixed(1)}px`;
@@ -296,7 +296,7 @@ function luminance(hex){const a=hex.slice(1).match(/../g).map(v=>parseInt(v,16)/
 function contrast(a,b){const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
 function contrastReadout(){if(!$('#contrast-readout'))return;const paper=contrast(colors.iron,colors.paper),orange=contrast(colors.iron,colors.orange);$('#contrast-readout').textContent=Math.min(paper,orange)>=4.5?'':'Chữ khó đọc trên nền này. Chọn màu chữ đậm hơn hoặc nền sáng hơn.';}
 function applyColors(){for(const[k,v]of Object.entries(colors))document.documentElement.style.setProperty('--'+k,v);contrastReadout();}
-function displayMotion(){inspector='motion';setMode('rest');const box=$('#inspector-body');$('#inspector').hidden=false;box.innerHTML=`${button('close-inspector','×','mini-close','aria-label="Đóng"')}<div class="motion-sandbox"><div class="motion-actor" id="motion-actor"></div></div><div class="keyboard" role="group" aria-label="Chuyển động">${Object.entries(motionNames).map(([k,n])=>`<button class="key" data-skin="key" data-motion="${k}" aria-pressed="${motion===k}"><span>${n}</span></button>`).join('')}${button('motion-replay','<span>Phát lại</span>','key')}${button('motion-play','<span>Tạm dừng</span>','key space')}</div><div class="playback">${thumbwheel()}${dropdown('speed','Tốc độ',speeds,rate)}</div><label class="toggle"><input type="checkbox" id="reduce-motion" ${reduced?'checked':''}>Giảm chuyển động</label>${button('error','Xem thông báo lỗi','text-button')}`;paint(box);humanize(box,'motion');playTestMotion(motion);}
+function displayMotion(){inspector='motion';setMode('rest');const box=$('#inspector-body');$('#inspector').hidden=false;box.innerHTML=`${button('close-inspector','×','mini-close','aria-label="Đóng"')}<div class="motion-sandbox"><div class="motion-actor" id="motion-actor"></div></div><div class="keyboard" role="group" aria-label="Chuyển động">${Object.entries(motionNames).map(([k,n])=>`<button class="key" data-skin="key" data-motion="${k}" aria-pressed="${motion===k}"><span>${n}</span></button>`).join('')}${button('motion-replay','<span>Phát lại</span>','key')}${button('motion-play','<span>Tạm dừng</span>','key space')}</div><div class="playback">${thumbwheel()}${dropdown('speed','Tốc độ',speeds,rate)}</div><label class="toggle"><input type="checkbox" id="reduce-motion" ${reduced?'checked':''}>Giảm chuyển động</label>${button('error','Xem thông báo lỗi','text-button')}`;paint(box);playTestMotion(motion);}
 // Thumbwheel: a ribbed drum seen edge-on. Dragging turns it; the bars above show the value.
 const ribs=44,bars=14;
 const thumbwheel=()=>`<div class="wheel" id="scrubber" role="slider" tabindex="0" aria-label="Vị trí trong chuyển động" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><svg viewBox="0 0 190 64" aria-hidden="true"><g class="bars">${Array.from({length:bars},(_,i)=>{const h=3+i*i*.085;return `<path d="M${14+i*11.8} ${21-h}l8 -${(h*.12).toFixed(1)}v${(h*1.12).toFixed(1)}h-8z"/>`;}).join('')}</g><path class="slot" d="M5 27Q3 26 8 25L183 26Q188 26 187 31L188 58Q188 62 183 62L8 61Q3 62 4 57Z"/><path class="drum" d="M15 32Q95 27 175 32V54Q95 61 15 54Z"/><path class="ribs"/><path class="gleam" d="M15 34Q95 29 175 34V38Q95 34 15 38Z"/></svg></div>`;

@@ -62,6 +62,7 @@ try{
    await assert('motion '+action+' scrub pauses',"document.querySelector('#motion-actor').getAnimations({subtree:true}).every(a=>a.playState==='paused')");
   }
   await assert('every key sits on the grid with a drawn cap',"(()=>{const k=[...document.querySelectorAll('.keyboard .key')],x=new Set(k.map(e=>e.offsetLeft));return k.length===10&&x.size===4&&k.every(e=>e.querySelector('.dish')&&(r=>{r.selectNodeContents(e.querySelector('span'));return r.getBoundingClientRect().width<=e.offsetWidth-18})(document.createRange()))})()");
+  await assert('keys are level and the same size',"(()=>{const k=[...document.querySelectorAll('.keyboard .key')],one=k.slice(0,9),near=v=>Math.max(...v)-Math.min(...v)<=1;return k.every(e=>getComputedStyle(e).rotate==='none'&&!e.dataset.slip)&&near(one.map(e=>e.offsetWidth))&&near(one.map(e=>e.offsetHeight))&&new Set(k.map(e=>e.offsetTop)).size===3})()");
   const wheel=await js("(()=>{const r=document.querySelector('.wheel').getBoundingClientRect();return {x:r.x+40,y:r.y+r.height-18}})()");
   await js("document.querySelector('[data-motion=hop]').click();FuseToyetic.seek(0)");await sleep(60);
   await send('Input.dispatchMouseEvent',{type:'mousePressed',...wheel,button:'left',clickCount:1});await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:wheel.x+60,y:wheel.y,button:'left',buttons:1});await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:wheel.x+60,y:wheel.y,button:'left',clickCount:1});

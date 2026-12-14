@@ -19,7 +19,7 @@ Bản chuẩn: `toyetic/index.html`. Ba hướng cũ ở `index.html` là lịch
 - **Không đồng phục.** Mỗi việc một dáng giấy: sổ lò xo (nhận xét), bong bóng (hỏi, đang chạy, kết quả), giấy dán băng keo (trả lời), vé răng cưa (các bước sửa), bìa cắt góc (bản nháp), tấm gang (lỗi).
 - **Lệch tay.** Mỗi phần tử một sai số nhỏ: nghiêng, lệch hàng hoặc lệch cỡ. Trung bình 5%, trần 8%, tính theo `humanize()`. Sai số cố định theo seed, không nhảy khi vẽ lại. Không làm lệch vị trí chỉ trỏ, khung chọn hay tọa độ trên bài của người dùng.
 - **Màu gặp nhau.** Có nét đen ngăn thì mép sạch. Không có nét đen thì hai màu kéo vệt vào nhau như sơn dầu ướt (bộ lọc `smudge` trong `template.html`). Chữ không bao giờ bị lọc.
-- **Cụm nút chọn** (từ khoảng 4 nút cùng loại): xếp theo lưới đều cột trước, rồi vẽ thành keycap cơ nằm trong khay đen. Phím đang chọn màu cam và lún xuống; nhấn thì lún sâu hơn. Nút chiếm nhiều cột thành phím dài như Space. Nút hành động đơn lẻ vẫn là giấy cắt.
+- **Cụm nút chọn** (từ khoảng 4 nút cùng loại): xếp theo lưới đều cột trước, rồi vẽ thành keycap cơ nằm trong khay đen. Phím đang chọn màu cam và lún xuống; nhấn thì lún sâu hơn. Nút chiếm nhiều cột thành phím dài như Space. Phím thẳng hàng, cùng cỡ, không nghiêng như bàn phím thật: luật sai số chỉ áp dụng cho các nút khác. Nút hành động đơn lẻ vẫn là giấy cắt.
 - **Dropdown**: thẻ đen nghiêng, mở ra thành xấp thẻ xòe lệch; mục đang chọn màu cam và to hơn. Không dùng dropdown mặc định của hệ thống. Đủ phím mũi tên, Enter, Esc.
 - **Giá trị liên tục**: bánh xoay có gân, phía trên là vạch mức lớn dần. Kéo ngang, lăn chuột hoặc dùng mũi tên. Không dùng thanh trượt.
 - **Đặt chỗ.** Panel không che Tia: trên, rồi dưới, rồi bên cạnh. Kéo Tia giữ nguyên panel đang mở. Nút đóng đồng tâm với góc bo.
