@@ -155,7 +155,7 @@ internal static class ReviewParser
         }
         try
         {
-            return new LayoutIdea(title, Text(json, "why"), SvgSanitizer.Clean(SketchNotation.ToSvg(json, report), report));
+            return new LayoutIdea(title, Text(json, "why"), SvgSanitizer.Clean(Text(json, "previewSvg"), report));
         }
         catch (FormatException e)
         {
