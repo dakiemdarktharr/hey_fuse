@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img"><title>tacke idle</title><style>
+@media (prefers-reduced-motion: no-preference){
+.bob{animation:bob 2.4s ease-in-out infinite}
+.pulse{animation:pulse 1s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.chew{animation:chew .42s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:top}
+.look{animation:look 2.2s ease-in-out infinite}
+.hop{animation:hop .7s ease-in-out infinite alternate}
+.run{animation:run .9s linear infinite}
+@keyframes bob{50%{transform:translateY(-2px)}}
+@keyframes pulse{50%{transform:scale(1.06)}}
+@keyframes chew{to{transform:scaleY(.45)}}
+@keyframes look{50%{transform:translateX(-4px)}}
+@keyframes hop{to{transform:translateY(-5px)}}
+@keyframes run{to{stroke-dashoffset:-9}}
+}</style><g class="bob"><path d="M36 62C20 62 10 72 15 81C21 90 34 85 32 77C30 71 22 73 23 78" fill="none" stroke="#10301F" stroke-width="13" stroke-linecap="round" stroke-linejoin="round" /><path d="M36 62C20 62 10 72 15 81C21 90 34 85 32 77C30 71 22 73 23 78" fill="none" stroke="#45C46B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" /><path d="M46.0 66L43.0 80L49.0 82M62 60L64 78L71 80" fill="none" stroke="#10301F" stroke-width="11" stroke-linecap="round" stroke-linejoin="round" /><path d="M46.0 66L43.0 80L49.0 82M62 60L64 78L71 80" fill="none" stroke="#1F8F5F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" /><circle cx="80" cy="24" r="8" fill="#1F8F5F" stroke="#10301F" stroke-width="3.4"/><circle cx="80" cy="24" r="4.6" fill="#fff"/><circle cx="81.9" cy="22.0" r="2.8" fill="#10301F"/><path d="M30 62C26 44 40 31 52 29L55 16C68 18 84 31 86 44C86 53 76 57 66 56C62 66 50 70 40 68C34 67 31 65 30 62Z" fill="#10301F" stroke="#10301F" stroke-width="8.5" stroke-linejoin="round"/><path d="M30 62C26 44 40 31 52 29L55 16C68 18 84 31 86 44C86 53 76 57 66 56C62 66 50 70 40 68C34 67 31 65 30 62Z" fill="#45C46B" stroke="#45C46B" stroke-width="2" stroke-linejoin="round"/><path d="M36 62l-3 0" fill="none" stroke="#45C46B" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" /><path d="M40 45Q44 54 41 64" fill="none" stroke="#1F8F5F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" /><path d="M51 38Q54 50 51 62" fill="none" stroke="#1F8F5F" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" /><path d="M73 54Q80 54 84 49" fill="none" stroke="#10301F" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /><circle cx="66" cy="40" r="12" fill="#C9F07A" stroke="#10301F" stroke-width="3.4"/><circle cx="66" cy="40" r="8" fill="#fff"/><g class=""><circle cx="67.75" cy="40.7" r="5" fill="#10301F"/></g></g></svg>

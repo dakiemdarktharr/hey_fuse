@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img"><title>tia talking</title><style>
+@media (prefers-reduced-motion: no-preference){
+.bob{animation:bob 2.4s ease-in-out infinite}
+.pulse{animation:pulse 1s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.chew{animation:chew .42s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:top}
+.look{animation:look 2.2s ease-in-out infinite}
+.hop{animation:hop .7s ease-in-out infinite alternate}
+.run{animation:run .9s linear infinite}
+@keyframes bob{50%{transform:translateY(-2px)}}
+@keyframes pulse{50%{transform:scale(1.06)}}
+@keyframes chew{to{transform:scaleY(.45)}}
+@keyframes look{50%{transform:translateX(-4px)}}
+@keyframes hop{to{transform:translateY(-5px)}}
+@keyframes run{to{stroke-dashoffset:-9}}
+}</style><path d="M50 66C44 84 30 70 22 78C16 86 24 92 31 88" fill="none" stroke="#43160A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" /><path d="M50 66C44 84 30 70 22 78C16 86 24 92 31 88" fill="none" stroke="#F3E9DC" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" /><path d="M50 66C44 84 30 70 22 78C16 86 24 92 31 88" fill="none" stroke="#B4552A" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.5 6.5" style="stroke-linecap:butt"/><g class=""><path d="M32.0 57.0L25.0 29.0L42.6 36.0L56.0 9.0L63.2 34.0L81.0 24.0L76.0 57.0C76.0 74.0 32.0 74.0 32.0 57.0Z" fill="#43160A" stroke="#43160A" stroke-width="12" stroke-linejoin="round"/><path d="M32.0 57.0L25.0 29.0L42.6 36.0L56.0 9.0L63.2 34.0L81.0 24.0L76.0 57.0C76.0 74.0 32.0 74.0 32.0 57.0Z" fill="#FF7417" stroke="#FF7417" stroke-width="6" stroke-linejoin="round"/><path d="M39.5 57.3L34.9 38.8L46.4 43.4L55.3 25.6L60.1 42.1L71.8 35.5L68.5 57.3C68.5 68.5 39.5 68.5 39.5 57.3Z" fill="#FFC93C" stroke="#FFC93C" stroke-width="5" stroke-linejoin="round"/><ellipse cx="46" cy="50" rx="4.6" ry="7.2" fill="#43160A"/><circle cx="47.5" cy="47.2" r="2" fill="#fff"/><ellipse cx="62" cy="50" rx="4.6" ry="7.2" fill="#43160A"/><circle cx="63.5" cy="47.2" r="2" fill="#fff"/><ellipse class="chew" cx="54" cy="61.5" rx="4.6" ry="4.4" fill="#43160A"/></g></svg>

@@ -1,0 +1,589 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuse: chọn mascot và giao diện</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:wght@400;500;700&family=Archivo:wght@400;500;600;700&family=Baloo+2:wght@500;600;700&family=Patrick+Hand&display=swap&subset=vietnamese">
+<style>
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:#D9DCDE;color:#191C1E;font:16px/1.5 Archivo,"Segoe UI",sans-serif}
+h1,h2,h3,p,ul,ol,dl,dd,fieldset{margin:0;padding:0}
+fieldset{border:0;min-width:0}
+ul,ol{list-style:none}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid #0B5CD6;outline-offset:2px}
+.wrap{width:min(1120px,100% - 32px);margin-inline:auto}
+header{padding:40px 0 20px}
+h1{font-size:38px;line-height:1.12;font-weight:700;letter-spacing:-.02em;max-width:20ch}
+header p{margin-top:12px;max-width:66ch}
+h2{font-size:26px;line-height:1.2;font-weight:700;letter-spacing:-.015em}
+
+/* Picker */
+.picker{position:sticky;top:0;z-index:20;background:#D9DCDE;padding:10px 0 12px;border-bottom:1px solid #A9AFB3}
+.picker .wrap{display:flex;flex-wrap:wrap;gap:8px 28px;align-items:center}
+.picker fieldset{display:flex;gap:6px;align-items:center}
+.picker legend{float:left;font-weight:600;margin-right:10px;line-height:44px}
+.opt{position:relative}
+.opt input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer;width:100%;height:100%}
+.opt span{display:flex;align-items:center;gap:6px;height:44px;padding:0 14px;border-radius:6px;background:#EEF0F1;font-weight:500}
+.opt img{width:32px;height:32px}
+.opt input:checked+span{background:#191C1E;color:#fff}
+.opt input:focus-visible+span{outline:3px solid #0B5CD6;outline-offset:2px}
+
+.tabs{display:flex;flex-wrap:wrap;gap:2px 4px;margin:18px 0 10px}
+.tabs button{border:0;background:none;min-height:36px;padding:4px 11px;border-radius:6px;font-weight:500}
+.tabs button:hover{background:#C6CBCE}
+.tabs button[aria-pressed=true]{background:#191C1E;color:#fff}
+.hint{min-height:24px;margin-bottom:8px}
+.scroll{overflow-x:auto}
+
+/* The pretend design app, deliberately plain */
+.stage{position:relative;width:1120px;height:640px;overflow:hidden;background:#EDEFF1;color:#23282B;font:13px/1.35 "Segoe UI",sans-serif;user-select:none;touch-action:none}
+.stage.live{cursor:none}
+.app,.slide{color:#23282B;font:13px/1.35 "Segoe UI",sans-serif}
+.app-top{height:30px;background:#fff;display:flex;gap:20px;align-items:center;padding:0 14px;font-size:12px}
+.app-bar{height:40px;background:#fff;border-bottom:1px solid #CFD4D7;display:flex;align-items:center;gap:6px;padding:0 14px 8px}
+.app-bar span{padding:5px 10px;border-radius:3px;background:#F0F2F3;font-size:12px}
+.rail{position:absolute;left:14px;top:90px;width:84px;display:grid;gap:10px}
+.rail i{height:48px;background:#fff;border:1px solid #CFD4D7}
+.rail i:nth-child(4){border:2px solid #40807A}
+.side{position:absolute;right:0;top:70px;bottom:0;width:320px;background:#F7F8F9;border-left:1px solid #CFD4D7;padding:20px;color:#5A6368}
+.side b{display:block;height:26px;margin:8px 0 16px;background:#fff;border:1px solid #CFD4D7}
+.slide{position:absolute;left:120px;top:90px;width:640px;height:360px;background:#fff;box-shadow:0 0 0 1px #CFD4D7;padding:26px 30px}
+.slide h3{font-size:25px;line-height:1.22;font-weight:600;width:540px}
+.slide h3 .short,.fix3 .slide h3 .long{display:none}
+.fix3 .slide h3 .short{display:inline}
+.cols{position:absolute;left:30px;top:122px;display:flex;gap:20px}
+.col{width:180px;height:158px;padding:14px;background:#E4F1EE;transition:transform .35s}
+.col:nth-child(2){margin-top:14px;transition:margin .35s}
+.fix2 .col:nth-child(2){margin-top:0}
+.col strong{display:block;font-size:30px;line-height:1.1;color:#1C6C61}
+.col em{display:block;font-style:normal;font-weight:600;font-size:16px;margin:6px 0 4px}
+.cap{position:absolute;left:30px;bottom:22px;font-size:14px;color:#A9B4BC;transition:color .35s}
+.fix1 .cap{color:#4A5860}
+
+/* ---------- Fuse: shared structure ---------- */
+.fuse{--m:#FF7417;font-variant-numeric:lining-nums;font-family:var(--font);color:var(--ink);font-size:var(--fs);line-height:1.42}
+.layer{position:absolute;inset:0;pointer-events:none}
+.layer>*{pointer-events:auto}
+.fuse button{border:0;background:none}
+.pan{position:absolute;background:var(--surf);border-radius:var(--rad);padding:16px;border:var(--edge);box-shadow:var(--shadow)}
+.fuse .btn{min-height:36px;padding:6px 14px;border-radius:var(--brad);background:var(--surf2);color:var(--ink);font-weight:600;border:var(--bedge)}
+.fuse .btn.pri{background:var(--pri);color:var(--pri-ink);border-color:var(--pri)}
+.fuse :focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+.q{color:var(--ink2);margin-bottom:6px}
+.fuse h4{margin:0 0 8px;font-size:1.06em;line-height:1.25;font-weight:700}
+.mas{position:absolute;width:40px;height:40px;pointer-events:none;z-index:3}
+.cur{position:absolute;width:22px;height:26px;pointer-events:none;z-index:4}
+.glow{position:absolute;width:54px;height:54px;margin:-23px 0 0 -23px;border-radius:50%;pointer-events:none;z-index:2}
+.trail{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.trail path{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.tag{position:absolute;pointer-events:none}
+
+/* Xám: no hue at all, so it never shifts how the user's colours look */
+[data-dir=xam]{--font:Archivo,"Segoe UI",sans-serif;--fs:14px;--surf:#3F3F3F;--surf2:#565656;--ink:#fff;--ink2:#D6D6D6;--pri:#fff;--pri-ink:#1F1F1F;--rad:5px;--brad:4px;--edge:1px solid #7C7C7C;--bedge:1px solid transparent;--shadow:0 6px 20px rgba(0,0,0,.28);--focus:#fff;--flaw:#fff;--flaw-ink:#1F1F1F}
+[data-dir=xam] .glow{background:radial-gradient(circle,#fff 30%,rgba(255,255,255,0) 70%);box-shadow:0 0 0 2px #fff,0 0 0 4px #1F1F1F}
+[data-dir=xam] .t1{stroke:#1F1F1F;stroke-width:7}
+[data-dir=xam] .t2{stroke:#fff;stroke-width:3.5}
+
+/* Giấy can: a correction sheet laid over the work */
+[data-dir=can]{--font:"Alegreya Sans","Segoe UI",sans-serif;--fs:16px;--surf:rgba(243,249,253,.95);--surf2:#DCEBF5;--ink:#14344B;--ink2:#3D5B73;--pri:#1A5A8E;--pri-ink:#fff;--rad:1px;--brad:2px;--edge:1px solid #8DBBDA;--bedge:1px solid #8DBBDA;--shadow:3px 4px 0 rgba(26,90,142,.13);--focus:#C0112E;--flaw:#C0112E;--flaw-ink:#fff}
+[data-dir=can] .glow{border:2px solid #1A5A8E;background:rgba(141,199,236,.5);border-radius:50% 46% 52% 47%;box-shadow:0 0 0 5px rgba(141,199,236,.35)}
+[data-dir=can] .t1{stroke:rgba(120,187,230,.45);stroke-width:13}
+[data-dir=can] .t2{stroke:#1A5A8E;stroke-width:2.6}
+
+/* Nhãn dán: die-cut stickers; the white edge keeps them readable on anything */
+[data-dir=nhan]{--font:"Baloo 2","Segoe UI",sans-serif;--fs:15px;--surf:#FFE04A;--surf2:#fff;--ink:#1D1A4B;--ink2:#423E73;--pri:#1D1A4B;--pri-ink:#fff;--rad:22px;--brad:18px;--edge:5px solid #fff;--bedge:2px solid #1D1A4B;--shadow:0 0 0 1px rgba(29,26,75,.28),0 5px 0 rgba(29,26,75,.16);--focus:#C9105A;--flaw:#C9105A;--flaw-ink:#fff}
+[data-dir=nhan] .glow{background:var(--m);border:5px solid #fff;box-shadow:0 0 0 1px rgba(29,26,75,.3)}
+[data-dir=nhan] .t1{stroke:#fff;stroke-width:17;filter:drop-shadow(0 0 1px rgba(29,26,75,.6))}
+[data-dir=nhan] .t2{stroke:var(--m);stroke-width:9}
+
+/* Text box */
+.ask{left:440px;top:300px;width:330px;padding:8px;display:flex;gap:6px}
+.ask input{flex:1;min-width:0;border:0;background:var(--surf2);padding:8px 12px;border-radius:var(--brad);min-height:38px}
+.ask input::placeholder{color:var(--ink2);opacity:1}
+
+/* Reply */
+.reply{left:796px;top:150px;width:300px}
+.reply p+p{margin-top:8px}
+[data-dir=nhan] .reply::before{content:"";position:absolute;left:-21px;bottom:26px;border:11px solid transparent;border-right:16px solid #fff;border-left:0}
+[data-dir=nhan] .reply::after{content:"";position:absolute;left:-11px;bottom:29px;border:8px solid transparent;border-right:13px solid var(--surf);border-left:0}
+[data-dir=can] .reply{transform:rotate(-.5deg)}
+
+/* Suggestions: one component, three arrangements */
+.ideas{display:grid;gap:8px}
+.idea{text-align:left;padding:0;color:inherit;display:block;width:100%}
+.idea svg{display:block;width:100%;background:#fff}
+.idea b,.idea small{display:block;font-size:.94em;line-height:1.25}
+.idea b{margin-top:5px}
+.idea small{color:var(--ink2)}
+.sw{display:grid;grid-template-columns:repeat(4,1fr)}
+.sw i{display:block;height:34px;margin-right:-6px}
+.sw span{overflow-wrap:anywhere;padding-right:6px;font-size:.86em;line-height:1.25;padding-top:4px;display:block}
+.flaws li{display:grid;grid-template-columns:22px 1fr;gap:8px;margin-top:7px;line-height:1.28}
+.num{display:inline-grid;place-items:center;width:22px;height:22px;background:var(--flaw);color:var(--flaw-ink);font-weight:700;font-size:13px;line-height:1;border-radius:50%}
+[data-dir=xam] .num{border-radius:2px}
+[data-dir=xam] .review{right:0;top:0;bottom:0;width:320px;border-radius:0;border-width:0 0 0 1px;display:grid;gap:14px;align-content:start}
+[data-dir=xam] .ideas{grid-template-columns:1fr 1fr}
+[data-dir=xam] .idea.on svg{outline:2px solid #fff;outline-offset:2px}
+[data-dir=can] .review{left:60px;top:410px;width:1000px;display:grid;align-items:start;grid-template-columns:560px 160px 1fr;gap:22px}
+[data-dir=can] .ideas{grid-template-columns:repeat(4,1fr);gap:12px}
+[data-dir=can] .idea svg{border:1px solid #8DBBDA}
+[data-dir=can] .idea.on svg{outline:2.5px solid #C0112E;outline-offset:3px;border-radius:40% 45% 42% 48%/8%}
+[data-dir=can] .sw{grid-template-columns:1fr 1fr;gap:4px 8px}
+[data-dir=can] .sw i{height:26px}
+[data-dir=nhan] .review{background:none;border:0;box-shadow:none;padding:0;right:10px;top:14px;width:336px}
+[data-dir=nhan] .ideas{grid-template-columns:1fr 1fr;gap:10px}
+[data-dir=nhan] .idea,[data-dir=nhan] .review>div{background:#fff;border:5px solid #fff;border-radius:16px;box-shadow:var(--shadow);padding:4px 8px 6px}
+[data-dir=nhan] .review>.ideas{background:none;border:0;box-shadow:none;padding:0}
+[data-dir=nhan] .idea svg{border-radius:8px;margin:4px 0 0}
+[data-dir=nhan] .idea.on{background:var(--surf)}
+[data-dir=nhan] .idea:nth-child(1){transform:rotate(-2deg)}
+[data-dir=nhan] .idea:nth-child(4){transform:rotate(1.6deg)}
+[data-dir=nhan] .review>div+div{margin-top:10px}
+[data-dir=nhan] .review h4{margin-bottom:2px}
+[data-dir=nhan] .sw i{height:26px}
+[data-dir=nhan] .sw span{font-size:.8em}
+[data-dir=nhan] .flaws li{margin-top:3px}
+
+/* Flaw marks */
+.mk{position:absolute;pointer-events:none}
+.mk .num{position:absolute;left:-12px;top:-12px}
+.mk p{position:absolute;white-space:nowrap;padding:3px 9px}
+[data-dir=xam] .mk{border:2px solid #fff;outline:2px solid #1F1F1F}
+[data-dir=xam] .mk .num{outline:2px solid #1F1F1F}
+[data-dir=xam] .mk p{background:#3F3F3F;border-radius:3px}
+[data-dir=can] .mk::before{content:"";position:absolute;inset:-5px -7px;border:2.5px solid #C0112E;border-radius:26px 44px 30px 48px/22px 30px 26px 18px;transform:rotate(-.6deg)}
+[data-dir=can] .mk p{font-family:"Patrick Hand",cursive;font-size:19px;line-height:1.2;color:#A50D26;background:rgba(243,249,253,.95)}
+[data-dir=nhan] .mk{border:4px solid #C9105A;border-radius:14px;box-shadow:0 0 0 3px #fff,inset 0 0 0 3px #fff}
+[data-dir=nhan] .mk p{background:#C9105A;color:#fff;font-weight:600;border:3px solid #fff;border-radius:14px}
+
+/* Pointing label */
+.point{padding:8px 14px}
+.st-point #alignBtn{outline:2px solid #1F1F1F;outline-offset:2px;box-shadow:0 0 0 2px #fff}
+.st-point[data-dir=can] #alignBtn{outline-color:#1A5A8E}
+.st-point[data-dir=nhan] #alignBtn{outline:4px solid var(--m)}
+
+/* Plan */
+.plan{left:786px;top:120px;width:318px}
+.plan ol li{display:grid;grid-template-columns:22px 1fr;gap:9px;padding:8px 0;line-height:1.3}
+.plan .dot{width:20px;height:20px;border-radius:50%;border:2px solid var(--ink2);margin-top:1px;display:grid;place-items:center;font-size:12px;font-weight:700}
+.plan li.done .dot{background:var(--ink);color:var(--surf2);border-color:var(--ink)}
+[data-dir=xam] .plan li.done .dot{color:#1F1F1F}
+.plan li.now{font-weight:700}
+.plan .say{min-height:1.4em;margin-top:8px}
+
+/* Board */
+.st-board .app-top,.st-board .app-bar,.st-board .rail,.st-board .side{opacity:.28}
+.stage.st-board{background:#B9BEC1}
+.st-board .col{cursor:move;outline:1.5px dashed var(--pick,#1A5A8E);outline-offset:2px;transition:none}
+.st-board .col.sel{outline:3px solid #191C1E}
+.tools{display:flex;gap:4px;padding:7px;align-items:center}
+.tools .btn{padding:6px 11px;min-height:38px}
+.tools .btn[aria-pressed=true]{background:var(--pri);color:var(--pri-ink)}
+.tools hr{width:1px;height:26px;border:0;background:var(--ink2);margin:0 5px;opacity:.5}
+[data-dir=xam] .tools{left:0;right:0;top:0;border-radius:0;border-width:0 0 1px;justify-content:center}
+[data-dir=can] .tools{right:60px;top:90px;width:190px;flex-direction:column;align-items:stretch}
+[data-dir=can] .tools .btn{text-align:left}
+[data-dir=can] .tools hr{width:auto;height:1px;margin:4px 0}
+[data-dir=nhan] .tools{left:50%;translate:-50% 0;bottom:22px;width:max-content}
+.note{position:absolute;pointer-events:none;left:560px;top:404px}
+.note p{padding:4px 11px}
+[data-dir=xam] .note p{background:#3F3F3F;border:1px solid #7C7C7C;border-radius:4px}
+[data-dir=can] .note p{font:21px/1.2 "Patrick Hand",cursive;color:#A50D26;background:rgba(243,249,253,.95)}
+[data-dir=nhan] .note p{background:#FFE04A;border:4px solid #fff;border-radius:16px;font-weight:600;box-shadow:var(--shadow)}
+
+/* First run */
+.lang{left:310px;top:120px;width:500px;padding:30px 34px}
+.lang img{width:92px;height:92px;display:block;margin:-6px 0 10px -8px}
+.lang h4{font-size:24px;margin-bottom:4px}
+.lang .two{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}
+.fuse .lang .two .btn{min-height:58px;font-size:1.15em}
+.keys{display:flex;gap:6px;align-items:center;margin-top:6px;flex-wrap:wrap}
+kbd{font:600 13px/1 var(--font);padding:7px 10px;border-radius:var(--brad);background:var(--surf2);color:var(--ink);border:1px solid var(--ink2)}
+
+/* Settings */
+.set{left:300px;top:58px;width:520px;padding:22px 26px}
+.set h4{font-size:20px}
+.set .it{display:grid;grid-template-columns:1fr auto;gap:2px 18px;align-items:center;padding:11px 0;border-top:1px solid color-mix(in srgb,var(--ink) 28%,transparent)}
+.set .it b{font-weight:600}
+.set .it small{grid-column:1;font-size:.93em;line-height:1.35;color:var(--ink2)}
+.set .ctl{grid-column:2;grid-row:1/span 2}
+.swt{appearance:none;width:46px;height:26px;border-radius:14px;border:2px solid var(--ink2);background:transparent;position:relative;margin:0;cursor:pointer;display:block}
+.swt::after{content:"";position:absolute;left:3px;top:3px;width:16px;height:16px;border-radius:50%;background:var(--ink2)}
+.swt:checked{background:var(--pri);border-color:var(--pri)}
+.swt:checked::after{left:23px;background:var(--pri-ink)}
+.seg{display:flex;gap:4px}
+.seg .btn[aria-pressed=true]{background:var(--pri);color:var(--pri-ink)}
+
+/* Mascot sheet */
+.sec{padding:56px 0 0}
+.sec>p{max-width:70ch;margin-top:8px}
+.who{padding:26px 0 30px;border-bottom:1px solid #A9AFB3}
+.who:last-child{border:0}
+.who-top{display:grid;grid-template-columns:200px 1fr 1fr;gap:8px 32px}
+.who h3{font-size:22px;line-height:1.2}
+.moods{display:grid;grid-template-columns:repeat(7,1fr);margin:18px 0 14px}
+.moods figure{margin:0;text-align:center;font-size:15px}
+.moods img{width:104px;height:104px;max-width:100%}
+.real{display:grid;grid-template-columns:repeat(4,1fr)}
+.real div{height:84px;position:relative}
+.real img{position:absolute;left:calc(50% + 6px);top:36px;width:40px;height:40px}
+.real .cur{left:calc(50% - 16px);top:14px}
+
+/* Direction sheet */
+.dirs{display:grid;grid-template-columns:repeat(3,1fr);gap:28px;margin-top:22px}
+.demo{position:relative;height:318px;background:linear-gradient(115deg,#fff 0 46%,#2b3a42 46% 72%,#E9A13B 72%);padding:22px 16px}
+.demo .reply{position:relative;left:auto;top:auto;width:100%}
+.demo .reply::before,.demo .reply::after{display:none}
+.demo .mas{left:22px;bottom:14px}
+.dirs h3{font-size:22px;margin:16px 0 4px}
+.dirs p{margin-top:8px}
+.chips{display:flex;margin-top:14px}
+.chips span{flex:1;font-size:13px;line-height:1.3}
+.chips i{display:block;height:30px;margin-bottom:4px}
+.end{margin:56px 0 72px;padding:26px 30px;background:#191C1E;color:#fff}
+.end p{max-width:72ch;margin-top:8px}
+
+@media (max-width:900px){
+ .picker{position:static}
+ .who-top,.dirs{grid-template-columns:1fr}
+ .moods{grid-template-columns:repeat(4,1fr);row-gap:10px}
+ h1{font-size:31px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="wrap">
+  <h1>Chọn mascot và giao diện cho Fuse</h1>
+  <p>Ghép một mascot với một hướng giao diện, rồi bấm qua từng trạng thái để xem chúng chạy trên một app thiết kế giả. Mọi thứ trong khung đều ở kích thước thật.</p>
+</header>
+
+<div class="picker"><div class="wrap">
+  <fieldset id="pickM"><legend>Mascot</legend></fieldset>
+  <fieldset id="pickD"><legend>Giao diện</legend></fieldset>
+</div></div>
+
+<main class="wrap">
+  <div class="tabs" role="group" aria-label="Trạng thái của Fuse"></div>
+  <p class="hint" aria-live="polite"></p>
+  <div class="scroll" tabindex="0" role="region" aria-label="Màn hình mẫu">
+  <div class="stage fuse" data-dir="xam">
+    <div class="app">
+      <div class="app-top"><span>Khảo sát xe buýt</span><span>Trang chủ</span><span>Chèn</span><span>Thiết kế</span></div>
+      <div class="app-bar"><span>Dán</span><span>Chữ</span><span>Hình</span><span>Màu nền</span><span id="alignBtn">Căn trên</span><span>Căn giữa</span><span>Giãn đều</span></div>
+      <div class="rail"><i></i><i></i><i></i><i></i><i></i></div>
+      <div class="side">Vị trí<b></b>Màu<b></b>Cỡ chữ<b></b></div>
+    </div>
+    <div class="slide">
+      <h3><span class="long">Sinh viên bỏ xe buýt vì chờ lâu, xe đông và không biết khi nào xe tới</span><span class="short">Chờ lâu khiến sinh viên bỏ xe buýt</span></h3>
+      <div class="cols">
+        <div class="col"><strong>9/12</strong><em>Chờ lâu</em>Đã chờ hơn 20 phút ở trạm</div>
+        <div class="col"><strong>7/12</strong><em>Xe đông</em>Từng bỏ chuyến vì hết chỗ</div>
+        <div class="col"><strong>10/12</strong><em>Không rõ giờ</em>Phải đoán lúc nào xe tới</div>
+      </div>
+      <div class="cap">Phỏng vấn 12 sinh viên, tháng 11 năm 2026</div>
+    </div>
+
+    <svg class="trail" aria-hidden="true"><path class="t1"/><path class="t2"/></svg>
+
+    <div class="layer" data-st="ask">
+      <form class="pan ask"><input aria-label="Câu hỏi cho Fuse" placeholder="Hỏi về màn hình này"><button class="btn pri" type="button">Hỏi</button></form>
+    </div>
+
+    <div class="layer" data-st="reply">
+      <div class="pan reply">
+        <p class="q">Slide này có gì chưa ổn?</p>
+        <p>Dòng nguồn ở cuối slide quá mờ, người ngồi xa sẽ không đọc được. Cột giữa cũng đang thấp hơn hai cột bên 14 px.</p>
+        <p>Nên sửa dòng nguồn trước, vì đó là chỗ người xem kiểm chứng số liệu.</p>
+        <div class="row"><button class="btn pri" data-go="flaws">Chỉ chỗ lỗi</button><button class="btn" data-go="plan">Sửa giúp tôi</button></div>
+      </div>
+    </div>
+
+    <div class="layer" data-st="suggest">
+      <div class="pan review">
+        <div class="ideas">
+          <button class="idea on"><svg viewBox="0 0 160 90"><rect width="160" height="90" fill="#0F5C4A"/><text x="12" y="54" font-size="36" font-weight="700" fill="#F2B705" font-family="Segoe UI">9/12</text><path d="M14 66h56M14 73h40" stroke="#fff" stroke-width="3"/><path d="M98 26h48M98 34h34M98 52h48M98 60h30" stroke="#CFE5DF" stroke-width="3"/></svg><b>Một con số lớn</b><small>Nhớ được ngay</small></button>
+          <button class="idea"><svg viewBox="0 0 160 90"><path d="M12 14h80" stroke="#1E2B28" stroke-width="5"/><path d="M24 46h112" stroke="#0F5C4A" stroke-width="3"/><circle cx="28" cy="46" r="9" fill="#0F5C4A"/><circle cx="80" cy="46" r="13" fill="#F2B705"/><circle cx="132" cy="46" r="9" fill="#0F5C4A"/><path d="M12 70h32M64 70h32M116 70h32M12 77h22M64 77h22M116 77h22" stroke="#7C8B87" stroke-width="3"/></svg><b>Hành trình</b><small>Kể theo thứ tự</small></button>
+          <button class="idea"><svg viewBox="0 0 160 90"><rect width="72" height="90" fill="#0F5C4A"/><rect x="13" y="30" width="46" height="30" rx="5" fill="#F2B705"/><path d="M18 36h36v10H18z" fill="#E7F3F0"/><circle cx="24" cy="61" r="5" fill="#1E2B28"/><circle cx="48" cy="61" r="5" fill="#1E2B28"/><path d="M84 18h62M84 40h62M84 62h62" stroke="#1E2B28" stroke-width="5"/><path d="M84 26h46M84 48h40M84 70h50" stroke="#7C8B87" stroke-width="3"/></svg><b>Nửa hình, nửa chữ</b><small>Có hình để dừng mắt</small></button>
+          <button class="idea"><svg viewBox="0 0 160 90"><path d="M12 13h92" stroke="#1E2B28" stroke-width="5"/><path d="M12 33h120M12 53h92M12 73h136" stroke="#0F5C4A" stroke-width="12"/><path d="M12 73h136" stroke="#F2B705" stroke-width="12"/></svg><b>Ba thanh so sánh</b><small>Thấy ngay ai cao nhất</small></button>
+        </div>
+        <div><h4>Bảng màu</h4><div class="sw"><span><i style="background:#0F5C4A"></i>#0F5C4A nền</span><span><i style="background:#F2B705"></i>#F2B705 nhấn</span><span><i style="background:#1E2B28"></i>#1E2B28 chữ</span><span><i style="background:#E7F3F0"></i>#E7F3F0 phụ</span></div></div>
+        <div><h4>Cần sửa</h4><ol class="flaws"><li><span class="num">1</span>Dòng nguồn quá mờ, tương phản 2,1 trên 4,5</li><li><span class="num">2</span>Cột giữa thấp hơn 14 px</li><li><span class="num">3</span>Tiêu đề dài 17 chữ</li></ol></div>
+      </div>
+    </div>
+
+    <div class="layer" data-st="flaws">
+      <div class="mk" style="left:140px;top:402px;width:302px;height:34px"><span class="num">1</span><p style="left:0;top:40px">Đổi màu chữ thành #4A5860</p></div>
+      <div class="mk" style="left:344px;top:220px;width:192px;height:170px"><span class="num">2</span><p style="left:112px;top:174px">Kéo lên 14 px</p></div>
+      <div class="mk" style="left:140px;top:108px;width:550px;height:76px"><span class="num">3</span><p style="left:330px;top:-34px">Rút còn 8 chữ</p></div>
+    </div>
+
+    <div class="layer" data-st="point">
+      <div class="pan point">Chọn ba cột, rồi bấm Căn trên</div>
+    </div>
+
+    <div class="layer" data-st="plan">
+      <div class="pan plan">
+        <h4>Sửa 3 chỗ trên slide 4</h4>
+        <ol>
+          <li><span class="dot"></span>Đổi màu dòng nguồn sang #4A5860</li>
+          <li><span class="dot"></span>Kéo cột giữa lên 14 px cho thẳng hàng</li>
+          <li><span class="dot"></span>Rút tiêu đề còn “Chờ lâu khiến sinh viên bỏ xe buýt”</li>
+        </ol>
+        <p class="say" role="status"></p>
+        <div class="row"></div>
+      </div>
+    </div>
+
+    <div class="layer" data-st="board">
+      <div class="note"><p>Kéo dài cột này ra</p></div>
+      <div class="pan tools" role="toolbar" aria-label="Công cụ chú thích">
+        <button class="btn" aria-pressed="true">Chọn</button><button class="btn" aria-pressed="false">Vẽ</button><button class="btn" aria-pressed="false">Mũi tên</button><button class="btn" aria-pressed="false">Chữ</button><hr>
+        <button class="btn" data-act="del">Xóa</button><button class="btn" data-act="undo">Hoàn tác</button><button class="btn">Lấp đẹp hơn</button><hr>
+        <button class="btn pri" data-go="reply">Gửi cho Fuse</button>
+      </div>
+    </div>
+
+    <div class="layer" data-st="lang">
+      <div class="pan lang">
+        <img alt="" data-mood="happy">
+        <h4>Fuse nói tiếng gì với bạn?</h4>
+        <p lang="en">Which language should Fuse use?</p>
+        <div class="two"><button class="btn pri">Tiếng Việt</button><button class="btn" lang="en">English</button></div>
+        <p>Gọi Fuse bằng cách nhấn lần lượt rồi giữ cả ba phím:</p>
+        <div class="keys"><kbd>Ctrl</kbd> rồi <kbd>Win</kbd> rồi <kbd>Alt</kbd></div>
+      </div>
+    </div>
+
+    <div class="layer" data-st="settings">
+      <div class="pan set">
+        <h4>Cài đặt</h4>
+        <div class="it"><b>Ngôn ngữ</b><div class="ctl seg"><button class="btn" aria-pressed="true">Tiếng Việt</button><button class="btn" aria-pressed="false" lang="en">English</button></div></div>
+        <div class="it"><b id="s1">Giọng nói</b><small>Nghe bằng model trên máy này. Bật thì gọi được bằng “Hey Fuse”.</small><input class="swt ctl" type="checkbox" role="switch" aria-labelledby="s1"></div>
+        <div class="it"><b id="s2">Gọi bằng phím Menu</b><small>Giữ phím để gọi Fuse. Nhấn nhanh vẫn mở menu chuột phải.</small><input class="swt ctl" type="checkbox" role="switch" aria-labelledby="s2" checked></div>
+        <div class="it"><b id="s3">Lưu ảnh chụp màn hình</b><small>Fuse chỉ chụp khi bạn gọi. Tắt thì ảnh không được lưu lại.</small><input class="swt ctl" type="checkbox" role="switch" aria-labelledby="s3"></div>
+        <div class="it"><b id="s4">Mở cùng Windows</b><input class="swt ctl" type="checkbox" role="switch" aria-labelledby="s4"></div>
+        <div class="row"><button class="btn pri">Xong</button></div>
+      </div>
+    </div>
+
+    <div class="pan tag" id="toast" style="padding:7px 13px" hidden>Vòng chưa khép, Fuse đã hủy</div>
+    <div class="glow"></div>
+    <img class="mas" id="mas" alt="">
+    <svg class="cur" id="cur" viewBox="0 0 22 26" aria-hidden="true"><path d="M2 1.5v19l4.8-4.5 3.2 7.6 3.6-1.5-3.2-7.4h6.7z" fill="#fff" stroke="#111" stroke-width="1.6" stroke-linejoin="round"/></svg>
+  </div>
+  </div>
+
+  <section class="sec">
+    <h2>Ba mascot</h2>
+    <p>Dải bên dưới mỗi mascot là kích thước thật 40 px cạnh cursor, trên bốn nền hay gặp trong app thiết kế.</p>
+    <div id="sheet"></div>
+  </section>
+
+  <section class="sec">
+    <h2>Ba hướng giao diện</h2>
+    <p>Cùng một câu trả lời đặt trên nền sáng, tối và màu, vì Fuse luôn nằm đè lên bài của người dùng.</p>
+    <div class="dirs"></div>
+  </section>
+
+  <section class="end">
+    <h2>Đề xuất: Tia với Xám</h2>
+    <p>Người dùng đang đánh giá màu của bài mình, nên giao diện không nên thêm màu nào. Khi mọi thứ khác là xám, Tia là điểm màu duy nhất và luôn dễ tìm. Dây ngòi cũng gắn thẳng với tên Fuse.</p>
+    <p id="now"></p>
+  </section>
+</main>
+
+<script>
+const MASCOTS = {
+  tia: { name: 'Tia', color: '#FF7417', mini: 'Tia lửa kéo theo sợi dây ngòi. Dây kể chuyện: cuộn lại khi nghĩ, căng thẳng khi chỉ, thành dấu hỏi khi chưa hiểu.',
+    care: 'Cần cẩn thận: màu cam nóng có thể lẫn vào bài có tông vàng cam, nên viền nâu đậm phải luôn giữ.' },
+  khung: { name: 'Khung', color: '#F2408F', mini: 'Một khung chọn sống dậy. Nó diễn bằng bốn tay nắm: vươn ra để nghe, kéo lệch một góc để chỉ, phồng lên khi vui.',
+    care: 'Cần cẩn thận: người dùng có thể tưởng là khung chọn thật của app, vì vậy nó màu hồng chứ không phải xanh.' },
+  tacke: { name: 'Tắc Kè', color: '#45C46B', mini: 'Tắc kè hoa, con vật sống bằng màu. Hai mắt nhìn hai hướng khi bối rối, lưỡi phóng ra đúng chỗ cần bấm.',
+    care: 'Cần cẩn thận: nhiều chi tiết nhất nên khó vẽ chuyển động nhất, và không gợi tới tên Fuse.' },
+};
+const MOODS = { idle: 'Nghỉ', listening: 'Nghe', thinking: 'Nghĩ', talking: 'Nói', pointing: 'Chỉ', happy: 'Vui', confused: 'Chưa hiểu' };
+const DIRS = {
+  xam: { name: 'Xám', what: 'Chỉ có trắng, xám, đen. Gợi ý nằm gọn trong một cột bám mép phải, nét khoanh là nét đôi trắng đen nên thấy được trên mọi nền.',
+    care: 'Đổi lại: nghiêm túc nhất. Nếu mascot ẩn đi, Fuse trông gần giống một bảng công cụ có sẵn.',
+    font: 'Chữ: Archivo', colors: ['#3F3F3F', '#565656', '#D6D6D6', '#FFFFFF'] },
+  can: { name: 'Giấy can', what: 'Fuse đặt một tờ giấy can lên bài rồi sửa bằng bút: xanh để nói, đỏ để chỉ lỗi. Gợi ý trải ngang phía dưới để so sánh cạnh nhau.',
+    care: 'Đổi lại: nét đỏ viết tay rất rõ ý sửa bài, nhưng tờ giấy sáng sẽ chói trong app nền tối như Blender.',
+    font: 'Chữ: Alegreya Sans, ghi chú bằng Patrick Hand', colors: ['#F3F9FD', '#8DBBDA', '#1A5A8E', '#C0112E'] },
+  nhan: { name: 'Nhãn dán', what: 'Mọi thứ là nhãn dán cắt viền trắng, dán rời quanh chỗ vừa khoanh. Lời đáp là bong bóng nói ra từ mascot, không có bảng.',
+    care: 'Đổi lại: vui và dễ nhớ nhất, nhưng chiếm nhiều chỗ và vàng sáng sẽ lấn màu của bài đang làm.',
+    font: 'Chữ: Baloo 2', colors: ['#FFE04A', '#FFFFFF', '#1D1A4B', '#C9105A'] },
+};
+// cursor and mascot positions are stage pixels; null hides them
+const STATES = {
+  glow: { tab: 'Cursor sáng', mood: 'listening', cur: [400, 300], mas: [420, 318], glow: 1, hint: 'Cursor sáng lên suốt lúc giữ phím. Rê chuột trong khung để thử, rồi giữ chuột trái vẽ một vòng kín quanh ba cột.' },
+  trail: { tab: 'Vệt khoanh', mood: 'listening', cur: [196, 214], mas: [214, 234], glow: 1, trail: 1, hint: 'Vệt đi theo chuột lúc đang khoanh. Bạn cũng vẽ được ở đây: vòng kín mở gợi ý, vòng hở thì hủy.' },
+  ask: { tab: 'Ô gõ chữ', mood: 'idle', cur: [410, 276], mas: [394, 302], hint: 'Khi giọng nói tắt, giữ phím rồi thả ra mà không khoanh sẽ mở ô này ngay cạnh cursor.' },
+  reply: { tab: 'Trả lời', mood: 'talking', cur: [700, 330], mas: [748, 330], hint: 'Câu trả lời hiện dần khi Fuse nói. Hai nút dẫn thẳng tới chỉ lỗi hoặc sửa.' },
+  suggest: { tab: 'Gợi ý', mood: 'happy', cur: null, mas: [706, 186], trail: 2, hint: 'Sau khi khoanh: bốn phương án bố cục, bảng màu HEX và các lỗi. Đây là chỗ ba hướng giao diện khác nhau nhiều nhất.' },
+  flaws: { tab: 'Chỉ lỗi', mood: 'pointing', cur: null, mas: [446, 424], hint: 'Lỗi được khoanh ngay trên bài, kèm cách sửa. Số trùng với danh sách trong phần gợi ý.' },
+  point: { tab: 'Chỉ chỗ bấm', mood: 'pointing', cur: [520, 260], mas: [322, 72], hint: 'Fuse bay tới đúng nút cần bấm trong app và nói việc cần làm.' },
+  plan: { tab: 'Duyệt sửa', mood: 'idle', cur: null, mas: [748, 128], hint: 'Một lần duyệt cho cả lượt. Bấm nút sửa để xem từng bước chạy trên slide, rồi hoàn tác cả lượt.' },
+  board: { tab: 'Board chú thích', mood: 'thinking', cur: null, mas: [78, 400], hint: 'Màn hình đóng băng để chú thích. Ba cột đã tách thành vật thể: kéo thử, hoặc chọn một cột rồi xóa.' },
+  lang: { tab: 'Chọn ngôn ngữ', mood: 'happy', cur: null, mas: null, hint: 'Chỉ hiện ở lần mở đầu tiên, kèm cách gọi Fuse.' },
+  settings: { tab: 'Cài đặt', mood: 'idle', cur: null, mas: null, hint: 'Năm lựa chọn, mỗi lựa chọn nói rõ bật lên thì có gì xảy ra.' },
+};
+const LOOP = 'M196 214C330 190 640 196 742 232C778 270 772 366 734 394C600 412 300 412 152 396C112 360 112 262 150 228C172 212 190 206 214 204';
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const stage = $('.stage'), mas = $('#mas'), cur = $('#cur'), glow = $('.glow'), toast = $('#toast');
+let [m, d, st] = location.hash.slice(1).split('-');
+if (!MASCOTS[m]) m = 'tia'; if (!DIRS[d]) d = 'xam'; if (!STATES[st]) st = 'glow';
+const art = (who, mood) => `mascots/${who}/${mood}.svg`;
+const setMood = mood => { mas.src = art(m, mood); };
+const put = (el, p) => { el.style.display = p ? '' : 'none'; if (p) { el.style.left = p[0] + 'px'; el.style.top = p[1] + 'px'; } };
+const setTrail = path => $$('.trail path').forEach(p => p.setAttribute('d', path || 'M-99-99'));
+
+function radios(host, name, items, html) {
+  for (const k in items) {
+    const l = document.createElement('label'); l.className = 'opt';
+    l.innerHTML = `<input type="radio" name="${name}" value="${k}"><span>${html(k)}</span>`;
+    $(host).append(l);
+  }
+}
+radios('#pickM', 'm', MASCOTS, k => `<img src="${art(k, 'idle')}" alt="">${MASCOTS[k].name}`);
+radios('#pickD', 'd', DIRS, k => DIRS[k].name);
+for (const k in STATES) {
+  const b = document.createElement('button'); b.textContent = STATES[k].tab; b.dataset.go = k; $('.tabs').append(b);
+}
+
+let drawn = null, timer = 0;
+function render() {
+  const s = STATES[st];
+  history.replaceState(null, '', `#${m}-${d}-${st}`);
+  $(`input[value=${m}]`).checked = $(`input[value=${d}]`).checked = true;
+  stage.dataset.dir = d;
+  stage.style.setProperty('--m', MASCOTS[m].color);
+  $$('.demo').forEach(e => { $('.mas', e).src = art(m, 'talking'); });
+  $$('[data-mood]').forEach(i => { i.src = art(m, i.dataset.mood); });
+  $$('.tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.go === st));
+  $$('.layer').forEach(l => { l.hidden = l.dataset.st !== st; });
+  stage.classList.toggle('live', st === 'glow' || st === 'trail');
+  stage.classList.toggle('st-board', st === 'board');
+  stage.classList.toggle('st-point', st === 'point');
+  $('.hint').textContent = s.hint;
+  put(cur, s.cur); put(glow, s.glow && s.cur); setMood(s.mood);
+  // Each direction lays suggestions out differently, so the mascot waits in a different spot.
+  let at = s.mas;
+  if (st === 'suggest') at = { xam: [752, 400], can: [770, 366], nhan: [730, 404] }[d];
+  if (st === 'board' && d === 'nhan') at = [150, 560];
+  if (st === 'point') {
+    const b = $('#alignBtn'), x = b.offsetLeft + b.offsetWidth / 2, y = b.offsetTop + b.offsetHeight;
+    at = [x - 36, y + 6]; put($('.point'), [x + 12, y + 26]);
+  }
+  put(mas, at);
+  setTrail(s.trail === 2 ? drawn || LOOP : s.trail ? LOOP : '');
+  toast.hidden = true;
+  $('#now').textContent = `Bạn đang xem ${MASCOTS[m].name} với ${DIRS[d].name}. Trả lời trong chat tên mascot và tên giao diện bạn chọn, kèm điều muốn đổi nếu có.`;
+  resetPlan(); resetBoard();
+}
+function go(next) { if (next !== 'suggest') drawn = null; st = next; render(); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+document.addEventListener('change', e => { if (e.target.name === 'm') { m = e.target.value; render(); } if (e.target.name === 'd') { d = e.target.value; render(); } });
+$('.ask').addEventListener('submit', e => { e.preventDefault(); go('reply'); });
+$('.ask .btn').addEventListener('click', () => go('reply'));
+$$('.idea').forEach(b => b.addEventListener('click', () => $$('.idea').forEach(x => x.classList.toggle('on', x === b))));
+$$('.seg').forEach(g => g.addEventListener('click', e => { if (e.target.matches('.btn')) $$('.btn', g).forEach(x => x.setAttribute('aria-pressed', x === e.target)); }));
+
+// Lasso
+let pts = null;
+const at = e => { const r = stage.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+stage.addEventListener('pointerdown', e => {
+  if (!stage.classList.contains('live')) return;
+  pts = [at(e)]; setTrail(''); toast.hidden = true; setMood('listening'); stage.setPointerCapture(e.pointerId);
+});
+stage.addEventListener('pointermove', e => {
+  if (!stage.classList.contains('live')) return;
+  const p = at(e); put(cur, p); put(glow, p); put(mas, [p[0] + 20, p[1] + 18]);
+  if (pts) { pts.push(p); setTrail('M' + pts.map(q => q.map(Math.round).join(' ')).join('L')); }
+});
+stage.addEventListener('pointerup', () => {
+  if (!pts) return;
+  const a = pts[0], b = pts.at(-1), len = pts.slice(1).reduce((t, p, i) => t + Math.hypot(p[0] - pts[i][0], p[1] - pts[i][1]), 0);
+  const closed = len > 200 && Math.hypot(a[0] - b[0], a[1] - b[1]) < Math.max(40, len * .12);
+  if (closed) { drawn = $('.t2').getAttribute('d') + 'Z'; pts = null; go('suggest'); return; }
+  pts = null; setTrail(''); setMood('confused'); toast.hidden = false; put(toast, [Math.min(b[0] + 66, 850), b[1] + 18]);
+});
+
+// Plan: approve once, watch each step, undo the lot
+function planButtons(html) { $('.plan .row').innerHTML = html; }
+function resetPlan() {
+  clearTimeout(timer); stage.classList.remove('fix1', 'fix2', 'fix3');
+  $$('.plan li').forEach(l => { l.className = ''; $('.dot', l).textContent = ''; });
+  $('.plan .say').textContent = 'Bạn có thể hoàn tác cả lượt sau khi sửa.';
+  planButtons('<button class="btn pri" data-plan="run">Sửa cả 3 chỗ</button><button class="btn" data-plan="no">Không sửa</button>');
+}
+function step(i) {
+  const li = $$('.plan li');
+  if (i > 0) { li[i - 1].className = 'done'; $('.dot', li[i - 1]).textContent = '✓'; stage.classList.add('fix' + i); }
+  if (i === li.length) {
+    setMood('happy'); $('.plan .say').textContent = 'Đã sửa xong 3 chỗ.';
+    planButtons('<button class="btn pri" data-go="reply">Giữ lại</button><button class="btn" data-plan="undo">Hoàn tác cả lượt</button>'); return;
+  }
+  li[i].className = 'now'; $('.plan .say').textContent = `Đang sửa ${i + 1} trên 3. Nhấn Esc để dừng.`;
+  timer = setTimeout(step, 1100, i + 1);
+}
+function stopPlan() {
+  clearTimeout(timer); $$('.plan li.now').forEach(l => { l.className = ''; });
+  const n = $$('.plan li.done').length; setMood('idle');
+  $('.plan .say').textContent = `Đã dừng sau ${n} chỗ.`;
+  planButtons('<button class="btn pri" data-plan="undo">Hoàn tác cả lượt</button><button class="btn" data-go="reply">Giữ lại</button>');
+}
+$('.plan').addEventListener('click', e => {
+  const a = e.target.dataset.plan;
+  if (a === 'run') { planButtons('<button class="btn" data-plan="stop">Dừng</button>'); setMood('thinking'); step(0); $('.plan .btn').focus(); }
+  if (a === 'stop') stopPlan();
+  if (a === 'undo') { resetPlan(); setMood('idle'); }
+  if (a === 'no') go('reply');
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && $('.plan li.now')) stopPlan(); });
+
+// Board: drag, delete, undo
+const cols = $$('.col'); let undo = [], drag = null;
+const snap = () => cols.map(c => [c.style.transform, c.style.visibility]);
+const restore = v => cols.forEach((c, i) => { [c.style.transform, c.style.visibility] = v[i]; });
+function resetBoard() { undo = []; drag = null; cols.forEach((c, i) => { c.style.transform = c.style.visibility = ''; c.classList.toggle('sel', st === 'board' && i === 2); }); }
+cols.forEach(c => c.addEventListener('pointerdown', e => {
+  if (st !== 'board') return;
+  const t = new DOMMatrix(getComputedStyle(c).transform);
+  drag = { c, x: e.clientX - t.e, y: e.clientY - t.f, before: snap(), moved: false };
+  cols.forEach(x => x.classList.toggle('sel', x === c)); c.setPointerCapture(e.pointerId);
+}));
+stage.addEventListener('pointermove', e => { if (drag) { drag.moved = true; drag.c.style.transform = `translate(${e.clientX - drag.x}px,${e.clientY - drag.y}px)`; } });
+stage.addEventListener('pointerup', () => { if (drag?.moved) undo.push(drag.before); drag = null; });
+$('.tools').addEventListener('click', e => {
+  const a = e.target.dataset.act, sel = $('.col.sel');
+  if (a === 'del' && sel && sel.style.visibility !== 'hidden') { undo.push(snap()); sel.style.visibility = 'hidden'; }
+  if (a === 'undo' && undo.length) restore(undo.pop());
+  if (e.target.hasAttribute('aria-pressed')) $$('.tools [aria-pressed]').forEach(b => b.setAttribute('aria-pressed', b === e.target));
+});
+
+// Sheets below the stage
+$('#sheet').innerHTML = Object.entries(MASCOTS).map(([k, v]) => `<article class="who">
+  <div class="who-top"><h3>${v.name}</h3><p>${v.mini}</p><p>${v.care}</p></div>
+  <div class="moods">${Object.entries(MOODS).map(([a, b]) => `<figure><img src="${art(k, a)}" alt=""><figcaption>${b}</figcaption></figure>`).join('')}</div>
+  <div class="real">${[['#FFFFFF', 'idle'], ['#8C9196', 'listening'], ['#232323', 'thinking'], ['linear-gradient(100deg,#F08A24,#D8326A 55%,#2F7D5B)', 'pointing']].map(([bg, a]) => `<div style="background:${bg}">${cur.outerHTML.replace('id="cur"', '')}<img src="${art(k, a)}" alt=""></div>`).join('')}</div>
+</article>`).join('');
+$('.dirs').innerHTML = Object.entries(DIRS).map(([k, v]) => `<article><div class="demo fuse" data-dir="${k}"></div>
+  <h3>${v.name}</h3><p>${v.what}</p><p>${v.care}</p><p>${v.font}</p>
+  <div class="chips">${v.colors.map(c => `<span><i style="background:${c}"></i>${c}</span>`).join('')}</div></article>`).join('');
+$$('.demo').forEach(e => {
+  const r = $('.stage .reply').cloneNode(true); $$('p', r)[2].remove(); $('.row', r).inert = true;
+  e.append(r); e.insertAdjacentHTML('beforeend', '<img class="mas" alt="">');
+});
+render();
+</script>
+</body>
+</html>

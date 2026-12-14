@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img"><title>tia confused</title><style>
+@media (prefers-reduced-motion: no-preference){
+.bob{animation:bob 2.4s ease-in-out infinite}
+.pulse{animation:pulse 1s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.chew{animation:chew .42s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:top}
+.look{animation:look 2.2s ease-in-out infinite}
+.hop{animation:hop .7s ease-in-out infinite alternate}
+.run{animation:run .9s linear infinite}
+@keyframes bob{50%{transform:translateY(-2px)}}
+@keyframes pulse{50%{transform:scale(1.06)}}
+@keyframes chew{to{transform:scaleY(.45)}}
+@keyframes look{50%{transform:translateX(-4px)}}
+@keyframes hop{to{transform:translateY(-5px)}}
+@keyframes run{to{stroke-dashoffset:-9}}
+}</style><path d="M56 56C66 48 82 46 82 30C82 14 62 10 58 24" fill="none" stroke="#43160A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" /><path d="M56 56C66 48 82 46 82 30C82 14 62 10 58 24" fill="none" stroke="#F3E9DC" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" /><path d="M56 56C66 48 82 46 82 30C82 14 62 10 58 24" fill="none" stroke="#B4552A" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.5 6.5" style="stroke-linecap:butt"/><g class=""><path d="M18.0 72.0L11.0 56.0L27.6 51.0L46.0 24.0L46.4 49.0L63.0 51.0L58.0 72.0C58.0 89.0 18.0 89.0 18.0 72.0Z" fill="#43160A" stroke="#43160A" stroke-width="12" stroke-linejoin="round"/><path d="M18.0 72.0L11.0 56.0L27.6 51.0L46.0 24.0L46.4 49.0L63.0 51.0L58.0 72.0C58.0 89.0 18.0 89.0 18.0 72.0Z" fill="#FF7417" stroke="#FF7417" stroke-width="6" stroke-linejoin="round"/><path d="M24.8 72.3L20.2 61.7L31.1 58.4L43.3 40.6L43.5 57.1L54.5 58.4L51.2 72.3C51.2 83.5 24.8 83.5 24.8 72.3Z" fill="#FFC93C" stroke="#FFC93C" stroke-width="5" stroke-linejoin="round"/><ellipse cx="30" cy="65" rx="6.0" ry="8.6" fill="#43160A"/><ellipse cx="46" cy="66" rx="3.8" ry="4.2" fill="#43160A"/><circle cx="31.6" cy="62" r="2.1" fill="#fff"/><path d="M33 77Q37 73 43 77" fill="none" stroke="#43160A" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" /></g></svg>
