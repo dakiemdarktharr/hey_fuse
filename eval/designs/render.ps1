@@ -1,8 +1,9 @@
 # Draws the pages with Edge (headless, own profile). The committed PNGs and boxes are the reference; redraw only after changing a page.
+param([string[]]$Only = '*')  # page names, such as clean-login
 $edge = 'C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe'
 $profileDir = Join-Path $PSScriptRoot '..\..\.tools\tmp\eval-edge'
 $pages = @()
-foreach ($f in Get-ChildItem $PSScriptRoot -Filter *.html) {
+foreach ($f in Get-ChildItem $PSScriptRoot -Filter *.html | Where-Object { $n = $_.BaseName; $Only | Where-Object { $n -like $_ } }) {
     if ($f.BaseName -like '*app-*') { 1..4 | ForEach-Object { $pages += , @($f, "?s=$_", "$($f.BaseName)-$_") } } else { $pages += , @($f, '', $f.BaseName) }
 }
 foreach ($p in $pages) {
