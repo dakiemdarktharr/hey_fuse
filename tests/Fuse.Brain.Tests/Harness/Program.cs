@@ -1,6 +1,6 @@
-// Tries the real Claude Code and OpenAI by hand. It spends the signed-in Claude plan, and "image" spends OpenAI credit.
+// Tries the real programs by hand. "ask" spends the signed-in Claude plan, "image codex" the ChatGPT plan, and "image api" OpenAI credit.
 //   Fuse.Brain.Harness ask                        one question per input line: kind|app|image.png|x,y,w,h|file;file|text (kind "route" picks it from the text, "cancel" stops it after half a second)
-//   Fuse.Brain.Harness image draft|final out.png "prompt" [reference.png]      key from .env.local in the current directory
+//   Fuse.Brain.Harness image codex|api out.png "prompt" [reference.png]      "codex-cancel" stops it after 12 seconds; upright when the file name contains "portrait"; api reads .env.local in the current directory
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -13,22 +13,26 @@ using Fuse.Contracts;
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 switch (args)
 {
-    case ["image", "draft" or "final", var target, var prompt, .. var references]:
+    case ["image", "codex" or "codex-cancel" or "api", var target, var prompt, .. var references]:
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) })
         {
             var clock = Stopwatch.StartNew();
-            var generator = new OpenAiImageGenerator(".env.local", http, () => UiLanguage.English);
-            var image = await generator.GenerateAsync(new ImageRequest(prompt, args[1] == "final" ? ImageTier.Final : ImageTier.Draft,
-                [.. references.Select(File.ReadAllBytes)], null, Portrait: false));
+            IImageGenerator generator = args[1] != "api" ? new CodexImageGenerator(() => UiLanguage.English) : new OpenAiImageGenerator(".env.local", http, () => UiLanguage.English);
+            if (generator is CodexImageGenerator codex) codex.Diagnostic += Console.WriteLine;
+            using var cancel = new CancellationTokenSource();
+            if (args[1] == "codex-cancel") cancel.CancelAfter(TimeSpan.FromSeconds(12));
+            var image = await generator.GenerateAsync(new ImageRequest(prompt, ImageTier.Draft, [.. references.Select(File.ReadAllBytes)], null, Portrait: target.Contains("portrait")), cancel.Token);
             File.WriteAllBytes(target, image.Png);
-            Console.WriteLine($"{args[1]}, {references.Length} reference(s): {image.CostUsd} USD, {clock.Elapsed.TotalSeconds:0.0} s, {image.Png.Length / 1024} KB");
+            using var stream = new MemoryStream(image.Png);
+            var frame = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+            Console.WriteLine($"{args[1]}, {references.Length} reference(s): {image.CostUsd?.ToString() ?? "unknown"} USD, {clock.Elapsed.TotalSeconds:0.0} s, {frame.PixelWidth}x{frame.PixelHeight}, {image.Png.Length / 1024} KB");
         }
         return 0;
     case ["ask"]:
         await AskAsync();
         return 0;
     default:
-        Console.WriteLine("Usage: ask | image draft|final out.png \"prompt\" [reference.png]");
+        Console.WriteLine("Usage: ask | image codex|api out.png \"prompt\" [reference.png]");
         return 1;
 }
 

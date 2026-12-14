@@ -57,6 +57,30 @@ public sealed class AttachmentTests : IDisposable
         return path;
     }
 
+    /// <summary>Nested runs of text, which used to be copied once for every level around them.</summary>
+    private string Nested()
+    {
+        var path = Path.Combine(_folder, "nested.docx");
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        using var entry = new StreamWriter(zip.CreateEntry("word/document.xml").Open());
+        entry.Write("<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\">" + string.Concat(Enumerable.Repeat("<w:t>", 2000))
+            + new string('x', 1000) + string.Concat(Enumerable.Repeat("</w:t>", 2000)) + "</w:p>");
+        return path;
+    }
+
+    private string LongWord()
+    {
+        var path = Path.Combine(_folder, "long.docx");
+        using var zip = ZipFile.Open(path, ZipArchiveMode.Create);
+        using var entry = new StreamWriter(zip.CreateEntry("word/document.xml").Open());
+        entry.Write("<w:p xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:t>" + new string('x', Attachments.MaxCharacters + 1) + "</w:t></w:p>");
+        return path;
+    }
+
+    [Fact]
+    public async Task Nested_word_text_is_read_once() =>
+        Assert.InRange((await ReadAsync(Nested()))[0].GetProperty("text").GetString()!.Length, 1000, 1200);
+
     [Fact]
     public async Task Files_that_cannot_be_read_say_which_one_and_what_to_do()
     {
@@ -65,6 +89,7 @@ public sealed class AttachmentTests : IDisposable
         Assert.Contains("Couldn't open \"gone.txt\"", await Fails(Path.Combine(_folder, "gone.txt")));
         Assert.Contains("Couldn't open \"broken.docx\"", await Fails(Write("broken.docx", [1, 2, 3])));
         Assert.Contains("too long", await Fails(Write("long.txt", new byte[Attachments.MaxCharacters + 1])));
+        Assert.Contains("too long", await Fails(LongWord()));
         Assert.Contains("Couldn't open \"bomb.docx\"", await Fails(Bomb()));
         Assert.Contains("too large", await Fails(Write("big.png", new byte[Attachments.MaxImageBytes + 1])));
     }

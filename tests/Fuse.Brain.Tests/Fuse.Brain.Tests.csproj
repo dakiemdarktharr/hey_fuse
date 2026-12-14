@@ -4,8 +4,8 @@
     <UseWPF>true</UseWPF>
   </PropertyGroup>
   <ItemGroup>
-    <!-- Separate programs: a stand-in for Claude Code, and a tool for trying the real one by hand. -->
-    <Compile Remove="FakeClaude/**;Harness/**" />
+    <!-- Separate programs: stand-ins for Claude Code and Codex, and a tool for trying the real one by hand. -->
+    <Compile Remove="FakeClaude/**;FakeCodex/**;Harness/**" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
@@ -17,6 +17,7 @@
     <ProjectReference Include="..\..\src\Fuse.Brain\Fuse.Brain.csproj" />
     <ProjectReference Include="..\..\src\Fuse.Contracts\Fuse.Contracts.csproj" />
     <ProjectReference Include="FakeClaude\FakeClaude.csproj" />
+    <ProjectReference Include="FakeCodex\FakeCodex.csproj" />
     <Content Include="..\..\data\questions.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

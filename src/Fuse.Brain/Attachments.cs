@@ -2,7 +2,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Text;
 using System.Xml;
-using System.Xml.Linq;
 using Fuse.Contracts;
 
 namespace Fuse.Brain;
@@ -47,7 +46,7 @@ internal static class Attachments
                 else
                 {
                     string text;
-                    if (kind.Equals(".docx", StringComparison.OrdinalIgnoreCase)) text = ReadWord(path);
+                    if (kind.Equals(".docx", StringComparison.OrdinalIgnoreCase)) text = ReadWord(path, name, language, ct);
                     else if (TextFiles.Contains(kind)) text = new FileInfo(path).Length <= MaxCharacters * 4L ? await File.ReadAllTextAsync(path, ct) : throw TooLong(name, language);
                     else throw new BrainException(Say.In(language,
                         $"Fuse chưa đọc được loại file của \"{name}\". Hãy lưu lại thành PDF, DOCX, TXT hoặc ảnh.",
@@ -83,24 +82,31 @@ internal static class Attachments
         return await File.ReadAllBytesAsync(path, ct);
     }
 
-    private static string ReadWord(string path)
+    /// <summary>Reads as a stream and stops at the limit, so no document can fill memory.</summary>
+    private static string ReadWord(string path, string name, UiLanguage language, CancellationToken ct)
     {
+        const string W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         using var zip = ZipFile.OpenRead(path);
         var entry = zip.GetEntry("word/document.xml") ?? throw new InvalidDataException("No word/document.xml in the file.");
         using var stream = entry.Open();
         using var xml = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = MaxWordXml });
-        XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         var text = new StringBuilder();
-        foreach (var paragraph in XDocument.Load(xml).Descendants(w + "p"))
+        var inText = false;
+        void EndLine() { if (text.Length > 0 && text[^1] != '\n') text.Append('\n'); }
+        while (xml.Read())
         {
-            // A text box nests paragraphs inside a paragraph; each is read on its own.
-            foreach (var node in paragraph.Descendants().Where(n => n.Ancestors(w + "p").First() == paragraph))
+            ct.ThrowIfCancellationRequested();
+            if (xml.NodeType is XmlNodeType.Element or XmlNodeType.EndElement)
             {
-                if (node.Name == w + "t") text.Append(node.Value);
-                else if (node.Name == w + "tab") text.Append('\t');
-                else if (node.Name == w + "br") text.Append('\n');
+                var opens = xml.NodeType == XmlNodeType.Element;
+                inText = opens && !xml.IsEmptyElement && xml.LocalName == "t" && xml.NamespaceURI == W;
+                if (xml.NamespaceURI != W) continue;
+                if (xml.LocalName == "p") EndLine(); // also at the start: a text box nests paragraphs inside a paragraph
+                else if (opens && xml.LocalName == "tab") text.Append('\t');
+                else if (opens && xml.LocalName == "br") text.Append('\n');
             }
-            text.Append('\n');
+            else if (inText && xml.NodeType is (XmlNodeType.Text or XmlNodeType.SignificantWhitespace or XmlNodeType.Whitespace or XmlNodeType.CDATA)) text.Append(xml.Value);
+            if (text.Length > MaxCharacters) throw TooLong(name, language);
         }
         return text.ToString();
     }

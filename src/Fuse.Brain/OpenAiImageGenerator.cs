@@ -119,7 +119,7 @@ public sealed class OpenAiImageGenerator(string envFile, HttpClient http, Func<U
         return null;
     }
 
-    private static string Format(byte[] image) => image switch
+    internal static string Format(byte[] image) => image switch
     {
         [0x89, 0x50, ..] => "png",
         [0xFF, 0xD8, ..] => "jpeg",
