@@ -273,7 +273,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             // Only while it is on screen: the pointer leaving a row as the panel goes must not bring its box back.
             if (opened is null || _result == opened.Panel) _layer.ShowMarks(_flawBoxes(flaws));
-        }, view => Look(region, view), Close);
+        }, view => Look(region, view), () =>
+        {
+            // Put away by the user, like a reply: the work still coming for it stops.
+            Close();
+            Raise(CancelRequested);
+        });
         _result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;

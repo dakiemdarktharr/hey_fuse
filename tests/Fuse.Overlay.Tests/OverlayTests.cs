@@ -216,6 +216,31 @@ public class OverlayTests
         Assert.Contains("mới", desk.Words);
     });
 
+    [Theory]
+    [InlineData("close")]
+    [InlineData("esc")]
+    [InlineData("tia")]
+    [InlineData("fix")]
+    public Task Putting_a_review_away_stops_the_work_behind_it_but_acting_on_it_does_not(string how) => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Three);
+        Assert.Empty(desk.Log);
+        switch (how)
+        {
+            case "close": desk.Press("Đóng"); break;
+            case "esc": desk.Key(Key.Escape); break;
+            case "tia": desk.ClickTia(); break;
+            default: desk.Press("Sửa 3 lỗi"); break;
+        }
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+        Assert.Equal(how == "fix" ? ["fix 3"] : ["cancel"], desk.Log);
+        // What still arrives for it stays away.
+        await Arrive(desk, Three);
+        Assert.Null(desk.Panel);
+    });
+
     [Fact]
     public Task Next_step_is_offered_only_while_pointing() => OnUi(async desk =>
     {
@@ -718,8 +743,8 @@ public class OverlayTests
 
     [Theory]
     [InlineData("Sửa 2 lỗi", "fix 2")]
-    [InlineData("Đóng", null)]
-    public Task A_press_between_the_two_parts_keeps_the_review_away(string button, string? logged) => OnUi(async desk =>
+    [InlineData("Đóng", "cancel")]
+    public Task A_press_between_the_two_parts_keeps_the_review_away(string button, string logged) => OnUi(async desk =>
     {
         desk.Overlay.BeginReply();
         await Arrive(desk, Early);
@@ -728,7 +753,7 @@ public class OverlayTests
         await Arrive(desk, Samples.Review);
         Assert.Null(desk.Panel);
         Assert.Empty(desk.Overlay.Layer.Marks);
-        Assert.Equal(logged is null ? [] : [logged], desk.Log);
+        Assert.Equal([logged], desk.Log);
         // The next reply has its own review.
         desk.Overlay.BeginReply();
         await Arrive(desk, Samples.Review);
