@@ -28,6 +28,7 @@ public sealed class LocalVoice : IVoice
     private readonly Lock _state = new();
     private Session? _session;
     private UiLanguage _language;
+    private VoiceStatus _status = new(VoiceState.Off, null, null);
 
     public event Action? WakeWordHeard;
     public event Action<string>? PartialTranscript;
@@ -37,6 +38,16 @@ public sealed class LocalVoice : IVoice
 
     /// <summary>A background failure, such as the microphone being unplugged. Voice stays enabled but deaf.</summary>
     public event Action<VoiceException>? Failed;
+
+    /// <summary>Where the voice models stand: off, downloading (with a percentage once bytes flow), loading, ready or failed.</summary>
+    public VoiceStatus Status
+    {
+        get { lock (_state) return _status; }
+        private set { lock (_state) _status = value; }
+    }
+
+    /// <summary>The level <see cref="MicLevelAsync"/> must reach for the microphone to count as hearing speech.</summary>
+    public const float SpeechLevel = SpeechGate.Floor;
 
     public LocalVoice(string modelFolder, IProgress<VoiceDownload>? progress = null)
         : this(new ModelStore(modelFolder, Models.All), progress, () => new WinMicrophone(), new WinSpeaker())
@@ -60,21 +71,37 @@ public sealed class LocalVoice : IVoice
         {
             _language = language;
             if (_session is not null) return;
-            await _store.EnsureAsync(language, _progress, ct);
-            var session = await Task.Run(() => Load(language), ct);
             try
             {
-                var microphone = session.Microphone = _openMicrophone();
-                microphone.Frame += frame => OnFrame(session, frame);
-                microphone.Failed += e => Failed?.Invoke(NoMicrophone(e));
-                lock (_state) _session = session;
-                microphone.Start();
+                Status = new(VoiceState.Downloading, null, null);
+                await _store.EnsureAsync(language, new Tracked(this, _progress), ct);
+                Status = new(VoiceState.Loading, null, null);
+                var session = await Task.Run(() => Load(language), ct);
+                try
+                {
+                    var microphone = session.Microphone = _openMicrophone();
+                    microphone.Frame += frame => OnFrame(session, frame);
+                    microphone.Failed += e => Failed?.Invoke(NoMicrophone(e));
+                    lock (_state) _session = session;
+                    microphone.Start();
+                }
+                catch (Exception e)
+                {
+                    lock (_state) _session = null;
+                    session.Dispose();
+                    throw NoMicrophone(e);
+                }
+                Status = new(VoiceState.Ready, null, null);
+            }
+            catch (OperationCanceledException)
+            {
+                Status = new(VoiceState.Off, null, null);
+                throw;
             }
             catch (Exception e)
             {
-                lock (_state) _session = null;
-                session.Dispose();
-                throw NoMicrophone(e);
+                Status = new(VoiceState.Failed, null, e.Message);
+                throw;
             }
         }
         finally
@@ -127,6 +154,7 @@ public sealed class LocalVoice : IVoice
                 session = _session;
                 _session = null;
                 session?.Closing.Cancel();
+                _status = new(VoiceState.Off, null, null);
             }
             if (session is null) return;
             session.Microphone?.Dispose();
@@ -145,6 +173,65 @@ public sealed class LocalVoice : IVoice
         {
             _lifecycle.Release();
         }
+    }
+
+    /// <summary>
+    /// Listens for <paramref name="duration"/> and returns the loudest moment heard (0 to 1; compare with
+    /// <see cref="SpeechLevel"/>). Uses the open microphone when voice is on, otherwise opens one just for the
+    /// test. <paramref name="live"/> gets each 30 ms level, for a moving bar. Nothing is recorded or kept.
+    /// </summary>
+    public async Task<float> MicLevelAsync(TimeSpan duration, IProgress<float>? live = null, CancellationToken ct = default)
+    {
+        await _lifecycle.WaitAsync(ct);
+        IMicrophone? own = null;
+        IMicrophone microphone;
+        var peak = 0f;
+        var failed = new TaskCompletionSource<Exception>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Heard(float[] frame)
+        {
+            var level = SpeechGate.Level(frame);
+            lock (failed) peak = Math.Max(peak, level);
+            live?.Report(level);
+        }
+        void Broke(Exception e) => failed.TrySetResult(e);
+        try
+        {
+            microphone = _session?.Microphone ?? (own = _openMicrophone());
+            microphone.Frame += Heard;
+            microphone.Failed += Broke;
+            try
+            {
+                if (own is not null)
+                {
+                    try
+                    {
+                        own.Start();
+                    }
+                    catch (Exception e)
+                    {
+                        throw NoMicrophone(e);
+                    }
+                }
+                var done = await Task.WhenAny(Task.Delay(duration, ct), failed.Task);
+                if (done == failed.Task) throw NoMicrophone(await failed.Task);
+                await done;
+            }
+            finally
+            {
+                microphone.Frame -= Heard;
+                microphone.Failed -= Broke;
+            }
+        }
+        catch (Exception e) when (e is not (VoiceException or OperationCanceledException))
+        {
+            throw NoMicrophone(e);
+        }
+        finally
+        {
+            own?.Dispose();
+            _lifecycle.Release();
+        }
+        lock (failed) return peak;
     }
 
     public Task StartListeningAsync(CancellationToken ct = default)
@@ -454,6 +541,17 @@ public sealed class LocalVoice : IVoice
         "Speech recognition stopped working. Turn voice off and on again.", e);
 
     public async ValueTask DisposeAsync() => await DisableAsync();
+
+    /// <summary>Passes download progress on and keeps the percentage for <see cref="Status"/>.</summary>
+    private sealed class Tracked(LocalVoice voice, IProgress<VoiceDownload>? next) : IProgress<VoiceDownload>
+    {
+        public void Report(VoiceDownload value)
+        {
+            var percent = value.TotalBytes == 0 ? 0 : Math.Min(100, value.BytesDone * 100.0 / value.TotalBytes);
+            voice.Status = new(VoiceState.Downloading, percent, null);
+            next?.Report(value);
+        }
+    }
 
     private sealed record Playback(float[] Samples, int SampleRate, Stopwatch Clock)
     {

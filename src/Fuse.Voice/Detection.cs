@@ -6,6 +6,9 @@ namespace Fuse.Voice;
 /// <summary>Energy-based speech detection that follows the room's noise level.</summary>
 internal sealed class SpeechGate
 {
+    /// <summary>Nothing quieter than this counts as speech, however quiet the room.</summary>
+    public const float Floor = 0.012f;
+
     private float _noise = 0.003f;
 
     public static float Level(ReadOnlySpan<float> samples)
@@ -18,7 +21,7 @@ internal sealed class SpeechGate
 
     public bool IsSpeech(float level)
     {
-        var speech = level > Math.Max(0.012f, _noise * 3);
+        var speech = level > Math.Max(Floor, _noise * 3);
         // The floor drops quickly and rises slowly, so speech does not become the floor.
         _noise = level < _noise ? level : _noise + (level - _noise) * (speech ? 0.001f : 0.05f);
         return speech;
