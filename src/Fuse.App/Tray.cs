@@ -34,8 +34,8 @@ internal sealed class Tray : IDisposable
     /// <summary>Shown when the mouse points at the icon.</summary>
     public void Describe(string text) => _icon.Text = text;
 
-    /// <summary>A short message by the clock, for something that failed in the background.</summary>
-    public void Notify(string text) => _icon.ShowBalloonTip(10_000, "Fuse", text, ToolTipIcon.Warning);
+    /// <summary>A short message by the clock, for something that happened in the background.</summary>
+    public void Notify(string text, bool problem = true) => _icon.ShowBalloonTip(10_000, "Fuse", text, problem ? ToolTipIcon.Warning : ToolTipIcon.Info);
 
     public void Dispose()
     {

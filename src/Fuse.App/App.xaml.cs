@@ -145,8 +145,14 @@ public partial class App : Application
             overlay.BeginReply();
             overlay.AppendReply(T($"Đang tải giọng nói, khoảng {d.TotalBytes / 1_000_000} MB. Bạn vẫn gõ chữ được. Rê chuột lên biểu tượng Fuse cạnh đồng hồ để xem tiến độ.", $"Downloading voice, about {d.TotalBytes / 1_000_000} MB. You can keep typing. Point at the Fuse icon by the clock to see the progress."));
         }));
+        var capture = new ScreenCapture(_settings);
+        capture.SaveFailed += (message, cause) =>
+        {
+            _log.Write($"Saving a screenshot copy failed: {cause}");
+            Dispatcher.BeginInvoke(() => tray?.Notify(message));
+        };
         var conductor = new Conductor(new(
-            _settings, activation, new ScreenCapture(_settings), reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
+            _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
             page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath) });
         _owned.Add(conductor);
@@ -156,6 +162,9 @@ public partial class App : Application
         var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()));
         _owned.Add(updater);
         _owned.Add(tray = new Tray(T, ShowSettings, ConnectFigma, () => figma.ConnectionCode, ConnectBlender, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync()));
+        updater.Ready += version => Dispatcher.BeginInvoke(() => tray?.Notify(T(
+            $"Fuse {version} đã sẵn sàng — bấm chuột phải vào biểu tượng để cập nhật.",
+            $"Fuse {version} is ready — right-click the icon to update."), problem: false));
         updater.Start();
         overlay.SetMood(MascotMood.Idle);
 

@@ -50,7 +50,7 @@ public class UpdaterTests
         _feed.Newest = "1.2.3";
         using var updater = Create();
         var ready = 0;
-        updater.Ready += () => ready++;
+        updater.Ready += _ => ready++;
         Assert.Null(updater.MenuItem);
 
         await updater.CheckOnceAsync(default);
@@ -131,13 +131,19 @@ public class UpdaterTests
     }
 
     [Fact]
-    public async Task A_ready_version_is_not_downloaded_again()
+    public async Task A_ready_version_is_not_downloaded_or_announced_again()
     {
         _feed.Newest = "1.2.3";
         using var updater = Create();
+        var announced = new List<string>();
+        updater.Ready += announced.Add;
         await updater.CheckOnceAsync(default);
         await updater.CheckOnceAsync(default);
         Assert.Equal(1, _feed.Downloads);
+
+        _feed.Newest = "1.2.4";
+        await updater.CheckOnceAsync(default);
+        Assert.Equal(["1.2.3", "1.2.4"], announced);
     }
 
     [Fact]

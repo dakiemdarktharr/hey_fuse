@@ -43,8 +43,8 @@ internal sealed class Updater(
     /// <summary>The tray item that installs it, or null when there is none.</summary>
     public string? MenuItem => _ready is { } v ? text($"Cập nhật lên {v}", $"Update to {v}") : null;
 
-    /// <summary>Raised once a version is ready, from a background thread.</summary>
-    public event Action? Ready;
+    /// <summary>Raised once for each version that becomes ready, from a background thread.</summary>
+    public event Action<string>? Ready;
 
     /// <summary>The background loop, for tests.</summary>
     internal Task Running { get; private set; } = Task.CompletedTask;
@@ -140,7 +140,9 @@ internal sealed class Updater(
     {
         _ready = version;
         log($"Updates: {version} is ready.");
-        Ready?.Invoke();
+        lock (_warned)
+            if (!_warned.Add("ready " + version)) return;
+        Ready?.Invoke(version);
     }
 
     /// <summary>Nothing new starts while the user is waiting for an answer or a change.</summary>
