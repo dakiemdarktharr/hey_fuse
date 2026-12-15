@@ -203,7 +203,7 @@ public partial class App : Application
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings);
+            _settingsWindow = new SettingsWindow(_settings) { DeleteSkillLog = () => Task.Run(() => new SkillLog(SkillLog.DefaultPath).Delete()) };
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
