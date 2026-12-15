@@ -16,7 +16,9 @@ $dev = Join-Path $PSScriptRoot 'dev.ps1'
 Get-ChildItem $release -ErrorAction SilentlyContinue | Where-Object Name -notin 'feed' | Remove-Item -Recurse -Force
 
 # Self-contained, so users need no .NET. Without symbols, so this PC's folder names stay out of it.
-& $dev publish (Join-Path $root 'src\Fuse.App') -c Release -r win-x64 --self-contained true -o $build "-p:Version=$Version" -p:DebugType=none -p:IncludeSourceRevisionInInformationalVersion=false -nologo -v:q
+# ReadyToRun compiles ahead so less is compiled at each start (measured 2026-12-15: first window 801 -> 750 ms warm,
+# 3.5 -> 2.6 s cold; full package 96.9 -> 108.1 MB). Tiered compilation and PGO stay at the .NET defaults, which are on.
+& $dev publish (Join-Path $root 'src\Fuse.App') -c Release -r win-x64 --self-contained true -o $build "-p:Version=$Version" -p:PublishReadyToRun=true -p:DebugType=none -p:IncludeSourceRevisionInInformationalVersion=false -nologo -v:q
 if ($LASTEXITCODE -ne 0) { throw 'Publishing failed.' }
 
 # Only needed to compile against these libraries, or for other processors.
