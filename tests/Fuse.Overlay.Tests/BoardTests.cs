@@ -338,6 +338,28 @@ public class BoardTests
     });
 
     [Fact]
+    public Task Fresh_eyes_cover_the_area_until_the_board_is_pressed() => OnUi(async desk =>
+    {
+        _ = await desk.OpenAsync();
+        var eyes = OverlayTests.All<FreshEyesButton>(desk.Panel).Single();
+        Color At() => Ui.At(desk.Stage.Picture(Desk.Left), 220, 460);
+        Assert.Equal(CardColor, At());
+        eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(FreshView.Gray, desk.View.FreshView);
+        var gray = At();
+        Assert.True(gray.R == gray.G && gray.G == gray.B);
+        // Undo and keys still change the work, and the view follows.
+        Drag(desk.Editor, new(250, 200), new(290, 200));
+        Assert.NotEqual(gray, At());
+
+        var changes = desk.Editor.State;
+        desk.View.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        Assert.Equal(FreshView.Normal, desk.View.FreshView);
+        Assert.Equal(FreshView.Normal, eyes.View);
+        Assert.Same(changes, desk.Editor.State);
+    });
+
+    [Fact]
     public Task The_board_covers_its_monitor_and_gives_back_a_picture_of_the_same_size() => OnUi(async desk =>
     {
         var result = await desk.OpenAsync();

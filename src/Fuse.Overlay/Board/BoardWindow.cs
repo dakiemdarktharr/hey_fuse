@@ -50,7 +50,9 @@ internal sealed class BoardWindow : IDisposable
         {
             View.FinishWriting();
             Editor.Undo();
-        }, Escape, () => answer(null));
+        }, Escape, () => answer(null), Eyes);
+        Eyes.Changed += View.ShowFreshView;
+        View.FreshViewEnded += () => Eyes.View = FreshView.Normal;
         Editor.Changed += () => _undo.Visibility = Editor.CanUndo ? Visibility.Visible : Visibility.Hidden;
         Panel.PreviewKeyDown += (_, e) => e.Handled = e.Handled || View.OnSharedKey(e.Key, Keyboard.Modifiers);
         View.KeyDown += (_, e) =>
@@ -62,6 +64,7 @@ internal sealed class BoardWindow : IDisposable
         stage.DisplayChanged += Place;
     }
 
+    public FreshEyesButton Eyes { get; } = new();
     public BoardEditor Editor { get; }
     public BoardView View { get; }
     public PanelView Panel { get; }

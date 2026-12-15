@@ -16,23 +16,32 @@ internal sealed class CanvasView : FrameworkElement
 {
     private const int ChunkSize = 48;
     private readonly ContainerVisual _root = new(), _border = new(), _ink = new();
-    private readonly DrawingVisual _marks = new(), _target = new();
+    private readonly DrawingVisual _view = new(), _marks = new(), _target = new();
     private readonly List<Point> _chunk = [];
     private (DrawingVisual Border, DrawingVisual Ink)? _open;
-    private bool _hasMarks, _hasTarget;
+    private bool _hasMarks, _hasTarget, _hasView;
 
     public CanvasView(MonitorArea monitor)
     {
         Monitor = monitor;
         // Drawn in physical pixels from the monitor's corner; WPF units come in only here.
         _root.Transform = new ScaleTransform(1 / monitor.Scale, 1 / monitor.Scale);
-        foreach (var visual in new Visual[] { _marks, _target, _border, _ink }) _root.Children.Add(visual);
+        foreach (var visual in new Visual[] { _view, _marks, _target, _border, _ink }) _root.Children.Add(visual);
+        RenderOptions.SetBitmapScalingMode(_view, BitmapScalingMode.HighQuality);
         AddVisualChild(_root);
         IsHitTestVisible = false;
     }
 
     public MonitorArea Monitor { get; }
-    public bool IsEmpty => !_hasMarks && !_hasTarget && _ink.Children.Count == 0;
+    public bool IsEmpty => !_hasMarks && !_hasTarget && !_hasView && _ink.Children.Count == 0;
+
+    /// <summary>The area seen another way, laid exactly over it. Null takes it away.</summary>
+    public void ShowView(PixelRect area, ImageSource? picture)
+    {
+        _hasView = picture is not null;
+        using var dc = _view.RenderOpen();
+        if (picture is not null) dc.DrawImage(picture, Local(area));
+    }
     /// <summary>Where the labels ended up, in screen pixels.</summary>
     public IReadOnlyList<PixelRect> Labels { get; private set; } = [];
     public PixelRect? TargetLabel { get; private set; }

@@ -18,6 +18,13 @@
   <data name="CompareBroken" xml:space="preserve"><value>The before and after pictures could not be read. You can still undo.</value></data>
   <data name="Before" xml:space="preserve"><value>Before</value></data>
   <data name="After" xml:space="preserve"><value>After</value></data>
+  <data name="FreshEyes" xml:space="preserve"><value>Fresh eyes</value></data>
+  <data name="ViewNormal" xml:space="preserve"><value>Normal</value></data>
+  <data name="ViewGray" xml:space="preserve"><value>Grayscale</value></data>
+  <data name="ViewBlurred" xml:space="preserve"><value>Blurred</value></data>
+  <data name="ViewSmall" xml:space="preserve"><value>Thumbnail</value></data>
+  <data name="ViewMirrored" xml:space="preserve"><value>Mirrored</value></data>
+  <data name="FreshEyesBroken" xml:space="preserve"><value>This area's picture could not be read, so the view cannot change.</value></data>
   <data name="Thinking" xml:space="preserve"><value>Analyzing</value></data>
   <data name="Reply" xml:space="preserve"><value>Reply</value></data>
   <data name="NewConversation" xml:space="preserve"><value>New conversation</value></data>

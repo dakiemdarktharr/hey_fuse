@@ -880,6 +880,64 @@ public class OverlayTests
         Assert.Contains("Đã xong 2 bước", desk.Words);
     });
 
+    // ---- Fresh eyes
+
+    [Fact]
+    public void Each_view_keeps_the_size_and_changes_what_it_says() => Ui.Run(() =>
+    {
+        var source = PanelFactory.ReadImage(Samples.Picture(160, 100));
+        var views = Enum.GetValues<FreshView>().ToDictionary(v => v, v => FreshEyes.Apply(source, v));
+        Assert.All(views.Values, v => Assert.Equal((160, 100), (v.PixelWidth, v.PixelHeight)));
+        var gray = Ui.At(views[FreshView.Gray], 120, 50);
+        Assert.True(gray.R == gray.G && gray.G == gray.B);
+        Assert.Equal(Ui.At(source, 3, 50), Ui.At(views[FreshView.Mirrored], 156, 50));
+        // Blurred: neighbours run into each other where the source has a hard edge.
+        Assert.NotEqual(Ui.At(source, 96, 25), Ui.At(views[FreshView.Blurred], 96, 25));
+        // Small: the corner is the dark ground, the middle still the picture.
+        Assert.Equal(Ink.IronColor, Ui.At(views[FreshView.Small], 2, 2));
+        Assert.Equal(FreshView.Normal, FreshEyes.Next(FreshView.Mirrored));
+    });
+
+    private static readonly Screenshot Area = new(Samples.Picture(400, 300), 400, 300, new(40, 40, 400, 300));
+
+    [Fact]
+    public Task Fresh_eyes_lay_the_area_over_itself_and_hide_the_boxes_meanwhile() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowReview(Samples.Review, Area);
+        await Ui.Settle();
+        var eyes = All<FreshEyesButton>(desk.Panel!).Single();
+        var canvas = desk.Overlay.Layer.Canvases.Single();
+        var seen = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            seen.Add(AutomationProperties.GetItemStatus(eyes));
+            Assert.Empty(desk.Overlay.Layer.Marks);
+            Assert.False(canvas.IsEmpty);
+        }
+        Assert.Equal(["Đen trắng", "Nhòe", "Thu nhỏ", "Lật ngang"], seen);
+        eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
+        Assert.True(canvas.IsEmpty is false);
+
+        // Gone with the panel.
+        eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        desk.Press("Đóng");
+        Assert.True(canvas.IsEmpty);
+    });
+
+    [Fact]
+    public Task An_area_that_cannot_be_read_says_so_and_stays_as_it_is() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowReview(Samples.Review, Samples.Region);
+        await Ui.Settle();
+        var eyes = All<FreshEyesButton>(desk.Panel!).Single();
+        eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(FreshView.Normal, eyes.View);
+        Assert.Contains("Không đọc được ảnh vùng này", desk.Words);
+        Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
+    });
+
     // ---- Before and after, and undo later
 
     private static Screenshot Crop(int width = 200, int height = 120) => new(Samples.Picture(width, height), width, height, new(100, 100, width, height));

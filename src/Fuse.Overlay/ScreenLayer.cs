@@ -121,6 +121,15 @@ internal sealed class ScreenLayer : IDisposable
 
     // ---- Marks
 
+    /// <summary>One area seen another way at a time. Null takes it away.</summary>
+    public void ShowView(PixelRect area, ImageSource? picture)
+    {
+        var home = picture is null ? null : Placement.MonitorAt(_stage.Monitors, area.Center);
+        if (home is not null) Canvas(home).ShowView(area, picture);
+        foreach (var (view, _) in _canvases.Where(c => c.View.Monitor != home)) view.ShowView(area, null);
+        Refresh();
+    }
+
     public void ShowMarks(IReadOnlyList<CanvasMark> marks)
     {
         _marks = marks;

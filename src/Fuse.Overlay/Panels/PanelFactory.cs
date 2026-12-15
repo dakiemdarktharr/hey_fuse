@@ -284,7 +284,8 @@ internal static class PanelFactory
     }
 
     /// <returns>The panel, the undo button that shows only when there is something to undo, and a place for a message.</returns>
-    public static (PanelView Panel, PaperButton Use, PaperButton Undo, Action<string?> Tell) Board(Action<BoardTool> choose, Action use, Action undo, Action escape, Action close)
+    /// <param name="eyes">Shown beside the tools, when given.</param>
+    public static (PanelView Panel, PaperButton Use, PaperButton Undo, Action<string?> Tell) Board(Action<BoardTool> choose, Action use, Action undo, Action escape, Action close, FreshEyesButton? eyes = null)
     {
         var hint = Paper.Text(Words.Get("BoardHint"));
         hint.Margin = new(0, 0, 22, 0);
@@ -296,7 +297,14 @@ internal static class PanelFactory
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
         var useButton = new PaperButton(ButtonLook.Main, Words.Get("BoardUse"), use) { Margin = new(0, 0, 12, 0) };
         var undoButton = new PaperButton(ButtonLook.Quiet, Words.Get("Undo"), undo) { Visibility = Visibility.Hidden };
-        var panel = new PanelView(PanelKind.Tray, Words.Get("BoardTools"), Paper.Column(0, hint, tools, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 330 };
+        UIElement toolRow = tools;
+        if (eyes is not null)
+        {
+            eyes.Margin = new(8, 12, 0, 0);
+            Grid.SetColumn(eyes, 1);
+            toolRow = new Grid { ColumnDefinitions = { new(), new() { Width = GridLength.Auto } }, Children = { tools, eyes } };
+        }
+        var panel = new PanelView(PanelKind.Tray, Words.Get("BoardTools"), Paper.Column(0, hint, toolRow, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 330 };
         return (panel, useButton, undoButton, text =>
         {
             message.Inlines.Clear();

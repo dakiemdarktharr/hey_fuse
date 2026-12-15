@@ -53,6 +53,40 @@ internal sealed class BoardView : Canvas
 
     internal BoardEditor Editor => _editor;
 
+    /// <summary>How the board is being looked at. Anything but normal covers the work, so a press there goes back to normal.</summary>
+    public FreshView FreshView { get; private set; }
+
+    /// <summary>A press on the board ended a fresh view.</summary>
+    public event Action? FreshViewEnded;
+
+    public void ShowFreshView(FreshView view)
+    {
+        FreshView = view;
+        DrawView();
+        // The selection frame belongs to the work, not to a picture of it.
+        _layers.Over.Opacity = view == FreshView.Normal ? 1 : 0;
+        PlaceFill();
+    }
+
+    /// <summary>The area with everything on it, made into a picture and shown the chosen way, exactly over the area.</summary>
+    private void DrawView()
+    {
+        using var dc = _layers.View.RenderOpen();
+        if (FreshView == FreshView.Normal) return;
+        var (state, art, area) = (_editor.State, _editor.Art, _editor.Region);
+        var visual = new DrawingVisual();
+        RenderOptions.SetBitmapScalingMode(visual, BitmapScalingMode.HighQuality);
+        using (var picture = visual.RenderOpen())
+        {
+            picture.PushTransform(new TranslateTransform(-area.X, -area.Y));
+            art.DrawBase(picture, state);
+            art.DrawItems(picture, state.Items);
+        }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(Math.Max(1, area.Width), Math.Max(1, area.Height), 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        dc.DrawImage(FreshEyes.Apply(image, FreshView), BoardArt.ToRect(area));
+    }
+
     /// <summary>The window has moved to, or is now drawn at, another scale.</summary>
     public void Place(MonitorArea monitor)
     {
@@ -88,6 +122,8 @@ internal sealed class BoardView : Canvas
             dc.DrawGeometry(Ink.Shade, null, new CombinedGeometry(GeometryCombineMode.Exclude, new RectangleGeometry(new Rect(0, 0, art.Width, art.Height)), new RectangleGeometry(BoardArt.ToRect(_editor.Region))));
         }
         using (var dc = _layers.Items.RenderOpen()) art.DrawItems(dc, state.Items.Where(i => i.Id != _writing?.Old?.Id));
+        // Undo and the keys still change the work under a fresh view.
+        if (FreshView != FreshView.Normal) DrawView();
         using (var dc = _layers.Over.RenderOpen())
         {
             if (_editor.Hover != _editor.Selected && _editor.BoundsOf(_editor.Hover) is { } hover) Frame(dc, hover, dashed: false);
@@ -114,7 +150,8 @@ internal sealed class BoardView : Canvas
     private void PlaceFill()
     {
         if (_fillBox is null) return;
-        if (_editor.Hole is not { } hole)
+        // A fresh view covers the hole it belongs to.
+        if (_editor.Hole is not { } hole || FreshView != FreshView.Normal)
         {
             _fillBox.Visibility = Visibility.Collapsed;
             return;
@@ -143,6 +180,13 @@ internal sealed class BoardView : Canvas
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e)
     {
         base.OnMouseLeftButtonDown(e);
+        if (FreshView != FreshView.Normal)
+        {
+            e.Handled = true;
+            ShowFreshView(FreshView.Normal);
+            FreshViewEnded?.Invoke();
+            return;
+        }
         var at = ToImage(e.GetPosition(this));
         FinishWriting();
         Focus();
@@ -265,11 +309,11 @@ internal sealed class BoardView : Canvas
     private sealed class Layers : FrameworkElement
     {
         public readonly ContainerVisual Root = new();
-        public readonly DrawingVisual Base = new(), Items = new(), Over = new();
+        public readonly DrawingVisual Base = new(), Items = new(), View = new(), Over = new();
 
         public Layers()
         {
-            foreach (var visual in new[] { Base, Items, Over }) Root.Children.Add(visual);
+            foreach (var visual in new[] { Base, Items, View, Over }) Root.Children.Add(visual);
             RenderOptions.SetBitmapScalingMode(Root, BitmapScalingMode.HighQuality);
             AddVisualChild(Root);
             IsHitTestVisible = false;

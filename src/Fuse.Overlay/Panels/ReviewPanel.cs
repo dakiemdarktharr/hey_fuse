@@ -18,7 +18,8 @@ internal sealed class ReviewPanel
 {
     private readonly Action<IReadOnlyList<ShownFlaw>> _flawsShown;
     private readonly Action<string> _copy;
-    private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal, Margin = new(-6, 0, 20, 10) };
+    private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal };
+    private readonly FreshEyesButton _eyes = new() { HorizontalAlignment = HorizontalAlignment.Right };
     private readonly ContentControl _body = new() { Focusable = false };
     private readonly Tab _flaws, _colors, _layouts;
     private Tab? _selected;
@@ -40,9 +41,10 @@ internal sealed class ReviewPanel
 
     private sealed record Tab(PaperButton Button, UIElement Content);
 
+    /// <param name="look">Shows the reviewed area another way; returns what went wrong, or null.</param>
     /// <param name="fix">Called with the flaws the user left ticked.</param>
     /// <param name="flawsShown">Called with the flaws whose places should be marked on the screen: the one pointed at, else all that will be fixed, and none when another tab is open.</param>
-    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Action close)
+    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Func<FreshView, string?> look, Action close)
     {
         (_flawsShown, _copy) = (flawsShown, copy);
         // Always the list on the paper, never the one that was there when the button was made.
@@ -73,7 +75,19 @@ internal sealed class ReviewPanel
         _error = new() { Background = Ink.Iron, CornerRadius = new(10), Padding = new(14, 10, 14, 10), Margin = new(0, 14, 0, 0), Child = _errorText, Visibility = Visibility.Collapsed };
         _errorText.Foreground = Ink.Paper;
         AutomationProperties.SetLiveSetting(_errorText, AutomationLiveSetting.Assertive);
-        Panel = new(PanelKind.Notebook, Words.Get("Review"), Paper.Column(0, _bar, _body, _error), close) { ExpectedHeight = 340 }; // the layouts, which come last
+        _eyes.Changed += view =>
+        {
+            if (look(view) is { } error)
+            {
+                Tell(error);
+                _eyes.View = FreshView.Normal;
+                return;
+            }
+            // Boxes would point at the wrong places on a picture that is mirrored or small.
+            ShowBoxes();
+        };
+        var top = new Grid { Margin = new(-6, 0, 20, 10), Children = { _bar, _eyes } };
+        Panel = new(PanelKind.Notebook, Words.Get("Review"), Paper.Column(0, top, _body, _error), close) { ExpectedHeight = 340 }; // the layouts, which come last
         Fill(review);
         // Nothing to fix: start with what there is.
         Select(review.Flaws.Count > 0 ? _flaws : IsThere(_layouts) ? _layouts : IsThere(_colors) ? _colors : _flaws);
@@ -126,7 +140,7 @@ internal sealed class ReviewPanel
 
     private void ShowBoxes()
     {
-        if (_selected != _flaws)
+        if (_selected != _flaws || _eyes.View != FreshView.Normal)
         {
             _flawsShown([]);
             return;

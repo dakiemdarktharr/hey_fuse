@@ -24,6 +24,7 @@ internal static class Gallery
         Review(Path.Combine(folder, "review.png"));
         Flaws(Path.Combine(folder, "flaws.png"));
         Compare(Path.Combine(folder, "compare.png"));
+        Fresh(Path.Combine(folder, "fresh.png"));
         Board(Path.Combine(folder, "board.png"));
         Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
         Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true))), Path.Combine(folder, "settings.png"));
@@ -158,6 +159,20 @@ internal static class Gallery
         Drag(Center(1), new PixelPoint(Center(1).X - 120, 760));
         Settle();
         OffscreenStage.Save(stage.Picture(monitor), path);
+
+        // The same board seen four other ways, at half size.
+        var eyes = Find<FreshEyesButton>(overlay.Host.Current!).Single();
+        var sheet = new DrawingVisual();
+        using (var dc = sheet.RenderOpen())
+            for (var i = 0; i < 4; i++)
+            {
+                eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                Settle();
+                dc.DrawImage(stage.Picture(monitor), new Rect(i % 2 * 960, i / 2 * 600, 960, 600));
+            }
+        var fresh = new System.Windows.Media.Imaging.RenderTargetBitmap(1920, 1200, 96, 96, PixelFormats.Pbgra32);
+        fresh.Render(sheet);
+        OffscreenStage.Save(fresh, Path.Combine(Path.GetDirectoryName(path)!, "board-fresh.png"));
     }
 
     /// <summary>
@@ -184,6 +199,13 @@ internal static class Gallery
         o => { Leave(Find<FlawRow>(o.Host.Current!).First()); Skip(Find<FlawRow>(o.Host.Current!).ElementAt(1)); },
         o => Tap(Find<FlawRow>(o.Host.Current!).Last()),
     ]], top: 0);
+
+    /// <summary>The reviewed area as it is, then each press of the eye: grayscale, blurred, thumbnail, mirrored.</summary>
+    private static void Fresh(string path)
+    {
+        var press = (Action<FuseOverlay>)(o => Find<FreshEyesButton>(o.Host.Current!).Single().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)));
+        Sheet(path, [[o => o.ShowReview(Samples.Review with { Flaws = [Samples.Review.Flaws[0] with { Bounds = new(20, 30, 240, 50) }] }, Samples.Slide(false)), press, press, press, press]], top: 0, width: 1400, height: 1000, screen: (1400, 1400));
+    }
 
     /// <summary>The done bubble with Compare, the comparison after and held to show before, and Undo kept in the menu.</summary>
     private static void Compare(string path) => Sheet(path,

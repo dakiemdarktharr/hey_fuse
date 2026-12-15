@@ -18,6 +18,13 @@
   <data name="CompareBroken" xml:space="preserve"><value>Không đọc được ảnh trước và sau. Bạn vẫn hoàn tác được.</value></data>
   <data name="Before" xml:space="preserve"><value>Trước</value></data>
   <data name="After" xml:space="preserve"><value>Sau</value></data>
+  <data name="FreshEyes" xml:space="preserve"><value>Nhìn bằng mắt mới</value></data>
+  <data name="ViewNormal" xml:space="preserve"><value>Bình thường</value></data>
+  <data name="ViewGray" xml:space="preserve"><value>Đen trắng</value></data>
+  <data name="ViewBlurred" xml:space="preserve"><value>Nhòe</value></data>
+  <data name="ViewSmall" xml:space="preserve"><value>Thu nhỏ</value></data>
+  <data name="ViewMirrored" xml:space="preserve"><value>Lật ngang</value></data>
+  <data name="FreshEyesBroken" xml:space="preserve"><value>Không đọc được ảnh vùng này nên chưa đổi cách xem được.</value></data>
   <data name="Thinking" xml:space="preserve"><value>Đang phân tích</value></data>
   <data name="Reply" xml:space="preserve"><value>Trả lời</value></data>
   <data name="NewConversation" xml:space="preserve"><value>Cuộc trò chuyện mới</value></data>

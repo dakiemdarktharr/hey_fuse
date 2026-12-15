@@ -151,6 +151,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         _ignoreReply = false;
         (_review, _isReviewDone) = (null, false);
+        _layer.ShowView(default, null);
         _replyText.Clear();
         _setReplyText = null;
         _nextStep = null;
@@ -227,6 +228,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             if (_result == opened?.Panel) _result = null;
             if (_review == opened) _isReviewDone = true;
             _layer.ShowMarks([]);
+            _layer.ShowView(default, null);
             _host.KeepClear = null;
             Refresh();
         }
@@ -242,7 +244,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             // Only while it is on screen: the pointer leaving a row as the panel goes must not bring its box back.
             if (opened is null || _result == opened.Panel) _layer.ShowMarks(_flawBoxes(flaws));
-        }, Close);
+        }, view => Look(region, view), Close);
         _result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;
@@ -250,6 +252,26 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _host.KeepClear = area;
         Refresh();
     });
+
+    /// <returns>What went wrong, for the panel to say.</returns>
+    private string? Look(Screenshot region, FreshView view)
+    {
+        if (view == FreshView.Normal)
+        {
+            _layer.ShowView(default, null);
+            return null;
+        }
+        try
+        {
+            _layer.ShowView(region.ScreenBounds, FreshEyes.Apply(PanelFactory.ReadImage(region.Png), view));
+            return null;
+        }
+        catch (Exception e) when (e is NotSupportedException or System.IO.FileFormatException or ArgumentException or OverflowException or COMException)
+        {
+            _layer.ShowView(default, null);
+            return Words.Get("FreshEyesBroken");
+        }
+    }
 
     private void CopyColor(string hex)
     {
