@@ -3,15 +3,16 @@ using System.Windows.Forms;
 
 namespace Fuse.App;
 
-/// <summary>The icon by the clock: a waiting update, settings, connecting Figma and Blender, and quit.</summary>
+/// <summary>The icon by the clock: a waiting update, a problem to look at, settings, and quit. Everything else is a word in the text box.</summary>
 internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon _icon;
 
     /// <param name="text">Picks the Vietnamese or the English text.</param>
     /// <param name="updateItem">The text of the item that installs a downloaded update, or null when none is waiting.</param>
-    public Tray(Func<string, string, string> text, Action openSettings, Action connectFigma, Func<string> figmaCode, Action connectBlender, Action quit,
-        Func<string?> updateItem, Action update)
+    /// <param name="attentionItem">The text of the item that opens diagnostics, or null while nothing is wrong.</param>
+    public Tray(Func<string, string, string> text, Action openSettings, Action quit, Func<string?> updateItem, Action update,
+        Func<string?> attentionItem, Action openDiagnostics)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("…"); // an empty menu never opens
@@ -20,14 +21,14 @@ internal sealed class Tray : IDisposable
         {
             menu.Items.Clear();
             if (updateItem() is { } updateText) menu.Items.Add(updateText, null, (_, _) => update());
+            var attention = attentionItem();
+            // Shift shows it too, for whoever is helping the user.
+            if (attention is not null || Control.ModifierKeys.HasFlag(Keys.Shift))
+                menu.Items.Add(attention ?? text("Chẩn đoán", "Diagnose"), null, (_, _) => openDiagnostics());
             menu.Items.Add(text("Cài đặt", "Settings"), null, (_, _) => openSettings());
-            menu.Items.Add(text("Nối với Figma", "Connect Figma"), null, (_, _) => connectFigma());
-            if (figmaCode() is { Length: > 0 } code)
-                menu.Items.Add(text("Sao chép mã nối Figma", "Copy the Figma code"), null, (_, _) => Clipboard.SetText(code));
-            menu.Items.Add(text("Nối với Blender", "Connect Blender"), null, (_, _) => connectBlender());
             menu.Items.Add(text("Thoát Fuse", "Quit Fuse"), null, (_, _) => quit());
         };
-        _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "Fuse", ContextMenuStrip = menu, Visible = true };
+        _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = text("Fuse: giữ Ctrl+Win+Alt", "Fuse: hold Ctrl+Win+Alt"), ContextMenuStrip = menu, Visible = true };
         _icon.DoubleClick += (_, _) => openSettings();
     }
 

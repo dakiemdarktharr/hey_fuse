@@ -35,6 +35,12 @@ public partial class App : Application
     /// <summary>Messages from starting up, shown together once everything is ready so none hides another.</summary>
     private readonly List<string> _startMessages = [];
     private Updater? _updater;
+    private CommandBoard _commands = null!;
+    private bool _keysFailed;
+    private long _resetAskedAt = long.MinValue;
+    private Func<string?> _figmaCode = () => null;
+    private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt");
+    private static string Version => typeof(App).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
 
     private UiLanguage Language => _settings.Current.Language ?? UiLanguage.Vietnamese;
     private string T(string vi, string en) => Language == UiLanguage.Vietnamese ? vi : en;
@@ -140,7 +146,7 @@ public partial class App : Application
         var voice = _voice = new LocalVoice(models, new Progress<VoiceDownload>(d =>
         {
             var percent = d.TotalBytes == 0 ? 0 : d.BytesDone * 100 / d.TotalBytes;
-            tray?.Describe(percent >= 100 ? "Fuse" : T($"Fuse · đang tải giọng nói {percent}%", $"Fuse · downloading voice {percent}%"));
+            tray?.Describe(percent >= 100 ? T("Fuse: giữ Ctrl+Win+Alt", "Fuse: hold Ctrl+Win+Alt") : T($"Fuse · đang tải giọng nói {percent}%", $"Fuse · downloading voice {percent}%"));
             if (saidDownloading || percent >= 100) return;
             saidDownloading = true;
             overlay.BeginReply();
@@ -152,17 +158,24 @@ public partial class App : Application
             _log.Write($"Saving a screenshot copy failed: {cause}");
             Dispatcher.BeginInvoke(() => tray?.Notify(message));
         };
+        var commands = _commands = new CommandBoard(overlay, () => Language, _log.Write);
+        overlay.DiagnosticAction += OnDiagnosticAction;
+        overlay.CopyReportRequested += CopyReport;
+        overlay.OpenLogRequested += OpenLog;
+        _figmaCode = () => figma.ConnectionCode;
         var conductor = new Conductor(new(
             _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath) });
+            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands });
         _owned.Add(conductor);
         voice.Failed += conductor.OnVoiceFailed;
 
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
         var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()));
         _owned.Add(updater);
-        _owned.Add(tray = new Tray(T, ShowSettings, ConnectFigma, () => figma.ConnectionCode, ConnectBlender, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync()));
+        _owned.Add(tray = new Tray(T, ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
+            () => HealthRows().Any(r => r.IsProblem) ? T("Fuse cần chú ý", "Fuse needs attention") : null, ShowDiagnostics));
+        AddCommands(commands, figma, updater);
         updater.Ready += version => Dispatcher.BeginInvoke(() => tray?.Notify(T(
             $"Fuse {version} đã sẵn sàng — bấm chuột phải vào biểu tượng để cập nhật.",
             $"Fuse {version} is ready — right-click the icon to update."), problem: false));
@@ -188,8 +201,136 @@ public partial class App : Application
         catch (InvalidOperationException x)
         {
             _log.Write(x.ToString());
+            _keysFailed = true;
             _startMessages.Add(x.Message); // written for the user, see ActivationSource.Start
         }
+    }
+
+    private void AddCommands(CommandBoard commands, FigmaEditor figma, Updater updater)
+    {
+        commands.Add(new("settings", "Cài đặt", "Settings", ["cài đặt", "settings", "cai dat"], ShowSettings));
+        commands.Add(new("figma", "Nối với Figma", "Connect Figma", ["nối figma", "nối với figma", "connect figma", "figma"], ConnectFigma));
+        commands.Add(new("figmaCode", "Sao chép mã nối Figma", "Copy the Figma code", ["mã figma", "figma code"],
+            () => System.Windows.Clipboard.SetText(figma.ConnectionCode!), () => figma.ConnectionCode is { Length: > 0 }));
+        commands.Add(new("blender", "Nối với Blender", "Connect Blender", ["nối blender", "nối với blender", "connect blender", "blender"], ConnectBlender));
+        commands.Add(new("update", "Cập nhật", "Update", ["cập nhật", "update"], () => _ = UpdateNowAsync(updater)));
+        commands.Add(new("help", "Cách gọi Fuse", "How to call Fuse", ["trợ giúp", "hướng dẫn", "help"], () => _overlay!.ShowWelcome(StartProblems())));
+        commands.Add(new("deleteSkillLog", "Xóa nhật ký kỹ năng", "Delete the skill log", ["xóa nhật ký", "delete skill log"], DeleteSkillLog));
+        commands.Add(new("diagnose", "Chẩn đoán", "Diagnose", ["chẩn đoán", "diagnose", "debug", "/debug"], ShowDiagnostics));
+        commands.Add(new("resetFirstLaunch", "Đặt lại lần đầu", "Reset first launch", ["đặt lại lần đầu", "reset first launch"], ResetFirstLaunch));
+        commands.Add(new("quit", "Thoát Fuse", "Quit Fuse", ["thoát", "quit", "exit"], Shutdown));
+    }
+
+    private async Task UpdateNowAsync(Updater updater)
+    {
+        if (updater.ReadyVersion is not null)
+        {
+            await updater.RestartIntoUpdateAsync();
+            return;
+        }
+        _overlay!.ShowProgress(T("Đang kiểm tra bản mới…", "Checking for a new version…"));
+        try
+        {
+            await updater.CheckOnceAsync(CancellationToken.None);
+        }
+        finally
+        {
+            _overlay.ShowProgress(null);
+        }
+        _overlay.BeginReply();
+        _overlay.AppendReply(updater.ReadyVersion is { } ready
+            ? T($"Fuse {ready} đã sẵn sàng. Gõ \"cập nhật\" lần nữa để cài.", $"Fuse {ready} is ready. Type \"update\" again to install it.")
+            : T($"Fuse {Version} là bản mới nhất.", $"Fuse {Version} is the newest version."));
+    }
+
+    private void DeleteSkillLog()
+    {
+        try
+        {
+            new SkillLog(SkillLog.DefaultPath).Delete();
+            _overlay!.BeginReply();
+            _overlay.AppendReply(T("Đã xóa nhật ký kỹ năng.", "The skill log is deleted."));
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(x.ToString());
+            _overlay!.ShowError(T($"Không xóa được nhật ký kỹ năng: {x.Message}", $"Couldn't delete the skill log: {x.Message}"));
+        }
+    }
+
+    /// <summary>Asks once by saying what it does; the same command again within 30 seconds does it.</summary>
+    private void ResetFirstLaunch()
+    {
+        var now = Environment.TickCount64;
+        if (now - _resetAskedAt > 30_000)
+        {
+            _resetAskedAt = now;
+            _overlay!.BeginReply();
+            _overlay.AppendReply(T("Lần mở sau Fuse sẽ hỏi lại ngôn ngữ và chỉ lại cách gọi. Gõ \"đặt lại lần đầu\" lần nữa để làm.",
+                "Next time Fuse starts it asks for the language and shows how to call it again. Type \"reset first launch\" again to do it."));
+            return;
+        }
+        _resetAskedAt = long.MinValue;
+        _ = ResetAsync();
+
+        async Task ResetAsync()
+        {
+            await _settings.SaveAsync(_settings.Current with { Language = null });
+            _overlay!.BeginReply();
+            _overlay.AppendReply("Đã đặt lại. Thoát rồi mở lại Fuse. / Reset done. Quit and open Fuse again.");
+        }
+    }
+
+    /// <summary>Cheap checks that answer "why isn't Fuse working?". Rows with a fix carry an action.</summary>
+    internal IReadOnlyList<DiagnosticRow> HealthRows()
+    {
+        List<DiagnosticRow> rows = [];
+        rows.Add(_updater?.ReadyVersion is { } ready
+            ? new("version", T($"Fuse {Version}, có {ready} sẵn sàng", $"Fuse {Version}, {ready} is ready"), false, "update")
+            : new("version", $"Fuse {Version}", false, "update"));
+        rows.Add(_keysFailed
+            ? new("keys", T("Phím gọi Fuse không hoạt động: thoát rồi mở lại Fuse", "The keys that call Fuse don't work: quit and open Fuse again"), true)
+            : new("keys", T("Phím gọi Fuse đang nghe", "The keys that call Fuse are listening"), false));
+        rows.Add(StartProblems().Count > 0
+            ? new("claude", T("Chưa có Claude Code", "Claude Code isn't installed"), true, "claudePage")
+            : new("claude", T("Đã có Claude Code", "Claude Code is installed"), false));
+        rows.Add(new("voice", _settings.Current.VoiceEnabled
+            ? T("Giọng nói: bật", "Voice: on")
+            : T("Giọng nói: tắt", "Voice: off"), false, "settings"));
+        rows.Add(new("figma", _figmaCode() is { Length: > 0 } ? T("Figma: đã bật cầu nối", "Figma: the bridge is on") : T("Figma: chưa nối", "Figma: not connected"), false, "figma"));
+        rows.Add(new("screens", T($"{System.Windows.Forms.Screen.AllScreens.Length} màn hình", $"{System.Windows.Forms.Screen.AllScreens.Length} screen(s)"), false));
+        return rows;
+    }
+
+    private void ShowDiagnostics() => _overlay!.ShowDiagnostics(HealthRows());
+
+    private void OnDiagnosticAction(string action)
+    {
+        switch (action)
+        {
+            case "claudePage":
+                Process.Start(new ProcessStartInfo("https://claude.com/claude-code") { UseShellExecute = true })?.Dispose();
+                break;
+            default:
+                if (!_commands.Run(action)) _log.Write($"Diagnostics action {action} has no command.");
+                break;
+        }
+    }
+
+    private void CopyReport()
+    {
+        var report = Diagnostics.Report(Version, HealthRows(), Diagnostics.Tail(LogPath), _figmaCode() is { } code ? [code] : []);
+        System.Windows.Clipboard.SetText(report);
+    }
+
+    private void OpenLog()
+    {
+        if (!File.Exists(LogPath))
+        {
+            _overlay!.ShowError(T("Chưa có nhật ký nào.", "There is no log yet."));
+            return;
+        }
+        Process.Start(new ProcessStartInfo(LogPath) { UseShellExecute = true })?.Dispose();
     }
 
     private void ConnectFigma()

@@ -24,6 +24,8 @@ internal sealed record Parts(
     public TimeSpan RedrawWait { get; init; } = TimeSpan.FromMilliseconds(400);
     /// <summary>Used only while the user has turned the skill log on.</summary>
     public SkillLog? Skills { get; init; }
+    /// <summary>Words the user can type or say instead of asking. The conductor adds its own.</summary>
+    public CommandBoard? Commands { get; init; }
 }
 
 /// <summary>
@@ -52,6 +54,7 @@ internal sealed partial class Conductor : IDisposable
     private volatile IAppEditor? _lastEditor;
     /// <summary>The last full review and a fingerprint of the pixels it was about, so asking again about the same pixels costs no call.</summary>
     private volatile CachedReview? _lastReview;
+    private volatile bool _canUndo, _isDemo;
     private sealed record CachedReview(string Pixels, DesignReview Review, Screenshot Seen);
 
     // Only touched by activation events, which arrive in order on one thread.
@@ -79,6 +82,26 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.FixRequested += OnFix;
         parts.Overlay.IdeaChosen += OnIdea;
         FollowVoiceSetting(parts.Settings.Current);
+        if (parts.Commands is { } commands) AddCommands(commands);
+    }
+
+    private void AddCommands(CommandBoard commands)
+    {
+        commands.Add(new("review", "Nhận xét cửa sổ này", "Review this window", ["nhận xét", "review", "nhận xét cửa sổ này", "review this window"],
+            () => OnMenu(MenuChoice.Review), () => _parts.ActiveWindow() is not null, () => 1));
+        commands.Add(new("undo", "Hoàn tác", "Undo", ["hoàn tác", "undo"], OnUndo, () => _canUndo, () => 2));
+        commands.Add(new("lastReview", "Nhận xét lần trước", "Last review", ["nhận xét lần trước", "last review"], ShowLastReview,
+            () => _lastReview is not null, () => _canUndo ? 0 : 2));
+        commands.Add(new("circle", "Khoanh một vùng", "Circle an area", ["khoanh", "khoanh vùng", "circle", "circle an area"], () => OnMenu(MenuChoice.Region)));
+        commands.Add(new("newConversation", "Hội thoại mới", "New conversation", ["hội thoại mới", "new conversation"], OnNewConversation));
+        commands.Add(new("demo", "Xem mẫu", "Show a sample", ["demo", "xem mẫu", "sample"], ShowDemo));
+    }
+
+    private void ShowLastReview()
+    {
+        if (_lastReview is not { } kept) return;
+        _isDemo = false;
+        _parts.Overlay.ShowReview(kept.Review, kept.Seen);
     }
 
     private UiLanguage Language => _parts.Settings.Current.Language ?? UiLanguage.Vietnamese;
@@ -147,7 +170,10 @@ internal sealed partial class Conductor : IDisposable
             // What the user said decides; the board is for a large loop drawn in silence.
             if (loop is { IsLarge: true } && said.Length == 0) await ArrangeAsync(loop, said, ct);
             else if (loop is not null) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: true), said, loop.Bounds.Center, loop.Bounds), ct);
-            else if (said.Length > 0) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: false), said, at), ct);
+            else if (said.Length > 0)
+            {
+                if (_parts.Commands?.TryRunSpoken(said) != true) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: false), said, at), ct);
+            }
             else
             {
                 if (wasDeaf) _parts.Overlay.ShowError(T("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gõ câu hỏi vào ô này; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.",
@@ -212,7 +238,7 @@ internal sealed partial class Conductor : IDisposable
             _parts.Overlay.SetCursorGlow(false);
         }
         var said = await _ears.EndAsync(listening, ct);
-        if (said.Length > 0) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: false), said, at), ct);
+        if (said.Length > 0 && _parts.Commands?.TryRunSpoken(said) != true) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: false), said, at), ct);
     });
 
     private async Task SpeakAsync(string text, CancellationToken ct)
@@ -261,6 +287,7 @@ internal sealed partial class Conductor : IDisposable
 
     private void OnFix(IReadOnlyList<DesignFlaw> flaws)
     {
+        if (SaysItIsASample()) return;
         if (_last is not { } last || flaws.Count == 0) return;
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
         var text = T("Sửa các lỗi này, không đổi gì khác:\n", "Fix these problems and change nothing else:\n") + list;
@@ -270,10 +297,31 @@ internal sealed partial class Conductor : IDisposable
 
     private void OnIdea(LayoutIdea idea)
     {
+        if (SaysItIsASample()) return;
         if (_last is not { } last) return;
         var text = T($"Xếp lại theo phương án này: {idea.Title}. {idea.Why}\nBản phác:\n", $"Rearrange it like this option: {idea.Title}. {idea.Why}\nSketch:\n") + idea.PreviewSvg;
         Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region), ct));
     }
+
+    /// <summary>The sample review acts on nothing: its buttons only say so.</summary>
+    private bool SaysItIsASample()
+    {
+        if (!_isDemo) return false;
+        _parts.Overlay.BeginReply();
+        _parts.Overlay.AppendReply(T("Đây là bản mẫu nên Fuse không sửa gì. Khoanh một vùng trên thiết kế thật để dùng.", "This is a sample, so Fuse changes nothing. Circle part of a real design to use it."));
+        return true;
+    }
+
+    /// <summary>Every part of a review on a drawn picture, without asking Claude, so a new user sees what Fuse does.</summary>
+    private void ShowDemo() => Start(_ =>
+    {
+        var cursor = _parts.Cursor();
+        var place = _parts.ActiveWindow() is { } window ? window.Center : cursor;
+        var picture = Sample.Picture(new PixelRect(place.X - Sample.Width / 2, place.Y - Sample.Height / 2, Sample.Width, Sample.Height));
+        _isDemo = true;
+        _parts.Overlay.ShowReview(Sample.Review(Language), picture);
+        return Task.CompletedTask;
+    });
 
     private void OnUndo() => Start(async ct =>
     {
@@ -284,6 +332,7 @@ internal sealed partial class Conductor : IDisposable
             _parts.Overlay.ShowProgress(T("Đang hoàn tác…", "Undoing…"));
             await editor.UndoLastPlanAsync(ct);
             _lastEditor = null;
+            _canUndo = false;
             _parts.Overlay.SetUndoAvailable(false);
         }
         finally
@@ -374,6 +423,7 @@ internal sealed partial class Conductor : IDisposable
     private async Task TypeAsync(PixelPoint at, CancellationToken ct)
     {
         _parts.Overlay.SetMood(MascotMood.Listening);
+        _parts.Commands?.Publish();
         if (await _parts.Overlay.AskForTextAsync(at, ct) is not { } typed) return;
         await AnswerAsync(new(RequestRouter.Route(typed.Text, hasRegion: false), typed.Text, at, Files: typed.Files), ct);
     }
@@ -400,6 +450,7 @@ internal sealed partial class Conductor : IDisposable
 
     private async Task AnswerAsync(Ask ask, CancellationToken ct)
     {
+        _isDemo = false;
         _last = ask;
         var overlay = _parts.Overlay;
         overlay.ClearMarks();
@@ -561,6 +612,7 @@ internal sealed partial class Conductor : IDisposable
         try
         {
             _lastEditor = editor;
+            _canUndo = false;
             _parts.Overlay.SetUndoAvailable(false);
             _parts.Overlay.ShowPlanProgress(plan, finished);
             await foreach (var _ in editor.ApplyAsync(plan, ct)) _parts.Overlay.ShowPlanProgress(plan, ++finished);
@@ -569,7 +621,11 @@ internal sealed partial class Conductor : IDisposable
         {
             SetEditing(false);
             // Undo covers whatever part of the plan ran, also after a stop or a failure.
-            if (finished > 0) _parts.Overlay.SetUndoAvailable(true);
+            if (finished > 0)
+            {
+                _canUndo = true;
+                _parts.Overlay.SetUndoAvailable(true);
+            }
         }
         if (before is null) return;
         await Task.Delay(_parts.RedrawWait, ct);

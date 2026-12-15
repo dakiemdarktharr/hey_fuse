@@ -25,6 +25,7 @@ public class ConductorTests
     private readonly List<Uri> _opened = [];
     private readonly List<string> _log = [];
     private readonly Conductor _conductor;
+    private readonly CommandBoard _commands;
     private PixelRect? _window = new(0, 0, 400, 300);
     private int _forgotten;
     private readonly string _skillFile = Path.Combine(Path.GetTempPath(), $"fuse-skills-{Guid.NewGuid():N}.json");
@@ -32,10 +33,19 @@ public class ConductorTests
     public ConductorTests()
     {
         var screen = _screen;
+        _commands = new(_overlay, () => UiLanguage.Vietnamese, m => { lock (_log) _log.Add(m); });
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile) });
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands });
+    }
+
+    private async Task OpenTheBoxAndClose()
+    {
+        _overlay.Typed = null;
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        await _conductor.Job;
     }
 
     private static EditStep Step(string name) => new(name, "set_text", new Dictionary<string, string>());
@@ -443,6 +453,80 @@ public class ConductorTests
         _overlay.Menu(MenuChoice.Review);
         await _conductor.Job;
         Assert.Equal(2, _brain.Requests.Count);
+    }
+
+    [Fact]
+    public async Task The_text_box_offers_review_first_and_undo_only_after_an_edit()
+    {
+        await OpenTheBoxAndClose();
+        Assert.Equal(["review"], _overlay.Commands.Where(c => c.EmptyBoxRank > 0).Select(c => c.Id));
+        Assert.DoesNotContain(_overlay.Commands, c => c.Id == "undo");
+        Assert.All(_overlay.Commands, c => Assert.False(string.IsNullOrWhiteSpace(c.Label)));
+
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        await Type("tăng tương phản tiêu đề");
+        await OpenTheBoxAndClose();
+        Assert.Equal(["review", "undo"], _overlay.Commands.Where(c => c.EmptyBoxRank > 0).OrderBy(c => c.EmptyBoxRank).Select(c => c.Id));
+
+        _overlay.Command("undo");
+        await _conductor.Job;
+        Assert.Equal(1, _editor.Undone);
+        Assert.False(_overlay.UndoAvailable);
+    }
+
+    [Fact]
+    public async Task Saying_a_command_exactly_runs_it_but_a_question_that_mentions_it_is_asked()
+    {
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        await Type("tăng tương phản tiêu đề");
+        await TurnVoiceOn();
+        _voice.Heard = "Hoàn tác.";
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        await _conductor.Job;
+        await _conductor.Job;
+        Assert.Equal(1, _editor.Undone);
+        Assert.Single(_brain.Requests);
+
+        _voice.Heard = "hoàn tác có làm mất màu không";
+        _brain.Answer(new BrainEvent.TextDelta("Không."));
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        await _conductor.Job;
+        Assert.Equal(2, _brain.Requests.Count);
+    }
+
+    [Fact]
+    public async Task The_sample_shows_a_whole_review_without_asking_claude_and_its_buttons_change_nothing()
+    {
+        _overlay.Command("demo");
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests);
+        Assert.Contains("review", _overlay.Calls);
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests);
+        Assert.Equal(0, _editor.Applied);
+    }
+
+    [Fact]
+    public void Commands_have_unique_ids_and_words_and_match_without_accents()
+    {
+        var all = _commands.All;
+        Assert.Equal(all.Count, all.Select(c => c.Id).Distinct().Count());
+        var words = all.SelectMany(c => c.Words.Select(CommandBoard.Normalize)).ToList();
+        Assert.Equal(words.Count, words.Distinct().Count());
+        Assert.Equal("hoan tac", CommandBoard.Normalize("  Hoàn TÁC! "));
+        Assert.Equal("doi mau", CommandBoard.Normalize("Đổi màu"));
+    }
+
+    [Fact]
+    public async Task A_command_that_is_not_available_does_nothing()
+    {
+        _overlay.Command("undo");
+        await _conductor.Job;
+        Assert.Equal(0, _editor.Undone);
+        Assert.Contains(_log, l => l.Contains("undo", StringComparison.Ordinal));
     }
 
     [Fact]
