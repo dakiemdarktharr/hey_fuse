@@ -80,6 +80,59 @@ internal sealed class ClaudeProcess : IAsyncDisposable
             || name.Equals("CLAUDECODE", StringComparison.OrdinalIgnoreCase)
             || name.Equals("OPENAI_API_KEY", StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>
+    /// Whether Claude Code is there, which version, and whether it is signed in, without sending a prompt: `claude --version`
+    /// and `claude auth status --json`, which only read local state. Only the sign-in flag is read from the status, never the account.
+    /// </summary>
+    public static async Task<ClaudeCodeStatus> ProbeAsync(BrainOptions options, CancellationToken ct)
+    {
+        var path = options.ClaudePath ?? Find();
+        if (path is null || !File.Exists(path)) return new(false, null, null, "claude.exe was not found in ~/.local/bin or PATH.");
+        Directory.CreateDirectory(options.WorkingDirectory);
+
+        var (code, output) = await RunAsync(path, ["--version"], options.WorkingDirectory, ct);
+        if (code != 0) return new(true, null, null, $"`claude --version` failed ({(code is null ? "no answer in 10 s" : $"exit code {code}")}).");
+        var version = output.Trim().Split(' ', 2)[0];
+
+        (code, output) = await RunAsync(path, ["auth", "status", "--json"], options.WorkingDirectory, ct);
+        try
+        {
+            using var status = JsonDocument.Parse(output);
+            if (status.RootElement.TryGetProperty("loggedIn", out var loggedIn) && loggedIn.ValueKind is JsonValueKind.True or JsonValueKind.False)
+                return new(true, version, loggedIn.GetBoolean(), null);
+        }
+        catch (JsonException) { }
+        return new(true, version, null, $"`claude auth status` gave no sign-in answer ({(code is null ? "no answer in 10 s" : $"exit code {code}")}).");
+    }
+
+    /// <returns>The exit code, or null when it did not finish in 10 seconds; and what it wrote.</returns>
+    private static async Task<(int? Code, string Output)> RunAsync(string path, string[] arguments, string folder, CancellationToken ct)
+    {
+        var start = new ProcessStartInfo(path)
+        {
+            WorkingDirectory = folder, UseShellExecute = false, CreateNoWindow = true,
+            RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8,
+        };
+        foreach (var argument in arguments) start.ArgumentList.Add(argument);
+        foreach (var name in start.Environment.Keys.Where(IsRemoved).ToList()) start.Environment.Remove(name);
+        using var process = Process.Start(start)!;
+        process.ErrorDataReceived += (_, _) => { }; // read and dropped, so a full pipe cannot stall it
+        process.BeginErrorReadLine();
+        var output = process.StandardOutput.ReadToEndAsync(ct);
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            await process.WaitForExitAsync(limit.Token);
+            return (process.ExitCode, await output);
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            return (null, "");
+        }
+    }
+
     private static string? Find()
     {
         var folders = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin") };

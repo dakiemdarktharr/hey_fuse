@@ -3,6 +3,16 @@ using System.Text;
 using System.Text.Json;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+// The probe: a file "probe.txt" in the working folder picks the answer, so tests running at once do not share it.
+if (args is ["--version"] or ["auth", "status", ..])
+{
+    var probe = File.Exists("probe.txt") ? File.ReadAllText("probe.txt").Trim() : "signed-in";
+    if (probe == "broken") return 1;
+    if (args[0] == "--version") Console.WriteLine("2.1.346 (Claude Code)");
+    else if (probe == "garbled") Console.WriteLine("not json");
+    else Console.WriteLine(JsonSerializer.Serialize(new { loggedIn = probe == "signed-in", authMethod = "claude.ai", email = "someone@example.com" }));
+    return 0;
+}
 var pid = Environment.ProcessId;
 var turns = 0;
 string? waiting = null;

@@ -30,6 +30,20 @@ public sealed class ClaudeBrain : IBrain
 
     /// <param name="designGuide">Design criteria and review format for the system prompt.</param>
     /// <param name="actionGuides">For each app Fuse can edit: the editor's actions and arguments, written for the model.</param>
+    /// <summary>For the diagnostics panel: Claude Code found, its version, signed in. Sends no prompt and costs nothing.</summary>
+    /// <remarks>A failure to start the program is reported in <see cref="ClaudeCodeStatus.Problem"/>, not thrown.</remarks>
+    public async Task<ClaudeCodeStatus> ProbeAsync(CancellationToken ct = default)
+    {
+        try
+        {
+            return await ClaudeProcess.ProbeAsync(_options, ct);
+        }
+        catch (System.ComponentModel.Win32Exception e)
+        {
+            return new(true, null, null, $"Claude Code could not start: {e.Message}");
+        }
+    }
+
     public ClaudeBrain(IDesignAdvisor advisor, string designGuide, IReadOnlyDictionary<DesignApp, string>? actionGuides = null, BrainOptions? options = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(designGuide);
