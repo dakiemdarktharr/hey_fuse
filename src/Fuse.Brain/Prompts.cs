@@ -29,7 +29,7 @@ internal static class Prompts
         DESIGN REVIEW
         When the message asks for a review, or the user asks for layout options or a full critique of something visible, first write one or two sentences with the most important finding, then one block:
         [REVIEW]the JSON described under REVIEW BLOCK CONTENT[/REVIEW]
-        Write "flaws" first, then "palettes", then "ideas": the flaws are shown while you are still writing the rest.
+        Write "flaws" first, then "reasons", "palettes" and "ideas": the flaws are shown while you are still writing the rest.
         The block draws the flaws, so add no other tags.
 
         {{{designGuide}}}

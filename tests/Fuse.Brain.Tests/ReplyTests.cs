@@ -129,6 +129,25 @@ public class ReplyTests
         Assert.Equal("Một câu. ", events.TextOf());
     }
 
+    private const string Because = ""","reasons":[{"principle":"readability","why":"w1"},{"principle":"alignment","why":"w2"}]""";
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10_000)] // the reasons and the end of the block in one piece
+    public void Reasons_reach_flaws_already_shown(int chunk)
+    {
+        var (reader, events) = Review();
+        events.AddRange(reader.Push("[REVIEW]{\"flaws\":" + Flaws));
+        foreach (var piece in (Because + Rest).Chunk(chunk)) events.AddRange(reader.Push(new string(piece)));
+        events.AddRange(reader.Finish());
+
+        var all = events.OfType<BrainEvent.Suggestions>().Select(s => s.Review).ToList();
+        Assert.Equal(("", ""), (all[0].Flaws.Single().Why, all[0].Flaws.Single().Principle));
+        Assert.Equal(("w1", "readability"), (all[^1].Flaws.Single().Why, all[^1].Flaws.Single().Principle));
+        Assert.Equal(all[0].Flaws.Single(), all[^1].Flaws.Single() with { Why = "", Principle = "" });
+        if (chunk == 1) Assert.Equal((0, 0), (all[1].Palettes.Count, all[1].Ideas.Count)); // shown before the palettes are written
+    }
+
     [Fact]
     public void A_review_that_breaks_after_its_flaws_still_fails()
     {

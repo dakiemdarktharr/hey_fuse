@@ -210,9 +210,37 @@ public class ReviewTests
         using var schema = JsonDocument.Parse(DesignAdvisor.ReviewSchema);
         var properties = schema.RootElement.GetProperty("properties");
 
-        Assert.Equal(["flaws", "palettes", "ideas"], properties.EnumerateObject().Select(p => p.Name));
+        Assert.Equal(["flaws", "reasons", "palettes", "ideas"], properties.EnumerateObject().Select(p => p.Name));
         foreach (var list in properties.EnumerateObject())
             foreach (var field in list.Value.GetProperty("items").GetProperty("properties").EnumerateObject())
                 Assert.Contains($"\"{field.Name}\"", DesignAdvisor.Guide);
+        var principles = properties.GetProperty("reasons").GetProperty("items").GetProperty("properties").GetProperty("principle").GetProperty("enum");
+        Assert.Equal(DesignAdvisor.Principles, principles.EnumerateArray().Select(p => p.GetString()));
+        Assert.Contains(string.Join(", ", DesignAdvisor.Principles), DesignAdvisor.Guide);
+    }
+
+    [Fact]
+    public void EachReasonStaysWithItsOwnFlaw()
+    {
+        // The second flaw is dropped and the third sorts first; neither may shift a reason onto another flaw.
+        var review = Parse($$"""
+            {"flaws":[{{Flaw("[1,1,5,5]", "minor", "a")}},{{Flaw("[900,900,5,5]", "major", "gone")}},{{Flaw("[1,1,5,5]", "critical", "c")}}],
+             "reasons":[{"principle":"Color","why":"a  why\nhere"},{"principle":"spacing","why":"gone"},{"principle":"vibes","why":"c why"}]}
+            """);
+
+        Assert.Equal([("c", "", "c why"), ("a", "colour", "a why here")], review.Flaws.Select(f => (f.Title, f.Principle, f.Why)));
+        Assert.Contains(_notes, n => n.Contains("vibes"));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(""","reasons":[{"principle":"contrast","why":"only one"}]""")]
+    [InlineData(""","reasons":"none" """)]
+    public void FlawsWithoutMatchingReasonsAreKeptBare(string reasons)
+    {
+        var review = Parse($$"""{"flaws":[{{Flaw("[1,1,5,5]")}},{{Flaw("[1,1,5,5]")}}]{{reasons}}}""");
+
+        Assert.Equal(2, review.Flaws.Count);
+        Assert.All(review.Flaws, f => Assert.Equal(("", ""), (f.Why, f.Principle)));
     }
 }

@@ -8,6 +8,10 @@ public sealed class DesignAdvisor : IDesignAdvisor
     /// <summary>Design criteria and review format, written to go into the model's system prompt.</summary>
     public static string Guide { get; } = Resource("design-guide.txt");
 
+    /// <summary>The only values of <see cref="DesignFlaw.Principle"/> besides "". Stored by the skill log, so keys are never renamed.</summary>
+    public static IReadOnlyList<string> Principles { get; } =
+        ["contrast", "readability", "hierarchy", "alignment", "spacing", "type", "colour", "consistency", "balance", "clarity", "accuracy"];
+
     /// <summary>JSON schema of the review that <see cref="ParseReview"/> reads.</summary>
     public static string ReviewSchema { get; } = Resource("review.schema.json");
 

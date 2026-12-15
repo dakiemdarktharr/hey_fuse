@@ -53,7 +53,7 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
         try
         {
             var review = advisor.ParseReview(json, image);
-            if (_shown is { } old && (old.Flaws.Count, old.Palettes.Count, old.Ideas.Count) == (review.Flaws.Count, review.Palettes.Count, review.Ideas.Count)) return null;
+            if (_shown is { } old && old.Flaws.SequenceEqual(review.Flaws) && (old.Palettes.Count, old.Ideas.Count) == (review.Palettes.Count, review.Ideas.Count)) return null;
             _shown = review;
             return new BrainEvent.Suggestions(review);
         }
@@ -69,9 +69,14 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
         _isReviewed = true;
         var review = advisor.ParseReview(ReviewStream.Whole(body), image ?? throw new FormatException("A review needs a screenshot."));
         // The user may already have asked for the flaws on screen to be fixed.
-        if (_shown is not null && !_shown.Flaws.SequenceEqual(review.Flaws)) throw new FormatException("The finished review has other flaws than the ones already shown.");
+        if (_shown is not null && !KeepsFlaws(_shown.Flaws, review.Flaws)) throw new FormatException("The finished review has other flaws than the ones already shown.");
         return new BrainEvent.Suggestions(review);
     }
+
+    /// <summary>The reasons are written after the flaws, so a flaw shown early may gain them. Nothing else about it may change.</summary>
+    private static bool KeepsFlaws(IReadOnlyList<DesignFlaw> shown, IReadOnlyList<DesignFlaw> whole) =>
+        shown.Count == whole.Count && shown.Zip(whole).All(p => p.First == p.Second
+            || p.First.Why.Length == 0 && p.First.Principle.Length == 0 && p.First == p.Second with { Why = "", Principle = "" });
 
     private BrainEvent? ReadTag(ReplyPart.Tag tag)
     {

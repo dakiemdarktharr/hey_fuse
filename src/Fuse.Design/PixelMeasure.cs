@@ -30,7 +30,9 @@ internal readonly record struct Rgb(byte R, byte G, byte B)
     }
 }
 
-internal sealed record TextLine(PixelRect Bounds, Rgb Text, Rgb Background)
+/// <param name="Letters">Height of the band most letters fill: the x-height, or the capital height of an all-capitals line.</param>
+/// <param name="Baseline">Row where that band ends.</param>
+internal sealed record TextLine(PixelRect Bounds, Rgb Text, Rgb Background, int Letters, int Baseline)
 {
     public double Contrast => Rgb.Contrast(Text, Background);
 }
@@ -41,10 +43,18 @@ internal sealed record NearMiss(PixelRect First, PixelRect Second)
     public int Offset => Math.Abs(Second.X - First.X);
 }
 
+internal enum Series { Gaps, LinePitch, LetterHeight }
+
+/// <summary>A series whose values are nearly, but not quite, alike.</summary>
+/// <param name="Values">Pixels, in reading order.</param>
+/// <param name="Area">Around the whole series.</param>
+/// <param name="Odd">The block or line that differs most from <paramref name="Usual"/>.</param>
+internal sealed record Uneven(Series Kind, IReadOnlyList<int> Values, int Usual, PixelRect Area, PixelRect Odd);
+
 /// <param name="Margins">Null when the image is one flat color.</param>
 internal sealed record Measurement(
     int Width, int Height, IReadOnlyList<(Rgb Color, double Share)> Colors, IReadOnlyList<TextLine> Text,
-    IReadOnlyList<NearMiss> Alignment, (int Left, int Top, int Right, int Bottom)? Margins, double TextShare, double EmptyShare);
+    IReadOnlyList<NearMiss> Alignment, IReadOnlyList<Uneven> Spacing, (int Left, int Top, int Right, int Bottom)? Margins, double TextShare, double EmptyShare);
 
 /// <summary>
 /// Estimates from pixels alone, without OCR. A text line is a short, wide patch with many sharp strokes
@@ -61,8 +71,9 @@ internal static class PixelMeasure
         ct.ThrowIfCancellationRequested();
         var edges = Edges(pixels, width, height);
         var lines = TextLines(pixels, edges, width, height, ct);
-        var blocks = lines.Select(l => l.Bounds).Concat(Rectangles(edges, width, height, ct)).ToList();
-        return new Measurement(width, height, colors, lines, Alignment(blocks, width), Margins(edges, width, height),
+        var shapes = Rectangles(edges, width, height, ct);
+        var blocks = lines.Select(l => l.Bounds).Concat(shapes).ToList();
+        return new Measurement(width, height, colors, lines, Alignment(blocks, lines.Select(l => l.Bounds).ToHashSet(), width), Consistency(shapes, lines), Margins(edges, width, height),
             lines.Sum(l => (double)l.Bounds.Area) / (width * (double)height), Empty(edges, width, height));
     }
 
@@ -90,6 +101,17 @@ internal static class PixelMeasure
 
         foreach (var miss in m.Alignment.Take(MaxReported))
             text.Append($"\nLeft edges almost aligned, {miss.Offset} px apart: {Box(miss.First)} and {Box(miss.Second)}.");
+
+        foreach (var u in m.Spacing.Take(MaxReported))
+        {
+            var values = string.Join(", ", u.Values);
+            text.Append(u.Kind switch
+            {
+                Series.Gaps => $"\nSpacing almost even: gaps {values} px between like blocks in {Box(u.Area)}; {u.Usual} px would even them.",
+                Series.LinePitch => $"\nLine spacing almost even: baselines {values} px apart in {Box(u.Area)}; {u.Usual} px would even them.",
+                _ => $"\nText sizes almost equal: letter heights {values} px in {Box(u.Area)}; the line at {Box(u.Odd)} differs from the usual {u.Usual} px.",
+            });
+        }
 
         if (m.Margins is { } margin)
             text.Append($"\nSpace around the content: left {margin.Left}, top {margin.Top}, right {margin.Right}, bottom {margin.Bottom} px.");
@@ -161,7 +183,9 @@ internal static class PixelMeasure
             // The outline of a button would otherwise borrow the strokes of the label inside it.
             if (box.Height >= 24 && HasFourSides(edges, width, box)) continue;
             if (StrokesPerRow(edges, width, box) < 4) continue;
-            if (TwoTones(pixels, width, box) is { } tones) lines.Add(new TextLine(box, tones.Text, tones.Background));
+            if (TwoTones(pixels, width, box) is not { } tones) continue;
+            var (top, bottom) = LetterBand(edges, width, box);
+            lines.Add(new TextLine(box, tones.Text, tones.Background, bottom - top, bottom));
         }
         return JoinWords(lines).OrderByDescending(l => l.Bounds.Area).Take(MaxLines).OrderBy(l => l.Bounds.Y).ThenBy(l => l.Bounds.X).ToList();
     }
@@ -179,7 +203,8 @@ internal static class PixelMeasure
                 var (a, b) = (lines[at].Bounds, word.Bounds);
                 int x = Math.Min(a.X, b.X), y = Math.Min(a.Y, b.Y);
                 var both = new PixelRect(x, y, Math.Max(a.X + a.Width, b.X + b.Width) - x, Math.Max(a.Y + a.Height, b.Y + b.Height) - y);
-                lines[at] = lines[at] with { Bounds = both };
+                // The wider word says more about the size of the lettering.
+                lines[at] = (a.Width >= b.Width ? lines[at] : word) with { Bounds = both };
             }
         }
         return lines;
@@ -199,19 +224,97 @@ internal static class PixelMeasure
         int runs = 0, rows = 0;
         for (var y = box.Y; y < box.Y + box.Height; y++)
         {
-            var inRow = 0;
-            var on = false;
-            for (var x = box.X; x < box.X + box.Width; x++)
-            {
-                var edge = edges[y * width + x];
-                if (edge && !on) inRow++;
-                on = edge;
-            }
+            var inRow = Strokes(edges, width, box, y);
             if (inRow == 0) continue;
             runs += inRow;
             rows++;
         }
         return rows == 0 ? 0 : (double)runs / rows;
+    }
+
+    private static int Strokes(bool[] edges, int width, PixelRect box, int y)
+    {
+        var runs = 0;
+        var on = false;
+        for (var x = box.X; x < box.X + box.Width; x++)
+        {
+            var edge = edges[y * width + x];
+            if (edge && !on) runs++;
+            on = edge;
+        }
+        return runs;
+    }
+
+    /// <summary>Rows most letters cross. Ascenders, descenders and Vietnamese accents cross far fewer, so they do not change it.</summary>
+    private static (int Top, int Bottom) LetterBand(bool[] edges, int width, PixelRect box)
+    {
+        var rows = Enumerable.Range(box.Y, box.Height).Select(y => (Y: y, Strokes: Strokes(edges, width, box, y))).ToList();
+        var most = rows.Max(r => r.Strokes);
+        var busy = rows.Where(r => r.Strokes >= most * 0.45).ToList();
+        return (busy[0].Y, busy[^1].Y);
+    }
+
+    /// <summary>
+    /// Only series that look meant to be alike are compared: three or more like shapes in one column or row, or lines of
+    /// one size and color under each other. Differences under 3 px are rounding; over a quarter, a choice.
+    /// </summary>
+    private static List<Uneven> Consistency(List<PixelRect> shapes, List<TextLine> lines)
+    {
+        var found = new List<Uneven>();
+        static bool Alike(PixelRect a, PixelRect b) => Math.Abs(a.Width - b.Width) <= 4 && Math.Abs(a.Height - b.Height) <= 4;
+
+        foreach (var column in Chains(shapes.OrderBy(s => s.Y), (a, b) => Alike(a, b) && Math.Abs(a.X - b.X) <= 4 && b.Y >= a.Y + a.Height))
+            // A box's last edge row belongs to it, so the gap is one more than between the boxes found.
+            Compare(Series.Gaps, column, column.Zip(column.Skip(1), (a, b) => b.Y - a.Y - a.Height + 1).ToList(), s => s, 1);
+        foreach (var row in Chains(shapes.OrderBy(s => s.X), (a, b) => Alike(a, b) && Math.Abs(a.Y - b.Y) <= 4 && b.X >= a.X + a.Width))
+            Compare(Series.Gaps, row, row.Zip(row.Skip(1), (a, b) => b.X - a.X - a.Width + 1).ToList(), s => s, 1);
+
+        var series = Chains(lines.OrderBy(l => l.Bounds.Y), (a, b) => Math.Abs(a.Bounds.X - b.Bounds.X) <= 4 && b.Baseline > a.Baseline
+            && b.Baseline - a.Baseline <= 5 * a.Letters && Math.Abs(a.Letters - b.Letters) <= Math.Max(2, a.Letters / 4)
+            && a.Text.Distance(b.Text) <= 40 && a.Background.Distance(b.Background) <= 24);
+        foreach (var chain in series.Where(c => c.Count >= 3))
+        {
+            var letters = chain.Select(l => l.Letters).ToList();
+            var usual = Median(letters);
+            if (letters.Count(h => Math.Abs(h - usual) <= 1) >= 2 && letters.Any(h => Math.Abs(h - usual) >= 2))
+                Compare(Series.LetterHeight, chain, letters, l => l.Bounds, 0);
+            else
+                Compare(Series.LinePitch, chain, chain.Zip(chain.Skip(1), (a, b) => b.Baseline - a.Baseline).ToList(), l => l.Bounds, 1);
+        }
+        return found.DistinctBy(u => (u.Kind, string.Join(' ', u.Values))).ToList();
+
+        // values[i] belongs to blocks[i + after]: a gap or pitch to the block that follows it.
+        void Compare<T>(Series kind, List<T> blocks, List<int> values, Func<T, PixelRect> box, int after)
+        {
+            if (values.Count < 2) return;
+            var usual = Median(values);
+            var near = kind == Series.LetterHeight ? values : values.Where(v => Math.Abs(v - usual) <= usual / 4.0).ToList();
+            if (kind != Series.LetterHeight && (near.Count < 2 || near.Max() - near.Min() < 3)) return;
+            var odd = Enumerable.Range(0, values.Count).Where(i => near.Contains(values[i])).MaxBy(i => Math.Abs(values[i] - usual));
+            found.Add(new Uneven(kind, values, usual, Around(blocks.Select(box)), box(blocks[odd + after])));
+        }
+    }
+
+    private static int Median(List<int> values) => values.Order().ElementAt((values.Count - 1) / 2);
+
+    private static PixelRect Around(IEnumerable<PixelRect> boxes)
+    {
+        var all = boxes.ToList();
+        int x = all.Min(b => b.X), y = all.Min(b => b.Y);
+        return new(x, y, all.Max(b => b.X + b.Width) - x, all.Max(b => b.Y + b.Height) - y);
+    }
+
+    /// <summary>Links each item, taken in reading order, to the end of the nearest chain it continues.</summary>
+    private static List<List<T>> Chains<T>(IEnumerable<T> ordered, Func<T, T, bool> follows)
+    {
+        var chains = new List<List<T>>();
+        foreach (var item in ordered)
+        {
+            var chain = chains.LastOrDefault(c => follows(c[^1], item));
+            if (chain is null) chains.Add([item]);
+            else chain.Add(item);
+        }
+        return chains;
     }
 
     /// <summary>The ink and background of a line, or null when the patch is not two consistent colors.</summary>
@@ -270,7 +373,7 @@ internal static class PixelMeasure
         return across >= b.Width * 1.7 && down >= b.Height * 1.7;
     }
 
-    private static List<NearMiss> Alignment(List<PixelRect> blocks, int width)
+    private static List<NearMiss> Alignment(List<PixelRect> blocks, HashSet<PixelRect> text, int width)
     {
         var tolerance = Math.Max(14, width / 80);
         var misses = new List<NearMiss>();
@@ -285,8 +388,9 @@ internal static class PixelMeasure
                 if (a.Y + a.Height > b.Y || Math.Abs(b.X - a.X) > tolerance) continue;
                 var centered = Math.Abs(b.Center.X - a.Center.X) <= 3;
                 var rightAligned = Math.Abs(b.X + b.Width - a.X - a.Width) <= 3;
-                // Glyph shapes alone move a text line's left edge by up to about 3 px.
-                if (Math.Abs(b.X - a.X) > 3 && !centered && !rightAligned) misses.Add(new NearMiss(a, b));
+                // Glyph shapes alone move a text line's left edge by up to about 3 px, and more in large lettering.
+                var slack = text.Contains(a) || text.Contains(b) ? Math.Max(3, Math.Min(a.Height, b.Height) / 12) : 3;
+                if (Math.Abs(b.X - a.X) > slack && !centered && !rightAligned) misses.Add(new NearMiss(a, b));
                 break;
             }
         }

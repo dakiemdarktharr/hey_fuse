@@ -24,6 +24,19 @@
         }
       }
     },
+    "reasons": {
+      "type": "array",
+      "description": "one for each flaw, in the same order",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["principle", "why"],
+        "properties": {
+          "principle": { "enum": ["contrast", "readability", "hierarchy", "alignment", "spacing", "type", "colour", "consistency", "balance", "clarity", "accuracy"] },
+          "why": { "type": "string" }
+        }
+      }
+    },
     "palettes": {
       "type": "array",
       "maxItems": 3,

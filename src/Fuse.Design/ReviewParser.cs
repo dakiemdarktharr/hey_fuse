@@ -7,7 +7,7 @@ namespace Fuse.Design;
 /// <summary>Keeps what is usable in a model's review and reports what is not. Never invents content.</summary>
 internal static class ReviewParser
 {
-    private const int MaxJson = 200_000, MaxFlaws = 5, MaxPalettes = 3, MaxColors = 6, MaxIdeas = 4;
+    private const int MaxJson = 200_000, MaxFlaws = 5, MaxPalettes = 3, MaxColors = 6, MaxIdeas = 4, MaxWhy = 200;
 
     public static DesignReview Parse(string json, int width, int height, Action<string> report)
     {
@@ -17,7 +17,9 @@ internal static class ReviewParser
         if (root.ValueKind != JsonValueKind.Object) throw new FormatException("The review is not a JSON object.");
 
         var given = 0;
-        var flaws = Items(root, "flaws", report, ref given, e => Flaw(e, width, height, report))
+        var reasons = Reasons(root, report);
+        var at = 0;
+        var flaws = Items(root, "flaws", report, ref given, e => Flaw(e, reasons?.ElementAtOrDefault(at), width, height, report), () => at++)
             .OrderByDescending(f => f.Severity).ToList();
         var palettes = Items(root, "palettes", report, ref given, e => PaletteOf(e, report));
         var ideas = Items(root, "ideas", report, ref given, e => Idea(e, report));
@@ -51,7 +53,7 @@ internal static class ReviewParser
         }
     }
 
-    private static List<T> Items<T>(JsonElement root, string name, Action<string> report, ref int given, Func<JsonElement, T?> read) where T : class
+    private static List<T> Items<T>(JsonElement root, string name, Action<string> report, ref int given, Func<JsonElement, T?> read, Action? next = null) where T : class
     {
         var kept = new List<T>();
         if (!root.TryGetProperty(name, out var array)) return kept;
@@ -66,6 +68,7 @@ internal static class ReviewParser
             given++;
             if (item.ValueKind != JsonValueKind.Object) report($"An entry of \"{name}\" is not an object.");
             else if (read(item) is { } value) kept.Add(value);
+            next?.Invoke();
         }
         return kept;
     }
@@ -77,7 +80,40 @@ internal static class ReviewParser
         return items.GetRange(0, max);
     }
 
-    private static DesignFlaw? Flaw(JsonElement json, int width, int height, Action<string> report)
+    /// <summary>
+    /// The principle and reason of each flaw, in the order the flaws were written. Null when there are none, or when their number
+    /// differs from the flaws', because a reason next to the wrong flaw would teach something false.
+    /// </summary>
+    private static List<(string Principle, string Why)>? Reasons(JsonElement root, Action<string> report)
+    {
+        if (!root.TryGetProperty("reasons", out var array) || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() == 0) return null;
+        var flaws = root.TryGetProperty("flaws", out var list) && list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
+        if (array.GetArrayLength() != flaws)
+        {
+            report($"Dropped the reasons: {array.GetArrayLength()} for {flaws} flaws.");
+            return null;
+        }
+        return [.. array.EnumerateArray().Select(e => e.ValueKind == JsonValueKind.Object ? (Principle(e, report), Why(e, report)) : ("", ""))];
+    }
+
+    private static string Principle(JsonElement json, Action<string> report)
+    {
+        var said = Text(json, "principle").ToLowerInvariant();
+        if (said == "color") said = "colour";
+        if (said.Length == 0 || DesignAdvisor.Principles.Contains(said)) return said;
+        report($"Unknown principle \"{said}\".");
+        return "";
+    }
+
+    private static string Why(JsonElement json, Action<string> report)
+    {
+        var why = string.Join(' ', Text(json, "why").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (why.Length <= MaxWhy) return why;
+        report($"Dropped a reason of {why.Length} characters.");
+        return "";
+    }
+
+    private static DesignFlaw? Flaw(JsonElement json, (string Principle, string Why)? reason, int width, int height, Action<string> report)
     {
         var title = Text(json, "title");
         var fix = Text(json, "fix");
@@ -99,7 +135,7 @@ internal static class ReviewParser
             _ => null,
         };
         if (severity is null) report($"Flaw \"{title}\" has no usable severity; shown as minor.");
-        return new DesignFlaw(title, fix, severity ?? FlawSeverity.Minor, bounds);
+        return new DesignFlaw(title, fix, severity ?? FlawSeverity.Minor, bounds, reason?.Why ?? "", reason?.Principle ?? "");
     }
 
     /// <summary>[x,y,w,h] cut to the image. Null when it has no size or does not touch the image.</summary>

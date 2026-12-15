@@ -82,6 +82,103 @@ public class MeasureTests(ITestOutputHelper output)
     }
 
     [Theory]
+    [InlineData(14, 16, 17)]
+    [InlineData(24, 24, 29)]
+    public void ReportsGapsThatAreAlmostEqual(int first, int second, int third)
+    {
+        var facts = Facts(Cards(first, second, third));
+
+        Assert.Contains($"gaps {first}, {second}, {third} px", facts);
+        Assert.Contains($"{second} px would even them", facts);
+    }
+
+    [Theory]
+    [InlineData(16, 16, 16)]
+    [InlineData(16, 17, 16)] // rounding when a screen is scaled
+    [InlineData(12, 12, 40)] // a group set apart on purpose
+    public void SaysNothingAboutEvenOrPlainlyDifferentGaps(int first, int second, int third) =>
+        Assert.DoesNotContain("almost", Facts(Cards(first, second, third)));
+
+    [Theory]
+    [InlineData("vi")]
+    [InlineData("en")]
+    public void ReportsALineSizedAlmostLikeItsNeighbours(string language)
+    {
+        string[] lines = language == "vi"
+            ? ["Giao hàng trong hai ngày", "Đổi trả miễn phí mọi đơn", "Hỗ trợ khách hàng mỗi ngày", "Thanh toán khi nhận hàng"]
+            : ["Delivery within two days", "Free returns on every order", "Support available every day", "Pay when your parcel arrives"];
+
+        Assert.DoesNotContain("almost", Facts(Lines(lines, [24, 24, 24, 24], [40, 40, 40])));
+        Assert.Contains("Text sizes almost equal", Facts(Lines(lines, [24, 24, 29, 24], [40, 40, 40])));
+        Assert.Contains("Line spacing almost even", Facts(Lines(lines, [24, 24, 24, 24], [40, 48, 40])));
+    }
+
+    [Fact]
+    public void SaysNothingAboutSizesOrSpacingOnTheSamples()
+    {
+        foreach (var name in new[] { "ui-clean.png", "ui-form.png", "slide-dense.png" })
+            Assert.DoesNotContain("almost even", PixelMeasure.Describe(PixelMeasure.Analyze(File.ReadAllBytes(Path.Combine(SampleSet.Folder, name)))));
+    }
+
+    [Theory]
+    [InlineData(4, false)]  // what the side spacing of large letters can add up to
+    [InlineData(12, true)]
+    public void LargeLetteringNeedsAClearerOffsetToCountAsMisaligned(int offset, bool reported)
+    {
+        var facts = Facts(Draw(draw =>
+        {
+            FormattedText Big(string text) => new(text, System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), 56, Brushes.Black, 1.0);
+            draw.DrawText(Big("Nhạc bên sông"), new System.Windows.Point(30, 40));
+            draw.DrawText(Big("Nhạc bên sông"), new System.Windows.Point(30 + offset, 130));
+        }));
+
+        Assert.Equal(reported, facts.Contains("almost aligned"));
+    }
+
+    private static string Facts(byte[] png) => PixelMeasure.Describe(PixelMeasure.Analyze(png));
+
+    private static byte[] Cards(params int[] gaps) => Draw(draw =>
+    {
+        var y = 20;
+        foreach (var gap in gaps.Prepend(0))
+        {
+            y += gap;
+            draw.DrawRectangle(Brushes.SteelBlue, null, new System.Windows.Rect(40, y, 300, 56));
+            y += 56;
+        }
+    });
+
+    private static byte[] Lines(string[] lines, int[] sizes, int[] pitches) => Draw(draw =>
+    {
+        var baseline = 60.0;
+        for (var i = 0; i < lines.Length; i++)
+        {
+            var text = new FormattedText(lines[i], System.Globalization.CultureInfo.InvariantCulture, System.Windows.FlowDirection.LeftToRight,
+                new Typeface("Segoe UI"), sizes[i], Brushes.Black, 1.0);
+            draw.DrawText(text, new System.Windows.Point(40, baseline - text.Baseline));
+            if (i < pitches.Length) baseline += pitches[i];
+        }
+    });
+
+    private static byte[] Draw(Action<DrawingContext> paint)
+    {
+        var visual = new DrawingVisual();
+        using (var draw = visual.RenderOpen())
+        {
+            draw.DrawRectangle(Brushes.White, null, new System.Windows.Rect(0, 0, 400, 400));
+            paint(draw);
+        }
+        var bitmap = new RenderTargetBitmap(400, 400, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using var png = new MemoryStream();
+        encoder.Save(png);
+        return png.ToArray();
+    }
+
+    [Theory]
     [InlineData(0, 0, 0, 21.0)]
     [InlineData(0x76, 0x76, 0x76, 4.54)]
     [InlineData(255, 255, 255, 1.0)]

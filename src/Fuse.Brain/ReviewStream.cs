@@ -5,14 +5,14 @@ using System.Text.RegularExpressions;
 namespace Fuse.Brain;
 
 /// <summary>
-/// Finds the finished parts of a review that is still being written: the flaws, the palettes, then each layout idea.
+/// Finds the finished parts of a review that is still being written: the flaws, their reasons, the palettes, then each layout idea.
 /// Every character is looked at once. It only finds where parts end; whether they are any good is for the review's own rules.
 /// </summary>
 internal sealed partial class ReviewStream
 {
     private readonly StringBuilder _text = new();
     private readonly List<string> _ideas = [];
-    private string? _flaws, _palettes, _key;
+    private string? _flaws, _reasons, _palettes, _key;
     private int _depth, _keyStart, _valueStart = -1, _ideaStart;
     private bool _isInString, _isEscaped, _isInList, _hasEnded;
 
@@ -26,7 +26,7 @@ internal sealed partial class ReviewStream
         for (var i = 0; i < piece.Length && !_hasEnded; i++) hasNew |= Read(piece[i], from + i);
         // Without the flaws a panel would say there are none, so the rest waits for them if it was written first.
         if (!hasNew || _flaws is null) return null;
-        return $$"""{"flaws":{{_flaws}},"palettes":{{_palettes ?? "[]"}},"ideas":[{{string.Join(',', _ideas)}}]}""";
+        return $$"""{"flaws":{{_flaws}},"reasons":{{_reasons ?? "[]"}},"palettes":{{_palettes ?? "[]"}},"ideas":[{{string.Join(',', _ideas)}}]}""";
     }
 
     /// <returns>True when this character finished a part.</returns>
@@ -73,6 +73,12 @@ internal sealed partial class ReviewStream
                     // A repeated list makes the review unusable, which is for Whole to say. Nothing more is shown.
                     if (_flaws is not null) _hasEnded = true;
                     else _flaws = _text.ToString(_valueStart, at + 1 - _valueStart);
+                    return !_hasEnded;
+                }
+                else if (_depth == 1 && _key == "reasons")
+                {
+                    if (_reasons is not null) _hasEnded = true;
+                    else _reasons = _text.ToString(_valueStart, at + 1 - _valueStart);
                     return !_hasEnded;
                 }
                 else if (_depth == 1 && _key == "palettes")
