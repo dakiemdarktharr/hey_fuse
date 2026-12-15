@@ -277,6 +277,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }
     }
 
+    // Placeholders from the orchestrator's contract change; Design UI replaces them in 0.2.0.
+    public void OfferComparison(Screenshot before, Screenshot after) => throw new NotImplementedException("OfferComparison is not built yet.");
+    public void SetUndoAvailable(bool available) => throw new NotImplementedException("SetUndoAvailable is not built yet.");
+    public void ShowWelcome(IReadOnlyList<string> problems) => throw new NotImplementedException("ShowWelcome is not built yet.");
+
     public void ShowError(string userMessage) => Post(() =>
     {
         var canUndo = _plan is { Finished: > 0 };

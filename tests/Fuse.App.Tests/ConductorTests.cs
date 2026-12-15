@@ -565,6 +565,12 @@ public class ConductorTests
         public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) => Task.FromResult(ImageChoices.Dequeue());
         public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default) => Task.FromResult(Board);
         public void ShowError(string userMessage) { Error = userMessage; Add("error"); }
+        public (Screenshot Before, Screenshot After)? Comparison;
+        public bool UndoAvailable;
+        public IReadOnlyList<string>? Welcome;
+        public void OfferComparison(Screenshot before, Screenshot after) { Comparison = (before, after); Add("compare"); }
+        public void SetUndoAvailable(bool available) { UndoAvailable = available; Add(available ? "undo on" : "undo off"); }
+        public void ShowWelcome(IReadOnlyList<string> problems) { Welcome = problems; Add("welcome"); }
 
         public event Action<LayoutIdea>? IdeaChosen { add { } remove { } }
         public event Action<MenuChoice>? MenuChosen;

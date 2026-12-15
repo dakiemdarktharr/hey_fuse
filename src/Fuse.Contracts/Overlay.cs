@@ -34,6 +34,12 @@ public interface IOverlay
     /// <summary>The recreate-and-annotate board for large loops. Null when dismissed.</summary>
     Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default);
     void ShowError(string userMessage);
+    /// <summary>After a plan finished: the same area before and after, offered from the done bubble next to Undo. Both are crops in the same image pixels.</summary>
+    void OfferComparison(Screenshot before, Screenshot after);
+    /// <summary>While true, Tia's menu offers Undo for the last plan (raising <see cref="UndoRequested"/>), even after the done bubble has closed.</summary>
+    void SetUndoAvailable(bool available);
+    /// <summary>Once, after the first-launch language choice: how to call Fuse. <paramref name="problems"/> lists what is not ready (such as Claude Code missing), plainly, or is empty.</summary>
+    void ShowWelcome(IReadOnlyList<string> problems);
 
     /// <summary>These may be raised on the UI thread; handlers must return quickly.</summary>
     event Action<LayoutIdea>? IdeaChosen;
