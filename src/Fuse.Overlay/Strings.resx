@@ -13,6 +13,11 @@
   <data name="Close" xml:space="preserve"><value>Close</value></data>
   <data name="Stop" xml:space="preserve"><value>Stop</value></data>
   <data name="Undo" xml:space="preserve"><value>Undo</value></data>
+  <data name="Compare" xml:space="preserve"><value>Compare</value></data>
+  <data name="CompareHint" xml:space="preserve"><value>Hold the picture to see it before</value></data>
+  <data name="CompareBroken" xml:space="preserve"><value>The before and after pictures could not be read. You can still undo.</value></data>
+  <data name="Before" xml:space="preserve"><value>Before</value></data>
+  <data name="After" xml:space="preserve"><value>After</value></data>
   <data name="Thinking" xml:space="preserve"><value>Analyzing</value></data>
   <data name="Reply" xml:space="preserve"><value>Reply</value></data>
   <data name="NewConversation" xml:space="preserve"><value>New conversation</value></data>

@@ -23,6 +23,7 @@ internal static class Gallery
         foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
         Review(Path.Combine(folder, "review.png"));
         Flaws(Path.Combine(folder, "flaws.png"));
+        Compare(Path.Combine(folder, "compare.png"));
         Board(Path.Combine(folder, "board.png"));
         Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
         Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true))), Path.Combine(folder, "settings.png"));
@@ -184,6 +185,27 @@ internal static class Gallery
         o => Tap(Find<FlawRow>(o.Host.Current!).Last()),
     ]], top: 0);
 
+    /// <summary>The done bubble with Compare, the comparison after and held to show before, and Undo kept in the menu.</summary>
+    private static void Compare(string path) => Sheet(path,
+    [[
+        o =>
+        {
+            o.ShowPlanProgress(Samples.Plan, 0);
+            o.ShowPlanProgress(Samples.Plan, 2);
+            o.OfferComparison(Samples.Slide(false), Samples.Slide(true));
+            o.SetUndoAvailable(true);
+        },
+        o => Press(o, "So sánh"),
+        o => Find<FlipPicture>(o.Host.Current!).Single().RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent }),
+        o =>
+        {
+            // The comparison, then the thinking bubble every sheet starts with.
+            while (o.Host.Current is { } open) open.Closed!();
+            o.Layer.BeginDrag(new(0, 0));
+            o.Layer.EndDrag();
+        },
+    ]], top: 120, width: 1400, height: 1200, screen: (1400, 1400));
+
     private static Action<FuseOverlay> Show(DesignReview review) => o => o.ShowReview(review, Samples.Region);
     private static void Press(FuseOverlay overlay, string text) => Find<PaperButton>(overlay.Host.Current!).Single(b => b.Text == text).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
     private static void Point(UIElement at) => at.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
@@ -194,10 +216,10 @@ internal static class Gallery
         Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i)).SelectMany(c => c is T t ? [t] : Find<T>(c));
 
     /// <summary>One overlay per row, a picture after each step, four to a row.</summary>
-    private static void Sheet(string path, Action<FuseOverlay>[][] rows, int top = 240)
+    /// <param name="screen">The monitor in pixels, at twice the size of WPF units.</param>
+    private static void Sheet(string path, Action<FuseOverlay>[][] rows, int top = 240, int width = 800, int height = 1080, (int Width, int Height)? screen = null)
     {
-        const int width = 800, height = 1080;
-        var monitor = OffscreenStage.Screen(1000, 1500, 2);
+        var monitor = OffscreenStage.Screen(screen?.Width ?? 1000, screen?.Height ?? 1500, 2);
         var sheet = new DrawingVisual();
         using (var dc = sheet.RenderOpen())
             for (var row = 0; row < rows.Length; row++)

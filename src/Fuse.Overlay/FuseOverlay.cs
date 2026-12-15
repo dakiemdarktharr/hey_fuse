@@ -38,6 +38,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private PaperButton? _nextStep;
     private bool _ignoreReply;
     private RunningPlan? _plan;
+    // The bubble that offers to undo the last plan, with its sentence, so it can be made again when a comparison arrives for it.
+    private (PanelView View, string Text)? _undoBubble;
+    private (Screenshot Before, Screenshot After)? _comparison;
+    private PanelView? _comparePanel;
+    private bool _canUndo;
     // The review of the current reply. It is shown as soon as its flaws are known and updated when the rest arrives.
     private ReviewPanel? _review;
     private bool _isReviewDone;
@@ -281,9 +286,40 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }
     }
 
-    // Placeholders from the orchestrator's contract change; Design UI replaces them in 0.2.0.
-    public void OfferComparison(Screenshot before, Screenshot after) => throw new NotImplementedException("OfferComparison is not built yet.");
-    public void SetUndoAvailable(bool available) => throw new NotImplementedException("SetUndoAvailable is not built yet.");
+    public void OfferComparison(Screenshot before, Screenshot after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        Post(() =>
+        {
+            _comparison = (before, after);
+            // The bubble may be up already: it gets the second action in place.
+            if (_undoBubble is { } bubble && _result == bubble.View)
+            {
+                ShowUndoBubble(bubble.Text);
+                Refresh();
+            }
+        });
+    }
+
+    public void SetUndoAvailable(bool available) => Post(() =>
+    {
+        _canUndo = available;
+        if (!available) _comparison = null;
+    });
+
+    private void ShowUndoBubble(string text)
+    {
+        var compare = _comparison is { } c ? (Words.Get("Compare"), (Action)(() => ShowComparison(c.Before, c.After))) : ((string, Action)?)null;
+        _result = PanelFactory.Bubble(text, false, Words.Get("Undo"), Undo, CloseResult, true, compare);
+        _undoBubble = (_result, text);
+    }
+
+    private void ShowComparison(Screenshot before, Screenshot after)
+    {
+        _result = _comparePanel = PanelFactory.Compare(before, after, Undo, CloseResult);
+        Refresh();
+    }
     public void ShowWelcome(IReadOnlyList<string> problems) => throw new NotImplementedException("ShowWelcome is not built yet.");
 
     public void ShowError(string userMessage) => Post(() =>
@@ -311,6 +347,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     private void Undo()
     {
+        // What it showed is no longer on the screen.
+        _comparison = null;
         CloseResult();
         Raise(UndoRequested);
     }
@@ -324,7 +362,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         var isSameRun = _plan is { } p && ReferenceEquals(p.Plan, plan) && finishedSteps > 0;
         var stopped = isSameRun && _plan!.Stopped;
-        if (!isSameRun) EndPlan();
+        if (!isSameRun)
+        {
+            EndPlan();
+            _comparison = null;
+        }
         // Esc belongs to whichever app the user is in, so it is borrowed only while Fuse is changing their work.
         if (!isSameRun)
         {
@@ -337,7 +379,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         if (finishedSteps >= plan.Steps.Count)
         {
             EndPlan();
-            _result = PanelFactory.Bubble(plan.Steps.Count == 1 ? Words.Get("PlanDoneOne") : Words.Get("PlanDoneMany", plan.Steps.Count), false, Words.Get("Undo"), Undo, CloseResult, true);
+            ShowUndoBubble(plan.Steps.Count == 1 ? Words.Get("PlanDoneOne") : Words.Get("PlanDoneMany", plan.Steps.Count));
         }
         else if (stopped) ShowStopped();
         else _result = PanelFactory.Plan(plan, finishedSteps, StopPlan, StopPlan);
@@ -358,7 +400,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         var (plan, finished, _, _) = _plan!;
         var text = Words.Get("PlanStopped", finished, plan.Steps.Count);
-        _result = finished > 0 ? PanelFactory.Bubble(text, false, Words.Get("Undo"), Undo, CloseResult, true) : PanelFactory.Bubble(text, false, Words.Get("Close"), CloseResult, CloseResult, false);
+        if (finished > 0) ShowUndoBubble(text);
+        else _result = PanelFactory.Bubble(text, false, Words.Get("Close"), CloseResult, CloseResult, false);
     }
 
     private void EndPlan()
@@ -468,7 +511,17 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             CloseMenu();
             Raise(() => MenuChosen?.Invoke(choice));
-        }, CloseMenu);
+        }, _canUndo ? () =>
+        {
+            CloseMenu();
+            // Whatever else is open stays; only what offered this same undo goes.
+            if (_result is { } open && (open == _undoBubble?.View || open == _comparePanel)) Undo();
+            else
+            {
+                _comparison = null;
+                Raise(UndoRequested);
+            }
+        } : null, CloseMenu);
         Refresh();
 
         void CloseMenu()

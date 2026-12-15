@@ -43,6 +43,28 @@ internal static class Samples
     public static readonly EditPlan Plan = new("Sửa chân trang", DesignApp.PowerPoint,
         [new("Tăng tương phản chữ chân trang", "set_font", new Dictionary<string, string> { ["shape"] = "#7", ["color"] = "#252421" }), new("Căn thẳng hai dòng chân trang", "place", new Dictionary<string, string> { ["shape"] = "#8", ["x"] = "48", ["y"] = "496" })]);
 
+    /// <summary>A slide whose title is faint on the photo, or readable on a dark band once fixed.</summary>
+    public static Screenshot Slide(bool isFixed)
+    {
+        const int width = 360, height = 220;
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new LinearGradientBrush(Colors.LightSteelBlue, Colors.Khaki, 30), null, new Rect(0, 0, width, height));
+            dc.DrawEllipse(Brushes.OrangeRed, null, new Point(260, 140), 50, 50);
+            if (isFixed) dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x2B, 0x2A, 0x27)), null, new Rect(20, 30, 230, 50));
+            var title = new FormattedText("Ra mắt mùa thu", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 28, isFixed ? Brushes.White : new SolidColorBrush(Color.FromRgb(0xE4, 0xE8, 0xEC)), 1);
+            dc.DrawText(title, new Point(32, 36));
+        }
+        var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+        image.Render(visual);
+        var encoder = new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(image));
+        using var stream = new MemoryStream();
+        encoder.Save(stream);
+        return new(stream.ToArray(), width, height, new(80, 80, width, height));
+    }
+
     public static byte[] Picture(int width = 320, int height = 200)
     {
         var visual = new DrawingVisual();

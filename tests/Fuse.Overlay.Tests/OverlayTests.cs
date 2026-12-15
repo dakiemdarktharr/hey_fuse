@@ -880,6 +880,117 @@ public class OverlayTests
         Assert.Contains("Đã xong 2 bước", desk.Words);
     });
 
+    // ---- Before and after, and undo later
+
+    private static Screenshot Crop(int width = 200, int height = 120) => new(Samples.Picture(width, height), width, height, new(100, 100, width, height));
+
+    private static async Task Finish(Desk desk)
+    {
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 2);
+        await Ui.Settle();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task The_done_bubble_offers_a_comparison_whenever_it_arrives(bool isBeforeTheBubble) => OnUi(async desk =>
+    {
+        if (isBeforeTheBubble)
+        {
+            desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+            desk.Overlay.OfferComparison(Crop(), Crop());
+            desk.Overlay.ShowPlanProgress(Samples.Plan, 2);
+            await Ui.Settle();
+        }
+        else
+        {
+            await Finish(desk);
+            Assert.DoesNotContain("So sánh", desk.Words);
+            desk.Overlay.OfferComparison(Crop(), Crop());
+            await Ui.Settle();
+        }
+        Assert.Equal(["Đã xong 2 bước", "So sánh", "Hoàn tác"], Texts(desk.Panel!).Take(3));
+        desk.Press("So sánh");
+        var picture = All<FlipPicture>(desk.Panel!).Single();
+        Assert.Contains("Giữ chuột trên ảnh để xem bản trước", desk.Words);
+        Assert.False(picture.IsShowingBefore);
+        picture.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
+        Assert.True(picture.IsShowingBefore);
+        picture.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        Assert.False(picture.IsShowingBefore);
+        desk.Press("Hoàn tác");
+        Assert.Equal(["undo"], desk.Log);
+        Assert.Null(desk.Panel);
+    });
+
+    [Fact]
+    public Task Space_shows_the_area_before_while_it_is_held() => OnUi(async desk =>
+    {
+        await Finish(desk);
+        desk.Overlay.OfferComparison(Crop(), Crop(1200, 400));
+        await Ui.Settle();
+        desk.Press("So sánh");
+        using var source = Attach(desk);
+        var picture = All<FlipPicture>(desk.Panel!).Single();
+        // A wide crop is made smaller to fit, the same for both.
+        Assert.Equal(FlipPicture.MostWidth, picture.DesiredSize.Width, 1);
+        Keyboard.Focus(picture);
+        Space(picture, down: true);
+        Assert.True(picture.IsShowingBefore);
+        Space(picture, down: false);
+        Assert.False(picture.IsShowingBefore);
+    });
+
+    [Fact]
+    public Task A_comparison_that_cannot_be_read_says_so_and_still_undoes() => OnUi(async desk =>
+    {
+        await Finish(desk);
+        desk.Overlay.OfferComparison(Crop() with { Png = [1, 2, 3] }, Crop());
+        await Ui.Settle();
+        desk.Press("So sánh");
+        Assert.Contains("Không đọc được ảnh trước và sau", desk.Words);
+        Assert.Empty(All<FlipPicture>(desk.Panel!));
+        desk.Press("Hoàn tác");
+        Assert.Equal(["undo"], desk.Log);
+    });
+
+    [Fact]
+    public Task A_new_plan_forgets_the_last_comparison() => OnUi(async desk =>
+    {
+        await Finish(desk);
+        desk.Overlay.OfferComparison(Crop(), Crop());
+        await Finish(desk);
+        Assert.DoesNotContain("So sánh", desk.Words);
+    });
+
+    [Fact]
+    public Task Undo_stays_in_the_menu_while_the_app_says_it_can() => OnUi(async desk =>
+    {
+        string[] Entries() => [.. All<PaperButton>(desk.Panel!).Select(b => b.Text)];
+        desk.ClickTia();
+        Assert.Equal(["Đặt câu hỏi", "Nhận xét thiết kế", "Khoanh vùng"], Entries());
+        desk.ClickTia();
+        desk.Overlay.SetUndoAvailable(true);
+        await Ui.Settle();
+        desk.ClickTia();
+        Assert.Equal(["Đặt câu hỏi", "Nhận xét thiết kế", "Khoanh vùng", "Hoàn tác"], Entries());
+        desk.Press("Hoàn tác");
+        Assert.Equal(["undo"], desk.Log);
+        Assert.Null(desk.Panel);
+
+        // With a key too.
+        desk.ClickTia();
+        desk.Stage.Borrowed(Key.Z)!();
+        Assert.Equal(["undo", "undo"], desk.Log);
+
+        desk.Overlay.SetUndoAvailable(false);
+        await Ui.Settle();
+        desk.ClickTia();
+        desk.ClickTia();
+        Assert.DoesNotContain("Hoàn tác", desk.Words);
+    });
+
     [Fact]
     public Task An_error_during_a_plan_offers_undo_and_frees_Esc() => OnUi(async desk =>
     {

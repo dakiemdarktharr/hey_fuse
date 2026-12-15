@@ -13,6 +13,11 @@
   <data name="Close" xml:space="preserve"><value>Đóng</value></data>
   <data name="Stop" xml:space="preserve"><value>Dừng</value></data>
   <data name="Undo" xml:space="preserve"><value>Hoàn tác</value></data>
+  <data name="Compare" xml:space="preserve"><value>So sánh</value></data>
+  <data name="CompareHint" xml:space="preserve"><value>Giữ chuột trên ảnh để xem bản trước</value></data>
+  <data name="CompareBroken" xml:space="preserve"><value>Không đọc được ảnh trước và sau. Bạn vẫn hoàn tác được.</value></data>
+  <data name="Before" xml:space="preserve"><value>Trước</value></data>
+  <data name="After" xml:space="preserve"><value>Sau</value></data>
   <data name="Thinking" xml:space="preserve"><value>Đang phân tích</value></data>
   <data name="Reply" xml:space="preserve"><value>Trả lời</value></data>
   <data name="NewConversation" xml:space="preserve"><value>Cuộc trò chuyện mới</value></data>

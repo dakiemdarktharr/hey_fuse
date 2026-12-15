@@ -21,13 +21,18 @@ internal static class PanelFactory
 {
     private static readonly Geometry AskIcon = Geometry.Parse("M4,5H20V16H11L7,20V16H4Z");
     private static readonly Geometry ReviewIcon = Geometry.Parse("M4,10.5A6.5,6.5 0 1 1 17,10.5A6.5,6.5 0 1 1 4,10.5M15.5,15.5L21,21");
+    private static readonly Geometry UndoIcon = Geometry.Parse("M8.5,5.5L4,10L8.5,14.5M4,10H14.5A5,5 0 0 1 14.5,20H10");
     private static readonly Geometry RegionIcon = Geometry.Parse("M18,6.5A8,8 0 0 0 14.8,4.5M11.5,4A8,8 0 0 0 8,5.1M5.6,7.3A8,8 0 0 0 4.1,10.6M4.1,13.8A8,8 0 0 0 5.9,17.2M8.6,19.3A8,8 0 0 0 12,20M15.3,19.3A8,8 0 0 0 18.2,17M19.6,14.3A8,8 0 0 0 20,12");
 
-    public static PanelView Menu(Action<MenuChoice> choose, Action close)
+    /// <param name="undo">Offered as a fourth entry while the last plan can still be undone.</param>
+    public static PanelView Menu(Action<MenuChoice> choose, Action? undo, Action close)
     {
-        PaperButton Entry(MenuChoice choice, string key, Geometry icon, bool featured, double left) =>
-            new(ButtonLook.Menu, Words.Get(key), () => choose(choice), icon) { IsFeatured = featured, Margin = new(left, 0, 0, 0) };
-        var entries = Paper.Column(7, Entry(MenuChoice.Ask, "MenuAsk", AskIcon, false, 0), Entry(MenuChoice.Review, "MenuReview", ReviewIcon, true, 0), Entry(MenuChoice.Region, "MenuRegion", RegionIcon, false, 4));
+        PaperButton Entry(string key, Geometry icon, bool featured, double left, Action act) =>
+            new(ButtonLook.Menu, Words.Get(key), act, icon) { IsFeatured = featured, Margin = new(left, 0, 0, 0) };
+        var acts = new List<Action> { () => choose(MenuChoice.Ask), () => choose(MenuChoice.Review), () => choose(MenuChoice.Region) };
+        if (undo is not null) acts.Add(undo);
+        var entries = Paper.Column(7, Entry("MenuAsk", AskIcon, false, 0, acts[0]), Entry("MenuReview", ReviewIcon, true, 0, acts[1]), Entry("MenuRegion", RegionIcon, false, 4, acts[2]),
+            undo is null ? null : Entry("Undo", UndoIcon, false, 2, undo));
         var buttons = entries.Children.Cast<PaperButton>().ToArray();
         var at = 1;
         void Move(int step)
@@ -38,21 +43,20 @@ internal static class PanelFactory
         }
         Move(0);
         // App reads the window in front when an entry is chosen, so the menu never takes its place.
-        return new(PanelKind.Menu, "Fuse", entries, close, showClose: false)
+        var keys = new Dictionary<Key, Action>
         {
-            ClosesOnOutsideClick = true,
-            BorrowedKeys = new Dictionary<Key, Action>
-            {
-                [Key.D1] = () => choose(MenuChoice.Ask), [Key.NumPad1] = () => choose(MenuChoice.Ask),
-                [Key.D2] = () => choose(MenuChoice.Review), [Key.NumPad2] = () => choose(MenuChoice.Review),
-                [Key.C] = () => choose(MenuChoice.Region),
-                [Key.Up] = () => Move(-1), [Key.Down] = () => Move(1), [Key.Enter] = () => choose((MenuChoice)at), [Key.Escape] = close,
-            },
+            [Key.D1] = acts[0], [Key.NumPad1] = acts[0],
+            [Key.D2] = acts[1], [Key.NumPad2] = acts[1],
+            [Key.C] = acts[2],
+            [Key.Up] = () => Move(-1), [Key.Down] = () => Move(1), [Key.Enter] = () => acts[at](), [Key.Escape] = close,
         };
+        if (undo is not null) keys[Key.Z] = undo;
+        return new(PanelKind.Menu, "Fuse", entries, close, showClose: false) { ClosesOnOutsideClick = true, BorrowedKeys = keys };
     }
 
     /// <summary>One line and one action, with moving dots while Fuse works.</summary>
-    public static PanelView Bubble(string text, bool busy, string action, Action act, Action close, bool showClose)
+    /// <param name="second">A quieter action before the first, such as Compare before Undo.</param>
+    public static PanelView Bubble(string text, bool busy, string action, Action act, Action close, bool showClose, (string Text, Action Act)? second = null)
     {
         var dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (busy)
@@ -68,7 +72,7 @@ internal static class PanelFactory
                 dots.Children.Add(dot);
             }
         var sentence = new TextBlock { Text = text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 170 };
-        var row = Paper.Row(14, sentence, busy ? dots : null, new PaperButton(ButtonLook.Quiet, action, act), showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center } : null);
+        var row = Paper.Row(14, sentence, busy ? dots : null, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act) : null, new PaperButton(ButtonLook.Quiet, action, act), showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center } : null);
         return new(PanelKind.Bubble, text, row, close, showClose: false);
     }
 
@@ -227,6 +231,29 @@ internal static class PanelFactory
         return new(PanelKind.Scrap, Words.Get("SearchAsk"), Paper.Column(0, question, exact,
             new PaperButton(ButtonLook.Main, Words.Get("SearchOnce"), () => answer(SearchPermission.Once)),
             new PaperButton(ButtonLook.Quiet, Words.Get("SearchAlways"), () => answer(SearchPermission.Conversation)) { Margin = new(0, 8, 0, 0) }), () => answer(SearchPermission.Deny));
+    }
+
+    /// <summary>The changed area as it is now. Holding the picture, with the pointer or Space, shows it as it was.</summary>
+    public static PanelView Compare(Screenshot before, Screenshot after, Action undo, Action close)
+    {
+        UIElement picture;
+        try
+        {
+            picture = new FlipPicture(ReadImage(before.Png), ReadImage(after.Png)) { Margin = new(0, 18, 0, 10) };
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException)
+        {
+            var message = Paper.Text(Words.Get("CompareBroken"));
+            message.Margin = new(0, 0, 22, 12);
+            picture = message;
+        }
+        var hint = Paper.Text(Words.Get("CompareHint"), size: 12.5);
+        hint.Margin = new(0, 0, 0, 12);
+        if (picture is not FlipPicture) hint.Visibility = Visibility.Collapsed;
+        var panel = new PanelView(PanelKind.Tray, Words.Get("Compare"), Paper.Column(0, picture, hint, new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo)), close);
+        // As wide as the picture needs, so a small change stays big enough to see.
+        if (picture is FlipPicture flip) (panel.Width, panel.MaxWidth) = (Math.Max(panel.Width, flip.Size.Width + 60), FlipPicture.MostWidth + 60);
+        return panel;
     }
 
     public static PanelView Image(GeneratedImage image, Action<ImageChoice> answer)
