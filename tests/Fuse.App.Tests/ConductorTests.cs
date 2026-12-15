@@ -404,6 +404,20 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task An_open_stroke_says_to_close_the_loop_but_a_plain_cancel_does_not()
+    {
+        _keys.Start(new(10, 10));
+        _keys.Draw(new(11, 11));
+        _keys.End(ActivationEnd.Cancelled);
+        await _conductor.Job;
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.Cancelled);
+        await _conductor.Job;
+        Assert.Single(_overlay.Calls, "missed loop");
+        Assert.Empty(_brain.Requests);
+    }
+
+    [Fact]
     public async Task Saying_review_over_a_large_loop_reviews_instead_of_opening_the_board()
     {
         await TurnVoiceOn();
@@ -663,6 +677,7 @@ public class ConductorTests
         public void OfferComparison(Screenshot before, Screenshot after) { Comparison = (before, after); Add("compare"); }
         public void SetUndoAvailable(bool available) { UndoAvailable = available; Add(available ? "undo on" : "undo off"); }
         public void ShowWelcome(IReadOnlyList<string> problems) { Welcome = problems; Add("welcome"); }
+        public void ShowMissedLoop() => Add("missed loop");
 
         public event Action<LayoutIdea>? IdeaChosen { add { } remove { } }
         public event Action<MenuChoice>? MenuChosen;

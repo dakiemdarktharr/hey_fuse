@@ -57,7 +57,7 @@ internal sealed partial class Conductor : IDisposable
     // Only touched by activation events, which arrive in order on one thread.
     private PixelPoint _startedAt;
     private LassoGesture? _loop;
-    private bool _isIgnoringHold;
+    private bool _isIgnoringHold, _hasDrawn;
     private object? _listening;
     private readonly Ears _ears;
 
@@ -94,7 +94,7 @@ internal sealed partial class Conductor : IDisposable
     {
         lock (_lock) _isIgnoringHold = _isEditing;
         if (_isIgnoringHold) return;
-        (_startedAt, _loop) = (at, null);
+        (_startedAt, _loop, _hasDrawn) = (at, null, false);
         _parts.Overlay.SetCursorGlow(true);
         _parts.Overlay.SetMood(MascotMood.Listening);
         _listening = _ears.Begin();
@@ -117,7 +117,9 @@ internal sealed partial class Conductor : IDisposable
 
     private void OnDrawing(PixelPoint at)
     {
-        if (!_isIgnoringHold) _parts.Overlay.AddTrailPoint(at);
+        if (_isIgnoringHold) return;
+        _hasDrawn = true;
+        _parts.Overlay.AddTrailPoint(at);
     }
 
     private void OnLassoCompleted(LassoGesture loop) => _loop = loop;
@@ -126,8 +128,10 @@ internal sealed partial class Conductor : IDisposable
     {
         if (_isIgnoringHold) return;
         _parts.Overlay.SetCursorGlow(false);
-        _parts.Overlay.ClearTrail();
         var (at, loop) = (_startedAt, _loop);
+        // An open stroke ends the hold as cancelled; saying so beats silently doing nothing.
+        if (end == ActivationEnd.Cancelled && _hasDrawn && loop is null) _parts.Overlay.ShowMissedLoop();
+        else _parts.Overlay.ClearTrail();
         if (end == ActivationEnd.Cancelled)
         {
             _ = DiscardAsync(_listening);

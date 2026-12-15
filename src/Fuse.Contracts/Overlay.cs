@@ -11,6 +11,8 @@ public interface IOverlay
     void SetCursorGlow(bool on);
     void AddTrailPoint(PixelPoint point);
     void ClearTrail();
+    /// <summary>The user drew but did not close the loop, so nothing happens: the trail fades with a short hint instead of vanishing.</summary>
+    void ShowMissedLoop() => ClearTrail();
     void SetMood(MascotMood mood);
     Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default);
     void ShowMarks(Screenshot source, IReadOnlyList<ScreenMark> marks);
