@@ -39,6 +39,12 @@ public partial class App : Application
     private bool _keysFailed;
     private long _resetAskedAt = long.MinValue;
     private Func<string?> _figmaCode = () => null;
+    private ActivationSource? _activation;
+    private PowerPointEditor? _powerPoint;
+    private FigmaEditor? _figma;
+    private BlenderEditor? _blender;
+    private ClaudeCodeStatus? _claude;
+    private float? _micLevel;
     private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt");
     private static string Version => typeof(App).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
 
@@ -121,7 +127,10 @@ public partial class App : Application
         var pictures = new PictureShelf();
         var figma = new FigmaEditor(() => Language, pictures);
         _owned.Add(figma);
-        IAppEditor[] editors = [new PowerPointEditor(() => Language, pictures), new BlenderEditor(() => Language), figma];
+        _figma = figma;
+        _powerPoint = new PowerPointEditor(() => Language, pictures);
+        _blender = new BlenderEditor(() => Language);
+        IAppEditor[] editors = [_powerPoint, _blender, figma];
 
         var advisor = new DesignAdvisor();
         advisor.Diagnostic += _log.Write;
@@ -134,7 +143,7 @@ public partial class App : Application
         var overlay = _overlay = new FuseOverlay(_settings, images);
         overlay.Noted += _log.Write;
         _owned.Add(overlay);
-        var activation = new ActivationSource(_settings);
+        var activation = _activation = new ActivationSource(_settings);
         _owned.Add(activation);
 
         Tray? tray = null;
@@ -174,7 +183,7 @@ public partial class App : Application
         var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()));
         _owned.Add(updater);
         _owned.Add(tray = new Tray(T, ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
-            () => HealthRows().Any(r => r.IsProblem) ? T("Fuse cần chú ý", "Fuse needs attention") : null, ShowDiagnostics));
+            () => NeedsAttention() ? T("Fuse cần chú ý", "Fuse needs attention") : null, ShowDiagnostics));
         AddCommands(commands, figma, updater);
         updater.Ready += version => Dispatcher.BeginInvoke(() => tray?.Notify(T(
             $"Fuse {version} đã sẵn sàng — bấm chuột phải vào biểu tượng để cập nhật.",
@@ -281,40 +290,113 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Cheap checks that answer "why isn't Fuse working?". Rows with a fix carry an action.</summary>
+    /// <summary>Checks that answer "why isn't Fuse working?". Rows with a fix carry an action. Claude Code is asked separately because it takes a moment.</summary>
     internal IReadOnlyList<DiagnosticRow> HealthRows()
     {
         List<DiagnosticRow> rows = [];
         rows.Add(_updater?.ReadyVersion is { } ready
-            ? new("version", T($"Fuse {Version}, có {ready} sẵn sàng", $"Fuse {Version}, {ready} is ready"), false, "update")
-            : new("version", $"Fuse {Version}", false, "update"));
-        rows.Add(_keysFailed
-            ? new("keys", T("Phím gọi Fuse không hoạt động: thoát rồi mở lại Fuse", "The keys that call Fuse don't work: quit and open Fuse again"), true)
-            : new("keys", T("Phím gọi Fuse đang nghe", "The keys that call Fuse are listening"), false));
-        rows.Add(StartProblems().Count > 0
-            ? new("claude", T("Chưa có Claude Code", "Claude Code isn't installed"), true, "claudePage")
-            : new("claude", T("Đã có Claude Code", "Claude Code is installed"), false));
-        rows.Add(new("voice", _settings.Current.VoiceEnabled
-            ? T("Giọng nói: bật", "Voice: on")
-            : T("Giọng nói: tắt", "Voice: off"), false, "settings"));
-        rows.Add(new("figma", _figmaCode() is { Length: > 0 } ? T("Figma: đã bật cầu nối", "Figma: the bridge is on") : T("Figma: chưa nối", "Figma: not connected"), false, "figma"));
-        rows.Add(new("screens", T($"{System.Windows.Forms.Screen.AllScreens.Length} màn hình", $"{System.Windows.Forms.Screen.AllScreens.Length} screen(s)"), false));
+            ? new("version", T($"Fuse {Version}, có {ready} sẵn sàng: bấm để cập nhật", $"Fuse {Version}, {ready} is ready: click to update"), false, "update")
+            : new("version", T($"Fuse {Version}: bấm để tìm bản mới", $"Fuse {Version}: click to look for a new version"), false, "update"));
+
+        var keys = _activation!.Health;
+        rows.Add(keys.HooksInstalled && keys.Problem is null
+            ? new("keys", T("Phím gọi Fuse đang nghe", "The keys that call Fuse are listening"), false)
+            : new("keys", T("Phím gọi Fuse không hoạt động: bấm để bật lại", "The keys that call Fuse aren't working: click to restart them"), true, "restartKeys"));
+
+        rows.Add(_claude switch
+        {
+            null => new("claude", T("Claude Code: đang kiểm tra…", "Claude Code: checking…"), false),
+            { Found: false } => new("claude", T("Chưa có Claude Code: bấm để mở trang cài", "Claude Code isn't installed: click to open its page"), true, "claudePage"),
+            { SignedIn: false } => new("claude", T("Claude Code chưa đăng nhập: mở Claude Code và đăng nhập", "Claude Code isn't signed in: open Claude Code and sign in"), true, "claudePage"),
+            { SignedIn: null } => new("claude", T($"Claude Code {_claude.Version}, không rõ đã đăng nhập chưa", $"Claude Code {_claude.Version}, sign-in unknown"), false),
+            _ => new("claude", T($"Claude Code {_claude.Version}, đã đăng nhập", $"Claude Code {_claude.Version}, signed in"), false),
+        });
+
+        var voice = _voice!.Status;
+        rows.Add(voice.State switch
+        {
+            VoiceState.Off => new("voice", T("Giọng nói: tắt (bật trong Cài đặt)", "Voice: off (turn it on in Settings)"), false, "settings"),
+            VoiceState.Downloading => new("voice", T($"Giọng nói: đang tải {voice.Percent ?? 0:0}%", $"Voice: downloading {voice.Percent ?? 0:0}%"), false),
+            VoiceState.Loading => new("voice", T("Giọng nói: đang nạp", "Voice: loading"), false),
+            VoiceState.Ready => new("voice", T("Giọng nói: sẵn sàng", "Voice: ready"), false),
+            _ => new("voice", T($"Giọng nói lỗi: {voice.Problem}. Bấm để mở Cài đặt", $"Voice failed: {voice.Problem}. Click to open Settings"), true, "settings"),
+        });
+        rows.Add(new("mic", _micLevel switch
+        {
+            null => T("Micro: bấm rồi nói thử 2 giây", "Microphone: click, then speak for 2 seconds"),
+            var level when level >= LocalVoice.SpeechLevel => T($"Micro: nghe rõ ({level:P0})", $"Microphone: heard you ({level:P0})"),
+            var level => T($"Micro: gần như không nghe thấy ({level:P0}). Kiểm tra micro trong Windows", $"Microphone: almost nothing heard ({level:P0}). Check the microphone in Windows"),
+        }, _micLevel < LocalVoice.SpeechLevel, "micTest"));
+
+        rows.Add(new("powerpoint", _powerPoint!.IsRunning ? T("PowerPoint: đang mở", "PowerPoint: open") : T("PowerPoint: chưa mở", "PowerPoint: not open"), false));
+        rows.Add(_figma!.IsConnected
+            ? new("figma", T("Figma: đã nối", "Figma: connected"), false)
+            : new("figma", T("Figma: chưa nối, bấm để nối", "Figma: not connected, click to connect"), false, "figma"));
+        rows.Add(_blender!.IsConnected
+            ? new("blender", T("Blender: đã nối", "Blender: connected"), false)
+            : new("blender", T("Blender: chưa nối, bấm để nối", "Blender: not connected, click to connect"), false, "blender"));
+        var screens = System.Windows.Forms.Screen.AllScreens.Length;
+        rows.Add(new("screens", T($"{screens} màn hình", $"{screens} screen(s)"), false));
         return rows;
     }
 
-    private void ShowDiagnostics() => _overlay!.ShowDiagnostics(HealthRows());
+    /// <summary>Only what is known without asking anything: the keys, the voice and Claude Code's last check.</summary>
+    private bool NeedsAttention() =>
+        _keysFailed || _activation?.Health is { HooksInstalled: false } || _voice?.Status.State == VoiceState.Failed
+        || _claude is { Found: false } or { SignedIn: false } || StartProblems().Count > 0;
 
-    private void OnDiagnosticAction(string action)
+    private void ShowDiagnostics()
     {
-        switch (action)
+        _overlay!.ShowDiagnostics(HealthRows());
+        _ = ProbeClaudeAsync();
+    }
+
+    /// <summary>Asks Claude Code whether it is installed and signed in, without a prompt, then redraws the panel.</summary>
+    private async Task ProbeClaudeAsync()
+    {
+        try
         {
-            case "claudePage":
-                Process.Start(new ProcessStartInfo("https://claude.com/claude-code") { UseShellExecute = true })?.Dispose();
-                break;
-            default:
-                if (!_commands.Run(action)) _log.Write($"Diagnostics action {action} has no command.");
-                break;
+            _claude = await _brain!.ProbeAsync();
+            if (_claude.Problem is { } problem) _log.Write($"Claude Code check: {problem}");
         }
+        catch (Exception x) when (x is not OutOfMemoryException)
+        {
+            _log.Write($"Claude Code check failed: {x}");
+            _claude = new(false, null, null, x.Message);
+        }
+        await Dispatcher.InvokeAsync(() => _overlay!.ShowDiagnostics(HealthRows()));
+    }
+
+    private async void OnDiagnosticAction(string action)
+    {
+        try
+        {
+            switch (action)
+            {
+                case "claudePage":
+                    Process.Start(new ProcessStartInfo("https://claude.com/claude-code") { UseShellExecute = true })?.Dispose();
+                    return;
+                case "restartKeys":
+                    _activation!.RestartHooks();
+                    _keysFailed = false;
+                    break;
+                case "micTest":
+                    _micLevel = null;
+                    _overlay!.ShowDiagnostics([.. HealthRows().Select(r => r.Id == "mic" ? r with { Text = T("Micro: đang nghe…", "Microphone: listening…"), ActionId = null } : r)]);
+                    _micLevel = await _voice!.MicLevelAsync(TimeSpan.FromSeconds(2));
+                    break;
+                default:
+                    if (!_commands.Run(action)) _log.Write($"Diagnostics action {action} has no command.");
+                    return; // a command shows its own panel
+            }
+        }
+        catch (Exception x) when (x is InvalidOperationException or IOException)
+        {
+            _log.Write(x.ToString());
+            _overlay!.ShowError(x.Message);
+            return;
+        }
+        _overlay!.ShowDiagnostics(HealthRows());
     }
 
     private void CopyReport()
