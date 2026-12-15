@@ -126,6 +126,7 @@ public partial class App : Application
         var reader = new ScreenReader();
         reader.Diagnostic += _log.Write;
         var overlay = _overlay = new FuseOverlay(_settings, images);
+        overlay.Noted += _log.Write;
         _owned.Add(overlay);
         var activation = new ActivationSource(_settings);
         _owned.Add(activation);
