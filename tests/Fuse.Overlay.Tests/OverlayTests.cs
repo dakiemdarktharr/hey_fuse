@@ -1494,6 +1494,217 @@ public class OverlayTests
         Assert.All(vietnamese, view => Assert.Equal(view.Distinct(), view));
     });
 
+    // ---- The fuse cord
+
+    private static FuseCord LitAt(TimeSpan[] now, bool moves = true, FuseCord? after = null)
+    {
+        var cord = new FuseCord(moves, after);
+        cord.Clock = () => now[0];
+        return cord;
+    }
+
+    [Fact]
+    public void Unmeasured_work_burns_ever_slower_and_never_reaches_the_bomb() => Ui.Run(() =>
+    {
+        var now = new[] { TimeSpan.Zero };
+        var cord = LitAt(now);
+        var burnt = new List<double>();
+        foreach (var seconds in new[] { 0, 3, 6, 9, 12, 60, 3600 })
+        {
+            now[0] = TimeSpan.FromSeconds(seconds);
+            burnt.Add(cord.Burnt());
+        }
+        Assert.Equal(0, burnt[0]);
+        Assert.Equal(burnt.Order(), burnt);
+        // The same three seconds burn less each time.
+        Assert.True(burnt[1] - burnt[0] > burnt[2] - burnt[1] && burnt[2] - burnt[1] > burnt[3] - burnt[2]);
+        Assert.InRange(burnt[^1], FuseCord.MostUnmeasured - .01, FuseCord.MostUnmeasured);
+        Assert.False(cord.IsMeasured);
+    });
+
+    [Fact]
+    public void Measured_work_never_burns_past_the_step_under_way_and_never_goes_back() => Ui.Run(() =>
+    {
+        var now = new[] { TimeSpan.Zero };
+        var cord = LitAt(now);
+        cord.Measure(1 / 3.0, 1 / 3.0);
+        Assert.Equal(1 / 3.0, cord.Burnt(), 3);
+        now[0] = TimeSpan.FromHours(1);
+        Assert.InRange(cord.Burnt(), 1 / 3.0, 1 / 3.0 + FuseCord.IntoStep / 3 + 1e-9);
+        var before = cord.Burnt();
+        cord.Measure(.2, .1);
+        Assert.True(cord.Burnt() >= before);
+        cord.Measure(2 / 3.0, 1 / 3.0);
+        Assert.True(cord.Burnt() >= 2 / 3.0 && cord.Burnt() < 1);
+        // A rebuilt panel's cord carries on from the same place.
+        var next = LitAt(now, after: cord);
+        Assert.Equal(cord.Burnt(), next.Burnt(), 6);
+        Assert.True(next.IsMeasured);
+    });
+
+    [Fact]
+    public Task A_plan_shows_its_steps_on_the_cord() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        desk.Stage.MotionEnabled = true;
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        await Ui.Settle();
+        var first = desk.Panel!.Cord!;
+        Assert.True(first.IsMeasured);
+        Assert.Contains(first, All<FuseCord>(desk.Panel));
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 1);
+        await Ui.Settle();
+        var second = desk.Panel!.Cord!;
+        Assert.NotSame(first, second);
+        Assert.True(second.Burnt() >= 1.0 / Samples.Plan.Steps.Count);
+        // The last step done sets it off, and the result is already there under the smoke.
+        desk.Overlay.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count);
+        await Ui.Settle();
+        Assert.Null(desk.Panel!.Cord);
+        Assert.Equal(CordEnd.Pop, desk.Overlay.Host.Ending?.End);
+    });
+
+    [Fact]
+    public Task An_answer_sets_the_cord_off_over_it_and_the_smoke_clears_by_itself() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        desk.Stage.MotionEnabled = true;
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        Assert.NotNull(desk.Panel!.Cord);
+        Assert.Null(desk.Overlay.Host.Ending);
+        desk.Overlay.AppendReply("Câu trả lời.");
+        await Ui.Settle();
+        var ending = desk.Overlay.Host.Ending!;
+        Assert.Equal(CordEnd.Pop, ending.End);
+        // The answer is in place at once; the pop only plays over it.
+        Assert.Contains("Câu trả lời.", desk.Words);
+        Assert.False(ending.IsHitTestVisible);
+        // More of the answer does not set off another.
+        desk.Overlay.AppendReply(" Thêm.");
+        await Ui.Settle();
+        Assert.Same(ending, desk.Overlay.Host.Ending);
+        await Task.Delay(CordEnding.Length + TimeSpan.FromMilliseconds(250));
+        await Ui.Settle();
+        Assert.Null(desk.Overlay.Host.Ending);
+        Assert.Empty(OverlayTests.All<CordEnding>((DependencyObject)desk.Panel!.Parent));
+    });
+
+    [Fact]
+    public Task A_review_sets_the_cord_off_too() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        desk.Stage.MotionEnabled = true;
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Samples.Review);
+        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+        Assert.Equal(CordEnd.Pop, desk.Overlay.Host.Ending?.End);
+    });
+
+    [Fact]
+    public Task A_failure_puts_the_spark_out_instead() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        desk.Stage.MotionEnabled = true;
+        desk.Overlay.ShowProgress("Đang tải giọng nói");
+        await Ui.Settle();
+        desk.Overlay.ShowError("Không tải được.");
+        await Ui.Settle();
+        Assert.Contains("Không tải được.", desk.Words);
+        Assert.Equal(CordEnd.Fizzle, desk.Overlay.Host.Ending?.End);
+    });
+
+    [Fact]
+    public Task Stopping_the_wait_just_puts_it_away() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        desk.Stage.MotionEnabled = true;
+        desk.Overlay.ShowProgress("Đang tải giọng nói");
+        await Ui.Settle();
+        var cord = desk.Panel!.Cord!;
+        var now = new[] { TimeSpan.FromSeconds(7) };
+        cord.Clock = () => now[0];
+        // A new line for the same download keeps the spark where it was.
+        desk.Overlay.ShowProgress("Đang tải giọng nói, 40%");
+        await Ui.Settle();
+        Assert.NotSame(cord, desk.Panel!.Cord);
+        Assert.Equal(cord.Burnt(), desk.Panel.Cord!.Burnt(), 6);
+        Assert.True(cord.Burnt() > .2);
+        desk.Press("Dừng");
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+        Assert.Null(desk.Overlay.Host.Ending);
+        Assert.Equal(["cancel"], desk.Log);
+    });
+
+    [Fact]
+    public Task Without_animations_the_cord_stands_still_and_the_result_comes_straight() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        var cord = desk.Panel!.Cord!;
+        var now = new[] { TimeSpan.Zero };
+        cord.Clock = () => now[0];
+        var still = cord.Burnt();
+        now[0] = TimeSpan.FromMinutes(5);
+        Assert.Equal(still, cord.Burnt());
+        Assert.InRange(still, .1, .9);
+        desk.Overlay.AppendReply("Câu trả lời.");
+        await Ui.Settle();
+        Assert.Null(desk.Overlay.Host.Ending);
+        Assert.Contains("Câu trả lời.", desk.Words);
+        var plan = LitAt(now, moves: false);
+        plan.Measure(.5, .25);
+        now[0] += TimeSpan.FromMinutes(5);
+        Assert.Equal(.5, plan.Burnt());
+    });
+
+    /// <summary>The pop is laid over the answer while it is placed, so the answer is not seen later than before.</summary>
+    [Fact]
+    public Task The_pop_costs_the_answer_less_than_fifty_milliseconds() => Ui.RunAsync(async () =>
+    {
+        async Task<double> Median(bool motion)
+        {
+            var times = new List<double>();
+            for (var i = 0; i < 9; i++)
+            {
+                using var desk = new Desk();
+                desk.Stage.MotionEnabled = motion;
+                desk.Overlay.BeginReply();
+                await Ui.Settle();
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                desk.Overlay.AppendReply("Câu trả lời.");
+                await Ui.Settle();
+                desk.Panel!.UpdateLayout();
+                times.Add(watch.Elapsed.TotalMilliseconds);
+                Assert.Equal(motion, desk.Overlay.Host.Ending is not null);
+            }
+            return times.Order().ElementAt(times.Count / 2);
+        }
+        await Median(true);
+        var still = await Median(false);
+        var popping = await Median(true);
+        Assert.True(popping - still < 50, $"{popping:0.0} ms with the pop, {still:0.0} ms without");
+    });
+
+    [Fact]
+    public void Each_frame_of_the_cord_draws() => Ui.Run(() =>
+    {
+        var now = new[] { TimeSpan.FromSeconds(4) };
+        foreach (var look in new FrameworkElement[] { LitAt(now), LitAt(now, moves: false), new CordEnding(CordEnd.Pop, .6) { Clock = () => TimeSpan.FromMilliseconds(200) }, new CordEnding(CordEnd.Fizzle, .6) { Clock = () => TimeSpan.FromMilliseconds(200) } })
+        {
+            look.Measure(new Size(look.Width, look.Height));
+            look.Arrange(new Rect(0, 0, look.Width, look.Height));
+            var image = new RenderTargetBitmap((int)look.Width, (int)look.Height, 96, 96, PixelFormats.Pbgra32);
+            image.Render(look);
+            var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
+            image.CopyPixels(pixels, image.PixelWidth * 4, 0);
+            // Something orange or iron is on the paper: the spark, the rope or the smoke.
+            Assert.Contains(Enumerable.Range(0, pixels.Length / 4), i => pixels[i * 4 + 3] > 200);
+        }
+    });
+
     // ---- Settings
 
     [Fact]

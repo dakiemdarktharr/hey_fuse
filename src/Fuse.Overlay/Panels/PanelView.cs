@@ -81,6 +81,8 @@ internal sealed class PanelView : Grid
     public IReadOnlyDictionary<Key, Action>? BorrowedKeys { get; init; }
     /// <summary>Clicking anywhere else closes it.</summary>
     public bool ClosesOnOutsideClick { get; init; }
+    /// <summary>The wait burning on this panel, if it shows one.</summary>
+    public FuseCord? Cord { get; init; }
     /// <summary>Esc does this instead of closing. A click on Tia then leaves the panel open too, because closing would lose work.</summary>
     public Action? Escaped { get; init; }
     /// <summary>Runs when Esc closes the panel, before it closes, so Esc can mean more than any other way of closing.</summary>

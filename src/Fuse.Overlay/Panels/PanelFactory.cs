@@ -83,24 +83,13 @@ internal static class PanelFactory
 
     /// <param name="second">A quieter action before the first, such as Compare before Undo.</param>
     /// <param name="action">Its text, and its id for UI Automation.</param>
-    public static PanelView Bubble(string text, bool busy, (string Text, string Id) action, Action act, Action close, bool showClose, (string Text, string Id, Action Act)? second = null)
+    /// <param name="cord">Shown while Fuse works on it.</param>
+    public static PanelView Bubble(string text, FuseCord? cord, (string Text, string Id) action, Action act, Action close, bool showClose, (string Text, string Id, Action Act)? second = null)
     {
-        var dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        if (busy)
-            for (var i = 0; i < 3; i++)
-            {
-                var dot = new Ellipse { Width = i == 1 ? 5 : 6, Height = i == 1 ? 5 : 6, Fill = Ink.Orange, Margin = new(i == 0 ? 0 : 4, 0, 0, 0), RenderTransform = new TranslateTransform() };
-                if (SystemParameters.ClientAreaAnimation)
-                {
-                    var hop = new DoubleAnimation(0, -3, TimeSpan.FromMilliseconds(400)) { AutoReverse = true, RepeatBehavior = RepeatBehavior.Forever, BeginTime = TimeSpan.FromMilliseconds(i * 120), EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut } };
-                    Timeline.SetDesiredFrameRate(hop, 20);
-                    dot.RenderTransform.BeginAnimation(TranslateTransform.YProperty, hop);
-                }
-                dots.Children.Add(dot);
-            }
         var sentence = new TextBlock { Text = text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 170 };
-        var row = Paper.Row(14, sentence, busy ? dots : null, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act).Id(s.Id) : null, new PaperButton(ButtonLook.Quiet, action.Text, act).Id(action.Id), showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center }.Id("Close") : null);
-        return new(PanelKind.Bubble, text, row, close, showClose: false);
+        if (cord is not null) cord.VerticalAlignment = VerticalAlignment.Center;
+        var row = Paper.Row(14, sentence, cord, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act).Id(s.Id) : null, new PaperButton(ButtonLook.Quiet, action.Text, act).Id(action.Id), showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center }.Id("Close") : null);
+        return new(PanelKind.Bubble, text, row, close, showClose: false) { Cord = cord };
     }
 
     /// <param name="draft">What was written and dropped last time, kept until it is sent or let go with Esc on an empty box.</param>
@@ -206,7 +195,8 @@ internal static class PanelFactory
     }
 
     /// <param name="finished">Null while asking for approval, otherwise how many steps are done.</param>
-    public static PanelView Plan(EditPlan plan, int? finished, Action act, Action close)
+    /// <param name="cord">While it runs: how far it has got, measured in steps.</param>
+    public static PanelView Plan(EditPlan plan, int? finished, Action act, Action close, FuseCord? cord = null)
     {
         var steps = Paper.Column(5, [.. plan.Steps.Select((step, i) =>
         {
@@ -221,7 +211,15 @@ internal static class PanelFactory
             ? new PaperButton(ButtonLook.Main, plan.Steps.Count == 1 ? Words.Get("RunOne") : Words.Get("RunMany", plan.Steps.Count), act).Id("RunPlan")
             : new PaperButton(ButtonLook.Quiet, Words.Get("Stop"), act).Id("StopPlan");
         button.Margin = new(0, 10, 0, 0);
-        return new(PanelKind.Ticket, plan.Summary is { Length: > 0 } summary ? summary : Words.Get("PlanSteps"), WithFooter(steps, button, finished is null ? 18 : 0), close, showClose: finished is null);
+        UIElement footer = button;
+        if (cord is not null && finished is { } done)
+        {
+            cord.Measure((double)done / plan.Steps.Count, 1.0 / plan.Steps.Count);
+            cord.Margin = new(0, 10, 14, 0);
+            cord.VerticalAlignment = VerticalAlignment.Center;
+            footer = Paper.Row(0, cord, button);
+        }
+        return new(PanelKind.Ticket, plan.Summary is { Length: > 0 } summary ? summary : Words.Get("PlanSteps"), WithFooter(steps, footer, finished is null ? 18 : 0), close, showClose: finished is null) { Cord = cord };
     }
 
     /// <summary>The change itself, read from the step and never from the model's sentence. Every value is shown in full, as plain text.</summary>
@@ -368,7 +366,7 @@ internal static class PanelFactory
     }
 
     /// <summary>The action stays in view while a long list above it scrolls.</summary>
-    public static UIElement WithFooter(UIElement list, PaperButton button, double right = 0)
+    public static UIElement WithFooter(UIElement list, UIElement button, double right = 0)
     {
         var scroll = new ScrollViewer { Content = new Border { Child = list, Padding = new(8, 4, 8 + right, 8) }, MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Margin = new(-8, -4, -8, -8) };
         return Paper.Column(0, scroll, button);

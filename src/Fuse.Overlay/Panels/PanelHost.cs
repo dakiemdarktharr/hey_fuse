@@ -21,6 +21,7 @@ internal sealed class PanelHost : IDisposable
     private readonly Grid _root = new();
     private PixelRect? _keepClear;
     private IDisposable? _keys, _clicks;
+    private CordEnd? _ending;
 
     public PanelHost(IStage stage, ScreenLayer layer)
     {
@@ -50,9 +51,19 @@ internal sealed class PanelHost : IDisposable
         }
     }
 
+    /// <summary>The wait on the open panel ends this way when the next panel takes its place.</summary>
+    public void EndCord(CordEnd end) => _ending = end;
+
+    /// <summary>The last moment of the wait, laid over the panel that replaced it while it plays.</summary>
+    public CordEnding? Ending { get; private set; }
+
     public void Show(PanelView? panel, bool takeFocus = false)
     {
+        var ending = _ending;
+        _ending = null;
         if (panel == Current) return;
+        var lastBurn = ending is { } end && panel is not null && _stage.MotionEnabled && Current?.Cord is { } cord ? Where(cord, end) : null;
+        Ending = null;
         var isSameKind = panel is not null && Current?.Kind == panel.Kind;
         var hadFocus = _root.IsKeyboardFocusWithin;
         Current = panel;
@@ -75,9 +86,38 @@ internal sealed class PanelHost : IDisposable
             if (panel.ClosesOnOutsideClick) _clicks = _stage.WatchClicksElsewhere(() => panel.Closed?.Invoke());
         }
         Follow();
+        if (lastBurn is { } last) Explode(last);
         if (takeFocus) _surface.Activate();
         if (takeFocus || hadFocus) FocusFor(panel, takeFocus).Focus();
         if (_stage.MotionEnabled && !isSameKind) panel.PlayOpening();
+    }
+
+    /// <summary>Where the bomb is on the screen, before its panel goes.</summary>
+    private (CordEnd End, Point Bomb, double Burnt)? Where(FuseCord cord, CordEnd end)
+    {
+        if (!cord.IsDescendantOf(_root)) return null;
+        var scale = _layer.Monitor.Scale;
+        var local = cord.TransformToAncestor(_root).Transform(FuseCord.BombCenter);
+        var at = _surface.Bounds;
+        return (end, new(at.X + local.X * scale, at.Y + local.Y * scale), cord.Burnt());
+    }
+
+    /// <summary>Over the new panel, at the bomb's place on the screen, kept inside the window so it is seen.</summary>
+    private void Explode((CordEnd End, Point Bomb, double Burnt) last)
+    {
+        var scale = _layer.Monitor.Scale;
+        var at = _surface.Bounds;
+        var ending = new CordEnding(last.End, last.Burnt) { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
+        double x = (last.Bomb.X - at.X) / scale - CordEnding.Bomb.X, y = (last.Bomb.Y - at.Y) / scale - CordEnding.Bomb.Y;
+        x = Math.Clamp(x, 0, Math.Max(0, at.Width / scale - ending.Width));
+        y = Math.Clamp(y, 0, Math.Max(0, at.Height / scale - ending.Height));
+        ending.Margin = new(x, y, 0, 0);
+        ending.Ended += () =>
+        {
+            if (Ending == ending) Ending = null;
+        };
+        _root.Children.Add(ending);
+        Ending = ending;
     }
 
     /// <summary>Keys still being typed for the old panel must not press a button on the new one, so then the paper itself gets them.</summary>

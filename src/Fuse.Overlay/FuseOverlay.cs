@@ -187,7 +187,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _layer.EndPointing();
         // A plan that is still running keeps its panel and its stop button.
         if (_plan is null or { Stopped: true }) _result = null;
-        _reply = PanelFactory.Bubble(Words.Get("Thinking"), true, (Words.Get("Stop"), "Stop"), CloseReply, CloseReply, false);
+        _reply = PanelFactory.Bubble(Words.Get("Thinking"), new FuseCord(_stage.MotionEnabled), (Words.Get("Stop"), "Stop"), CloseReply, CloseReply, false);
         Refresh();
     });
 
@@ -203,6 +203,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 Raise(NewConversationRequested);
             }, CloseReply);
             if (_layer.IsPointing) _nextStep.Visibility = Visibility.Visible;
+            // The answer has come: the wait goes off over it.
+            _host.EndCord(CordEnd.Pop);
         }
         _setReplyText(_replyText.ToString());
         Refresh();
@@ -223,7 +225,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     public void ShowProgress(string? message) => Post(() =>
     {
-        _progress = message is null ? null : PanelFactory.Bubble(message, true, (Words.Get("Stop"), "Stop"), Stop, Stop, false);
+        // A new line for the same work keeps its spark where it was.
+        _progress = message is null ? null : PanelFactory.Bubble(message, new FuseCord(_stage.MotionEnabled, _progress?.Cord), (Words.Get("Stop"), "Stop"), Stop, Stop, false);
         Refresh();
 
         void Stop()
@@ -284,6 +287,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var area = region.ScreenBounds;
         _layer.MoveTia(Placement.BesideRegion(area, new Size(300, 320), new(_layer.TiaBody.X, _layer.TiaBody.Y), Placement.MonitorAt(_stage.Monitors, area.Center)));
         _host.KeepClear = area;
+        _host.EndCord(CordEnd.Pop);
         Refresh();
     });
 
@@ -367,7 +371,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private void ShowUndoBubble(string text)
     {
         var compare = _comparison is { } c ? (Words.Get("Compare"), "Compare", (Action)(() => ShowComparison(c.Before, c.After))) : ((string, string, Action)?)null;
-        _result = PanelFactory.Bubble(text, false, (Words.Get("Undo"), "Undo"), Undo, CloseResult, true, compare);
+        _result = PanelFactory.Bubble(text, null, (Words.Get("Undo"), "Undo"), Undo, CloseResult, true, compare);
         _undoBubble = (_result, text);
     }
 
@@ -402,6 +406,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var canUndo = _plan is { Finished: > 0 };
         EndPlan();
         _progress = null;
+        // No answer is coming: the spark goes out.
+        _host.EndCord(CordEnd.Fizzle);
         // Still only dots: there will be no answer.
         if (_setReplyText is null) _reply = null;
         if (_review is { } review && _result == review.Panel)
@@ -454,10 +460,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         if (finishedSteps >= plan.Steps.Count)
         {
             EndPlan();
+            _host.EndCord(CordEnd.Pop);
             ShowUndoBubble(plan.Steps.Count == 1 ? Words.Get("PlanDoneOne") : Words.Get("PlanDoneMany", plan.Steps.Count));
         }
         else if (stopped) ShowStopped();
-        else _result = PanelFactory.Plan(plan, finishedSteps, StopPlan, StopPlan);
+        else _result = PanelFactory.Plan(plan, finishedSteps, StopPlan, StopPlan, new FuseCord(_stage.MotionEnabled, isSameRun ? _result?.Cord : null));
         Refresh();
     });
 
@@ -476,7 +483,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var (plan, finished, _, _) = _plan!;
         var text = Words.Get("PlanStopped", finished, plan.Steps.Count);
         if (finished > 0) ShowUndoBubble(text);
-        else _result = PanelFactory.Bubble(text, false, (Words.Get("Close"), "Close"), CloseResult, CloseResult, false);
+        else _result = PanelFactory.Bubble(text, null, (Words.Get("Close"), "Close"), CloseResult, CloseResult, false);
     }
 
     private void EndPlan()

@@ -59,7 +59,7 @@ internal sealed class Scenes : IDisposable
     public Samples.Settings Settings { get; }
     public IReadOnlyList<(string Title, IReadOnlyList<(string Name, Func<Task> Run)> Scenes)> Groups { get; }
 
-    private MonitorArea Monitor => Placement.MonitorAt(_stage.Monitors, _stage.Cursor);
+    private MonitorArea Monitor => Placement.MonitorAt(_stage.Monitors, _stage.Cursor ?? _stage.Monitors[0].Work.Center);
 
     private static Func<Task> Now(Action show) => () =>
     {
@@ -133,7 +133,7 @@ internal sealed class Scenes : IDisposable
 
     private async Task AskAsync()
     {
-        var typed = await _overlay.AskForTextAsync(_stage.Cursor, _running.Token);
+        var typed = await _overlay.AskForTextAsync(_stage.Cursor ?? _stage.Monitors[0].Work.Center, _running.Token);
         _log(typed is null ? "Đóng ô hỏi" : $"Hỏi: \"{typed.Text}\", {typed.Files.Count} file");
     }
 

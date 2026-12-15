@@ -29,6 +29,65 @@ internal static class Gallery
         Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
         Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
         Cards(Path.Combine(folder, "colour-cards.png"));
+        Cord(Path.Combine(folder, "fuse-cord.png"));
+    }
+
+    /// <summary>The wait from lighting to the pop or the fizzle, at three times its size.</summary>
+    private static void Cord(string path)
+    {
+        var frames = new List<(string Label, FrameworkElement Look)>();
+        FuseCord Lit(double seconds, bool moves = true)
+        {
+            var cord = new FuseCord(moves);
+            var at = TimeSpan.FromSeconds(seconds);
+            cord.Clock = () => at;
+            return cord;
+        }
+        foreach (var s in new[] { 0.6, 5, 20, 90 }) frames.Add(($"{s} s", Lit(s)));
+        var plan = Lit(0);
+        plan.Measure(1 / 3.0, 1 / 3.0);
+        var later = TimeSpan.FromSeconds(8);
+        plan.Clock = () => later;
+        frames.Add(("step 2 of 3, 8 s", plan));
+        frames.Add(("no animation", Lit(30, moves: false)));
+        foreach (var ms in new[] { 40, 110, 180, 260, 340 })
+        {
+            var pop = new CordEnding(CordEnd.Pop, .7);
+            var t = TimeSpan.FromMilliseconds(ms);
+            pop.Clock = () => t;
+            frames.Add(($"pop {ms} ms", pop));
+        }
+        foreach (var ms in new[] { 60, 200, 340 })
+        {
+            var fizzle = new CordEnding(CordEnd.Fizzle, .55);
+            var t = TimeSpan.FromMilliseconds(ms);
+            fizzle.Clock = () => t;
+            frames.Add(($"fizzle {ms} ms", fizzle));
+        }
+        const double cell = 180, tall = 96;
+        var sheet = new DrawingVisual();
+        using (var dc = sheet.RenderOpen())
+        {
+            dc.DrawRectangle(Ink.Paper, null, new Rect(0, 0, cell * 4, tall * Math.Ceiling(frames.Count / 4.0)));
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var (label, look) = frames[i];
+                look.Measure(new Size(look.Width, look.Height));
+                look.Arrange(new Rect(0, 0, look.Width, look.Height));
+                var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)look.Width * 3, (int)look.Height * 3, 288, 288, PixelFormats.Pbgra32);
+                picture.Render(look);
+                var x = i % 4 * cell;
+                var y = i / 4 * tall;
+                // The cord inside an ending sits 20 units in, as it does on its own here.
+                var offset = look is CordEnding ? 0 : 20;
+                dc.DrawImage(picture, new Rect(x + offset, y + offset, look.Width, look.Height));
+                dc.DrawText(new FormattedText(label, CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 10, Ink.Muted, 1), new Point(x + 6, y + tall - 16));
+            }
+        }
+        var rows = Math.Ceiling(frames.Count / 4.0);
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(cell * 4 * 3), (int)(tall * rows * 3), 288, 288, PixelFormats.Pbgra32);
+        image.Render(sheet);
+        OffscreenStage.Save(image, path);
     }
 
     /// <summary>What hovering each colour of a palette shows.</summary>
