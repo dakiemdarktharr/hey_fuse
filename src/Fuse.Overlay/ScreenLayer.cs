@@ -112,6 +112,14 @@ internal sealed class ScreenLayer : IDisposable
         Refresh();
     }
 
+    /// <summary>The trail did not make a loop: it fades with a hint, clear of Tia.</summary>
+    public void MissTrail(string hint)
+    {
+        _trail?.MissTrail(hint, [TiaBody]);
+        _trail = null;
+        Refresh();
+    }
+
     public void ClearTrail()
     {
         _trail?.ClearTrail();
@@ -145,6 +153,7 @@ internal sealed class ScreenLayer : IDisposable
     {
         if (_canvases.FirstOrDefault(c => c.View.Monitor == monitor).View is { } known) return known;
         var view = new CanvasView(monitor);
+        view.Faded += Refresh;
         _canvases.Add((view, _stage.Create(view, SurfaceLayer.Canvas)));
         return view;
     }

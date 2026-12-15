@@ -138,6 +138,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     public void ClearTrail() => Post(_layer.ClearTrail);
 
+    public void ShowMissedLoop() => Post(() => _layer.MissTrail(Words.Get("MissedLoop")));
+
     public void SetMood(MascotMood mood) => Post(() => _layer.SetMood(mood));
 
     public Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default) => Call(async () =>

@@ -20,6 +20,7 @@
   <data name="After" xml:space="preserve"><value>Sau</value></data>
   <data name="FreshEyes" xml:space="preserve"><value>Nhìn bằng mắt mới</value></data>
   <data name="WelcomeHold" xml:space="preserve"><value>Giữ</value></data>
+  <data name="MissedLoop" xml:space="preserve"><value>Khép vòng lại để chọn vùng</value></data>
   <data name="WelcomeOr" xml:space="preserve"><value>hoặc</value></data>
   <data name="WelcomeThen" xml:space="preserve"><value>rồi nói, khoanh một vùng, hoặc chỉ vào thứ bạn muốn hỏi.</value></data>
   <data name="ViewNormal" xml:space="preserve"><value>Bình thường</value></data>

@@ -54,6 +54,11 @@ internal static class Gallery
         var states = new (string Name, Action<FuseOverlay> Show)[]
         {
             ("menu", o => { o.Layer.BeginDrag(new(0, 0)); o.Layer.EndDrag(); }),
+            ("missed", o =>
+            {
+                foreach (var i in Enumerable.Range(0, 60)) o.AddTrailPoint(new(380 + (int)(200 * Math.Cos(i / 14.0)), 560 + (int)(160 * Math.Sin(i / 14.0))));
+                o.ShowMissedLoop();
+            }),
             ("welcome", o => o.ShowWelcome([language == UiLanguage.English ? "Claude Code is not installed. Install it, then open Fuse again." : "Chưa cài Claude Code. Cài rồi mở lại Fuse."])),
             ("ask", o => _ = o.AskForTextAsync(new(330, 480))),
             ("thinking", o => { o.SetMood(MascotMood.Thinking); o.BeginReply(); }),

@@ -105,6 +105,45 @@ public class OverlayTests
     });
 
     [Fact]
+    public Task A_loop_left_open_fades_with_a_hint_instead_of_vanishing() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowMissedLoop();
+        await Ui.Settle();
+        Assert.All(desk.Overlay.Layer.Canvases, c => Assert.True(c.IsEmpty));
+
+        foreach (var i in Enumerable.Range(0, 40)) desk.Overlay.AddTrailPoint(new(600 + i * 8, 500 + (int)(60 * Math.Sin(i / 8.0))));
+        desk.Overlay.ShowMissedLoop();
+        // The next stroke starts clean, while the missed one is still fading.
+        desk.Overlay.AddTrailPoint(new(300, 300));
+        await Ui.Settle();
+        var canvas = desk.Overlay.Layer.Canvases.Single();
+        var (stroke, hint) = canvas.Missed.Single();
+        Assert.True(stroke.Children.Count > 0);
+        Assert.Equal(1, hint.Opacity);
+        Assert.Contains("Khép vòng lại để chọn vùng", Hints(hint));
+        Assert.False(Placement.Overlap(hint.ContentBounds is var b ? new PixelRect((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height) : default, desk.Overlay.Layer.TiaBody));
+
+        desk.Overlay.ClearTrail();
+        await Task.Delay(CanvasView.HintStays + CanvasView.HintFade + TimeSpan.FromMilliseconds(400));
+        await Ui.Settle();
+        Assert.Empty(canvas.Missed);
+        Assert.True(canvas.IsEmpty);
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Canvas));
+    });
+
+    private static string Hints(DrawingVisual visual)
+    {
+        var words = new List<string>();
+        void Walk(System.Windows.Media.Drawing? drawing)
+        {
+            if (drawing is DrawingGroup group) foreach (var child in group.Children) Walk(child);
+            else if (drawing is GlyphRunDrawing glyphs) words.Add(new string([.. glyphs.GlyphRun.Characters]));
+        }
+        Walk(visual.Drawing);
+        return string.Join(" ", words);
+    }
+
+    [Fact]
     public Task A_growing_reply_never_moves_its_window_or_leaves_the_screen() => OnUi(async desk =>
     {
         desk.Overlay.BeginReply();

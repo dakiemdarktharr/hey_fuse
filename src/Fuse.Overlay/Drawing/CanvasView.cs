@@ -15,7 +15,11 @@ internal sealed record CanvasMark(MarkKind Kind, PixelRect Target, string? Text,
 internal sealed class CanvasView : FrameworkElement
 {
     private const int ChunkSize = 48;
-    private readonly ContainerVisual _root = new(), _border = new(), _ink = new();
+    private readonly ContainerVisual _root = new(), _border = new(), _ink = new(), _missed = new();
+    private Rect _extent = Rect.Empty;
+
+    /// <summary>How long a missed loop stays: the stroke goes first, its hint after it has been read.</summary>
+    internal static readonly TimeSpan StrokeFade = TimeSpan.FromSeconds(.9), HintStays = TimeSpan.FromSeconds(2.4), HintFade = TimeSpan.FromSeconds(.5);
     private readonly DrawingVisual _view = new(), _marks = new(), _target = new();
     private readonly List<Point> _chunk = [];
     private (DrawingVisual Border, DrawingVisual Ink)? _open;
@@ -26,14 +30,56 @@ internal sealed class CanvasView : FrameworkElement
         Monitor = monitor;
         // Drawn in physical pixels from the monitor's corner; WPF units come in only here.
         _root.Transform = new ScaleTransform(1 / monitor.Scale, 1 / monitor.Scale);
-        foreach (var visual in new Visual[] { _view, _marks, _target, _border, _ink }) _root.Children.Add(visual);
+        foreach (var visual in new Visual[] { _view, _marks, _target, _border, _ink, _missed }) _root.Children.Add(visual);
         RenderOptions.SetBitmapScalingMode(_view, BitmapScalingMode.HighQuality);
         AddVisualChild(_root);
         IsHitTestVisible = false;
     }
 
     public MonitorArea Monitor { get; }
-    public bool IsEmpty => !_hasMarks && !_hasTarget && !_hasView && _ink.Children.Count == 0;
+    public bool IsEmpty => !_hasMarks && !_hasTarget && !_hasView && _ink.Children.Count == 0 && _missed.Children.Count == 0;
+
+    /// <summary>A missed loop has finished fading.</summary>
+    public event Action? Faded;
+
+    /// <summary>Missed loops still fading, each a stroke and its hint.</summary>
+    internal IReadOnlyList<(ContainerVisual Stroke, DrawingVisual Hint)> Missed => [.. _missed.Children.Cast<ContainerVisual>().Select(m => ((ContainerVisual)m.Children[0], (DrawingVisual)m.Children[1]))];
+
+    /// <summary>The trail drawn so far did not close: it fades away, and a line beside it says how to make it count.</summary>
+    /// <returns>Where the hint is, in screen pixels.</returns>
+    public PixelRect? MissTrail(string hint, IReadOnlyList<PixelRect> avoid)
+    {
+        if (_ink.Children.Count == 0) return null;
+        var stroke = new ContainerVisual();
+        foreach (var layer in new[] { _border, _ink })
+            while (layer.Children.Count > 0)
+            {
+                var piece = layer.Children[0];
+                layer.Children.RemoveAt(0);
+                stroke.Children.Add(piece);
+            }
+        var label = new DrawingVisual();
+        PixelRect place;
+        using (var dc = label.RenderOpen()) place = DrawTag(dc, Format(hint, 12.5, Ink.Paper), Outer(_extent), avoid, Ink.Iron);
+        var missed = new ContainerVisual { Children = { stroke, label } };
+        _missed.Children.Add(missed);
+        ClearTrail();
+
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var timer = new System.Windows.Threading.DispatcherTimer(System.Windows.Threading.DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
+        timer.Tick += (_, _) =>
+        {
+            var t = clock.Elapsed;
+            stroke.Opacity = Math.Max(0, 1 - t / StrokeFade);
+            label.Opacity = Math.Clamp(1 - (t - HintStays) / HintFade, 0, 1);
+            if (t < HintStays + HintFade) return;
+            timer.Stop();
+            _missed.Children.Remove(missed);
+            Faded?.Invoke();
+        };
+        timer.Start();
+        return place;
+    }
 
     /// <summary>The area seen another way, laid exactly over it. Null takes it away.</summary>
     public void ShowView(PixelRect area, ImageSource? picture)
@@ -55,6 +101,7 @@ internal sealed class CanvasView : FrameworkElement
         foreach (var p in points)
         {
             var point = new Point(p.X - Monitor.Bounds.X, p.Y - Monitor.Bounds.Y);
+            _extent.Union(point);
             if (_chunk.Count > 0 && _chunk[^1] == point) continue;
             _chunk.Add(point);
             if (_chunk.Count < ChunkSize) continue;
@@ -89,6 +136,7 @@ internal sealed class CanvasView : FrameworkElement
     {
         _chunk.Clear();
         _open = null;
+        _extent = Rect.Empty;
         _border.Children.Clear();
         _ink.Children.Clear();
     }
