@@ -64,7 +64,7 @@ internal sealed class BoardWindow : IDisposable
         stage.DisplayChanged += Place;
     }
 
-    public FreshEyesButton Eyes { get; } = new();
+    public FreshEyesButton Eyes { get; } = new FreshEyesButton().Id("FreshEyes");
     public BoardEditor Editor { get; }
     public BoardView View { get; }
     public PanelView Panel { get; }

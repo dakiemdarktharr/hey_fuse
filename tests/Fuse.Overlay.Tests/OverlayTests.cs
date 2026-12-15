@@ -1410,6 +1410,90 @@ public class OverlayTests
         Assert.Equal(first, Ui.Pixels(surface.Picture(1)));
     });
 
+    // ---- Automation
+
+    /// <summary>Every control a user can act on, named by its id and the ids of the controls around it that have one.</summary>
+    private static List<string> AutomationIds(DependencyObject root)
+    {
+        var found = new List<string>();
+        void Walk(DependencyObject at, string path)
+        {
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(at); i++)
+            {
+                var child = VisualTreeHelper.GetChild(at, i);
+                var id = AutomationProperties.GetAutomationId(child);
+                var here = id.Length > 0 ? path + "/" + id : path;
+                if (child is System.Windows.Controls.Primitives.ButtonBase or System.Windows.Controls.Primitives.TextBoxBase or FlipPicture or FlawRow or TiaView)
+                    found.Add(id.Length > 0 ? here : "<no id> " + child.GetType().Name + " " + AutomationProperties.GetName(child));
+                Walk(child, here);
+            }
+        }
+        Walk(root, "");
+        return found;
+    }
+
+    /// <summary>Each panel as it looks, one list of ids per view.</summary>
+    private static async Task<List<List<string>>> EveryPanelsIds(UiLanguage language)
+    {
+        var views = new List<List<string>>();
+        using var desk = new Desk(language);
+        void Look()
+        {
+            desk.Panel!.UpdateLayout();
+            views.Add([.. AutomationIds(desk.Panel).Select(id => desk.Panel.Kind + id)]);
+        }
+        async Task Take(Action show)
+        {
+            show();
+            await Ui.Settle();
+            Look();
+            for (var i = 0; i < 3 && desk.Panel is { } open; i++) open.Closed?.Invoke();
+            await Ui.Settle();
+        }
+        views.Add([AutomationProperties.GetAutomationId(desk.Overlay.Layer.Tia)]);
+        desk.Overlay.SetUndoAvailable(true);
+        await Ui.Settle();
+        await Take(desk.ClickTia);
+        await Take(() => _ = desk.Overlay.AskForTextAsync(new(400, 400)));
+        await Take(desk.Overlay.BeginReply);
+        await Take(() =>
+        {
+            desk.Overlay.BeginReply();
+            desk.Overlay.AppendReply("Một câu.");
+        });
+        await Take(() => _ = desk.Overlay.ConfirmPlanAsync(Samples.Plan));
+        await Take(() => _ = desk.Overlay.ConfirmSearchAsync("q"));
+        await Take(() => _ = desk.Overlay.ShowImageAsync(new(Samples.Picture(), null)));
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Samples.Review with { Flaws = Three.Flaws });
+        void Press(string id) => All<PaperButton>(desk.Panel!).Single(b => AutomationProperties.GetAutomationId(b) == id).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        foreach (var tab in new[] { "TabColors", "TabLayouts" })
+        {
+            Press(tab);
+            Look();
+        }
+        await Take(() => Press("TabFlaws"));
+        await Take(() => desk.Overlay.ShowError("Hỏng."));
+        return views;
+    }
+
+    [Fact]
+    public Task Every_control_has_an_automation_id_that_is_the_same_in_both_languages() => Ui.RunAsync(async () =>
+    {
+        var vietnamese = await EveryPanelsIds(UiLanguage.Vietnamese);
+        var english = await EveryPanelsIds(UiLanguage.English);
+        var all = vietnamese.SelectMany(v => v).ToArray();
+        Assert.DoesNotContain(all, id => id.Contains("<no id>"));
+        Assert.Equal(all, english.SelectMany(v => v));
+        Assert.Contains("Tia", all);
+        Assert.Contains("Menu/MenuUndo", all);
+        Assert.Contains("Notebook/Palette1/Color1", all);
+        Assert.Contains("Notebook/Flaw2/Flaw2Include", all);
+        Assert.Contains("Notebook/Fix", all);
+        // Never twice in one view.
+        Assert.All(vietnamese, view => Assert.Equal(view.Distinct(), view));
+    });
+
     // ---- Settings
 
     [Fact]
@@ -1479,6 +1563,18 @@ public class OverlayTests
         // Deleting the log does not change whether one is kept.
         Assert.True(settings.Current.KeepSkillLog);
         window.Close();
+    });
+
+    [Fact]
+    public void The_windows_have_automation_ids_and_the_language_window_cannot_be_resized() => Ui.Run(() =>
+    {
+        var language = new LanguageWindow(new Samples.Settings(new()));
+        Assert.Equal(ResizeMode.NoResize, language.ResizeMode);
+        Assert.Equal(["/Vietnamese", "/English"], AutomationIds((DependencyObject)language.Content));
+        language.Close();
+        var settings = new SettingsWindow(new Samples.Settings(new(UiLanguage.English, SaveScreenshots: true))) { DeleteSkillLog = () => Task.CompletedTask };
+        Assert.Equal(["/LanguageVietnamese", "/LanguageEnglish", "/VoiceEnabled", "/MenuKeyEnabled", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/KeepSkillLog", "/DeleteSkillLog"], AutomationIds((DependencyObject)settings.Content));
+        settings.Close();
     });
 
     [Fact]

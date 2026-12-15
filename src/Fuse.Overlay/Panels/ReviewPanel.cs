@@ -19,7 +19,7 @@ internal sealed class ReviewPanel
     private readonly Action<IReadOnlyList<ShownFlaw>> _flawsShown;
     private readonly Action<string> _copy;
     private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal };
-    private readonly FreshEyesButton _eyes = new() { HorizontalAlignment = HorizontalAlignment.Right };
+    private readonly FreshEyesButton _eyes = new FreshEyesButton { HorizontalAlignment = HorizontalAlignment.Right }.Id("FreshEyes");
     private readonly ContentControl _body = new() { Focusable = false };
     private readonly Tab _flaws, _colors, _layouts;
     private Tab? _selected;
@@ -48,9 +48,9 @@ internal sealed class ReviewPanel
     {
         (_flawsShown, _copy) = (flawsShown, copy);
         // Always the list on the paper, never the one that was there when the button was made.
-        _fix = new(ButtonLook.Main, "", () => fix([.. Included.Select(r => r.Flaw)])) { Margin = new(0, 14, 0, 0) };
+        _fix = new PaperButton(ButtonLook.Main, "", () => fix([.. Included.Select(r => r.Flaw)])) { Margin = new(0, 14, 0, 0) }.Id("Fix");
         _flawList = PanelFactory.WithFooter(_flawRows, _fix);
-        _useLayout = new(ButtonLook.Main, Words.Get("UseLayout"), () => use(_chosen!.Idea));
+        _useLayout = new PaperButton(ButtonLook.Main, Words.Get("UseLayout"), () => use(_chosen!.Idea)).Id("UseLayout");
         _why.Margin = new(0, 6, 0, 10);
         var hint = Paper.Text(Words.Get("CopyHint"));
         hint.Margin = new(0, 0, 0, 4);
@@ -95,7 +95,7 @@ internal sealed class ReviewPanel
         Tab NewTab(string name, UIElement content)
         {
             Tab tab = null!;
-            return tab = new(new(ButtonLook.Tab, Words.Get(name), () => Select(tab)), content);
+            return tab = new(new PaperButton(ButtonLook.Tab, Words.Get(name), () => Select(tab)).Id(name), content);
         }
     }
 
@@ -197,12 +197,12 @@ internal sealed class ReviewPanel
         _flawList.Visibility = hasFlaws ? Visibility.Visible : Visibility.Collapsed;
         CountFix();
 
-        Sync(_strips.Children, Painted(old), Painted(review), IsSame, p => new PaintStrip(p, _copy) { Margin = new(0, 10, 0, 0) });
+        Sync(_strips.Children, Painted(old), Painted(review), IsSame, p => new PaintStrip(p, _copy) { Margin = new(0, 10, 0, 0) }.Id("Palette" + (Array.IndexOf(Painted(review), p) + 1)));
 
         var place = _chosen is null ? 0 : _cards.Children.IndexOf(_chosen);
         Sync(_cards.Children, old.Ideas, review.Ideas, (a, b) => a == b, idea =>
         {
-            var card = new LayoutCard(idea) { Margin = new(5, 5, 5, 8) };
+            var card = new LayoutCard(idea, review.Ideas.ToList().IndexOf(idea) + 1) { Margin = new(5, 5, 5, 8) };
             card.Click += (_, _) => Choose(card);
             return card;
         });

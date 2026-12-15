@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Media;
 using Fuse.Contracts;
+using Fuse.Overlay.Panels;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Windows;
 
@@ -29,7 +30,7 @@ internal sealed class ScreenLayer : IDisposable
     public ScreenLayer(IStage stage)
     {
         _stage = stage;
-        Tia = new TiaView { MotionEnabled = stage.MotionEnabled, Cursor = Cursors.Hand };
+        Tia = new TiaView { MotionEnabled = stage.MotionEnabled, Cursor = Cursors.Hand }.Id("Tia");
         _tiaSurface = stage.Create(Tia, SurfaceLayer.Tia);
         _glowSurface = stage.Create(new GlowView(), SurfaceLayer.Glow);
         stage.DisplayChanged += OnDisplayChanged;

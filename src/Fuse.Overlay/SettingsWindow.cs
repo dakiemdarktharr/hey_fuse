@@ -20,8 +20,10 @@ public sealed class LanguageWindow : Window
         {
             if (await SettingsWindow.SaveAsync(settings, settings.Current with { Language = language }, error)) Close();
         }
-        PaperButton Option(string name, UiLanguage language) => new(ButtonLook.Main, name, () => Choose(language)) { MinWidth = 120 };
+        PaperButton Option(string name, UiLanguage language) => new PaperButton(ButtonLook.Main, name, () => Choose(language)) { MinWidth = 120 }.Id(language.ToString());
         SettingsWindow.Dress(this, "Fuse", Paper.Column(14, Paper.Row(16, Option("Tiếng Việt", UiLanguage.Vietnamese), Option("English", UiLanguage.English)), error));
+        // One choice to make, nothing to shrink or grow.
+        ResizeMode = ResizeMode.NoResize;
     }
 }
 
@@ -54,15 +56,15 @@ public sealed class SettingsWindow : Window
     private void Build()
     {
         var now = _settings.Current;
-        PaperButton Language(string name, UiLanguage language) => new(ButtonLook.Tab, name, () => Save(s => s with { Language = language }, rebuild: true)) { IsSelected = (now.Language ?? UiLanguage.Vietnamese) == language };
+        PaperButton Language(string name, UiLanguage language) => new PaperButton(ButtonLook.Tab, name, () => Save(s => s with { Language = language }, rebuild: true)) { IsSelected = (now.Language ?? UiLanguage.Vietnamese) == language }.Id("Language" + language);
         var label = new TextBlock { Text = Words.Get("Language"), FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
-        PaperCheck Check(string key, bool on, Func<FuseSettings, bool, FuseSettings> change, bool rebuild = false) => new(Words.Get(key), on, value => Save(s => change(s, value), rebuild));
+        PaperCheck Check(string key, bool on, Func<FuseSettings, bool, FuseSettings> change, bool rebuild = false) => new PaperCheck(Words.Get(key), on, value => Save(s => change(s, value), rebuild)).Id(key);
 
         UIElement? folder = null;
         if (now.SaveScreenshots)
         {
             var path = new TextBlock { Text = now.ScreenshotFolder ?? Words.Get("NoFolder"), ToolTip = now.ScreenshotFolder, FontSize = 12, MaxWidth = 270, TextTrimming = TextTrimming.CharacterEllipsis, HorizontalAlignment = HorizontalAlignment.Left };
-            folder = Paper.Column(2, path, new PaperButton(ButtonLook.Quiet, Words.Get("ChooseFolder"), ChooseFolder));
+            folder = Paper.Column(2, path, new PaperButton(ButtonLook.Quiet, Words.Get("ChooseFolder"), ChooseFolder).Id("ChooseFolder"));
             ((FrameworkElement)folder).Margin = new(34, -6, 0, 0);
         }
         Dress(this, Words.Get("Settings"), Paper.Column(10,
@@ -81,7 +83,7 @@ public sealed class SettingsWindow : Window
         if (_deleteSkillLog is null) return null;
         UIElement action = _isLogDeleted
             ? new TextBlock { Text = Words.Get("SkillLogDeleted"), FontSize = 12, FontWeight = FontWeights.SemiBold }
-            : new PaperButton(ButtonLook.Quiet, Words.Get("DeleteSkillLog"), DeleteLog);
+            : new PaperButton(ButtonLook.Quiet, Words.Get("DeleteSkillLog"), DeleteLog).Id("DeleteSkillLog");
         return new Border { Margin = new(34, -6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = action };
     }
 

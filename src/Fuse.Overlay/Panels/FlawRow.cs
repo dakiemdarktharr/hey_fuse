@@ -46,6 +46,7 @@ internal sealed class FlawRow : Grid
         Children.Add(words);
         Children.Add(_include);
         AutomationProperties.SetName(this, flaw.Title);
+        this.Id("Flaw" + number);
         AutomationProperties.SetItemStatus(this, Words.Get("Severity" + flaw.Severity));
         Paper.SetSlip(this, SlipKind.Any);
     }
@@ -137,6 +138,7 @@ internal sealed class FlawRow : Grid
             Cursor = Cursors.Hand;
             IsChecked = true;
             AutomationProperties.SetName(this, Words.Get("IncludeFlaw", number));
+            this.Id("Flaw" + number + "Include");
         }
 
         protected override Size MeasureOverride(Size constraint) => new(26, 26);

@@ -60,7 +60,7 @@ internal sealed class PanelView : Grid
         if (hasClose)
         {
             // Same center as the rounded corner.
-            var close = new PaperButton(ButtonLook.Close, Words.Get("Close"), closed!) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 11, 11, 0) };
+            var close = new PaperButton(ButtonLook.Close, Words.Get("Close"), closed!) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 11, 11, 0) }.Id("Close");
             TextElement.SetForeground(close, kind == PanelKind.Slab ? Ink.Paper : Ink.Iron);
             Children.Add(close);
         }

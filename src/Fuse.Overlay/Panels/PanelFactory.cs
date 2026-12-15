@@ -28,7 +28,7 @@ internal static class PanelFactory
     public static PanelView Menu(Action<MenuChoice> choose, Action? undo, Action close)
     {
         PaperButton Entry(string key, Geometry icon, bool featured, double left, Action act) =>
-            new(ButtonLook.Menu, Words.Get(key), act, icon) { IsFeatured = featured, Margin = new(left, 0, 0, 0) };
+            new PaperButton(ButtonLook.Menu, Words.Get(key), act, icon) { IsFeatured = featured, Margin = new(left, 0, 0, 0) }.Id(key == "Undo" ? "MenuUndo" : key);
         var acts = new List<Action> { () => choose(MenuChoice.Ask), () => choose(MenuChoice.Review), () => choose(MenuChoice.Region) };
         if (undo is not null) acts.Add(undo);
         var entries = Paper.Column(7, Entry("MenuAsk", AskIcon, false, 0, acts[0]), Entry("MenuReview", ReviewIcon, true, 0, acts[1]), Entry("MenuRegion", RegionIcon, false, 4, acts[2]),
@@ -82,7 +82,8 @@ internal static class PanelFactory
     }
 
     /// <param name="second">A quieter action before the first, such as Compare before Undo.</param>
-    public static PanelView Bubble(string text, bool busy, string action, Action act, Action close, bool showClose, (string Text, Action Act)? second = null)
+    /// <param name="action">Its text, and its id for UI Automation.</param>
+    public static PanelView Bubble(string text, bool busy, (string Text, string Id) action, Action act, Action close, bool showClose, (string Text, string Id, Action Act)? second = null)
     {
         var dots = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         if (busy)
@@ -98,7 +99,7 @@ internal static class PanelFactory
                 dots.Children.Add(dot);
             }
         var sentence = new TextBlock { Text = text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 170 };
-        var row = Paper.Row(14, sentence, busy ? dots : null, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act) : null, new PaperButton(ButtonLook.Quiet, action, act), showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center } : null);
+        var row = Paper.Row(14, sentence, busy ? dots : null, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act).Id(s.Id) : null, new PaperButton(ButtonLook.Quiet, action.Text, act).Id(action.Id), showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center }.Id("Close") : null);
         return new(PanelKind.Bubble, text, row, close, showClose: false);
     }
 
@@ -106,7 +107,7 @@ internal static class PanelFactory
     public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close)
     {
         var files = draft.Files;
-        var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text };
+        var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text }.Id("AskText");
         box.CaretIndex = box.Text.Length;
         var list = new StackPanel();
         PaperButton button = null!;
@@ -118,7 +119,7 @@ internal static class PanelFactory
             draft.Clear();
             send(request);
         }
-        button = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false };
+        button = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false }.Id("Send");
         box.TextChanged += (_, _) =>
         {
             draft.Text = box.Text;
@@ -136,7 +137,7 @@ internal static class PanelFactory
         void ListFiles()
         {
             list.Children.Clear();
-            foreach (var file in files.ToArray())
+            foreach (var (index, file) in files.ToArray().Index())
             {
                 var name = System.IO.Path.GetFileName(file);
                 var row = new DockPanel { Margin = new(0, 4, 0, 0) };
@@ -144,7 +145,7 @@ internal static class PanelFactory
                 {
                     files.Remove(file);
                     ListFiles();
-                });
+                }).Id("RemoveFile" + (index + 1));
                 DockPanel.SetDock(remove, Dock.Right);
                 row.Children.Add(remove);
                 row.Children.Add(new TextBlock { Text = name, ToolTip = file, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
@@ -193,8 +194,8 @@ internal static class PanelFactory
     {
         var text = Paper.Text("");
         text.Margin = new(0, 0, 10, 0);
-        var nextButton = new PaperButton(ButtonLook.Main, Words.Get("NextStep"), next) { Visibility = Visibility.Collapsed, Margin = new(0, 0, 12, 0) };
-        var buttons = new WrapPanel { Margin = new(0, 12, 0, 0), Children = { nextButton, new PaperButton(ButtonLook.Quiet, Words.Get("NewConversation"), newConversation) } };
+        var nextButton = new PaperButton(ButtonLook.Main, Words.Get("NextStep"), next) { Visibility = Visibility.Collapsed, Margin = new(0, 0, 12, 0) }.Id("NextStep");
+        var buttons = new WrapPanel { Margin = new(0, 12, 0, 0), Children = { nextButton, new PaperButton(ButtonLook.Quiet, Words.Get("NewConversation"), newConversation).Id("NewConversation") } };
         var panel = new PanelView(PanelKind.Sheet, Words.Get("Reply"), Paper.Column(0, text, buttons), close) { ExpectedHeight = 220 };
         AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
         return (panel, value =>
@@ -217,8 +218,8 @@ internal static class PanelFactory
             return (UIElement)Paper.Numbered(new Dab(i + 1, painted: done, ticked: done), finished is null ? Paper.Column(1, text, Operation(step)) : text);
         })]);
         var button = finished is null
-            ? new PaperButton(ButtonLook.Main, plan.Steps.Count == 1 ? Words.Get("RunOne") : Words.Get("RunMany", plan.Steps.Count), act)
-            : new PaperButton(ButtonLook.Quiet, Words.Get("Stop"), act);
+            ? new PaperButton(ButtonLook.Main, plan.Steps.Count == 1 ? Words.Get("RunOne") : Words.Get("RunMany", plan.Steps.Count), act).Id("RunPlan")
+            : new PaperButton(ButtonLook.Quiet, Words.Get("Stop"), act).Id("StopPlan");
         button.Margin = new(0, 10, 0, 0);
         return new(PanelKind.Ticket, plan.Summary is { Length: > 0 } summary ? summary : Words.Get("PlanSteps"), WithFooter(steps, button, finished is null ? 18 : 0), close, showClose: finished is null);
     }
@@ -275,8 +276,8 @@ internal static class PanelFactory
         var question = Paper.Text(Words.Get("SearchAsk"));
         question.Margin = new(0, 0, 22, 0);
         return new(PanelKind.Scrap, Words.Get("SearchAsk"), Paper.Column(0, question, exact,
-            new PaperButton(ButtonLook.Main, Words.Get("SearchOnce"), () => answer(SearchPermission.Once)),
-            new PaperButton(ButtonLook.Quiet, Words.Get("SearchAlways"), () => answer(SearchPermission.Conversation)) { Margin = new(0, 8, 0, 0) }), () => answer(SearchPermission.Deny));
+            new PaperButton(ButtonLook.Main, Words.Get("SearchOnce"), () => answer(SearchPermission.Once)).Id("SearchOnce"),
+            new PaperButton(ButtonLook.Quiet, Words.Get("SearchAlways"), () => answer(SearchPermission.Conversation)) { Margin = new(0, 8, 0, 0) }.Id("SearchAlways")), () => answer(SearchPermission.Deny));
     }
 
     /// <summary>The changed area as it is now. Holding the picture, with the pointer or Space, shows it as it was.</summary>
@@ -285,7 +286,7 @@ internal static class PanelFactory
         UIElement picture;
         try
         {
-            picture = new FlipPicture(ReadImage(before.Png), ReadImage(after.Png)) { Margin = new(0, 18, 0, 10) };
+            picture = new FlipPicture(ReadImage(before.Png), ReadImage(after.Png)) { Margin = new(0, 18, 0, 10) }.Id("ComparePicture");
         }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException)
         {
@@ -296,7 +297,7 @@ internal static class PanelFactory
         var hint = Paper.Text(Words.Get("CompareHint"), size: 12.5);
         hint.Margin = new(0, 0, 0, 12);
         if (picture is not FlipPicture) hint.Visibility = Visibility.Collapsed;
-        var panel = new PanelView(PanelKind.Tray, Words.Get("Compare"), Paper.Column(0, picture, hint, new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo)), close);
+        var panel = new PanelView(PanelKind.Tray, Words.Get("Compare"), Paper.Column(0, picture, hint, new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo).Id("Undo")), close);
         // As wide as the picture needs, so a small change stays big enough to see.
         if (picture is FlipPicture flip) (panel.Width, panel.MaxWidth) = (Math.Max(panel.Width, flip.Size.Width + 60), FlipPicture.MostWidth + 60);
         return panel;
@@ -321,8 +322,8 @@ internal static class PanelFactory
         {
             Children =
             {
-                new PaperButton(ButtonLook.Main, Words.Get("UseImage"), () => answer(ImageChoice.Use)) { Margin = new(0, 0, 12, 0), Visibility = isBroken ? Visibility.Collapsed : Visibility.Visible },
-                new PaperButton(isBroken ? ButtonLook.Main : ButtonLook.Quiet, Words.Get("TryAgain"), () => answer(ImageChoice.TryAgain)),
+                new PaperButton(ButtonLook.Main, Words.Get("UseImage"), () => answer(ImageChoice.Use)) { Margin = new(0, 0, 12, 0), Visibility = isBroken ? Visibility.Collapsed : Visibility.Visible }.Id("UseImage"),
+                new PaperButton(isBroken ? ButtonLook.Main : ButtonLook.Quiet, Words.Get("TryAgain"), () => answer(ImageChoice.TryAgain)).Id("TryAgain"),
             },
         };
         if (image.CostUsd is { } cost) row.Children.Add(new TextBlock { Text = "$" + cost.ToString("0.00#", CultureInfo.InvariantCulture), FontSize = 12, Foreground = Ink.Iron, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) });
@@ -335,14 +336,14 @@ internal static class PanelFactory
     {
         var hint = Paper.Text(Words.Get("BoardHint"));
         hint.Margin = new(0, 0, 22, 0);
-        Keycap Key(BoardTool tool) => new(Words.Get("Board" + tool), tool == BoardTool.Select, () => choose(tool));
+        Keycap Key(BoardTool tool) => new Keycap(Words.Get("Board" + tool), tool == BoardTool.Select, () => choose(tool)).Id("Tool" + tool);
         var tools = new KeyTray(Words.Get("BoardTools"), 4, Key(BoardTool.Select), Key(BoardTool.Pen), Key(BoardTool.Arrow), Key(BoardTool.Text)) { Margin = new(0, 12, 0, 0) };
         var message = Paper.Text("", SlipKind.None, 12.5);
         message.Margin = new(0, 10, 0, 0);
         message.Visibility = Visibility.Collapsed;
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
-        var useButton = new PaperButton(ButtonLook.Main, Words.Get("BoardUse"), use) { Margin = new(0, 0, 12, 0) };
-        var undoButton = new PaperButton(ButtonLook.Quiet, Words.Get("Undo"), undo) { Visibility = Visibility.Hidden };
+        var useButton = new PaperButton(ButtonLook.Main, Words.Get("BoardUse"), use) { Margin = new(0, 0, 12, 0) }.Id("BoardUse");
+        var undoButton = new PaperButton(ButtonLook.Quiet, Words.Get("Undo"), undo) { Visibility = Visibility.Hidden }.Id("BoardUndo");
         UIElement toolRow = tools;
         if (eyes is not null)
         {
@@ -363,7 +364,7 @@ internal static class PanelFactory
     {
         var text = Paper.Text(message);
         text.Margin = new(0, 0, 18, 0);
-        return new(PanelKind.Slab, Words.Get("Error"), Paper.Column(8, text, undo is null ? null : new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo)), close);
+        return new(PanelKind.Slab, Words.Get("Error"), Paper.Column(8, text, undo is null ? null : new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo).Id("Undo")), close);
     }
 
     /// <summary>The action stays in view while a long list above it scrolls.</summary>
@@ -389,8 +390,9 @@ internal sealed class LayoutCard : Button
     private readonly string _title;
     private bool _isChosen;
 
-    public LayoutCard(LayoutIdea idea)
+    public LayoutCard(LayoutIdea idea, int number)
     {
+        this.Id("Layout" + number);
         Idea = idea;
         _title = idea.Title;
         OverridesDefaultStyle = true;
@@ -495,7 +497,7 @@ internal sealed class PaintStrip : Grid
             var hex = _colors[i].Hex;
             PaperButton button = null!;
             var (role, color) = (palette.Colors[i].Role.Trim(), _colors[i].Color);
-            button = new PaperButton(ButtonLook.Swatch, hex, () => copy(hex)) { ToolTip = Card(role, color), HorizontalAlignment = HorizontalAlignment.Stretch };
+            button = new PaperButton(ButtonLook.Swatch, hex, () => copy(hex)) { ToolTip = Card(role, color), HorizontalAlignment = HorizontalAlignment.Stretch }.Id("Color" + (i + 1));
             AutomationProperties.SetName(button, Words.Get("CopyColor", hex));
             AutomationProperties.SetHelpText(button, string.Join(". ", new[] { role, Words.Get("ContrastWhite", Contrast.Ratio(color, Colors.White)), Words.Get("ContrastBlack", Contrast.Ratio(color, Colors.Black)) }.Where(t => t.Length > 0)));
             buttons.Children.Add(button);

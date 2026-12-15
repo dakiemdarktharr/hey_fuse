@@ -40,7 +40,7 @@ internal sealed class BoardView : Canvas
             _fillButton = new PaperButton(ButtonLook.Quiet, Words.Get("BoardFill"), () =>
             {
                 if (_editor.Hole is { } hole) _fill(hole.Piece, OnBoard(hole.Layer, hole.Home));
-            });
+            }).Id("BoardFill");
             Paper.SetSlip(_fillButton, SlipKind.None);
             _fillBox = new Border { Child = _fillButton, Background = Ink.Paper, BorderBrush = Ink.Iron, BorderThickness = new(2), CornerRadius = new(9), Padding = new(6, 0, 6, 0), Cursor = Cursors.Hand };
             // A press here is not a press on the picture.
@@ -230,7 +230,7 @@ internal sealed class BoardView : Canvas
         var old = _editor.NoteAt(at);
         at = old?.At ?? at;
         // Typed in units at the size it will have on the picture.
-        var box = new TextBox { Text = old?.Text ?? "", MaxLength = 300, AcceptsReturn = true, Width = BoardArt.NoteWidth, FontWeight = FontWeights.SemiBold };
+        var box = new TextBox { Text = old?.Text ?? "", MaxLength = 300, AcceptsReturn = true, Width = BoardArt.NoteWidth, FontWeight = FontWeights.SemiBold }.Id("BoardNote");
         var paper = new Border { Child = Paper.Input(box, Words.Get("BoardNote"), BoardArt.NoteFont), Background = Ink.Paper, BorderBrush = Ink.Iron, BorderThickness = new(2), Padding = new(8, 0, 8, 4) };
         paper.MouseLeftButtonDown += (_, e) => e.Handled = true;
         var place = _toUnits.Value.Transform(new Point(at.X, at.Y));

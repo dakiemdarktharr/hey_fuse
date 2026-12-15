@@ -187,7 +187,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _layer.EndPointing();
         // A plan that is still running keeps its panel and its stop button.
         if (_plan is null or { Stopped: true }) _result = null;
-        _reply = PanelFactory.Bubble(Words.Get("Thinking"), true, Words.Get("Stop"), CloseReply, CloseReply, false);
+        _reply = PanelFactory.Bubble(Words.Get("Thinking"), true, (Words.Get("Stop"), "Stop"), CloseReply, CloseReply, false);
         Refresh();
     });
 
@@ -223,7 +223,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     public void ShowProgress(string? message) => Post(() =>
     {
-        _progress = message is null ? null : PanelFactory.Bubble(message, true, Words.Get("Stop"), Stop, Stop, false);
+        _progress = message is null ? null : PanelFactory.Bubble(message, true, (Words.Get("Stop"), "Stop"), Stop, Stop, false);
         Refresh();
 
         void Stop()
@@ -366,8 +366,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     private void ShowUndoBubble(string text)
     {
-        var compare = _comparison is { } c ? (Words.Get("Compare"), (Action)(() => ShowComparison(c.Before, c.After))) : ((string, Action)?)null;
-        _result = PanelFactory.Bubble(text, false, Words.Get("Undo"), Undo, CloseResult, true, compare);
+        var compare = _comparison is { } c ? (Words.Get("Compare"), "Compare", (Action)(() => ShowComparison(c.Before, c.After))) : ((string, string, Action)?)null;
+        _result = PanelFactory.Bubble(text, false, (Words.Get("Undo"), "Undo"), Undo, CloseResult, true, compare);
         _undoBubble = (_result, text);
     }
 
@@ -476,7 +476,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var (plan, finished, _, _) = _plan!;
         var text = Words.Get("PlanStopped", finished, plan.Steps.Count);
         if (finished > 0) ShowUndoBubble(text);
-        else _result = PanelFactory.Bubble(text, false, Words.Get("Close"), CloseResult, CloseResult, false);
+        else _result = PanelFactory.Bubble(text, false, (Words.Get("Close"), "Close"), CloseResult, CloseResult, false);
     }
 
     private void EndPlan()

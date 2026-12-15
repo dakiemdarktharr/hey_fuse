@@ -379,6 +379,7 @@ public class BoardTests
     {
         _ = await desk.OpenAsync();
         var eyes = OverlayTests.All<FreshEyesButton>(desk.Panel).Single();
+        Assert.Equal(["ToolSelect", "ToolPen", "ToolArrow", "ToolText", "FreshEyes", "BoardUse", "BoardUndo", "Close"], OverlayTests.All<FrameworkElement>(desk.Panel).Where(e => e is System.Windows.Controls.Primitives.ButtonBase).Select(System.Windows.Automation.AutomationProperties.GetAutomationId));
         Color At() => Ui.At(desk.Stage.Picture(Desk.Left), 220, 460);
         Assert.Equal(CardColor, At());
         eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
