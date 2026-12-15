@@ -27,7 +27,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private readonly PanelHost _host;
 
     // What is open, front to back. The front one is shown; closing it brings back the one behind.
-    private PanelView? _menu;
     private (PanelView View, Action Dismiss)? _question;
     private PanelView? _progress;
     private PanelView? _result;
@@ -42,7 +41,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private (PanelView View, string Text)? _undoBubble;
     private (Screenshot Before, Screenshot After)? _comparison;
     private PanelView? _comparePanel;
-    private bool _canUndo;
     private PanelView? _welcome;
     private readonly AskDraft _draft = new();
     private KeptBoard? _keptBoard;
@@ -95,7 +93,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     internal Action<string> Copy { get; init; } = Clipboard.SetText;
 
     public event Action<LayoutIdea>? IdeaChosen;
-    public event Action<MenuChoice>? MenuChosen;
+    /// <summary>Tia has no menu any more; what it offered are commands in the text box.</summary>
+    public event Action<MenuChoice>? MenuChosen
+    {
+        add { }
+        remove { }
+    }
     public event Action<IReadOnlyList<DesignFlaw>>? FixRequested;
     public event Action? NextStepRequested;
     public event Action? CancelRequested;
@@ -373,9 +376,9 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         });
     }
 
+    /// <summary>Undo is offered by the done bubble and, once it has closed, by the app's own commands in the text box.</summary>
     public void SetUndoAvailable(bool available) => Post(() =>
     {
-        _canUndo = available;
         if (!available) _comparison = null;
     });
 
@@ -460,12 +463,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             _comparison = null;
         }
         // Esc belongs to whichever app the user is in, so it is borrowed only while Fuse is changing their work.
-        if (!isSameRun)
-        {
-            // An open menu would still be holding Esc.
-            _menu = null;
-            Refresh();
-        }
         var escape = isSameRun ? _plan!.Escape : _stage.WatchKeys([Key.Escape], _ => StopPlan());
         _plan = new(plan, finishedSteps, stopped, escape);
         if (finishedSteps >= plan.Steps.Count)
@@ -550,7 +547,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private Task<T> AskAsync<T>(Func<Action<T>, PanelView> build, T dismissed, CancellationToken ct, bool takeFocus = false, Action? shown = null, Action? closed = null) => Call(async () =>
     {
         _question?.Dismiss();
-        _menu = null;
         CloseWelcome();
         var result = new TaskCompletionSource<T>();
         PanelView? panel = null;
@@ -601,40 +597,15 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     // ---- Menu and shared
 
+    /// <summary>Clicking her puts away what she holds; with nothing open she does nothing.</summary>
     private void OnTiaClicked()
     {
         // A running plan is stopped on purpose, with its button or Esc, never by a stray click.
-        if (_host.Current is { } open)
-        {
-            if (open.Escaped is not null) return;
-            if (_plan is null or { Stopped: true }) open.Closed?.Invoke();
-            return;
-        }
-        _menu = PanelFactory.Menu(choice =>
-        {
-            CloseMenu();
-            Raise(() => MenuChosen?.Invoke(choice));
-        }, _canUndo ? () =>
-        {
-            CloseMenu();
-            // Whatever else is open stays; only what offered this same undo goes.
-            if (_result is { } open && (open == _undoBubble?.View || open == _comparePanel)) Undo();
-            else
-            {
-                _comparison = null;
-                Raise(UndoRequested);
-            }
-        } : null, CloseMenu);
-        Refresh();
-
-        void CloseMenu()
-        {
-            _menu = null;
-            Refresh();
-        }
+        if (_host.Current is not { } open || open.Escaped is not null) return;
+        if (_plan is null or { Stopped: true }) open.Closed?.Invoke();
     }
 
-    private void Refresh(bool takeFocus = false) => _host.Show(_menu ?? _question?.View ?? _progress ?? _result ?? _reply, takeFocus);
+    private void Refresh(bool takeFocus = false) => _host.Show(_question?.View ?? _progress ?? _result ?? _reply, takeFocus);
 
     /// <summary>The app gets control with the user's own window in front, so what it captures or edits is theirs.</summary>
     private void Raise(Action? handlers)

@@ -10,7 +10,7 @@ using Fuse.Overlay.Drawing;
 namespace Fuse.Overlay.Panels;
 
 /// <summary>Each job has its own piece of paper.</summary>
-internal enum PanelKind { Menu, Scrap, Bubble, Sheet, Notebook, Ticket, Tray, Slab }
+internal enum PanelKind { Scrap, Bubble, Sheet, Notebook, Ticket, Tray, Slab }
 
 /// <summary>One piece of paper with its content. It has no title; the name is only for screen readers.</summary>
 internal sealed class PanelView : Grid

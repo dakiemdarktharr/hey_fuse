@@ -4,9 +4,6 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-  <data name="MenuAsk" xml:space="preserve"><value>Đặt câu hỏi</value></data>
-  <data name="MenuReview" xml:space="preserve"><value>Nhận xét thiết kế</value></data>
-  <data name="MenuRegion" xml:space="preserve"><value>Khoanh vùng</value></data>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
   <data name="Send" xml:space="preserve"><value>Gửi</value></data>
   <data name="RemoveFile" xml:space="preserve"><value>Bỏ tệp {0}</value></data>

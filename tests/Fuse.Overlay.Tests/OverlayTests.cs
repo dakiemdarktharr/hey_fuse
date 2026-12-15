@@ -429,53 +429,49 @@ public class OverlayTests
         Assert.True(draft.IsEmpty);
     });
 
-    // ---- Menu
+    // ---- Tia at rest
 
     [Fact]
-    public Task The_menu_answers_to_keys_without_taking_the_users_app_away() => OnUi(async desk =>
+    public Task Tia_is_away_at_rest_and_comes_with_the_keys_or_a_panel() => OnUi(async desk =>
     {
+        var tia = desk.Overlay.Layer.Tia;
+        Assert.Equal(MascotMood.Hidden, tia.Mood);
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Tia));
+        desk.Overlay.SetMood(MascotMood.Listening);
+        await Ui.Settle();
+        Assert.Equal(MascotMood.Listening, tia.Mood);
+        // Idle is rest: she goes.
         desk.Overlay.SetMood(MascotMood.Idle);
         await Ui.Settle();
-        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region"), (Key.Enter, "Review") })
-        {
-            desk.ClickTia();
-            Assert.Equal(PanelKind.Menu, desk.Panel!.Kind);
-            var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
-            Assert.False(surface.IsActive);
-            Assert.True(surface.KeepsAppInFront);
-            desk.Stage.Borrowed(key)!();
-            Assert.Equal("menu " + choice, desk.Log[^1]);
-            Assert.Null(desk.Panel);
-            Assert.Null(desk.Stage.Borrowed(key));
-        }
+        Assert.Equal(MascotMood.Hidden, tia.Mood);
+        // Clicking where she would be does nothing at all.
         desk.ClickTia();
-        desk.Stage.Borrowed(Key.Down)!();
-        desk.Stage.Borrowed(Key.Down)!();
-        desk.Stage.Borrowed(Key.Enter)!();
-        Assert.Equal("menu Ask", desk.Log[^1]);
-        foreach (var close in new Action[] { desk.ClickTia, desk.Stage.ClickElsewhere, () => desk.Stage.Escape!() })
-        {
-            desk.ClickTia();
-            close();
-            Assert.Null(desk.Panel);
-            Assert.Null(desk.Stage.Escape);
-        }
-        Assert.Equal(5, desk.Log.Count);
-
-        _ = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
-        Assert.False(desk.Stage.Visible(SurfaceLayer.Panel)!.KeepsAppInFront);
-    });
+        Assert.Null(desk.Panel);
+        Assert.Empty(desk.Log);
 
-    [Fact]
-    public Task A_plan_that_starts_while_the_menu_is_open_still_gets_Esc() => OnUi(async desk =>
-    {
+        desk.Overlay.ShowError("Hỏng.");
+        await Ui.Settle();
+        Assert.Equal(MascotMood.Idle, tia.Mood);
+        Assert.NotNull(desk.Stage.Visible(SurfaceLayer.Tia));
+        // A click on her puts the panel away, and her with it.
         desk.ClickTia();
-        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
         await Ui.Settle();
-        Assert.Equal(PanelKind.Ticket, desk.Panel!.Kind);
-        desk.Stage.Escape!();
-        Assert.Equal(["cancel"], desk.Log);
+        Assert.Null(desk.Panel);
+        Assert.Equal(MascotMood.Hidden, tia.Mood);
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Tia));
+
+        // Working moods still show her with nothing open, until the app sets rest again.
+        desk.Overlay.SetMood(MascotMood.Thinking);
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        desk.ClickTia();
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+        Assert.Equal(MascotMood.Thinking, tia.Mood);
+        desk.Overlay.SetMood(MascotMood.Idle);
+        await Ui.Settle();
+        Assert.Equal(MascotMood.Hidden, tia.Mood);
     });
 
     // ---- Review
@@ -1247,33 +1243,6 @@ public class OverlayTests
     });
 
     [Fact]
-    public Task Undo_stays_in_the_menu_while_the_app_says_it_can() => OnUi(async desk =>
-    {
-        string[] Entries() => [.. All<PaperButton>(desk.Panel!).Select(b => b.Text)];
-        desk.ClickTia();
-        Assert.Equal(["Đặt câu hỏi", "Nhận xét thiết kế", "Khoanh vùng"], Entries());
-        desk.ClickTia();
-        desk.Overlay.SetUndoAvailable(true);
-        await Ui.Settle();
-        desk.ClickTia();
-        Assert.Equal(["Đặt câu hỏi", "Nhận xét thiết kế", "Khoanh vùng", "Hoàn tác"], Entries());
-        desk.Press("Hoàn tác");
-        Assert.Equal(["undo"], desk.Log);
-        Assert.Null(desk.Panel);
-
-        // With a key too.
-        desk.ClickTia();
-        desk.Stage.Borrowed(Key.Z)!();
-        Assert.Equal(["undo", "undo"], desk.Log);
-
-        desk.Overlay.SetUndoAvailable(false);
-        await Ui.Settle();
-        desk.ClickTia();
-        desk.ClickTia();
-        Assert.DoesNotContain("Hoàn tác", desk.Words);
-    });
-
-    [Fact]
     public Task An_error_during_a_plan_offers_undo_and_frees_Esc() => OnUi(async desk =>
     {
         desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
@@ -1451,9 +1420,6 @@ public class OverlayTests
             await Ui.Settle();
         }
         views.Add([AutomationProperties.GetAutomationId(desk.Overlay.Layer.Tia)]);
-        desk.Overlay.SetUndoAvailable(true);
-        await Ui.Settle();
-        await Take(desk.ClickTia);
         await Take(() => _ = desk.Overlay.AskForTextAsync(new(400, 400)));
         await Take(desk.Overlay.BeginReply);
         await Take(() =>
@@ -1486,7 +1452,6 @@ public class OverlayTests
         Assert.DoesNotContain(all, id => id.Contains("<no id>"));
         Assert.Equal(all, english.SelectMany(v => v));
         Assert.Contains("Tia", all);
-        Assert.Contains("Menu/MenuUndo", all);
         Assert.Contains("Notebook/Palette1/Color1", all);
         Assert.Contains("Notebook/Flaw2/Flaw2Include", all);
         Assert.Contains("Notebook/Fix", all);

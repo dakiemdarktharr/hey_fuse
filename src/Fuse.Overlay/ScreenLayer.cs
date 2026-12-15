@@ -210,7 +210,10 @@ internal sealed class ScreenLayer : IDisposable
 
     private void ShowTia()
     {
-        var mood = _pointing || _flight is not null ? MascotMood.Pointing : _mood == MascotMood.Hidden && _hasPanel ? MascotMood.Idle : _mood;
+        // At rest she is away: Idle shows her only while a panel hangs on her, and a panel always brings her.
+        var mood = _pointing || _flight is not null ? MascotMood.Pointing
+            : _mood is MascotMood.Hidden or MascotMood.Idle ? _hasPanel ? MascotMood.Idle : MascotMood.Hidden
+            : _mood;
         if (mood == MascotMood.Hidden)
         {
             Tia.Show(mood);

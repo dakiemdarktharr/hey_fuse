@@ -128,9 +128,9 @@ internal static class Gallery
         var suffix = language == UiLanguage.English ? "-en" : "";
         var states = new (string Name, Action<FuseOverlay> Show)[]
         {
-            ("menu", o => { o.Layer.BeginDrag(new(0, 0)); o.Layer.EndDrag(); }),
             ("missed", o =>
             {
+                o.SetMood(MascotMood.Listening);
                 foreach (var i in Enumerable.Range(0, 60)) o.AddTrailPoint(new(380 + (int)(200 * Math.Cos(i / 14.0)), 560 + (int)(160 * Math.Sin(i / 14.0))));
                 o.ShowMissedLoop();
             }),

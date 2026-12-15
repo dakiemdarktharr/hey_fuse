@@ -12,7 +12,7 @@ using Fuse.Overlay.Drawing;
 namespace Fuse.Overlay.Panels;
 
 /// <summary>Main is the one thing to do on a panel. Quiet is everything else that can be pressed.</summary>
-internal enum ButtonLook { Main, Quiet, Tab, Close, Menu, Send, Swatch }
+internal enum ButtonLook { Main, Quiet, Tab, Close, Chip, Send, Swatch }
 
 /// <summary>A button cut from paper. It draws itself, so it has no template and no system look.</summary>
 internal sealed class PaperButton : Button
@@ -40,7 +40,7 @@ internal sealed class PaperButton : Button
             if (_pause is not { IsEnabled: true }) click();
         };
         IsEnabledChanged += (_, _) => InvalidateVisual();
-        if (look is not (ButtonLook.Close or ButtonLook.Swatch)) Paper.SetSlip(this, look == ButtonLook.Menu ? SlipKind.Tilt : look == ButtonLook.Send ? SlipKind.None : SlipKind.Any);
+        if (look is not (ButtonLook.Close or ButtonLook.Swatch)) Paper.SetSlip(this, look == ButtonLook.Chip ? SlipKind.Tilt : look == ButtonLook.Send ? SlipKind.None : SlipKind.Any);
     }
 
     public string Text
@@ -86,14 +86,10 @@ internal sealed class PaperButton : Button
         _pause.Start();
     }
 
-    /// <summary>The menu entry offered first, a little taller.</summary>
-    public bool IsFeatured { get; init; }
-
     private bool IsHot => IsSelected || IsMouseOver;
 
     private FormattedText Format(Brush brush) => _look switch
     {
-        ButtonLook.Menu => Paper.Format(this, _text, 15, brush, FontWeights.Bold),
         ButtonLook.Swatch => Paper.Format(this, _text, 10, brush, FontWeights.Bold, Ink.Code),
         _ => Paper.Format(this, _text, 12, brush, FontWeights.Bold),
     };
@@ -105,7 +101,7 @@ internal sealed class PaperButton : Button
         {
             ButtonLook.Close => new(26, 26),
             ButtonLook.Send => new(42, 40),
-            ButtonLook.Menu => new(Math.Max(204, text.Width + 62), IsFeatured ? 45 : 42),
+            ButtonLook.Chip => new(text.Width + 26, 30),
             ButtonLook.Tab => new(text.Width + 22, 29),
             ButtonLook.Quiet => new(text.Width + 8, 34),
             ButtonLook.Swatch => new(text.Width, 60),
@@ -121,8 +117,8 @@ internal sealed class PaperButton : Button
         var ink = Foreground;
         switch (_look)
         {
-            case ButtonLook.Menu:
-                DrawMenuEntry(dc, w, h);
+            case ButtonLook.Chip:
+                DrawChip(dc, w, h);
                 break;
             case ButtonLook.Main or ButtonLook.Send:
                 DrawMain(dc, w, h);
@@ -149,7 +145,7 @@ internal sealed class PaperButton : Button
                 break;
         }
         // Only for people using the keyboard; a ring after every click would be noise.
-        if (IsKeyboardFocused && _look != ButtonLook.Menu && InputManager.Current.MostRecentInputDevice is KeyboardDevice)
+        if (IsKeyboardFocused && InputManager.Current.MostRecentInputDevice is KeyboardDevice)
             dc.DrawRoundedRectangle(null, Ink.Pen(ink, 2), new Rect(-4, -4, w + 8, h + 8), 7, 7);
     }
 
@@ -174,34 +170,16 @@ internal sealed class PaperButton : Button
         dc.Pop();
     }
 
-    private void DrawMenuEntry(DrawingContext dc, double w, double h)
+    /// <summary>A command: a strip of iron paper with light words, orange while pointed at.</summary>
+    private void DrawChip(DrawingContext dc, double w, double h)
     {
-        var shape = Hand.CutGeometry(PaperShape.Cut, w, h, "menu" + _text.Length);
-        if (IsPressed) dc.PushTransform(new ScaleTransform(.98, .98, w / 2, h / 2));
-        if (IsHot)
-        {
-            // Orange meets iron with no line between them, so the two smear.
-            Smudge.Small.Draw(dc, $"menu {_text.Length} {w:0.#} {h:0.#}", new Rect(0, -2, w + 3, h + 6), VisualTreeHelper.GetDpi(this).DpiScaleX, d =>
-            {
-                d.PushTransform(new TranslateTransform(2.5, 3.5));
-                d.DrawGeometry(Ink.Iron, null, shape);
-                d.Pop();
-                d.DrawGeometry(Ink.Orange, null, shape);
-            });
-        }
-        else
-        {
-            dc.PushTransform(new TranslateTransform(2.5, 3.5));
-            dc.DrawGeometry(Ink.SoftCast, null, shape);
-            dc.Pop();
-            dc.DrawGeometry(Ink.Iron, null, shape);
-        }
-        var ink = IsHot ? Ink.Iron : Ink.Paper;
-        dc.PushTransform(new MatrixTransform(.75, 0, 0, .75, 15, h / 2 - 9));
-        dc.DrawGeometry(null, Ink.Pen(ink, 2.2), _icon);
+        var shape = Hand.CutGeometry(PaperShape.Cut, w, h, "chip" + _text.Length);
+        if (IsPressed) dc.PushTransform(new ScaleTransform(.97, .97, w / 2, h / 2));
+        dc.PushTransform(new TranslateTransform(2, 3));
+        dc.DrawGeometry(Ink.SoftCast, null, shape);
         dc.Pop();
-        var text = Format(ink);
-        dc.DrawText(text, new Point(44, (h - text.Height) / 2));
+        dc.DrawGeometry(IsHot ? Ink.Orange : Ink.Iron, IsHot ? Ink.Pen(Ink.Iron, 2) : null, shape);
+        Center(dc, Format(IsHot ? Ink.Iron : Ink.Paper), w, h);
         if (IsPressed) dc.Pop();
     }
 

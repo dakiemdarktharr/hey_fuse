@@ -4,9 +4,6 @@
   <resheader name="version"><value>2.0</value></resheader>
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
-  <data name="MenuAsk" xml:space="preserve"><value>Ask a question</value></data>
-  <data name="MenuReview" xml:space="preserve"><value>Review the design</value></data>
-  <data name="MenuRegion" xml:space="preserve"><value>Circle an area</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="Send" xml:space="preserve"><value>Send</value></data>
   <data name="RemoveFile" xml:space="preserve"><value>Remove file {0}</value></data>

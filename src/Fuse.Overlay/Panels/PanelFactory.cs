@@ -19,42 +19,6 @@ namespace Fuse.Overlay.Panels;
 /// <summary>Builds every panel. Nothing here keeps state or knows about windows.</summary>
 internal static class PanelFactory
 {
-    private static readonly Geometry AskIcon = Geometry.Parse("M4,5H20V16H11L7,20V16H4Z");
-    private static readonly Geometry ReviewIcon = Geometry.Parse("M4,10.5A6.5,6.5 0 1 1 17,10.5A6.5,6.5 0 1 1 4,10.5M15.5,15.5L21,21");
-    private static readonly Geometry UndoIcon = Geometry.Parse("M8.5,5.5L4,10L8.5,14.5M4,10H14.5A5,5 0 0 1 14.5,20H10");
-    private static readonly Geometry RegionIcon = Geometry.Parse("M18,6.5A8,8 0 0 0 14.8,4.5M11.5,4A8,8 0 0 0 8,5.1M5.6,7.3A8,8 0 0 0 4.1,10.6M4.1,13.8A8,8 0 0 0 5.9,17.2M8.6,19.3A8,8 0 0 0 12,20M15.3,19.3A8,8 0 0 0 18.2,17M19.6,14.3A8,8 0 0 0 20,12");
-
-    /// <param name="undo">Offered as a fourth entry while the last plan can still be undone.</param>
-    public static PanelView Menu(Action<MenuChoice> choose, Action? undo, Action close)
-    {
-        PaperButton Entry(string key, Geometry icon, bool featured, double left, Action act) =>
-            new PaperButton(ButtonLook.Menu, Words.Get(key), act, icon) { IsFeatured = featured, Margin = new(left, 0, 0, 0) }.Id(key == "Undo" ? "MenuUndo" : key);
-        var acts = new List<Action> { () => choose(MenuChoice.Ask), () => choose(MenuChoice.Review), () => choose(MenuChoice.Region) };
-        if (undo is not null) acts.Add(undo);
-        var entries = Paper.Column(7, Entry("MenuAsk", AskIcon, false, 0, acts[0]), Entry("MenuReview", ReviewIcon, true, 0, acts[1]), Entry("MenuRegion", RegionIcon, false, 4, acts[2]),
-            undo is null ? null : Entry("Undo", UndoIcon, false, 2, undo));
-        var buttons = entries.Children.Cast<PaperButton>().ToArray();
-        var at = 1;
-        void Move(int step)
-        {
-            buttons[at].IsSelected = false;
-            at = (at + step + buttons.Length) % buttons.Length;
-            buttons[at].IsSelected = true;
-        }
-        Move(0);
-        // App reads the window in front when an entry is chosen, so the menu never takes its place.
-        var keys = new Dictionary<Key, Action>
-        {
-            [Key.D1] = acts[0], [Key.NumPad1] = acts[0],
-            [Key.D2] = acts[1], [Key.NumPad2] = acts[1],
-            [Key.C] = acts[2],
-            [Key.Up] = () => Move(-1), [Key.Down] = () => Move(1), [Key.Enter] = () => acts[at](), [Key.Escape] = close,
-        };
-        if (undo is not null) keys[Key.Z] = undo;
-        return new(PanelKind.Menu, "Fuse", entries, close, showClose: false) { ClosesOnOutsideClick = true, BorrowedKeys = keys };
-    }
-
-    /// <summary>One line and one action, with moving dots while Fuse works.</summary>
     /// <summary>How to call Fuse, once: the keys to hold and what to do then, and what is not ready yet.</summary>
     public static PanelView Welcome(IReadOnlyList<string> problems, Action close)
     {

@@ -92,7 +92,7 @@ public class ScreenLayerTests
     {
         var stage = new OffscreenStage { MotionEnabled = true };
         using var layer = new ScreenLayer(stage);
-        layer.SetMood(MascotMood.Idle);
+        layer.SetMood(MascotMood.Talking);
         using var cancel = new CancellationTokenSource();
         var first = layer.PointAtAsync(new(100, 100, 50, 20), "a", cancel.Token);
         cancel.Cancel();
