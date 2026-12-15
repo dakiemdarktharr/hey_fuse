@@ -43,6 +43,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private (Screenshot Before, Screenshot After)? _comparison;
     private PanelView? _comparePanel;
     private bool _canUndo;
+    private PanelView? _welcome;
     // The review of the current reply. It is shown as soon as its flaws are known and updated when the rest arrives.
     private ReviewPanel? _review;
     private bool _isReviewDone;
@@ -92,7 +93,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     // ---- Screen
 
-    public void SetCursorGlow(bool on) => Post(() => _layer.SetGlow(on));
+    public void SetCursorGlow(bool on) => Post(() =>
+    {
+        // The keys are held: the welcome has done its job.
+        if (on) CloseWelcome();
+        _layer.SetGlow(on);
+    });
 
     public void AddTrailPoint(PixelPoint point)
     {
@@ -150,6 +156,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public void BeginReply() => Post(() =>
     {
         _ignoreReply = false;
+        _welcome = null;
         (_review, _isReviewDone) = (null, false);
         _layer.ShowView(default, null);
         _replyText.Clear();
@@ -342,7 +349,26 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _result = _comparePanel = PanelFactory.Compare(before, after, Undo, CloseResult);
         Refresh();
     }
-    public void ShowWelcome(IReadOnlyList<string> problems) => throw new NotImplementedException("ShowWelcome is not built yet.");
+    public void ShowWelcome(IReadOnlyList<string> problems)
+    {
+        ArgumentNullException.ThrowIfNull(problems);
+        string[] lines = [.. problems];
+        Post(() =>
+        {
+            _welcome = PanelFactory.Welcome(lines, CloseWelcome);
+            _result = _welcome;
+            Refresh();
+        });
+    }
+
+    /// <summary>Once the user has called Fuse, they know how.</summary>
+    private void CloseWelcome()
+    {
+        if (_welcome is null) return;
+        if (_result == _welcome) _result = null;
+        _welcome = null;
+        Refresh();
+    }
 
     public void ShowError(string userMessage) => Post(() =>
     {
@@ -471,6 +497,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         _question?.Dismiss();
         _menu = null;
+        CloseWelcome();
         var result = new TaskCompletionSource<T>();
         PanelView? panel = null;
         panel = build(value => result.TrySetResult(value));

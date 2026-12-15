@@ -107,3 +107,31 @@ internal sealed class KeyTray : Decorator
         dc.DrawRoundedRectangle(Ink.Iron, null, new Rect(0, 0, w, h), 14, 14);
     }
 }
+
+/// <summary>A key to hold, drawn like the keycaps but small and not pressable: it shows which key, it does nothing.</summary>
+internal sealed class KeyLabel : FrameworkElement
+{
+    private readonly string text;
+
+    public KeyLabel(string text)
+    {
+        this.text = text;
+        AutomationProperties.SetName(this, text);
+    }
+
+    private FormattedText Format() => Paper.Format(this, text, 11.5, Ink.Iron, FontWeights.Bold);
+
+    public override string ToString() => text;
+
+    protected override Size MeasureOverride(Size availableSize) => new(Math.Max(34, Format().Width + 18), 30);
+
+    protected override void OnRender(DrawingContext dc)
+    {
+        double w = ActualWidth, h = ActualHeight;
+        var paper = Ink.Mix(Ink.PaperColor, Ink.IronColor, .93);
+        dc.DrawRoundedRectangle(Ink.Solid(Ink.Mix(paper, Ink.IronColor, .62)), Ink.Pen(Ink.Iron, 1.4), new Rect(.7, .7, w - 1.4, h - 1.4), 7, 7);
+        dc.DrawRoundedRectangle(Ink.Solid(paper), null, new Rect(4, 2.5, w - 8, h - 9), 6, 6);
+        var label = Format();
+        dc.DrawText(label, new Point((w - label.Width) / 2, (h - 6 - label.Height) / 2));
+    }
+}

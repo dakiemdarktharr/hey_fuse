@@ -19,6 +19,9 @@
   <data name="Before" xml:space="preserve"><value>Before</value></data>
   <data name="After" xml:space="preserve"><value>After</value></data>
   <data name="FreshEyes" xml:space="preserve"><value>Fresh eyes</value></data>
+  <data name="WelcomeHold" xml:space="preserve"><value>Hold</value></data>
+  <data name="WelcomeOr" xml:space="preserve"><value>or</value></data>
+  <data name="WelcomeThen" xml:space="preserve"><value>then talk, circle an area, or point at what you mean.</value></data>
   <data name="ViewNormal" xml:space="preserve"><value>Normal</value></data>
   <data name="ViewGray" xml:space="preserve"><value>Grayscale</value></data>
   <data name="ViewBlurred" xml:space="preserve"><value>Blurred</value></data>

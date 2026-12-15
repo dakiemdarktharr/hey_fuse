@@ -880,6 +880,38 @@ public class OverlayTests
         Assert.Contains("Đã xong 2 bước", desk.Words);
     });
 
+    // ---- Welcome
+
+    [Fact]
+    public Task The_welcome_shows_the_keys_and_what_is_not_ready_until_Fuse_is_used() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowWelcome(["Chưa cài Claude Code. Cài rồi mở lại Fuse.", " "]);
+        await Ui.Settle();
+        Assert.Equal(["Ctrl", "Win", "Alt", "Menu"], All<KeyLabel>(desk.Panel!).Select(k => k.ToString()));
+        Assert.Contains("rồi nói, khoanh một vùng, hoặc chỉ vào thứ bạn muốn hỏi.", desk.Words);
+        Assert.Contains("Chưa cài Claude Code. Cài rồi mở lại Fuse.", desk.Words);
+        Assert.False(desk.Stage.Visible(SurfaceLayer.Panel)!.IsActive);
+        // Holding the keys is using it.
+        desk.Overlay.SetCursorGlow(true);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+
+        desk.Overlay.ShowWelcome([]);
+        await Ui.Settle();
+        Assert.Single(Texts(desk.Panel!), t => t.StartsWith("rồi nói"));
+        desk.Panel!.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+        Assert.Null(desk.Panel);
+
+        desk.Overlay.ShowWelcome([]);
+        await Ui.Settle();
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Assert.Equal(PanelKind.Scrap, desk.Panel!.Kind);
+        desk.Key(Key.Escape);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+    });
+
     // ---- Fresh eyes
 
     [Fact]

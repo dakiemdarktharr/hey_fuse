@@ -55,6 +55,32 @@ internal static class PanelFactory
     }
 
     /// <summary>One line and one action, with moving dots while Fuse works.</summary>
+    /// <summary>How to call Fuse, once: the keys to hold and what to do then, and what is not ready yet.</summary>
+    public static PanelView Welcome(IReadOnlyList<string> problems, Action close)
+    {
+        TextBlock Word(string key) => new() { Text = Words.Get(key), FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock Then() => new() { Text = "→", FontSize = 13, Foreground = Ink.Iron, VerticalAlignment = VerticalAlignment.Center };
+        var keys = new WrapPanel();
+        foreach (var piece in new UIElement[] { Word("WelcomeHold"), new KeyLabel("Ctrl"), Then(), new KeyLabel("Win"), Then(), new KeyLabel("Alt"), Word("WelcomeOr"), new KeyLabel("Menu") })
+        {
+            ((FrameworkElement)piece).Margin = new(0, 0, 6, 6);
+            keys.Children.Add(piece);
+        }
+        var then = Paper.Text(Words.Get("WelcomeThen"), SlipKind.None);
+        var column = Paper.Column(4, keys, then);
+        foreach (var problem in problems.Where(p => !string.IsNullOrWhiteSpace(p)))
+        {
+            var text = Paper.Text(problem.Trim(), SlipKind.None, 12.5);
+            text.Foreground = Ink.Paper;
+            column.Children.Add(new Border { Background = Ink.Iron, CornerRadius = new(8), Padding = new(12, 7, 12, 8), Margin = new(0, 6, 0, 0), Child = text });
+        }
+        Paper.SetSlip(keys, SlipKind.None);
+        var panel = new PanelView(PanelKind.Sheet, Words.Get("WelcomeHold"), column, close) { ClosesOnOutsideClick = true, Width = 320 };
+        // Read once, then gone: a click anywhere on it is enough.
+        panel.MouseLeftButtonUp += (_, _) => close();
+        return panel;
+    }
+
     /// <param name="second">A quieter action before the first, such as Compare before Undo.</param>
     public static PanelView Bubble(string text, bool busy, string action, Action act, Action close, bool showClose, (string Text, Action Act)? second = null)
     {
