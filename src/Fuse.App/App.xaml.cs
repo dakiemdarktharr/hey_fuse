@@ -30,6 +30,10 @@ public partial class App : Application
     private FuseOverlay? _overlay;
     private AppSetup _setup = null!;
     private SettingsWindow? _settingsWindow;
+    private readonly List<long> _crashes = [];
+    private bool _isReportingCrash;
+    /// <summary>Messages from starting up, shown together once everything is ready so none hides another.</summary>
+    private readonly List<string> _startMessages = [];
     private Updater? _updater;
 
     private UiLanguage Language => _settings.Current.Language ?? UiLanguage.Vietnamese;
@@ -51,10 +55,35 @@ public partial class App : Application
         _settings = new SettingsStore();
         DispatcherUnhandledException += (_, x) =>
         {
-            _log.Write(x.Exception.ToString());
-            if (_overlay is null) return; // startup failed: let Windows report it
-            _overlay.ShowError(T("Fuse gặp lỗi. Hãy thử lại.", "Something went wrong. Try again."));
+            if (_overlay is null)
+            {
+                _log.Write(x.Exception.ToString());
+                return; // startup failed: let Windows report it
+            }
             x.Handled = true;
+            // Showing the message can fail the same way as what it reports; then it must not feed itself.
+            var now = Environment.TickCount64;
+            _crashes.RemoveAll(t => now - t > 10_000);
+            _crashes.Add(now);
+            if (_crashes.Count > 3 || _isReportingCrash)
+            {
+                if (_crashes.Count == 4) _log.Write("Repeated errors; no longer showing them for 10 s.");
+                return;
+            }
+            _log.Write(x.Exception.ToString());
+            _isReportingCrash = true;
+            try
+            {
+                _overlay.ShowError(T("Fuse gặp lỗi. Hãy thử lại.", "Something went wrong. Try again."));
+            }
+            catch (Exception again)
+            {
+                _log.Write($"Could not show the error: {again.Message}");
+            }
+            finally
+            {
+                _isReportingCrash = false;
+            }
         };
         var isFirstLaunch = _settings.Current.Language is null;
         if (isFirstLaunch) new LanguageWindow(_settings).ShowDialog();
@@ -64,7 +93,8 @@ public partial class App : Application
             return;
         }
         Compose();
-        if (isFirstLaunch) _overlay!.ShowWelcome(StartProblems());
+        if (isFirstLaunch) _overlay!.ShowWelcome([.. StartProblems(), .. _startMessages]);
+        else if (_startMessages.Count > 0) _overlay!.ShowError(string.Join("\n\n", _startMessages));
         ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Dispatcher.BeginInvoke(ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
     }
 
@@ -130,7 +160,7 @@ public partial class App : Application
         overlay.SetMood(MascotMood.Idle);
 
         if (_settings.UnreadableFile is { } damaged)
-            overlay.ShowError(T($"File cài đặt bị hỏng nên Fuse dùng cài đặt mặc định. Bản cũ được giữ ở {damaged}.", $"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}."));
+            _startMessages.Add(T($"File cài đặt bị hỏng nên Fuse dùng cài đặt mặc định. Bản cũ được giữ ở {damaged}.", $"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}."));
         try
         {
             figma.Start();
@@ -138,9 +168,9 @@ public partial class App : Application
         catch (EditException x)
         {
             _log.Write(x.ToString());
-            overlay.ShowError(x.UserMessage);
+            _startMessages.Add(x.UserMessage);
         }
-        // Last, so its message wins: without the keys only the menu works.
+        // Without the keys only the menu works.
         try
         {
             activation.Start();
@@ -148,7 +178,7 @@ public partial class App : Application
         catch (InvalidOperationException x)
         {
             _log.Write(x.ToString());
-            overlay.ShowError(x.Message); // written for the user, see ActivationSource.Start
+            _startMessages.Add(x.Message); // written for the user, see ActivationSource.Start
         }
     }
 
