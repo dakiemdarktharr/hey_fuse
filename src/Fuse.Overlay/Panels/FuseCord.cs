@@ -67,7 +67,7 @@ internal sealed class FuseCord : FrameworkElement
         var now = Clock();
         // Never back: a step reported done can only move the spark on.
         _from = _isMeasured || _moves ? Math.Max(Burnt(now), done) : done;
-        _ceiling = Math.Clamp(done + Math.Max(0, step) * IntoStep, _from, .97);
+        _ceiling = Math.Max(_from, Math.Min(.97, done + Math.Max(0, step) * IntoStep));
         _since = now;
         _isMeasured = true;
         AutomationProperties.SetItemStatus(this, Words.Get("WorkingDone", (int)Math.Round(done * 100)));

@@ -135,7 +135,19 @@ internal static class Gallery
                 o.ShowMissedLoop();
             }),
             ("welcome", o => o.ShowWelcome([language == UiLanguage.English ? "Claude Code is not installed. Install it, then open Fuse again." : "Chưa cài Claude Code. Cài rồi mở lại Fuse."])),
-            ("ask", o => _ = o.AskForTextAsync(new(330, 480))),
+            ("ask", o =>
+            {
+                o.SetCommands(Samples.Commands);
+                _ = o.AskForTextAsync(new(330, 480));
+            }),
+            ("command", o =>
+            {
+                o.SetCommands(Samples.Commands);
+                _ = o.AskForTextAsync(new(330, 480));
+                Settle();
+                Find<System.Windows.Controls.TextBox>(o.Host.Current!).Single().Text = language == UiLanguage.English ? "undo" : "hoàn";
+            }),
+            ("diagnostics", o => o.ShowDiagnostics(Samples.Checks)),
             ("thinking", o => { o.SetMood(MascotMood.Thinking); o.BeginReply(); }),
             ("reply", o => { o.SetMood(MascotMood.Talking); o.BeginReply(); o.AppendReply(Samples.Reply); }),
             ("flaws", o => o.ShowReview(Samples.Review, Samples.Region)),
@@ -153,6 +165,9 @@ internal static class Gallery
         const int columns = 5, width = 760, height = 1000;
         var rows = (states.Length + columns - 1) / columns;
         using (var dc = sheet.RenderOpen())
+        {
+            // The empty cells of the last row are desk too.
+            dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xDE, 0xDF, 0xD8)), null, new Rect(0, 0, columns * width, rows * height));
             for (var i = 0; i < states.Length; i++)
             {
                 var stage = new OffscreenStage(monitor) { Cursor = new(560, 860) };
@@ -163,6 +178,7 @@ internal static class Gallery
                 var picture = stage.Picture(monitor, crop: new(0, 1100 - height, width, height));
                 dc.DrawImage(picture, new Rect(i % columns * width, i / columns * height, width, height));
             }
+        }
         var image = new System.Windows.Media.Imaging.RenderTargetBitmap(columns * width, rows * height, 96, 96, PixelFormats.Pbgra32);
         image.Render(sheet);
         OffscreenStage.Save(image, Path.Combine(folder, $"panels{suffix}.png"));
@@ -357,6 +373,8 @@ internal static class Gallery
                 {
                     var stage = new OffscreenStage(OffscreenStage.Screen(260, 310, 2)) { Cursor = new(50, 130) };
                     using var layer = new ScreenLayer(stage);
+                    // Idle is how she rests beside a panel; with none she is away.
+                    layer.HasPanel = moods[i] == MascotMood.Idle;
                     layer.SetMood(moods[i]);
                     layer.MoveTia(new(54, 130));
                     if (row == 1) layer.Tia.Seek(Rig.For(moods[i]), TimeSpan.FromMilliseconds(400));

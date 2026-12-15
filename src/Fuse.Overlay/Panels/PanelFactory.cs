@@ -367,6 +367,19 @@ internal static class PanelFactory
         });
     }
 
+    /// <summary>How Fuse stands, one line per check, with no title. Lines that can be fixed act when clicked; two buttons below.</summary>
+    public static PanelView Diagnostics(IReadOnlyList<DiagnosticRow> rows, Action<string> act, Action copyReport, Action openLog, Action close)
+    {
+        var lines = Paper.Column(6, [.. rows.Select(row => (UIElement)new DiagnosticLine(row, row.ActionId is { } id ? () => act(id) : null).Id("Diagnostic" + Upper(row.Id)))]);
+        var copy = new PaperButton(ButtonLook.Main, Words.Get("CopyReport"), copyReport).Id("CopyReport");
+        var log = new PaperButton(ButtonLook.Quiet, Words.Get("OpenLog"), openLog) { VerticalAlignment = VerticalAlignment.Center }.Id("OpenLog");
+        var buttons = Paper.Row(16, copy, log);
+        buttons.Margin = new(0, 14, 0, 0);
+        return new(PanelKind.Ticket, Words.Get("Diagnostics"), WithFooter(lines, buttons), close, showClose: false) { FirstFocus = copy };
+
+        static string Upper(string id) => id.Length == 0 ? id : char.ToUpperInvariant(id[0]) + id[1..];
+    }
+
     public static PanelView Error(string message, Action? undo, Action close)
     {
         var text = Paper.Text(message);

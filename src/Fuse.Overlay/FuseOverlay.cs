@@ -228,20 +228,26 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         Raise(CancelRequested);
     }
 
-    // Placeholders from the orchestrator's contract change for the command line and diagnostics; Design UI replaces them.
-    public void ShowProgress(string message, double done) => ShowProgress(message);
-    public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows) => throw new NotImplementedException("ShowDiagnostics is not built yet.");
-#pragma warning disable CS0067 // raised once the panels exist
     public event Action<string>? CommandChosen;
     public event Action<string>? DiagnosticAction;
     public event Action? CopyReportRequested;
     public event Action? OpenLogRequested;
-#pragma warning restore CS0067
 
-    public void ShowProgress(string? message) => Post(() =>
+    public void ShowProgress(string? message) => ShowProgress(message, null);
+
+    public void ShowProgress(string message, double done)
     {
-        // A new line for the same work keeps its spark where it was.
-        _progress = message is null ? null : PanelFactory.Bubble(message, new FuseCord(_stage.MotionEnabled, _progress?.Cord), (Words.Get("Stop"), "Stop"), Stop, Stop, false);
+        ArgumentNullException.ThrowIfNull(message);
+        if (double.IsNaN(done) || done < 0 || done > 1) throw new ArgumentOutOfRangeException(nameof(done), done, "The share done must be from 0 to 1.");
+        ShowProgress(message, (double?)done);
+    }
+
+    private void ShowProgress(string? message, double? done) => Post(() =>
+    {
+        // A new line for the same work keeps its spark where it was; a known share puts it there.
+        var cord = message is null ? null : new FuseCord(_stage.MotionEnabled, _progress?.Cord);
+        if (done is { } share) cord?.Measure(share, 0);
+        _progress = message is null ? null : PanelFactory.Bubble(message, cord, (Words.Get("Stop"), "Stop"), Stop, Stop, false);
         Refresh();
 
         void Stop()
@@ -499,6 +505,22 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         _plan?.Escape?.Dispose();
         _plan = null;
+    }
+
+    // ---- Diagnostics
+
+    public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows)
+    {
+        ArgumentNullException.ThrowIfNull(rows);
+        var copy = rows.ToArray();
+        Post(() =>
+        {
+            CloseWelcome();
+            // The panel stays open while its rows act, so a fixed row can be seen fixed.
+            _result = PanelFactory.Diagnostics(copy, action => Raise(() => DiagnosticAction?.Invoke(action)),
+                () => Raise(CopyReportRequested), () => Raise(OpenLogRequested), CloseResult);
+            Refresh();
+        });
     }
 
     // ---- Questions

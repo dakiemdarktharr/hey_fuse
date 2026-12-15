@@ -36,6 +36,9 @@ public class OverlayTests
             Overlay.IdeaChosen += idea => Log.Add("idea " + idea.Title);
             Overlay.FixRequested += flaws => Log.Add("fix " + flaws.Count);
             Overlay.CommandChosen += id => Log.Add("command " + id);
+            Overlay.DiagnosticAction += id => Log.Add("diagnostic " + id);
+            Overlay.CopyReportRequested += () => Log.Add("copy report");
+            Overlay.OpenLogRequested += () => Log.Add("open log");
         }
 
         public OffscreenStage Stage { get; }
@@ -562,6 +565,64 @@ public class OverlayTests
         Assert.Contains("chẩn đoán", hints[1]);
         Assert.Contains("Thả file", hints[2]);
         Assert.Contains("Ctrl Win Alt", hints[3]);
+    });
+
+    // ---- Diagnostics
+
+    private static readonly DiagnosticRow[] SomeChecks =
+    [
+        new("version", "Fuse 0.3.0", false),
+        new("claude", "Claude Code chưa đăng nhập", true, "openClaude"),
+        new("voice", "Giọng nói: đang tải 41%", false),
+        new("mic", "Micro: nói thử", false, "testMic"),
+    ];
+
+    [Fact]
+    public Task Diagnostics_lists_each_check_and_only_lines_with_a_fix_act() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowDiagnostics(SomeChecks);
+        await Ui.Settle();
+        var panel = desk.Panel!;
+        Assert.Equal(PanelKind.Ticket, panel.Kind);
+        // Two buttons and no title: the lines are the content.
+        Assert.Equal(["CopyReport", "OpenLog"], All<PaperButton>(panel).Select(b => AutomationProperties.GetAutomationId(b)));
+        Assert.Equal("Fuse 0.3.0 | Claude Code chưa đăng nhập | Giọng nói: đang tải 41% | Micro: nói thử | Sao chép báo cáo | Mở nhật ký", desk.Words);
+        var lines = All<DiagnosticLine>(panel).ToArray();
+        Assert.Equal(["DiagnosticVersion", "DiagnosticClaude", "DiagnosticVoice", "DiagnosticMic"], lines.Select(l => AutomationProperties.GetAutomationId(l)));
+        Assert.Equal([false, true, false, true], lines.Select(l => l.IsActionable));
+        Assert.Equal([false, true, false, false], lines.Select(l => l.Row.IsProblem));
+        foreach (var line in lines) line.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        desk.Press("Sao chép báo cáo");
+        desk.Press("Mở nhật ký");
+        Assert.Equal(["diagnostic openClaude", "diagnostic testMic", "copy report", "open log"], desk.Log);
+        // Still open: what was fixed is seen fixed when the app sends the rows again.
+        Assert.Same(panel, desk.Panel);
+        desk.Overlay.ShowDiagnostics([SomeChecks[0], new("claude", "Claude Code 2.1, đã đăng nhập", false)]);
+        await Ui.Settle();
+        Assert.Contains("đã đăng nhập", desk.Words);
+        Assert.DoesNotContain(All<DiagnosticLine>(desk.Panel!), l => l.IsActionable);
+        desk.Key(Key.Escape);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+        Assert.Equal(4, desk.Log.Count);
+    });
+
+    [Fact]
+    public Task A_known_share_puts_the_spark_there() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowProgress("Đang tải giọng nói", .41);
+        await Ui.Settle();
+        var cord = desk.Panel!.Cord!;
+        Assert.True(cord.IsMeasured);
+        Assert.Equal(.41, cord.Burnt(), 3);
+        desk.Overlay.ShowProgress("Đang tải giọng nói", 1);
+        await Ui.Settle();
+        Assert.Equal(1, desk.Panel!.Cord!.Burnt(), 3);
+        Assert.Throws<ArgumentOutOfRangeException>(() => desk.Overlay.ShowProgress("x", double.NaN));
+        Assert.Throws<ArgumentOutOfRangeException>(() => desk.Overlay.ShowProgress("x", 1.5));
+        desk.Overlay.ShowProgress(null);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
     });
 
     // ---- Tia at rest
@@ -1555,7 +1616,12 @@ public class OverlayTests
             await Ui.Settle();
         }
         views.Add([AutomationProperties.GetAutomationId(desk.Overlay.Layer.Tia)]);
+        desk.Overlay.SetCommands(SomeCommands);
         await Take(() => _ = desk.Overlay.AskForTextAsync(new(400, 400)));
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        await Take(() => Box(desk).Text = "hoan");
+        await Take(() => desk.Overlay.ShowDiagnostics(SomeChecks));
         await Take(desk.Overlay.BeginReply);
         await Take(() =>
         {
@@ -1590,6 +1656,9 @@ public class OverlayTests
         Assert.Contains("Notebook/Palette1/Color1", all);
         Assert.Contains("Notebook/Flaw2/Flaw2Include", all);
         Assert.Contains("Notebook/Fix", all);
+        Assert.Contains("Scrap/CommandUndo", all);
+        Assert.Contains("Ticket/DiagnosticClaude", all);
+        Assert.Contains("Ticket/CopyReport", all);
         // Never twice in one view.
         Assert.All(vietnamese, view => Assert.Equal(view.Distinct(), view));
     });

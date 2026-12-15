@@ -40,6 +40,24 @@ internal static class Samples
         .. Enumerable.Range(0, 5).Select(count => Review with { Ideas = [.. Review.Ideas.Append(new("Một ảnh lớn phủ kín nền", "Hợp khi ảnh đủ đẹp để tự kể chuyện.", Svg("<rect x=\"12\" y=\"64\" width=\"70\" height=\"22\" fill=\"#414b3c\"/>"))).Take(count)] }),
     ];
 
+    public static readonly CommandEntry[] Commands =
+    [
+        new("review", "Nhận xét cửa sổ này", ["nhận xét", "review"], 1),
+        new("undo", "Hoàn tác", ["hoàn tác", "undo"], 2),
+        new("settings", "Cài đặt", ["cài đặt", "settings"]),
+        new("diagnose", "Chẩn đoán", ["chẩn đoán", "diagnose", "debug"]),
+    ];
+
+    public static readonly DiagnosticRow[] Checks =
+    [
+        new("version", "Fuse 0.3.0", false),
+        new("keys", "Phím tắt đang nghe", false),
+        new("claude", "Claude Code chưa đăng nhập. Bấm để mở trang đăng nhập.", true, "openClaude"),
+        new("voice", "Giọng nói: đang tải 41%", false),
+        new("mic", "Micro: nói thử", false, "testMic"),
+        new("screen", "1 màn hình, 100%", false),
+    ];
+
     public static readonly EditPlan Plan = new("Sửa chân trang", DesignApp.PowerPoint,
         [new("Tăng tương phản chữ chân trang", "set_font", new Dictionary<string, string> { ["shape"] = "#7", ["color"] = "#252421" }), new("Căn thẳng hai dòng chân trang", "place", new Dictionary<string, string> { ["shape"] = "#8", ["x"] = "48", ["y"] = "496" })]);
 
