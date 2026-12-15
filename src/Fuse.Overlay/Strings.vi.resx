@@ -68,6 +68,10 @@
   <data name="Language" xml:space="preserve"><value>Ngôn ngữ</value></data>
   <data name="VoiceEnabled" xml:space="preserve"><value>Nói chuyện bằng giọng nói và gọi "Hey Fuse"</value></data>
   <data name="SaveScreenshots" xml:space="preserve"><value>Lưu ảnh chụp màn hình</value></data>
+  <data name="KeepSkillLog" xml:space="preserve"><value>Ghi lại lỗi hay gặp trên máy này</value></data>
+  <data name="DeleteSkillLog" xml:space="preserve"><value>Xóa</value></data>
+  <data name="SkillLogDeleted" xml:space="preserve"><value>Đã xóa</value></data>
+  <data name="SkillLogNotDeleted" xml:space="preserve"><value>Không xóa được: {0}</value></data>
   <data name="ChooseFolder" xml:space="preserve"><value>Chọn thư mục</value></data>
   <data name="NoFolder" xml:space="preserve"><value>Chọn thư mục để bắt đầu lưu.</value></data>
   <data name="MenuKeyEnabled" xml:space="preserve"><value>Gọi Fuse bằng phím Menu</value></data>

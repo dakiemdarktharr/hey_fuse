@@ -30,12 +30,25 @@ public sealed class SettingsWindow : Window
 {
     private readonly ISettingsStore _settings;
     private readonly TextBlock _error = NewError();
+    private readonly Func<Task>? _deleteSkillLog;
+    private bool _isLogDeleted;
 
     public SettingsWindow(ISettingsStore settings)
     {
         _settings = settings;
         Words.Use(settings.Current.Language);
         Build();
+    }
+
+    /// <summary>Deletes the skill log from this PC. Null hides the button. IO and access errors are shown; anything else is thrown.</summary>
+    public Func<Task>? DeleteSkillLog
+    {
+        get => _deleteSkillLog;
+        init
+        {
+            _deleteSkillLog = value;
+            Rebuild();
+        }
     }
 
     private void Build()
@@ -58,7 +71,40 @@ public sealed class SettingsWindow : Window
             Check("MenuKeyEnabled", now.MenuKeyEnabled, (s, on) => s with { MenuKeyEnabled = on }),
             Check("StartWithWindows", now.StartWithWindows, (s, on) => s with { StartWithWindows = on }),
             Check("SaveScreenshots", now.SaveScreenshots, (s, on) => s with { SaveScreenshots = on }, rebuild: true),
-            folder, _error));
+            folder,
+            Check("KeepSkillLog", now.KeepSkillLog, (s, on) => s with { KeepSkillLog = on }),
+            SkillLogRow(), _error));
+    }
+
+    private UIElement? SkillLogRow()
+    {
+        if (_deleteSkillLog is null) return null;
+        UIElement action = _isLogDeleted
+            ? new TextBlock { Text = Words.Get("SkillLogDeleted"), FontSize = 12, FontWeight = FontWeights.SemiBold }
+            : new PaperButton(ButtonLook.Quiet, Words.Get("DeleteSkillLog"), DeleteLog);
+        return new Border { Margin = new(34, -6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = action };
+    }
+
+    private async void DeleteLog()
+    {
+        try
+        {
+            await _deleteSkillLog!();
+            _isLogDeleted = true;
+            _error.Visibility = Visibility.Collapsed;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _error.Text = Words.Get("SkillLogNotDeleted", e.Message);
+            _error.Visibility = Visibility.Visible;
+        }
+        Rebuild();
+    }
+
+    private void Rebuild()
+    {
+        (_error.Parent as Panel)?.Children.Remove(_error);
+        Build();
     }
 
     private void ChooseFolder()
@@ -72,8 +118,7 @@ public sealed class SettingsWindow : Window
         var saved = await SaveAsync(_settings, change(_settings.Current), _error);
         // After a failure the controls go back to what is really stored.
         if (!rebuild && saved) return;
-        (_error.Parent as Panel)?.Children.Remove(_error);
-        Build();
+        Rebuild();
     }
 
     internal static TextBlock NewError() => new() { FontSize = 13, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 320, HorizontalAlignment = HorizontalAlignment.Left, Visibility = Visibility.Collapsed };

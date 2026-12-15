@@ -68,6 +68,10 @@
   <data name="Language" xml:space="preserve"><value>Language</value></data>
   <data name="VoiceEnabled" xml:space="preserve"><value>Talk by voice and call "Hey Fuse"</value></data>
   <data name="SaveScreenshots" xml:space="preserve"><value>Save screenshots</value></data>
+  <data name="KeepSkillLog" xml:space="preserve"><value>Keep a count of repeated mistakes on this PC</value></data>
+  <data name="DeleteSkillLog" xml:space="preserve"><value>Delete</value></data>
+  <data name="SkillLogDeleted" xml:space="preserve"><value>Deleted</value></data>
+  <data name="SkillLogNotDeleted" xml:space="preserve"><value>Could not delete it: {0}</value></data>
   <data name="ChooseFolder" xml:space="preserve"><value>Choose folder</value></data>
   <data name="NoFolder" xml:space="preserve"><value>Choose a folder to start saving.</value></data>
   <data name="MenuKeyEnabled" xml:space="preserve"><value>Call Fuse with the Menu key</value></data>

@@ -1309,9 +1309,10 @@ public class OverlayTests
             return content;
         }
         var checks = All<PaperCheck>(Content()).ToArray();
-        Assert.Equal(4, checks.Length);
+        Assert.Equal(5, checks.Length);
         foreach (var check in checks) check.IsChecked = !check.IsChecked;
-        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, true), settings.Current);
+        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, true, true), settings.Current);
+        Assert.DoesNotContain(All<PaperButton>(Content()), b => b.Text == "Delete");
         Assert.Contains(Texts(Content()), t => t == "Choose folder");
 
         All<PaperButton>(Content()).Single(b => b.Text == "Tiếng Việt").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -1323,6 +1324,44 @@ public class OverlayTests
         voice.IsChecked = false;
         Assert.Contains(Texts(Content()), t => t.Contains("ổ đĩa đầy"));
         Assert.True(All<PaperCheck>(Content()).First().IsChecked);
+        window.Close();
+    });
+
+    [Fact]
+    public Task The_skill_log_can_be_deleted_from_settings_and_says_when_it_cannot() => Ui.RunAsync(async () =>
+    {
+        var settings = new Samples.Settings(new(UiLanguage.Vietnamese, KeepSkillLog: true));
+        var deletes = 0;
+        Exception? failure = new UnauthorizedAccessException("tệp đang mở");
+        var window = new SettingsWindow(settings)
+        {
+            DeleteSkillLog = async () =>
+            {
+                await Task.Yield();
+                deletes++;
+                if (failure is { } e) throw e;
+            },
+        };
+        UIElement Content()
+        {
+            var content = (UIElement)window.Content;
+            content.Measure(new(500, 900));
+            content.Arrange(new(content.DesiredSize));
+            return content;
+        }
+        Assert.True(All<PaperCheck>(Content()).Last().IsChecked);
+        void Delete() => All<PaperButton>(Content()).Single(b => b.Text == "Xóa").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Delete();
+        await Ui.Settle();
+        Assert.Contains(Texts(Content()), t => t == "Không xóa được: tệp đang mở");
+        failure = null;
+        Delete();
+        await Ui.Settle();
+        Assert.Equal(2, deletes);
+        Assert.Contains(Texts(Content()), t => t == "Đã xóa");
+        Assert.DoesNotContain(Texts(Content()), t => t.StartsWith("Không xóa được"));
+        // Deleting the log does not change whether one is kept.
+        Assert.True(settings.Current.KeepSkillLog);
         window.Close();
     });
 
