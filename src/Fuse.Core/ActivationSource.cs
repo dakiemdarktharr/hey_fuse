@@ -24,7 +24,8 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     private nint _keyHook, _mouseHook, _menuTimer, _heldTimer;
     private Thread? _hookThread, _eventThread;
     private uint _hookThreadId;
-    private int _lastHookTime;
+    private HookKeeper? _keeper;
+    private TaskCompletionSource? _restart;
     private bool _disposed;
 
     public event Action<PixelPoint>? Started;
@@ -36,12 +37,45 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     /// </summary>
     public event Action<ActivationEnd>? Ended;
 
+    /// <summary>How the hooks are doing. Safe to read from any thread.</summary>
+    public ActivationHealth Health => _keeper?.Health ?? new(false, null, 0, _hookThread is null ? "Not started." : null);
+
+    /// <summary>
+    /// Takes the hooks off and puts them back, or starts them if they never started. Any hold in progress is cancelled.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Windows refused the hooks. The message is fit for the user.</exception>
+    public void RestartHooks()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_hookThread is null)
+        {
+            Start();
+            return;
+        }
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (Interlocked.CompareExchange(ref _restart, done, null) is { } running) done = running;
+        else if (!Native.PostThreadMessage(_hookThreadId, Native.WmApp + 1, 0, 0)) throw new Win32Exception();
+        try
+        {
+            if (!done.Task.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("The hook thread did not answer.");
+        }
+        catch (Exception e) when (e is AggregateException or TimeoutException)
+        {
+            throw new InvalidOperationException(CannotListen, e is AggregateException a ? a.InnerException : e);
+        }
+    }
+
+    private string CannotListen => settings.Current.Language == UiLanguage.English
+        ? "Fuse could not listen for its shortcut keys. Restart Fuse; if that fails, check whether security software is blocking it."
+        : "Fuse không nhận được phím tắt. Hãy mở lại Fuse; nếu vẫn lỗi, kiểm tra xem phần mềm bảo mật có đang chặn không.";
+
     /// <exception cref="InvalidOperationException">The hooks could not be installed. The message is fit for the user.</exception>
     public void Start()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_hookThread is not null) throw new InvalidOperationException("Already started.");
         _machine = new ActivationMachine(this);
+        _keeper = new HookKeeper(InstallHooks, RemoveHooks, () => _machine.Reset(), LastInput, () => Environment.TickCount);
         var ready = new TaskCompletionSource();
         _hookThread = new Thread(() => RunHooks(ready)) { IsBackground = true, Name = "Fuse hooks", Priority = ThreadPriority.Highest };
         _hookThread.Start();
@@ -52,9 +86,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         catch (Win32Exception e)
         {
             _hookThread = null;
-            throw new InvalidOperationException(settings.Current.Language == UiLanguage.English
-                ? "Fuse could not listen for its shortcut keys. Restart Fuse; if that fails, check whether security software is blocking it."
-                : "Fuse không nhận được phím tắt. Hãy mở lại Fuse; nếu vẫn lỗi, kiểm tra xem phần mềm bảo mật có đang chặn không.", e);
+            throw new InvalidOperationException(CannotListen, e);
         }
         _eventThread = new Thread(RaiseEvents) { IsBackground = true, Name = "Fuse activation events" };
         _eventThread.Start();
@@ -95,14 +127,14 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
             _mouseProc = OnMouseHook;
             // Lock screen, Ctrl+Alt+Del and elevation prompts: releases made there never reach us.
             _desktopProc = (_, _, _, _, _, _, _) => _machine.Reset();
-            InstallHooks();
+            _keeper!.Install();
             desktopHook = Native.SetWinEventHook(Native.EventSystemDesktopSwitch, Native.EventSystemDesktopSwitch, 0, _desktopProc, 0, 0, 0);
             if (desktopHook == 0) throw new Win32Exception("SetWinEventHook failed.");
             watchdog = Native.SetTimer(0, 0, WatchdogMs, 0);
         }
         catch (Exception e)
         {
-            RemoveHooks();
+            _keeper!.Remove();
             ready.SetException(e);
             return;
         }
@@ -111,14 +143,15 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         while (Native.GetMessage(out var msg, 0, 0, 0) > 0)
         {
             if (msg.Message == Native.WmApp) _machine.StartDrawing();
+            else if (msg.Message == Native.WmApp + 1) RestartOnHookThread();
             else if (msg.Message != Native.WmTimer) Native.DispatchMessage(msg);
             else if (msg.WParam == _menuTimer) _machine.OnMenuHeld();
             else if (msg.WParam == _heldTimer) _machine.CheckStillHeld();
-            else if (msg.WParam == watchdog) ReinstallIfDropped();
+            else if (msg.WParam == watchdog) _keeper.CheckDropped();
             SyncTimers();
         }
 
-        RemoveHooks();
+        _keeper.Remove();
         Native.UnhookWinEvent(desktopHook);
         _machine.Reset();
     }
@@ -130,7 +163,6 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         if (_keyHook == 0) throw new Win32Exception();
         _mouseHook = Native.SetWindowsHookEx(Native.WhMouseLl, _mouseProc, module, 0);
         if (_mouseHook == 0) throw new Win32Exception();
-        _lastHookTime = Environment.TickCount;
     }
 
     private void RemoveHooks()
@@ -140,14 +172,25 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         _keyHook = _mouseHook = 0;
     }
 
-    /// <summary>Windows removes a slow hook without telling anyone. User input we did not see is the only sign.</summary>
-    private void ReinstallIfDropped()
+    /// <summary>Windows removes a slow hook without telling anyone. User input the hooks did not see is the only sign.</summary>
+    private static int? LastInput()
     {
         var input = new Native.LastInput { Size = Marshal.SizeOf<Native.LastInput>() };
-        if (!Native.GetLastInputInfo(ref input) || input.Time - _lastHookTime < 1000) return;
-        RemoveHooks();
-        _machine.Reset();
-        InstallHooks();
+        return Native.GetLastInputInfo(ref input) ? input.Time : null;
+    }
+
+    private void RestartOnHookThread()
+    {
+        var done = Interlocked.Exchange(ref _restart, null);
+        try
+        {
+            _keeper!.Restart();
+            done?.SetResult();
+        }
+        catch (Exception e)
+        {
+            done?.SetException(e);
+        }
     }
 
     private void SyncTimers()
@@ -170,7 +213,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
 
     private nint OnKeyHook(int code, nint wParam, nint lParam)
     {
-        _lastHookTime = Environment.TickCount;
+        _keeper!.Seen();
         if (code >= 0)
         {
             var data = Marshal.PtrToStructure<Native.KeyboardHookData>(lParam);
@@ -186,7 +229,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
 
     private nint OnMouseHook(int code, nint wParam, nint lParam)
     {
-        _lastHookTime = Environment.TickCount;
+        _keeper!.Seen();
         if (code >= 0 && (int)wParam is Native.WmMouseMove or Native.WmLButtonDown or Native.WmLButtonUp)
         {
             var pt = Marshal.PtrToStructure<Native.MouseHookData>(lParam).Pt;
