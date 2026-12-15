@@ -45,6 +45,21 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private bool _canUndo;
     private PanelView? _welcome;
     private readonly AskDraft _draft = new();
+    private KeptBoard? _keptBoard;
+
+    /// <summary>A board closed without being used, until the next one opens.</summary>
+    private sealed record KeptBoard(Screenshot Shot, PixelRect Region, BoardState State)
+    {
+        /// <summary>The same picture size on the same screen, and mostly the same area.</summary>
+        public bool Fits(Screenshot shot, PixelRect region)
+        {
+            if (shot.ScreenBounds != Shot.ScreenBounds || (shot.Width, shot.Height) != (Shot.Width, Shot.Height)) return false;
+            int left = Math.Max(region.X, Region.X), top = Math.Max(region.Y, Region.Y);
+            int right = Math.Min(region.X + region.Width, Region.X + Region.Width), bottom = Math.Min(region.Y + region.Height, Region.Y + Region.Height);
+            double shared = Math.Max(0, right - left) * (double)Math.Max(0, bottom - top);
+            return shared >= .7 * ((double)region.Width * region.Height + (double)Region.Width * Region.Height - shared);
+        }
+    }
     // The review of the current reply. It is shown as soon as its flaws are known and updated when the rest arrives.
     private ReviewPanel? _review;
     private bool _isReviewDone;
@@ -477,9 +492,16 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default)
     {
         BoardWindow? board = null;
+        var used = false;
         return AskAsync<ReferenceBoardResult?>(answer =>
         {
-            board = new(_stage, context, region, _images is { IsConfigured: true } ? _images : null, answer);
+            board = new(_stage, context, region, _images is { IsConfigured: true } ? _images : null, result =>
+            {
+                used = result is not null;
+                answer(result);
+            });
+            if (_keptBoard is { } kept && kept.Fits(context.Screenshot, region)) board.Restore(kept.State);
+            _keptBoard = null;
             _layer.EndPointing();
             _layer.ShowMarks([]);
             _layer.MoveTia(board.TiaPlace(new(_layer.TiaBody.X, _layer.TiaBody.Y)));
@@ -488,6 +510,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }, null, ct, shown: () => board!.Show(), closed: () =>
         {
             if (board is null) return;
+            // Closed without using it: a loop on the same area brings it back.
+            if (!used && board.Editor.State != BoardState.Empty) _keptBoard = new(context.Screenshot, region, board.Editor.State);
             board.Dispose();
             if (_host.KeepClear == region) _host.KeepClear = null;
         });

@@ -76,6 +76,15 @@ internal sealed class BoardEditor
         _history.Add(state);
     }
 
+    /// <summary>Puts back a board the user closed earlier, as one step: Undo gives the clean board.</summary>
+    public void Restore(BoardState state)
+    {
+        Cancel();
+        Commit(state);
+        _lastId = Math.Max(_lastId, state.Items.Concat(state.Deleted).Select(i => i.Id).DefaultIfEmpty(0).Max());
+        Changed?.Invoke();
+    }
+
     public void Undo() => Go(-1);
     public void Redo() => Go(1);
 

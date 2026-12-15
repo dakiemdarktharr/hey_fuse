@@ -79,6 +79,7 @@
   <data name="BoardArrow" xml:space="preserve"><value>Arrow</value></data>
   <data name="BoardText" xml:space="preserve"><value>Text</value></data>
   <data name="BoardUse" xml:space="preserve"><value>Use this version</value></data>
+  <data name="BoardBack" xml:space="preserve"><value>Here is the board from last time. Undo to start over.</value></data>
   <data name="BoardRedo" xml:space="preserve"><value>Redo</value></data>
   <data name="BoardFill" xml:space="preserve"><value>Fill better</value></data>
   <data name="BoardFilling" xml:space="preserve"><value>Filling the background</value></data>

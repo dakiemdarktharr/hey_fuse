@@ -79,6 +79,7 @@
   <data name="BoardArrow" xml:space="preserve"><value>Mũi tên</value></data>
   <data name="BoardText" xml:space="preserve"><value>Chữ</value></data>
   <data name="BoardUse" xml:space="preserve"><value>Dùng bản này</value></data>
+  <data name="BoardBack" xml:space="preserve"><value>Bảng lần trước đây. Hoàn tác để bắt đầu lại.</value></data>
   <data name="BoardRedo" xml:space="preserve"><value>Làm lại</value></data>
   <data name="BoardFill" xml:space="preserve"><value>Lấp đẹp hơn</value></data>
   <data name="BoardFilling" xml:space="preserve"><value>Đang lấp nền</value></data>

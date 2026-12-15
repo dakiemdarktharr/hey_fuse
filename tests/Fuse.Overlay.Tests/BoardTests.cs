@@ -338,6 +338,43 @@ public class BoardTests
     });
 
     [Fact]
+    public Task A_board_closed_without_use_comes_back_on_the_same_area() => OnUi(async desk =>
+    {
+        string Said() => string.Concat(OverlayTests.All<System.Windows.Controls.TextBlock>(desk.Panel).Select(t => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text));
+        _ = await desk.OpenAsync();
+        Drag(desk.Editor, new(250, 200), new(290, 200));
+        var left = desk.Editor.State;
+        desk.Press("Đóng");
+        await Ui.Settle();
+
+        // Nearly the same loop: the board as it was, one undo from clean.
+        var again = desk.Overlay.OpenBoardAsync(desk.Context, desk.Region with { X = desk.Region.X + 30, Width = desk.Region.Width - 20 });
+        await Ui.Settle();
+        Assert.Same(left, desk.Editor.State);
+        Assert.Contains("Bảng lần trước đây. Hoàn tác để bắt đầu lại.", Said());
+        Drag(desk.Editor, new(250, 200), new(250, 260));
+        desk.Press("Hoàn tác");
+        desk.Press("Hoàn tác");
+        Assert.Same(BoardState.Empty, desk.Editor.State);
+        desk.Editor.Redo();
+        desk.Press("Dùng bản này");
+        Assert.NotNull(await again);
+        await Ui.Settle();
+
+        // Used boards are done with.
+        _ = await desk.OpenAsync();
+        Assert.Same(BoardState.Empty, desk.Editor.State);
+        Assert.DoesNotContain("Bảng lần trước", Said());
+        Drag(desk.Editor, new(250, 200), new(290, 200));
+        desk.Press("Đóng");
+        await Ui.Settle();
+        // Another area starts clean, and forgets the kept one.
+        _ = desk.Overlay.OpenBoardAsync(desk.Context, desk.Region with { Width = desk.Region.Width / 2 });
+        await Ui.Settle();
+        Assert.Same(BoardState.Empty, desk.Editor.State);
+    });
+
+    [Fact]
     public Task Fresh_eyes_cover_the_area_until_the_board_is_pressed() => OnUi(async desk =>
     {
         _ = await desk.OpenAsync();

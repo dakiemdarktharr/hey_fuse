@@ -95,6 +95,13 @@ internal sealed class BoardWindow : IDisposable
     }
 
     /// <summary>Esc never throws work away; only the close button does.</summary>
+    /// <summary>The board as the user left it last time, with a line saying so.</summary>
+    public void Restore(BoardState state)
+    {
+        Editor.Restore(state);
+        _tell(Words.Get("BoardBack"));
+    }
+
     private void Escape()
     {
         if (!Editor.CanUndo) _answer(null);
