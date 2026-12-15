@@ -20,6 +20,10 @@ internal sealed record Parts(
 {
     /// <summary>How long Fuse waits for the first words after "Hey Fuse".</summary>
     public TimeSpan WakePatience { get; init; } = TimeSpan.FromSeconds(12);
+    /// <summary>How long an app gets to redraw after a plan before the "after" picture is taken.</summary>
+    public TimeSpan RedrawWait { get; init; } = TimeSpan.FromMilliseconds(400);
+    /// <summary>Used only while the user has turned the skill log on.</summary>
+    public SkillLog? Skills { get; init; }
 }
 
 /// <summary>
@@ -46,6 +50,9 @@ internal sealed partial class Conductor : IDisposable
     private volatile Ask? _last;
     private volatile Task<string?> _reviewed = Task.FromResult<string?>(null);
     private volatile IAppEditor? _lastEditor;
+    /// <summary>The last full review and a fingerprint of the pixels it was about, so asking again about the same pixels costs no call.</summary>
+    private volatile CachedReview? _lastReview;
+    private sealed record CachedReview(string Pixels, DesignReview Review, Screenshot Seen);
 
     // Only touched by activation events, which arrive in order on one thread.
     private PixelPoint _startedAt;
@@ -127,15 +134,22 @@ internal sealed partial class Conductor : IDisposable
             _parts.Overlay.SetMood(MascotMood.Idle);
             return;
         }
+        var wasDeaf = _listening is null && _parts.Settings.Current.VoiceEnabled;
         var heard = _ears.EndAsync(_listening);
         Start(async ct =>
         {
             _parts.Overlay.SetMood(MascotMood.Thinking);
             var said = await heard.WaitAsync(ct);
-            if (loop is { IsLarge: true }) await ArrangeAsync(loop, said, ct);
+            // What the user said decides; the board is for a large loop drawn in silence.
+            if (loop is { IsLarge: true } && said.Length == 0) await ArrangeAsync(loop, said, ct);
             else if (loop is not null) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: true), said, loop.Bounds.Center, loop.Bounds), ct);
             else if (said.Length > 0) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: false), said, at), ct);
-            else await TypeAsync(at, ct);
+            else
+            {
+                if (wasDeaf) _parts.Overlay.ShowError(T("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gõ câu hỏi vào ô này; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.",
+                    "Voice isn't ready, so Fuse couldn't hear you. Type your question in this box; the Fuse icon by the clock shows the download."));
+                await TypeAsync(at, ct);
+            }
         });
     }
 
@@ -265,6 +279,8 @@ internal sealed partial class Conductor : IDisposable
         {
             _parts.Overlay.ShowProgress(T("Đang hoàn tác…", "Undoing…"));
             await editor.UndoLastPlanAsync(ct);
+            _lastEditor = null;
+            _parts.Overlay.SetUndoAvailable(false);
         }
         finally
         {
@@ -399,9 +415,18 @@ internal sealed partial class Conductor : IDisposable
 
         // Places in the answer are pixels of the image Claude saw, which for a review is only the circled area.
         var isReview = ask.Kind == RequestKind.RegionSuggestions;
-        if (isReview) _reviewed = editor is null ? Task.FromResult<string?>(null) : DescribeReviewedAsync(editor, ct);
         var seen = isReview && ask.Region is { } circled ? RegionImage.Crop(screen.Screenshot, circled) : screen.Screenshot;
         var view = screen with { Screenshot = seen };
+        var pixels = isReview ? Fingerprint(seen) : "";
+        if (isReview && ask.Text.Length == 0 && _lastReview is { } kept && kept.Pixels == pixels)
+        {
+            // Nothing changed on screen since the last review, so it is shown again at once. What a fix compares against stays as it was.
+            overlay.ShowReview(kept.Review, kept.Seen);
+            return;
+        }
+        if (isReview) _reviewed = editor is null ? Task.FromResult<string?>(null) : DescribeReviewedAsync(editor, ct);
+        var skills = isReview ? ReadSkills() : null;
+        DesignReview? review = null;
 
         var marks = new List<ScreenMark>();
         var reply = "";
@@ -426,7 +451,8 @@ internal sealed partial class Conductor : IDisposable
                     overlay.ShowMarks(seen, [.. marks]);
                     break;
                 case BrainEvent.Suggestions found:
-                    overlay.ShowReview(found.Review, seen);
+                    review = found.Review;
+                    overlay.ShowReview(WithRepeats(found.Review, skills), seen);
                     break;
                 case BrainEvent.Plan found:
                     plan = found.Value;
@@ -442,6 +468,11 @@ internal sealed partial class Conductor : IDisposable
             }
         }
         await pointing;
+        if (review is not null)
+        {
+            _lastReview = new(pixels, WithRepeats(review, skills), seen);
+            if (skills is not null) RecordSkills(review);
+        }
         var speaking = SpeakAsync(reply, ct);
 
         if (editor is null && ask.Kind == RequestKind.EditPlan && HowToConnect(app) is { } hint) overlay.AppendReply("\n" + hint);
@@ -453,7 +484,7 @@ internal sealed partial class Conductor : IDisposable
             if (await overlay.ConfirmSearchAsync("Pinterest: " + query, ct) != SearchPermission.Deny)
                 _parts.OpenPage(new("https://www.pinterest.com/search/pins/?q=" + Uri.EscapeDataString(query)));
         }
-        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } agreed && agreed == document && !plan.Steps.Any(GoesFurther), ct);
+        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } agreed && agreed == document && !plan.Steps.Any(GoesFurther), ask.At, ask.Region, ct);
         else if (picture is not null)
         {
             var reference = !picture.UsesScreen ? null : !isReview && ask.Region is { } part ? RegionImage.Crop(seen, part) : seen;
@@ -513,22 +544,89 @@ internal sealed partial class Conductor : IDisposable
         }
     }
 
-    private async Task EditAsync(EditPlan plan, bool isApproved, CancellationToken ct)
+    /// <param name="at">Where the user was pointing, which decides the monitor for the before and after pictures.</param>
+    /// <param name="region">The circled area, or the active window when null.</param>
+    private async Task EditAsync(EditPlan plan, bool isApproved, PixelPoint at, PixelRect? region, CancellationToken ct)
     {
         var editor = _parts.Editors.FirstOrDefault(e => e.App == plan.App) ?? throw new InvalidOperationException($"No editor for {plan.App}.");
         if (!isApproved && !await _parts.Overlay.ConfirmPlanAsync(plan, ct)) return;
+        var area = region ?? _parts.ActiveWindow();
+        var before = await PictureAsync(at, area, ct);
+        var finished = 0;
         SetEditing(true);
         try
         {
             _lastEditor = editor;
-            var finished = 0;
+            _parts.Overlay.SetUndoAvailable(false);
             _parts.Overlay.ShowPlanProgress(plan, finished);
             await foreach (var _ in editor.ApplyAsync(plan, ct)) _parts.Overlay.ShowPlanProgress(plan, ++finished);
         }
         finally
         {
             SetEditing(false);
+            // Undo covers whatever part of the plan ran, also after a stop or a failure.
+            if (finished > 0) _parts.Overlay.SetUndoAvailable(true);
         }
+        if (before is null) return;
+        await Task.Delay(_parts.RedrawWait, ct);
+        if (await PictureAsync(at, area, ct) is { } after) _parts.Overlay.OfferComparison(before, after);
+    }
+
+    /// <summary>Only for showing before and after; never sent anywhere. Null when there is no area or it can't be taken, since the edit itself matters more.</summary>
+    private async Task<Screenshot?> PictureAsync(PixelPoint at, PixelRect? area, CancellationToken ct)
+    {
+        if (area is not { } place) return null;
+        try
+        {
+            return RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), place);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            _parts.Log($"Before/after picture failed: {e.Message}");
+            return null;
+        }
+    }
+
+    private static string Fingerprint(Screenshot image) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(image.Png));
+
+    /// <summary>Counts before this review, or null while the log is off. A damaged log is reported once per review and treated as off.</summary>
+    private IReadOnlyDictionary<string, int>? ReadSkills()
+    {
+        if (!_parts.Settings.Current.KeepSkillLog || _parts.Skills is not { } log) return null;
+        try
+        {
+            return log.Read();
+        }
+        catch (InvalidDataException e)
+        {
+            _parts.Log(e.ToString());
+            _parts.Overlay.ShowError(T("Nhật ký kỹ năng bị hỏng nên lần này không đếm. Tắt rồi xóa nó trong Cài đặt để bắt đầu lại.", "The skill log is damaged, so this review isn't counted. Turn it off and delete it in Settings to start again."));
+            return null;
+        }
+    }
+
+    private void RecordSkills(DesignReview review)
+    {
+        try
+        {
+            _parts.Skills?.Record(review.Flaws.Select(f => f.Principle));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _parts.Log($"Skill log not written: {e.Message}");
+        }
+    }
+
+    /// <summary>Adds how often this kind of flaw was found before, so a repeat is noticed. The same counts are used for every part of one review.</summary>
+    private DesignReview WithRepeats(DesignReview review, IReadOnlyDictionary<string, int>? counts)
+    {
+        if (counts is null) return review;
+        return review with
+        {
+            Flaws = [.. review.Flaws.Select(f => counts.GetValueOrDefault(f.Principle.ToLowerInvariant()) is var n && n > 0 && f.Principle.Length > 0
+                ? f with { Why = (f.Why + T($" Lỗi kiểu này đã gặp {n} lần trước.", $" Seen {n} time{(n == 1 ? "" : "s")} before.")).Trim() }
+                : f)],
+        };
     }
 
     private async Task DrawAsync(BrainEvent.ImageNeeded needed, Ask ask, Screenshot? reference, IReadOnlyList<string> pictures, IAppEditor? editor, CancellationToken ct)

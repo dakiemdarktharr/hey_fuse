@@ -56,14 +56,27 @@ public partial class App : Application
             _overlay.ShowError(T("Fuse gặp lỗi. Hãy thử lại.", "Something went wrong. Try again."));
             x.Handled = true;
         };
-        if (_settings.Current.Language is null) new LanguageWindow(_settings).ShowDialog();
+        var isFirstLaunch = _settings.Current.Language is null;
+        if (isFirstLaunch) new LanguageWindow(_settings).ShowDialog();
         if (_settings.Current.Language is null)
         {
             Shutdown();
             return;
         }
         Compose();
+        if (isFirstLaunch) _overlay!.ShowWelcome(StartProblems());
         ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Dispatcher.BeginInvoke(ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
+    }
+
+    /// <summary>What would stop Fuse from answering, told once on first launch instead of at the first question.</summary>
+    private List<string> StartProblems()
+    {
+        List<string> problems = [];
+        var folders = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin") };
+        folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        if (!folders.Any(f => File.Exists(Path.Combine(f, "claude.exe"))))
+            problems.Add(T("Chưa có Claude Code nên Fuse chưa trả lời được. Cài Claude Code và đăng nhập, rồi mở lại Fuse.", "Claude Code isn't installed, so Fuse can't answer yet. Install Claude Code, sign in, then reopen Fuse."));
+        return problems;
     }
 
     private void Compose()
@@ -105,7 +118,7 @@ public partial class App : Application
         var conductor = new Conductor(new(
             _settings, activation, new ScreenCapture(_settings), reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write));
+            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath) });
         _owned.Add(conductor);
         voice.Failed += conductor.OnVoiceFailed;
 

@@ -27,6 +27,7 @@ public class ConductorTests
     private readonly Conductor _conductor;
     private PixelRect? _window = new(0, 0, 400, 300);
     private int _forgotten;
+    private readonly string _skillFile = Path.Combine(Path.GetTempPath(), $"fuse-skills-{Guid.NewGuid():N}.json");
 
     public ConductorTests()
     {
@@ -34,7 +35,7 @@ public class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200) });
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile) });
     }
 
     private static EditStep Step(string name) => new(name, "set_text", new Dictionary<string, string>());
@@ -402,10 +403,94 @@ public class ConductorTests
         Assert.False(_conductor.Ears.IsReady);
     }
 
-    internal static byte[] Png(int width, int height)
+    [Fact]
+    public async Task Saying_review_over_a_large_loop_reviews_instead_of_opening_the_board()
+    {
+        await TurnVoiceOn();
+        _voice.Heard = "nhận xét bản này";
+        _overlay.Board = new(new(Png(40, 30), 40, 30, Monitor), []);
+        Circle(Monitor);
+        await _conductor.Job;
+        Assert.Equal(Monitor, Assert.Single(_brain.Requests).Region);
+        Assert.DoesNotContain("board", _overlay.Calls);
+    }
+
+    [Fact]
+    public async Task Reviewing_the_same_pixels_again_costs_no_call_but_a_change_asks_again()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        Assert.Single(_brain.Requests);
+        Assert.Equal(2, _overlay.Calls.Count(c => c == "review"));
+        _screen.Shade = 90;
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        Assert.Equal(2, _brain.Requests.Count);
+    }
+
+    [Fact]
+    public async Task A_finished_edit_offers_before_and_after_and_keeps_undo_in_the_menu()
+    {
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _editor.AfterStep = () => _screen.Shade = 200;
+        await Type("tăng tương phản tiêu đề");
+        var (before, after) = _overlay.Comparison!.Value;
+        Assert.NotEqual(before.Png, after.Png);
+        Assert.Equal(_window!.Value.Width, before.Width);
+        Assert.True(_overlay.UndoAvailable);
+        _overlay.Undo();
+        await _conductor.Job;
+        Assert.Equal(1, _editor.Undone);
+        Assert.False(_overlay.UndoAvailable);
+    }
+
+    [Fact]
+    public async Task Holding_to_talk_before_voice_is_ready_says_so_and_opens_the_text_box()
+    {
+        _voice.FailsToEnable = new VoiceException(UiLanguage.Vietnamese, "Không dùng được micro.", "No microphone.");
+        await TurnVoiceOn();
+        await Type("gõ vậy");
+        Assert.Contains("Giọng nói chưa sẵn sàng", _overlay.Error);
+        Assert.Equal("gõ vậy", Assert.Single(_brain.Requests).Text);
+    }
+
+    [Fact]
+    public async Task With_the_skill_log_on_a_repeated_kind_of_flaw_is_pointed_out()
+    {
+        try
+        {
+            _settings.Set(_settings.Current with { KeepSkillLog = true });
+            var aligned = Flaw with { Why = "Mắt đọc theo cạnh.", Principle = "alignment" };
+            var review = new BrainEvent.Suggestions(new([], [], [aligned, aligned with { Title = "Lệch nữa" }]));
+            _brain.Answer(review);
+            Circle();
+            await _conductor.Job;
+            Assert.Equal("Mắt đọc theo cạnh.", _overlay.Review!.Flaws[0].Why);
+            _screen.Shade = 50;
+            _brain.Answer(review);
+            Circle();
+            await _conductor.Job;
+            Assert.Equal("Mắt đọc theo cạnh. Lỗi kiểu này đã gặp 1 lần trước.", _overlay.Review!.Flaws[0].Why);
+            Assert.Equal(2, new SkillLog(_skillFile).Read()["alignment"]);
+
+            _settings.Set(_settings.Current with { KeepSkillLog = false });
+            _screen.Shade = 70;
+            _brain.Answer(review);
+            Circle();
+            await _conductor.Job;
+            Assert.Equal("Mắt đọc theo cạnh.", _overlay.Review!.Flaws[0].Why);
+            Assert.Equal(2, new SkillLog(_skillFile).Read()["alignment"]);
+        }
+        finally { File.Delete(_skillFile); }
+    }
+
+    internal static byte[] Png(int width, int height, byte shade = 0)
     {
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, new byte[width * height * 4], width * 4)));
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(width, height, 96, 96, PixelFormats.Bgr32, null, Enumerable.Repeat(shade, width * height * 4).ToArray(), width * 4)));
         using var stream = new MemoryStream();
         encoder.Save(stream);
         return stream.ToArray();
@@ -458,7 +543,13 @@ public class ConductorTests
 
     private sealed class FakeScreen : IScreenCapture, IScreenReader, IPointResolver
     {
-        public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default) => Task.FromResult(new Screenshot(Png(400, 300), 400, 300, Monitor));
+        public byte Shade;
+        public int Captures;
+        public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref Captures);
+            return Task.FromResult(new Screenshot(Png(400, 300, Shade), 400, 300, Monitor));
+        }
         public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct = default) =>
             Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, "POWERPNT", "Deck", DesignApp.PowerPoint, null), []));
@@ -557,13 +648,14 @@ public class ConductorTests
         public void BeginReply() { Reply = ""; Add("begin"); }
         public void AppendReply(string text) => Reply += text;
         public void ShowProgress(string? message) { }
-        public void ShowReview(DesignReview review, Screenshot region) => ReviewArea = region.ScreenBounds;
+        public DesignReview? Review;
+        public void ShowReview(DesignReview review, Screenshot region) { (Review, ReviewArea) = (review, region.ScreenBounds); Add("review"); }
         public Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default) => Task.FromResult(Typed);
         public Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default) { PlansConfirmed++; return Task.FromResult(ApprovesPlans); }
         public void ShowPlanProgress(EditPlan plan, int finishedSteps) => Add($"progress {finishedSteps}");
         public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) => Task.FromResult((SearchShown = query) is null ? default : Search);
         public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) => Task.FromResult(ImageChoices.Dequeue());
-        public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default) => Task.FromResult(Board);
+        public Task<ReferenceBoardResult?> OpenBoardAsync(ScreenContext context, PixelRect region, CancellationToken ct = default) { Add("board"); return Task.FromResult(Board); }
         public void ShowError(string userMessage) { Error = userMessage; Add("error"); }
         public (Screenshot Before, Screenshot After)? Comparison;
         public bool UndoAvailable;
