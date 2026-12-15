@@ -1,0 +1,200 @@
+using System.IO;
+using Velopack;
+using Velopack.Locators;
+using Velopack.Logging;
+using Velopack.Sources;
+
+namespace Fuse.App;
+
+/// <summary>Where new versions come from, so tests can stand in for Velopack and the network.</summary>
+internal interface IUpdateFeed
+{
+    /// <summary>False when Fuse runs from a build folder instead of an installation: there is nothing to update.</summary>
+    bool IsInstalled { get; }
+    /// <summary>A version downloaded earlier and not yet applied.</summary>
+    string? Downloaded { get; }
+    /// <summary>The newest version if it is newer than this one, otherwise null.</summary>
+    Task<string?> CheckAsync(CancellationToken ct);
+    /// <summary>Downloads the version the last check found.</summary>
+    Task DownloadAsync(CancellationToken ct);
+    /// <summary>Starts the updater, which waits for Fuse to exit, installs the downloaded version and, if asked, opens it.</summary>
+    void ApplyAfterExit(bool restart);
+}
+
+/// <summary>
+/// Keeps Fuse up to date without asking: checks at start and every few hours, downloads quietly, and installs when the user
+/// chooses the tray item or quits. Never while a job runs. A check that fails is only logged, because being offline is normal.
+/// </summary>
+internal sealed class Updater(
+    IUpdateFeed feed, Func<Task> currentJob, Func<string, string, string> text, Action<string> log, Action<string> warn, Action exit,
+    Func<TimeSpan, CancellationToken, Task>? wait = null) : IDisposable
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
+
+    private readonly CancellationTokenSource _stop = new();
+    private readonly HashSet<string> _warned = [];
+    private readonly Func<TimeSpan, CancellationToken, Task> _wait = wait ?? Task.Delay;
+    private volatile string? _ready;
+    private int _applying;
+
+    /// <summary>The downloaded version waiting to be installed.</summary>
+    public string? ReadyVersion => _ready;
+
+    /// <summary>The tray item that installs it, or null when there is none.</summary>
+    public string? MenuItem => _ready is { } v ? text($"Cập nhật lên {v}", $"Update to {v}") : null;
+
+    /// <summary>Raised once a version is ready, from a background thread.</summary>
+    public event Action? Ready;
+
+    /// <summary>The background loop, for tests.</summary>
+    internal Task Running { get; private set; } = Task.CompletedTask;
+
+    public void Start() => Running = Task.Run(() => RunAsync(_stop.Token));
+
+    private async Task RunAsync(CancellationToken ct)
+    {
+        if (!feed.IsInstalled)
+        {
+            log("Updates: Fuse is not installed, so it does not update itself.");
+            return;
+        }
+        if (feed.Downloaded is { } downloaded) MarkReady(downloaded);
+        try
+        {
+            while (true)
+            {
+                await CheckOnceAsync(ct);
+                await _wait(Interval, ct);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
+    }
+
+    internal async Task CheckOnceAsync(CancellationToken ct)
+    {
+        await IdleAsync(ct);
+        string? version;
+        try
+        {
+            version = await feed.CheckAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log($"Updates: the check failed, trying again in {Interval.TotalHours:0} hours. {e.Message}");
+            return;
+        }
+        if (version is null || version == _ready) return;
+
+        log($"Updates: downloading {version}.");
+        try
+        {
+            await feed.DownloadAsync(ct);
+        }
+        catch (Exception e) when (e is not OperationCanceledException)
+        {
+            log($"Updates: downloading {version} failed. {e}");
+            WarnOnce("download " + version, text(
+                $"Fuse không tải được bản cập nhật {version}. Fuse sẽ tự thử lại sau; nếu vẫn lỗi, hãy kiểm tra mạng và chỗ trống trên ổ đĩa.",
+                $"Fuse could not download update {version}. It will try again later; if this keeps happening, check the internet connection and free disk space."));
+            return;
+        }
+        MarkReady(version);
+    }
+
+    /// <summary>The tray item: installs and reopens Fuse once the current job is done.</summary>
+    public async Task RestartIntoUpdateAsync()
+    {
+        if (_ready is not { } version) return;
+        await IdleAsync(_stop.Token);
+        if (!TryApply(restart: true)) return;
+        exit();
+    }
+
+    /// <summary>Called as Fuse quits: the update is installed after it has closed.</summary>
+    public void ApplyOnExit()
+    {
+        if (_ready is not null) TryApply(restart: false);
+    }
+
+    private bool TryApply(bool restart)
+    {
+        if (Interlocked.Exchange(ref _applying, 1) == 1) return false;
+        try
+        {
+            feed.ApplyAfterExit(restart);
+            log($"Updates: {_ready} will be installed when Fuse closes.");
+            return true;
+        }
+        catch (Exception e)
+        {
+            _applying = 0;
+            log($"Updates: installing {_ready} failed. {e}");
+            WarnOnce("apply " + _ready, text(
+                $"Fuse không cài được bản cập nhật {_ready}. Hãy thoát Fuse rồi mở lại để thử lần nữa.",
+                $"Fuse could not install update {_ready}. Quit Fuse and open it again to retry."));
+            return false;
+        }
+    }
+
+    private void MarkReady(string version)
+    {
+        _ready = version;
+        log($"Updates: {version} is ready.");
+        Ready?.Invoke();
+    }
+
+    /// <summary>Nothing new starts while the user is waiting for an answer or a change.</summary>
+    private async Task IdleAsync(CancellationToken ct)
+    {
+        for (var job = currentJob(); !job.IsCompleted; job = currentJob())
+            await job.ContinueWith(_ => { }, ct, TaskContinuationOptions.None, TaskScheduler.Default);
+    }
+
+    private void WarnOnce(string key, string message)
+    {
+        lock (_warned)
+            if (!_warned.Add(key)) return;
+        warn(message);
+    }
+
+    /// <summary>Stops checking. The token source is not disposed, so a late tray click finds it still usable.</summary>
+    public void Dispose() => _stop.Cancel();
+}
+
+/// <summary>Velopack, reading from GitHub Releases, or from a folder named in FUSE_UPDATE_FEED.</summary>
+internal sealed class VelopackFeed(UpdateManager manager) : IUpdateFeed
+{
+    public const string Repository = "https://github.com/dakiemdarktharr/hey_fuse", FeedVariable = "FUSE_UPDATE_FEED";
+
+    private UpdateInfo? _found;
+
+    public static VelopackFeed Create() => new(Environment.GetEnvironmentVariable(FeedVariable) is { Length: > 0 } folder
+        ? new UpdateManager(new SimpleFileSource(new DirectoryInfo(folder)))
+        : new UpdateManager(new GithubSource(Repository, null, false)));
+
+    public bool IsInstalled => manager.IsInstalled;
+    public string? Downloaded => manager.UpdatePendingRestart?.Version.ToString();
+
+    /// <summary>The folder that holds this installation's versions, or null when not installed.</summary>
+    public string? InstallFolder => manager.IsInstalled && VelopackLocator.IsCurrentSet ? VelopackLocator.Current.RootAppDir : null;
+
+    public async Task<string?> CheckAsync(CancellationToken ct)
+    {
+        _found = await manager.CheckForUpdatesAsync().WaitAsync(ct);
+        return _found?.TargetFullRelease.Version.ToString();
+    }
+
+    public Task DownloadAsync(CancellationToken ct) => manager.DownloadUpdatesAsync(_found!, null, ct);
+
+    public void ApplyAfterExit(bool restart) => manager.WaitExitThenApplyUpdates(manager.UpdatePendingRestart, silent: true, restart: restart);
+}
+
+/// <summary>Sends Velopack's messages to Fuse's log, except the chatty ones.</summary>
+internal sealed class VelopackLog(Log log) : IVelopackLogger
+{
+    public void Log(VelopackLogLevel logLevel, string? message, Exception? exception)
+    {
+        if (logLevel is VelopackLogLevel.Trace or VelopackLogLevel.Debug) return;
+        log.Write($"Velopack {logLevel}: {message}{(exception is null ? "" : " " + exception)}");
+    }
+}

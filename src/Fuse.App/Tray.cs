@@ -3,13 +3,15 @@ using System.Windows.Forms;
 
 namespace Fuse.App;
 
-/// <summary>The icon by the clock: settings, connecting Figma and Blender, and quit.</summary>
+/// <summary>The icon by the clock: a waiting update, settings, connecting Figma and Blender, and quit.</summary>
 internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon _icon;
 
     /// <param name="text">Picks the Vietnamese or the English text.</param>
-    public Tray(Func<string, string, string> text, Action openSettings, Action connectFigma, Func<string> figmaCode, Action connectBlender, Action quit)
+    /// <param name="updateItem">The text of the item that installs a downloaded update, or null when none is waiting.</param>
+    public Tray(Func<string, string, string> text, Action openSettings, Action connectFigma, Func<string> figmaCode, Action connectBlender, Action quit,
+        Func<string?> updateItem, Action update)
     {
         var menu = new ContextMenuStrip();
         menu.Items.Add("…"); // an empty menu never opens
@@ -17,6 +19,7 @@ internal sealed class Tray : IDisposable
         menu.Opening += (_, _) =>
         {
             menu.Items.Clear();
+            if (updateItem() is { } updateText) menu.Items.Add(updateText, null, (_, _) => update());
             menu.Items.Add(text("Cài đặt", "Settings"), null, (_, _) => openSettings());
             menu.Items.Add(text("Nối với Figma", "Connect Figma"), null, (_, _) => connectFigma());
             if (figmaCode() is { Length: > 0 } code)
@@ -30,6 +33,9 @@ internal sealed class Tray : IDisposable
 
     /// <summary>Shown when the mouse points at the icon.</summary>
     public void Describe(string text) => _icon.Text = text;
+
+    /// <summary>A short message by the clock, for something that failed in the background.</summary>
+    public void Notify(string text) => _icon.ShowBalloonTip(10_000, "Fuse", text, ToolTipIcon.Warning);
 
     public void Dispose()
     {

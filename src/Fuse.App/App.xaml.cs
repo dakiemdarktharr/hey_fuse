@@ -22,13 +22,15 @@ public partial class App : Application
     private const string InstanceName = "Fuse.Designer.Open", RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
 
     private readonly List<IDisposable> _owned = [];
-    private readonly Log _log = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt"));
+    internal static readonly Log SharedLog = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt"));
+    private readonly Log _log = SharedLog;
     private SettingsStore _settings = null!;
     private ClaudeBrain? _brain;
     private LocalVoice? _voice;
     private FuseOverlay? _overlay;
     private AppSetup _setup = null!;
     private SettingsWindow? _settingsWindow;
+    private Updater? _updater;
 
     private UiLanguage Language => _settings.Current.Language ?? UiLanguage.Vietnamese;
     private string T(string vi, string en) => Language == UiLanguage.Vietnamese ? vi : en;
@@ -87,7 +89,11 @@ public partial class App : Application
 
         Tray? tray = null;
         var saidDownloading = false;
-        var voice = _voice = new LocalVoice(Environment.GetEnvironmentVariable("FUSE_VOICE_MODELS") ?? Path.Combine(AppContext.BaseDirectory, "models"), new Progress<VoiceDownload>(d =>
+        var feed = VelopackFeed.Create();
+        var chosenModels = Environment.GetEnvironmentVariable(VoiceModels.FolderVariable);
+        var models = VoiceModels.Folder(chosenModels, AppContext.BaseDirectory, feed.InstallFolder);
+        if (string.IsNullOrEmpty(chosenModels)) models = VoiceModels.MoveOld(AppContext.BaseDirectory, models, _log.Write);
+        var voice = _voice = new LocalVoice(models, new Progress<VoiceDownload>(d =>
         {
             var percent = d.TotalBytes == 0 ? 0 : d.BytesDone * 100 / d.TotalBytes;
             tray?.Describe(percent >= 100 ? "Fuse" : T($"Fuse · đang tải giọng nói {percent}%", $"Fuse · downloading voice {percent}%"));
@@ -104,7 +110,10 @@ public partial class App : Application
         voice.Failed += conductor.OnVoiceFailed;
 
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
-        _owned.Add(tray = new Tray(T, ShowSettings, ConnectFigma, () => figma.ConnectionCode, ConnectBlender, Shutdown));
+        var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()));
+        _owned.Add(updater);
+        _owned.Add(tray = new Tray(T, ShowSettings, ConnectFigma, () => figma.ConnectionCode, ConnectBlender, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync()));
+        updater.Start();
         overlay.SetMood(MascotMood.Idle);
 
         if (_settings.UnreadableFile is { } damaged)
@@ -206,6 +215,7 @@ public partial class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        _updater?.ApplyOnExit();
         foreach (var part in Enumerable.Reverse(_owned)) part.Dispose();
         // Windows frees whatever does not close in time.
         Task.Run(() => Task.WhenAll(_brain?.DisposeAsync().AsTask() ?? Task.CompletedTask, _voice?.DisposeAsync().AsTask() ?? Task.CompletedTask)).Wait(TimeSpan.FromSeconds(5));
