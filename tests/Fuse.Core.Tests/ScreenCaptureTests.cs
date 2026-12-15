@@ -106,8 +106,33 @@ public class ScreenCaptureTests
         capture.SaveIfEnabled([1, 2, 3]);
         Assert.Equal([1, 2, 3], File.ReadAllBytes(Directory.GetFiles(shots).Single()));
 
+    }
+
+    [Fact]
+    public async Task A_copy_that_cannot_be_saved_is_reported_once_and_fails_nothing()
+    {
+        using var folder = new TempFolder();
+        var settings = new SettingsStore(folder.File("settings.json"));
+        var capture = new ScreenCapture(settings);
+        var reports = new List<(string Message, Exception Cause)>();
+        capture.SaveFailed += (message, cause) => reports.Add((message, cause));
+
         // A file where the folder should be.
-        await settings.SaveAsync(new(UiLanguage.English, SaveScreenshots: true, ScreenshotFolder: folder.File("settings.json")));
-        Assert.Contains("could not save", Assert.Throws<IOException>(() => capture.SaveIfEnabled([1])).Message);
+        var blocked = folder.File("settings.json");
+        await settings.SaveAsync(new(UiLanguage.Vietnamese, SaveScreenshots: true, ScreenshotFolder: blocked));
+        capture.SaveIfEnabled([1]);
+        capture.SaveIfEnabled([1]);
+        var (message, cause) = Assert.Single(reports);
+        Assert.StartsWith($"Không lưu được ảnh chụp vào {blocked}: ", message);
+        Assert.EndsWith("Câu hỏi vẫn được gửi.", message);
+        Assert.IsAssignableFrom<IOException>(cause);
+
+        // Once saving works again, the next failure is news.
+        await settings.SaveAsync(new(UiLanguage.English, SaveScreenshots: true, ScreenshotFolder: folder.File("shots")));
+        capture.SaveIfEnabled([1]);
+        await settings.SaveAsync(new(UiLanguage.English, SaveScreenshots: true, ScreenshotFolder: blocked));
+        capture.SaveIfEnabled([1]);
+        Assert.Equal(2, reports.Count);
+        Assert.EndsWith("Your question was still sent.", reports[1].Message);
     }
 }

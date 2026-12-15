@@ -9,6 +9,13 @@ namespace Fuse.Core;
 public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
 {
     private readonly SemaphoreSlim _capturing = new(1, 1);
+    private int _saveFailing;
+
+    /// <summary>
+    /// A copy could not be saved: a plain message for the user, and the cause for the log. The capture itself still succeeds.
+    /// Raised once until a copy is saved again, so a full disk does not repeat it on every capture. Raised on the capture thread.
+    /// </summary>
+    public event Action<string, Exception>? SaveFailed;
 
     /// <summary>Where copies go when the user has not chosen a folder.</summary>
     public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Fuse");
@@ -61,6 +68,7 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
         return new Screenshot(png, width, height, area);
     }
 
+    /// <summary>Saving the copy is a side matter: it never fails the capture.</summary>
     internal void SaveIfEnabled(byte[] png)
     {
         var current = settings.Current;
@@ -70,12 +78,14 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
         {
             Directory.CreateDirectory(folder);
             File.WriteAllBytes(Path.Combine(folder, $"Fuse {DateTime.Now:yyyy-MM-dd HH-mm-ss-fff}.png"), png);
+            _saveFailing = 0;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
-            throw new IOException(current.Language == UiLanguage.English
-                ? $"Fuse could not save the screenshot to {folder}. Choose another folder in Settings or turn off saving screenshots."
-                : $"Fuse không lưu được ảnh chụp vào {folder}. Hãy chọn thư mục khác trong Cài đặt hoặc tắt lưu ảnh chụp.", e);
+            if (Interlocked.Exchange(ref _saveFailing, 1) == 1) return;
+            SaveFailed?.Invoke(current.Language == UiLanguage.English
+                ? $"Could not save the screenshot to {folder}: {e.Message} Your question was still sent."
+                : $"Không lưu được ảnh chụp vào {folder}: {e.Message} Câu hỏi vẫn được gửi.", e);
         }
     }
 
