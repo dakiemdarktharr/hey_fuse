@@ -57,7 +57,10 @@ internal static class PanelFactory
     }
 
     /// <param name="draft">What was written and dropped last time, kept until it is sent or let go with Esc on an empty box.</param>
-    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close)
+    /// <param name="commands">What the box can run, read as the user types.</param>
+    /// <param name="run">A command was chosen, by its id. The typed text is let go.</param>
+    /// <param name="hint">The faint line in the empty box.</param>
+    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint)
     {
         var files = draft.Files;
         var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text }.Id("AskText");
@@ -73,16 +76,58 @@ internal static class PanelFactory
             send(request);
         }
         button = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false }.Id("Send");
+
+        // An empty box offers one or two commands where Send would be; typing offers Send and at most the one command the words name.
+        var chips = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 10, 0, 0) };
+        CommandEntry? typed = null;
+        void Run(CommandEntry command)
+        {
+            draft.Text = "";
+            run(command.Id);
+        }
+        void Offer()
+        {
+            var isEmpty = string.IsNullOrWhiteSpace(box.Text);
+            typed = isEmpty ? null : Commands.Match(box.Text, commands());
+            IReadOnlyList<CommandEntry> shown = isEmpty && files.Count == 0 ? Commands.ForEmptyBox(commands()) : typed is null ? [] : [typed];
+            chips.Children.Clear();
+            foreach (var command in shown)
+                chips.Children.Add(new PaperButton(ButtonLook.Chip, command.Label, () => Run(command)) { Margin = new(0, 0, 10, 0) }.Id(Commands.AutomationId(command.Id)));
+            chips.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            button.IsEnabled = Ready();
+            button.Visibility = Ready() ? Visibility.Visible : Visibility.Collapsed;
+        }
         box.TextChanged += (_, _) =>
         {
             draft.Text = box.Text;
-            button.IsEnabled = Ready();
+            Offer();
         };
         box.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key != Key.Enter || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
-            e.Handled = true;
-            Send();
+            var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            switch (e.Key)
+            {
+                // Enter asks, so a question that happens to start like a command is never taken for one; a slash asks for the command.
+                case Key.Enter when !shift:
+                    e.Handled = true;
+                    if (box.Text.TrimStart().StartsWith('/') && Commands.Match(box.Text, commands()) is { } named) Run(named);
+                    else Send();
+                    break;
+                // Tab takes the command the words name; with none, Tab moves on as everywhere else.
+                case Key.Tab when !shift && typed is not null:
+                    e.Handled = true;
+                    Run(typed);
+                    break;
+                // Down from the last line reaches the commands and Send without leaving the keyboard's usual path.
+                case Key.Down when box.GetLineIndexFromCharacterIndex(box.CaretIndex) >= box.LineCount - 1:
+                    var reachable = chips.Visibility == Visibility.Visible ? chips.Children.OfType<UIElement>() : [];
+                    if (reachable.Append(button).FirstOrDefault(b => b.Visibility == Visibility.Visible) is { } next)
+                    {
+                        e.Handled = true;
+                        next.Focus();
+                    }
+                    break;
+            }
         };
         // Shift+Enter writes a new line.
         box.AcceptsReturn = true;
@@ -104,15 +149,15 @@ internal static class PanelFactory
                 row.Children.Add(new TextBlock { Text = name, ToolTip = file, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
                 list.Children.Add(row);
             }
-            button.IsEnabled = Ready();
+            Offer();
         }
 
-        var input = Paper.Input(box, Words.Get("AskHint"));
+        var input = Paper.Input(box, hint);
         input.VerticalAlignment = VerticalAlignment.Bottom;
         Grid.SetColumn(button, 1);
         var line = new Grid { Margin = new(0, 0, 26, 0), Children = { input, button }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
         Paper.SetSlip(line, SlipKind.Wide);
-        var panel = new PanelView(PanelKind.Scrap, Words.Get("AskHint"), Paper.Column(0, line, list), close)
+        var panel = new PanelView(PanelKind.Scrap, Words.Get("AskHint"), Paper.Column(0, line, list, chips), close)
         {
             FirstFocus = box,
             AllowDrop = true,

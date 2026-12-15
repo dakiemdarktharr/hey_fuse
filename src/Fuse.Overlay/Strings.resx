@@ -5,6 +5,9 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
+  <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
+  <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>
+  <data name="AskHintKeys" xml:space="preserve"><value>Hold Ctrl Win Alt, then circle an area</value></data>
   <data name="Send" xml:space="preserve"><value>Send</value></data>
   <data name="RemoveFile" xml:space="preserve"><value>Remove file {0}</value></data>
   <data name="Close" xml:space="preserve"><value>Close</value></data>

@@ -43,6 +43,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private PanelView? _comparePanel;
     private PanelView? _welcome;
     private readonly AskDraft _draft = new();
+    private IReadOnlyList<CommandEntry> _commands = [];
+    private int _asked;
     private KeptBoard? _keptBoard;
 
     /// <summary>A board closed without being used, until the next one opens.</summary>
@@ -228,7 +230,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     // Placeholders from the orchestrator's contract change for the command line and diagnostics; Design UI replaces them.
     public void ShowProgress(string message, double done) => ShowProgress(message);
-    public void SetCommands(IReadOnlyList<CommandEntry> commands) => throw new NotImplementedException("SetCommands is not built yet.");
     public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows) => throw new NotImplementedException("ShowDiagnostics is not built yet.");
 #pragma warning disable CS0067 // raised once the panels exist
     public event Action<string>? CommandChosen;
@@ -506,8 +507,23 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         _layer.EndPointing();
         _layer.MoveTia(Placement.BesideCursor(near, Placement.MonitorAt(_stage.Monitors, near)));
-        return PanelFactory.Ask(_draft, answer, () => answer(null));
+        // A different hint each time, so the words and the dropping of files are found without a button for them.
+        var hint = Words.Get(Hints[_asked++ % Hints.Length]);
+        return PanelFactory.Ask(_draft, answer, () => answer(null), () => _commands, id =>
+        {
+            answer(null);
+            Raise(() => CommandChosen?.Invoke(id));
+        }, hint);
     }, null, ct, takeFocus: true);
+
+    private static readonly string[] Hints = ["AskHint", "AskHintWords", "AskHintFiles", "AskHintKeys"];
+
+    public void SetCommands(IReadOnlyList<CommandEntry> commands)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        var copy = commands.ToArray();
+        Post(() => _commands = copy);
+    }
 
     public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.Search(query, answer), SearchPermission.Deny, ct);

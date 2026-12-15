@@ -5,6 +5,9 @@
   <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms</value></resheader>
   <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms</value></resheader>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
+  <data name="AskHintWords" xml:space="preserve"><value>Gõ "hoàn tác", "cài đặt", "chẩn đoán"…</value></data>
+  <data name="AskHintFiles" xml:space="preserve"><value>Thả file vào đây…</value></data>
+  <data name="AskHintKeys" xml:space="preserve"><value>Giữ Ctrl Win Alt rồi khoanh một vùng</value></data>
   <data name="Send" xml:space="preserve"><value>Gửi</value></data>
   <data name="RemoveFile" xml:space="preserve"><value>Bỏ tệp {0}</value></data>
   <data name="Close" xml:space="preserve"><value>Đóng</value></data>

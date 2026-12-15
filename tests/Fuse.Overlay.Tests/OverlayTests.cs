@@ -35,6 +35,7 @@ public class OverlayTests
             Overlay.MenuChosen += choice => Log.Add("menu " + choice);
             Overlay.IdeaChosen += idea => Log.Add("idea " + idea.Title);
             Overlay.FixRequested += flaws => Log.Add("fix " + flaws.Count);
+            Overlay.CommandChosen += id => Log.Add("command " + id);
         }
 
         public OffscreenStage Stage { get; }
@@ -350,7 +351,7 @@ public class OverlayTests
                 Assert.Same(panel, PanelHost.FocusFor(panel, onPurpose));
                 Assert.True(panel.Focusable);
             }
-        var ask = PanelFactory.Ask(new(), _ => { }, () => { });
+        var ask = PanelFactory.Ask(new(), _ => { }, () => { }, () => [], _ => { }, "Hỏi");
         Assert.IsType<TextBox>(PanelHost.FocusFor(ask, true));
         Assert.Same(ask, PanelHost.FocusFor(ask, false));
     });
@@ -422,11 +423,145 @@ public class OverlayTests
         // Esc on an empty box lets the dropped files go too.
         var draft = new AskDraft { Text = "" };
         draft.Files.Add(@"D:\work\logo.svg");
-        var panel = PanelFactory.Ask(draft, _ => { }, () => { });
+        var panel = PanelFactory.Ask(draft, _ => { }, () => { }, () => [], _ => { }, "Hỏi");
         panel.Measure(new Size(400, 400));
         Assert.Contains(All<TextBlock>(panel), t => t.Text == "logo.svg");
         panel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         Assert.True(draft.IsEmpty);
+    });
+
+    // ---- Commands in the text box
+
+    private static readonly CommandEntry[] SomeCommands =
+    [
+        new("review", "Nhận xét cửa sổ này", ["nhận xét", "review"], 1),
+        new("undo", "Hoàn tác", ["hoàn tác", "undo"], 2),
+        new("lastReview", "Nhận xét lần trước", ["nhận xét lần trước", "last review"], 3),
+        new("settings", "Cài đặt", ["cài đặt", "settings"]),
+        new("figma", "Nối với Figma", ["nối figma", "connect figma"]),
+        new("diagnose", "Chẩn đoán", ["chẩn đoán", "diagnose", "debug"]),
+    ];
+
+    [Theory]
+    [InlineData("hoan", "undo")]
+    [InlineData("HOÀN TÁC", "undo")]
+    [InlineData("Undo", "undo")]
+    [InlineData("fig", "figma")]
+    [InlineData("noi fig", "figma")]
+    [InlineData("chan", "diagnose")]
+    [InlineData("/debug", "diagnose")]
+    [InlineData("cài", "settings")]
+    [InlineData("nhan xet", "review")]
+    [InlineData("nhận xét lần", "lastReview")]
+    [InlineData("h", null)]
+    [InlineData("hoan tac di nhe", null)]
+    [InlineData("tác hoàn", null)]
+    [InlineData("làm sao để căn giữa tiêu đề này cho đẹp hơn", null)]
+    [InlineData("", null)]
+    public void Commands_are_found_from_the_start_of_their_words_whatever_the_accents(string typed, string? id) =>
+        Assert.Equal(id, Commands.Match(typed, SomeCommands)?.Id);
+
+    private static TextBox Box(Desk desk) => All<TextBox>(desk.Panel!).Single();
+
+    private static void Type(Desk desk, string text, Key then)
+    {
+        Box(desk).Text = text;
+        Box(desk).RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, then) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+    }
+
+    private static string[] Offered(Desk desk)
+    {
+        // Shown when it and everything holding it are.
+        static bool Shown(DependencyObject? e) => e is null || (e is not UIElement u || u.Visibility == Visibility.Visible) && Shown(VisualTreeHelper.GetParent(e));
+        // The paper's own ✕ is not an action.
+        return [.. All<PaperButton>(desk.Panel!).Where(Shown).Select(b => AutomationProperties.GetAutomationId(b)).Where(id => id != "Close")];
+    }
+
+    [Fact]
+    public Task The_empty_box_offers_two_commands_and_typing_offers_Send_and_one() => OnUi(async desk =>
+    {
+        desk.Overlay.SetCommands(SomeCommands);
+        var answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Assert.Equal(["CommandReview", "CommandUndo"], Offered(desk));
+        Box(desk).Text = "hoan";
+        Assert.Equal(["Send", "CommandUndo"], Offered(desk));
+        Assert.Contains("Hoàn tác", desk.Words);
+        Box(desk).Text = "làm sao để căn giữa tiêu đề này cho đẹp hơn";
+        Assert.Equal(["Send"], Offered(desk));
+        // Tab takes the command; the words are let go.
+        Type(desk, "hoan", Key.Tab);
+        Assert.Null(await answer);
+        await Ui.Settle();
+        Assert.Equal(["command undo"], desk.Log);
+        Assert.Null(desk.Panel);
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Assert.Equal("", Box(desk).Text);
+        Assert.Equal(["CommandReview", "CommandUndo"], Offered(desk));
+    });
+
+    [Fact]
+    public Task Enter_asks_even_when_the_words_name_a_command_unless_they_start_with_a_slash() => OnUi(async desk =>
+    {
+        desk.Overlay.SetCommands(SomeCommands);
+        var answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Type(desk, "hoan", Key.Enter);
+        Assert.Equal("hoan", (await answer)!.Text);
+        Assert.Empty(desk.Log);
+
+        answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Type(desk, "/chan", Key.Enter);
+        Assert.Null(await answer);
+        Assert.Equal(["command diagnose"], desk.Log);
+
+        // A slash that names nothing is just a question.
+        answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Type(desk, "/xyz", Key.Enter);
+        Assert.Equal("/xyz", (await answer)!.Text);
+        // With no command named, Tab is left to move on.
+        answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Type(desk, "một câu hỏi dài hơn ba chữ", Key.Tab);
+        Assert.NotNull(desk.Panel);
+        Assert.Equal(["command diagnose"], desk.Log);
+    });
+
+    [Fact]
+    public Task Down_from_the_text_reaches_the_commands_and_a_click_runs_one() => OnUi(async desk =>
+    {
+        desk.Overlay.SetCommands(SomeCommands);
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        using var source = Attach(desk);
+        Keyboard.Focus(Box(desk));
+        Type(desk, "", Key.Down);
+        var review = All<PaperButton>(desk.Panel!).Single(b => AutomationProperties.GetAutomationId(b) == "CommandReview");
+        Assert.True(review.IsKeyboardFocused);
+        review.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Ui.Settle();
+        Assert.Equal(["command review"], desk.Log);
+    });
+
+    [Fact]
+    public Task The_hint_in_the_empty_box_changes_each_time_it_opens() => OnUi(async desk =>
+    {
+        var hints = new List<string>();
+        for (var i = 0; i < 4; i++)
+        {
+            _ = desk.Overlay.AskForTextAsync(new(400, 400));
+            await Ui.Settle();
+            hints.Add(desk.Words);
+            desk.Key(Key.Escape);
+            await Ui.Settle();
+        }
+        Assert.Contains("Hỏi hoặc yêu cầu chỉnh sửa", hints[0]);
+        Assert.Contains("chẩn đoán", hints[1]);
+        Assert.Contains("Thả file", hints[2]);
+        Assert.Contains("Ctrl Win Alt", hints[3]);
     });
 
     // ---- Tia at rest
