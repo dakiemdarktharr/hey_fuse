@@ -104,7 +104,8 @@ internal sealed class ReviewPanel
     public void Update(DesignReview review)
     {
         Panel.KeepSlips();
-        var (hasNewFlaws, chosen) = (!_review.Flaws.SequenceEqual(review.Flaws), _chosen);
+        // A flaw that only gains its why, a moment later, is the same flaw: nothing to read again before Fix.
+        var (hasNewFlaws, chosen) = (!_review.Flaws.Select(FlawRow.Bare).SequenceEqual(review.Flaws.Select(FlawRow.Bare)), _chosen);
         Fill(review);
         // Fix and Use are the user's only word on what they act on.
         if (hasNewFlaws) _fix.Pause();
@@ -174,7 +175,7 @@ internal sealed class ReviewPanel
         _review = review;
 
         // A row is its number and its flaw.
-        Sync(_flawRows.Children, old.Flaws.Index().ToArray(), review.Flaws.Index().ToArray(), (a, b) => a == b, f =>
+        Sync(_flawRows.Children, old.Flaws.Index().ToArray(), review.Flaws.Index().ToArray(), (a, b) => a.Index == b.Index && FlawRow.Bare(a.Item) == FlawRow.Bare(b.Item), f =>
         {
             var row = new FlawRow(f.Index + 1, f.Item) { Margin = new(0, f.Index == 0 ? 0 : 8, 0, 0) };
             row.SkipChanged += () =>
@@ -190,6 +191,7 @@ internal sealed class ReviewPanel
             };
             return row;
         });
+        foreach (var (row, flaw) in Rows.Zip(review.Flaws)) row.Explain(flaw);
         var hasFlaws = review.Flaws.Count > 0;
         _noFlaws.Visibility = hasFlaws ? Visibility.Collapsed : Visibility.Visible;
         _flawList.Visibility = hasFlaws ? Visibility.Visible : Visibility.Collapsed;

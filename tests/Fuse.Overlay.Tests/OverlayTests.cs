@@ -531,6 +531,37 @@ public class OverlayTests
     });
 
     [Fact]
+    public Task A_why_that_arrives_later_joins_its_row_and_keeps_the_marks_and_the_press() => OnUi(async desk =>
+    {
+        IReadOnlyList<DesignFlaw>? sent = null;
+        desk.Overlay.FixRequested += flaws => sent = flaws;
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Three with { Flaws = [.. Three.Flaws.Select(f => f with { Why = "", Principle = "" })] });
+        Draw(desk);
+        var rows = Rows(desk);
+        Skip(rows[1]);
+        Point(rows[0], enter: true);
+        Draw(desk);
+        Assert.DoesNotContain("Người xem", desk.Words);
+        using var source = Attach(desk);
+        var fix = All<PaperButton>(desk.Panel!).Single(b => IsShown(b) && b.Text == "Sửa 2 lỗi");
+        Assert.Same(fix, Keyboard.Focus(fix));
+        Space(fix, down: true);
+
+        var log = Three with { Flaws = [Three.Flaws[0] with { Why = Three.Flaws[0].Why + " Lỗi kiểu này đã gặp 3 lần trước." }, .. Three.Flaws.Skip(1)] };
+        await Arrive(desk, log);
+        Draw(desk);
+        Assert.Equal(rows, Rows(desk));
+        Assert.True(rows[1].IsSkipped);
+        Assert.Equal(["1"], Boxes(desk));
+        Assert.Contains("Người xem không đọc được thông điệp chính. Lỗi kiểu này đã gặp 3 lần trước.", desk.Words);
+        Assert.True(fix.IsPressed && fix.IsKeyboardFocused);
+        Assert.Equal(1, fix.Opacity);
+        Space(fix, down: false);
+        Assert.Equal([log.Flaws[0], log.Flaws[2]], sent);
+    });
+
+    [Fact]
     public Task Each_severity_has_its_own_number_and_says_so_to_screen_readers() => OnUi(async desk =>
     {
         await Arrive(desk, Three);

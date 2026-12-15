@@ -51,7 +51,20 @@ internal sealed class FlawRow : Grid
     }
 
     public int Number { get; }
-    public DesignFlaw Flaw { get; }
+    public DesignFlaw Flaw { get; private set; }
+
+    /// <summary>The flaw without its explanation, which may arrive later.</summary>
+    public static DesignFlaw Bare(DesignFlaw flaw) => flaw with { Why = "", Principle = "" };
+
+    /// <summary>The same flaw, explained now: only the why line changes, the mark and the pointer stay.</summary>
+    public void Explain(DesignFlaw flaw)
+    {
+        if (Bare(flaw) != Bare(Flaw)) throw new ArgumentException("Only the explanation of a flaw can change in place.", nameof(flaw));
+        if (flaw == Flaw) return;
+        Flaw = flaw;
+        Paper.SetText(_why, Sentence(flaw.Why));
+        Refresh();
+    }
     public bool IsSkipped => _include.IsChecked != true;
 
     /// <summary>Pointed at, tapped, or its mark has the keyboard: only this flaw is marked on the screen.</summary>
