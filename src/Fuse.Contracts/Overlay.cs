@@ -22,6 +22,8 @@ public interface IOverlay
     void AppendReply(string text);
     /// <summary>Longer work with a cancel button, such as making a picture. Null hides it.</summary>
     void ShowProgress(string? message);
+    /// <summary>Like <see cref="ShowProgress(string?)"/> when the share done is known, from 0 to 1, such as a download.</summary>
+    void ShowProgress(string message, double done);
     void ShowReview(DesignReview review, Screenshot region);
     /// <summary>Small text box by the cursor that also accepts dropped files. Null when dismissed.</summary>
     Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default);
@@ -42,6 +44,10 @@ public interface IOverlay
     void SetUndoAvailable(bool available);
     /// <summary>Once, after the first-launch language choice: how to call Fuse. <paramref name="problems"/> lists what is not ready (such as Claude Code missing), plainly, or is empty.</summary>
     void ShowWelcome(IReadOnlyList<string> problems);
+    /// <summary>What the text box can do besides asking: matched as the user types, and the first ones offered in an empty box. Replaces the previous list.</summary>
+    void SetCommands(IReadOnlyList<CommandEntry> commands);
+    /// <summary>The diagnostics panel. Rows with an action act when clicked; the panel has two buttons, copy report and open log.</summary>
+    void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows);
 
     /// <summary>These may be raised on the UI thread; handlers must return quickly.</summary>
     event Action<LayoutIdea>? IdeaChosen;
@@ -54,6 +60,12 @@ public interface IOverlay
     event Action? CancelRequested;
     event Action? UndoRequested;
     event Action? NewConversationRequested;
+    /// <summary>The user chose a command from the text box, by its <see cref="CommandEntry.Id"/>. The typed text is discarded.</summary>
+    event Action<string>? CommandChosen;
+    /// <summary>A diagnostics row was clicked, by its <see cref="DiagnosticRow.ActionId"/>.</summary>
+    event Action<string>? DiagnosticAction;
+    event Action? CopyReportRequested;
+    event Action? OpenLogRequested;
 }
 
 /// <param name="Files">Full paths of files dropped into the box.</param>
@@ -64,3 +76,12 @@ public enum ImageChoice { Use, TryAgain, Discard }
 /// <param name="Image">The arranged and annotated reference.</param>
 /// <param name="Changes">Plain-language list of what was moved, deleted or noted.</param>
 public sealed record ReferenceBoardResult(Screenshot Image, IReadOnlyList<string> Changes);
+
+/// <param name="Label">Shown on the chip, in the user's language.</param>
+/// <param name="Words">What the user may type for it, Vietnamese and English; matched accent- and case-blind from the start of a word.</param>
+/// <param name="EmptyBoxRank">Offered in an empty box when greater than 0, lower first, at most two. 0 means only when typed.</param>
+public sealed record CommandEntry(string Id, string Label, IReadOnlyList<string> Words, int EmptyBoxRank = 0);
+
+/// <param name="Text">One plain line in the user's language, such as "Claude Code 2.1, đã đăng nhập".</param>
+/// <param name="ActionId">Raised by <see cref="IOverlay.DiagnosticAction"/> when the row is clicked; null for a row that only informs.</param>
+public sealed record DiagnosticRow(string Id, string Text, bool IsProblem, string? ActionId = null);

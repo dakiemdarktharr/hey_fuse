@@ -223,6 +223,17 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         Raise(CancelRequested);
     }
 
+    // Placeholders from the orchestrator's contract change for the command line and diagnostics; Design UI replaces them.
+    public void ShowProgress(string message, double done) => ShowProgress(message);
+    public void SetCommands(IReadOnlyList<CommandEntry> commands) => throw new NotImplementedException("SetCommands is not built yet.");
+    public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows) => throw new NotImplementedException("ShowDiagnostics is not built yet.");
+#pragma warning disable CS0067 // raised once the panels exist
+    public event Action<string>? CommandChosen;
+    public event Action<string>? DiagnosticAction;
+    public event Action? CopyReportRequested;
+    public event Action? OpenLogRequested;
+#pragma warning restore CS0067
+
     public void ShowProgress(string? message) => Post(() =>
     {
         // A new line for the same work keeps its spark where it was.

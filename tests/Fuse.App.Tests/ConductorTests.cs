@@ -678,6 +678,20 @@ public class ConductorTests
         public void SetUndoAvailable(bool available) { UndoAvailable = available; Add(available ? "undo on" : "undo off"); }
         public void ShowWelcome(IReadOnlyList<string> problems) { Welcome = problems; Add("welcome"); }
         public void ShowMissedLoop() => Add("missed loop");
+        public double? Done;
+        public IReadOnlyList<CommandEntry> Commands = [];
+        public IReadOnlyList<DiagnosticRow>? Diagnostics;
+        public void ShowProgress(string message, double done) { Done = done; Add("progress " + message); }
+        public void SetCommands(IReadOnlyList<CommandEntry> commands) => Commands = commands;
+        public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows) { Diagnostics = rows; Add("diagnostics"); }
+        public event Action<string>? CommandChosen;
+        public event Action<string>? DiagnosticAction;
+        public event Action? CopyReportRequested;
+        public event Action? OpenLogRequested;
+        public void Command(string id) => CommandChosen?.Invoke(id);
+        public void Diagnose(string action) => DiagnosticAction?.Invoke(action);
+        public void CopyReport() => CopyReportRequested?.Invoke();
+        public void OpenLog() => OpenLogRequested?.Invoke();
 
         public event Action<LayoutIdea>? IdeaChosen { add { } remove { } }
         public event Action<MenuChoice>? MenuChosen;
