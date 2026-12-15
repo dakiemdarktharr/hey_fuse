@@ -22,6 +22,7 @@ internal static class Gallery
         Pointing(Path.Combine(folder, "pointing.png"));
         foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
         Review(Path.Combine(folder, "review.png"));
+        Flaws(Path.Combine(folder, "flaws.png"));
         Board(Path.Combine(folder, "board.png"));
         Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
         Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true))), Path.Combine(folder, "settings.png"));
@@ -164,16 +165,39 @@ internal static class Gallery
     /// </summary>
     private static void Review(string path)
     {
-        const int width = 800, height = 1080;
-        var monitor = OffscreenStage.Screen(1000, 1500, 2);
         var parts = Samples.Parts;
-        var rows = new Action<FuseOverlay>[][]
-        {
+        Sheet(path,
+        [
             [Show(parts[0]), Show(parts[1]), Show(parts[2]), Show(parts[^1])],
             [o => { Show(parts[2])(o); Settle(); Press(o, "Bố cục"); }, Show(parts[3]), Show(parts[4]), Show(parts[5])],
             [Show(parts[0] with { Flaws = [] }), Show(parts[^1] with { Flaws = [] }), o => { o.BeginReply(); Show(parts[1] with { Flaws = [] })(o); }, Show(parts[^1] with { Flaws = [] })],
             [Show(parts[0]), o => o.ShowError("Claude ngắt giữa chừng nên phần còn lại không tới. Hãy hỏi lại.")],
-        };
+        ]);
+    }
+
+    /// <summary>Three flaws, one of each severity: as they open, the first pointed at, the second skipped, the third tapped.</summary>
+    private static void Flaws(string path) => Sheet(path,
+    [[
+        Show(Samples.Critique),
+        o => Point(Find<FlawRow>(o.Host.Current!).First()),
+        o => { Leave(Find<FlawRow>(o.Host.Current!).First()); Skip(Find<FlawRow>(o.Host.Current!).ElementAt(1)); },
+        o => Tap(Find<FlawRow>(o.Host.Current!).Last()),
+    ]], top: 0);
+
+    private static Action<FuseOverlay> Show(DesignReview review) => o => o.ShowReview(review, Samples.Region);
+    private static void Press(FuseOverlay overlay, string text) => Find<PaperButton>(overlay.Host.Current!).Single(b => b.Text == text).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+    private static void Point(UIElement at) => at.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseEnterEvent });
+    private static void Leave(UIElement at) => at.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0) { RoutedEvent = System.Windows.Input.Mouse.MouseLeaveEvent });
+    private static void Tap(UIElement at) => at.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+    private static void Skip(FlawRow row) => Find<System.Windows.Controls.CheckBox>(row).Single().IsChecked = false;
+    private static IEnumerable<T> Find<T>(DependencyObject from) where T : DependencyObject =>
+        Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i)).SelectMany(c => c is T t ? [t] : Find<T>(c));
+
+    /// <summary>One overlay per row, a picture after each step, four to a row.</summary>
+    private static void Sheet(string path, Action<FuseOverlay>[][] rows, int top = 240)
+    {
+        const int width = 800, height = 1080;
+        var monitor = OffscreenStage.Screen(1000, 1500, 2);
         var sheet = new DrawingVisual();
         using (var dc = sheet.RenderOpen())
             for (var row = 0; row < rows.Length; row++)
@@ -186,16 +210,12 @@ internal static class Gallery
                 {
                     rows[row][i](overlay);
                     Settle();
-                    dc.DrawImage(stage.Picture(monitor, crop: new(0, 240, width, height)), new Rect(i * width, row * height, width, height));
+                    dc.DrawImage(stage.Picture(monitor, crop: new(0, top, width, height)), new Rect(i * width, row * height, width, height));
                 }
             }
-        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width * 4, height * rows.Length, 96, 96, PixelFormats.Pbgra32);
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width * rows.Max(r => r.Length), height * rows.Length, 96, 96, PixelFormats.Pbgra32);
         image.Render(sheet);
         OffscreenStage.Save(image, path);
-
-        static Action<FuseOverlay> Show(DesignReview review) => o => o.ShowReview(review, Samples.Region);
-        static void Press(FuseOverlay overlay, string text) => Buttons(overlay.Host.Current!).Single(b => b.Text == text).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        static IEnumerable<PaperButton> Buttons(DependencyObject from) => Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(from)).Select(i => VisualTreeHelper.GetChild(from, i)).SelectMany(c => c is PaperButton b ? [b] : Buttons(c));
     }
 
     private static void Moods(string path)

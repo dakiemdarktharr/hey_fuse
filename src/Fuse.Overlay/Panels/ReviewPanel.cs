@@ -16,7 +16,7 @@ namespace Fuse.Overlay.Panels;
 /// </summary>
 internal sealed class ReviewPanel
 {
-    private readonly Action<IReadOnlyList<DesignFlaw>> _flawsShown;
+    private readonly Action<IReadOnlyList<ShownFlaw>> _flawsShown;
     private readonly Action<string> _copy;
     private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal, Margin = new(-6, 0, 20, 10) };
     private readonly ContentControl _body = new() { Focusable = false };
@@ -40,12 +40,13 @@ internal sealed class ReviewPanel
 
     private sealed record Tab(PaperButton Button, UIElement Content);
 
-    /// <param name="flawsShown">Called with the flaws whose places should be marked on the screen, and with none when another tab is open.</param>
-    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<DesignFlaw>> flawsShown, Action close)
+    /// <param name="fix">Called with the flaws the user left ticked.</param>
+    /// <param name="flawsShown">Called with the flaws whose places should be marked on the screen: the one pointed at, else all that will be fixed, and none when another tab is open.</param>
+    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Action close)
     {
         (_flawsShown, _copy) = (flawsShown, copy);
         // Always the list on the paper, never the one that was there when the button was made.
-        _fix = new(ButtonLook.Main, "", () => fix(_review.Flaws)) { Margin = new(0, 14, 0, 0) };
+        _fix = new(ButtonLook.Main, "", () => fix([.. Included.Select(r => r.Flaw)])) { Margin = new(0, 14, 0, 0) };
         _flawList = PanelFactory.WithFooter(_flawRows, _fix);
         _useLayout = new(ButtonLook.Main, Words.Get("UseLayout"), () => use(_chosen!.Idea));
         _why.Margin = new(0, 6, 0, 10);
@@ -95,7 +96,7 @@ internal sealed class ReviewPanel
         if (hasNewFlaws) _fix.Pause();
         if (chosen is not null && chosen != _chosen) _useLayout.Pause();
         if (!IsThere(_selected!)) Select(_flaws);
-        else if (hasNewFlaws && _selected == _flaws) _flawsShown(review.Flaws);
+        else if (hasNewFlaws) ShowBoxes();
     }
 
     /// <summary>What went wrong after the review was shown, on the same paper so that the review stays usable.</summary>
@@ -117,7 +118,33 @@ internal sealed class ReviewPanel
         foreach (var t in new[] { _flaws, _colors, _layouts }) t.Button.IsSelected = t.Button.IsTabStop = t == tab;
         Panel.NewSlips();
         _body.Content = tab.Content;
-        _flawsShown(tab == _flaws ? _review.Flaws : []);
+        ShowBoxes();
+    }
+
+    private IEnumerable<FlawRow> Rows => _flawRows.Children.OfType<FlawRow>();
+    private IEnumerable<FlawRow> Included => Rows.Where(r => !r.IsSkipped);
+
+    private void ShowBoxes()
+    {
+        if (_selected != _flaws)
+        {
+            _flawsShown([]);
+            return;
+        }
+        var rows = Rows.FirstOrDefault(r => r.IsActive) is { } active ? [active] : Included;
+        _flawsShown([.. rows.Select(r => new ShownFlaw(r.Number, r.Flaw))]);
+    }
+
+    /// <summary>Counts only the flaws still ticked, and goes away when none is.</summary>
+    private void CountFix()
+    {
+        var count = Included.Count();
+        if (count == 0) LeaveIfFocused(_fix);
+        _fix.Visibility = count == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var text = count == 1 ? Words.Get("FixOne") : Words.Get("FixMany", count);
+        if (_fix.Text == text) return;
+        _fix.Text = text;
+        AutomationProperties.SetName(_fix, text);
     }
 
     private void Choose(LayoutCard card)
@@ -135,20 +162,24 @@ internal sealed class ReviewPanel
         // A row is its number and its flaw.
         Sync(_flawRows.Children, old.Flaws.Index().ToArray(), review.Flaws.Index().ToArray(), (a, b) => a == b, f =>
         {
-            var row = Paper.Numbered(new Dab(f.Index + 1), Paper.Text(Sentence(f.Item.Title) + " " + Sentence(f.Item.Fix)));
-            row.Margin = new(0, f.Index == 0 ? 0 : 8, 0, 0);
+            var row = new FlawRow(f.Index + 1, f.Item) { Margin = new(0, f.Index == 0 ? 0 : 8, 0, 0) };
+            row.SkipChanged += () =>
+            {
+                Panel.KeepSlips();
+                CountFix();
+                ShowBoxes();
+            };
+            row.ActiveChanged += ShowBoxes;
+            row.Pinned += () =>
+            {
+                foreach (var other in Rows.Where(r => r != row)) other.Unpin();
+            };
             return row;
         });
         var hasFlaws = review.Flaws.Count > 0;
-        if (!hasFlaws) LeaveIfFocused(_fix);
         _noFlaws.Visibility = hasFlaws ? Visibility.Collapsed : Visibility.Visible;
         _flawList.Visibility = hasFlaws ? Visibility.Visible : Visibility.Collapsed;
-        var text = review.Flaws.Count == 1 ? Words.Get("FixOne") : Words.Get("FixMany", review.Flaws.Count);
-        if (_fix.Text != text)
-        {
-            _fix.Text = text;
-            AutomationProperties.SetName(_fix, text);
-        }
+        CountFix();
 
         Sync(_strips.Children, Painted(old), Painted(review), IsSame, p => new PaintStrip(p, _copy) { Margin = new(0, 10, 0, 0) });
 
@@ -168,7 +199,6 @@ internal sealed class ReviewPanel
 
         static Palette[] Painted(DesignReview r) => [.. r.Palettes.Where(p => p.Colors.Count > 0)];
         static bool IsSame(Palette a, Palette b) => (a.Name, a.Why) == (b.Name, b.Why) && a.Colors.SequenceEqual(b.Colors);
-        static string Sentence(string text) => text.Trim() is var t && t.Length > 0 && !".!?…".Contains(t[^1]) ? t + "." : t;
     }
 
     /// <summary>A new tab goes after the ones already there, so none of them slides from under the pointer.</summary>
@@ -212,3 +242,6 @@ internal sealed class ReviewPanel
         if (element.IsKeyboardFocusWithin) Panel.Focus();
     }
 }
+
+/// <summary>A flaw with the number it has in the list.</summary>
+internal sealed record ShownFlaw(int Number, DesignFlaw Flaw);

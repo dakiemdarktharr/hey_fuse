@@ -3,6 +3,9 @@ using System.Globalization;
 using System.IO;
 using System.Resources;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
+using System.Windows.Automation.Provider;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -373,6 +376,104 @@ public class OverlayTests
         Assert.Contains("Còn chữ tới sau.", desk.Words);
     });
 
+    // ---- Flaw rows
+
+    private static readonly DesignReview Three = Samples.Critique;
+
+    private static FlawRow[] Rows(Desk desk) => [.. All<FlawRow>(desk.Panel!)];
+    private static string[] Boxes(Desk desk) => [.. desk.Overlay.Layer.Marks.Select(m => m.Text!)];
+    private static void Point(UIElement at, bool enter) => at.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = enter ? Mouse.MouseEnterEvent : Mouse.MouseLeaveEvent });
+    private static void Tap(UIElement at) => at.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
+    private static void Skip(FlawRow row) => ((IToggleProvider)new CheckBoxAutomationPeer(All<CheckBox>(row).Single()).GetPattern(PatternInterface.Toggle)!).Toggle();
+
+    [Fact]
+    public Task Pointing_at_a_flaw_marks_only_its_box_and_says_why() => OnUi(async desk =>
+    {
+        await Arrive(desk, Three);
+        Draw(desk);
+        var rows = Rows(desk);
+        Assert.Equal(["1", "2", "3"], Boxes(desk));
+        Assert.DoesNotContain("Người xem", desk.Words);
+
+        Point(rows[0], enter: true);
+        Draw(desk);
+        Assert.Equal(["1"], Boxes(desk));
+        Assert.Contains("Người xem không đọc được thông điệp chính.", desk.Words);
+        Point(rows[0], enter: false);
+        Draw(desk);
+        Assert.Equal(["1", "2", "3"], Boxes(desk));
+        Assert.DoesNotContain("Người xem", desk.Words);
+
+        // A tap keeps it marked after the pointer leaves, until another row is tapped.
+        Tap(rows[2]);
+        Draw(desk);
+        Point(rows[2], enter: false);
+        Draw(desk);
+        Assert.Equal(["3"], Boxes(desk));
+        Assert.Contains("Mắt thấy hai khối thay vì một.", desk.Words);
+        Tap(rows[1]);
+        Draw(desk);
+        Assert.Equal(["2"], Boxes(desk));
+        Assert.DoesNotContain("Mắt thấy", desk.Words);
+        Tap(rows[1]);
+        Draw(desk);
+        Assert.Equal(["1", "2", "3"], Boxes(desk));
+
+        // Another tab marks nothing, and a row is still pointed at when the user comes back.
+        await Arrive(desk, Three with { Palettes = Samples.Review.Palettes });
+        desk.Press("Màu");
+        Assert.Empty(Boxes(desk));
+        desk.Press("Lỗi");
+        Assert.Equal(["1", "2", "3"], Boxes(desk));
+    });
+
+    [Fact]
+    public Task Fix_sends_only_the_flaws_left_ticked() => OnUi(async desk =>
+    {
+        IReadOnlyList<DesignFlaw>? sent = null;
+        desk.Overlay.FixRequested += flaws => sent = flaws;
+        await Arrive(desk, Three);
+        Draw(desk);
+        var rows = Rows(desk);
+        Skip(rows[1]);
+        Assert.True(rows[1].IsSkipped);
+        Assert.Equal(["1", "3"], Boxes(desk));
+        Assert.Contains("Sửa 2 lỗi", desk.Words);
+        Skip(rows[0]);
+        Assert.Contains("Sửa lỗi này", desk.Words);
+        Skip(rows[2]);
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Sửa"));
+        Assert.Empty(Boxes(desk));
+        Skip(rows[2]);
+        Skip(rows[0]);
+        desk.Press("Sửa 2 lỗi");
+        Assert.Equal([Three.Flaws[0], Three.Flaws[2]], sent);
+        // Gone with the panel, even when the pointer leaves a row on the way.
+        Point(rows[0], enter: false);
+        Assert.Empty(Boxes(desk));
+        await Task.CompletedTask;
+    });
+
+    [Fact]
+    public Task Each_severity_has_its_own_number_and_says_so_to_screen_readers() => OnUi(async desk =>
+    {
+        await Arrive(desk, Three);
+        Draw(desk);
+        Assert.Equal(["Nghiêm trọng", "Đáng kể", "Nhỏ"], Rows(desk).Select(AutomationProperties.GetItemStatus));
+        // A dab is painted at its rim; the minor one is only an outline there.
+        Assert.NotEqual(Ui.Pixels(Picture(All<SeverityDab>(desk.Panel!).First())), Ui.Pixels(Picture(All<SeverityDab>(desk.Panel!).ElementAt(1))));
+        Assert.True(Ui.At(Picture(All<SeverityDab>(desk.Panel!).Last()), 6, 15).A < 40);
+        Assert.True(Ui.At(Picture(All<SeverityDab>(desk.Panel!).ElementAt(1)), 6, 15).A > 200);
+        await Task.CompletedTask;
+
+        static BitmapSource Picture(Visual v)
+        {
+            var image = new RenderTargetBitmap(30, 30, 96, 96, PixelFormats.Pbgra32);
+            image.Render(v);
+            return image;
+        }
+    });
+
     // ---- A review that arrives in two parts
 
     private static readonly DesignReview Early = Samples.Review with { Ideas = [], Palettes = [] };
@@ -386,7 +487,7 @@ public class OverlayTests
     private static Dictionary<FrameworkElement, Rect> Places(Desk desk)
     {
         Draw(desk);
-        return All<FrameworkElement>(desk.Panel!).Where(e => e is PaperButton or TextBlock or Dab && IsShown(e)).ToDictionary(e => e, e => e.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(e.RenderSize)));
+        return All<FrameworkElement>(desk.Panel!).Where(e => e is PaperButton or TextBlock or Dab or SeverityDab && IsShown(e)).ToDictionary(e => e, e => e.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(e.RenderSize)));
     }
 
     private static string[] Tabs(Desk desk) => [.. All<PaperButton>(desk.Panel!).Where(b => b.Visibility == Visibility.Visible && b.Text is "Lỗi" or "Bố cục" or "Màu" && IsShown(b)).Select(b => b.Text)];
@@ -435,13 +536,13 @@ public class OverlayTests
         await Arrive(desk, Early);
         Draw(desk);
         var fix = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Sửa 2 lỗi");
-        var first = All<Dab>(desk.Panel!).First();
+        var first = All<FlawRow>(desk.Panel!).First();
         DesignFlaw[] final = [Early.Flaws[0], new("Lề quá hẹp", "Nới lề", FlawSeverity.Major, new(10, 10, 50, 50)), new("Ảnh mờ", "Thay ảnh", FlawSeverity.Major, new(90, 90, 50, 50))];
         await Arrive(desk, Samples.Review with { Flaws = final });
         Draw(desk);
         Assert.Contains("Lề quá hẹp. Nới lề.", desk.Words);
         Assert.DoesNotContain("Hai dòng chân trang", desk.Words);
-        Assert.Same(first, All<Dab>(desk.Panel!).First());
+        Assert.Same(first, All<FlawRow>(desk.Panel!).First());
         Assert.Equal(3, desk.Overlay.Layer.Marks.Count);
         // The same button, so it keeps the keyboard.
         Assert.Equal("Sửa 3 lỗi", fix.Text);

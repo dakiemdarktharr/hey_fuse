@@ -24,6 +24,10 @@
   <data name="NoFlaws" xml:space="preserve"><value>No issues found.</value></data>
   <data name="FixOne" xml:space="preserve"><value>Fix this issue</value></data>
   <data name="FixMany" xml:space="preserve"><value>Fix {0} issues</value></data>
+  <data name="IncludeFlaw" xml:space="preserve"><value>Fix issue {0}</value></data>
+  <data name="SeverityCritical" xml:space="preserve"><value>Critical</value></data>
+  <data name="SeverityMajor" xml:space="preserve"><value>Major</value></data>
+  <data name="SeverityMinor" xml:space="preserve"><value>Minor</value></data>
   <data name="UseLayout" xml:space="preserve"><value>Apply</value></data>
   <data name="PreviewFailed" xml:space="preserve"><value>Preview could not be drawn</value></data>
   <data name="CopyHint" xml:space="preserve"><value>Click a color to copy its code.</value></data>

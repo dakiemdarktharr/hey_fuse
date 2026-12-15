@@ -41,7 +41,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     // The review of the current reply. It is shown as soon as its flaws are known and updated when the rest arrives.
     private ReviewPanel? _review;
     private bool _isReviewDone;
-    private Func<IReadOnlyList<DesignFlaw>, IReadOnlyList<CanvasMark>> _flawBoxes = _ => [];
+    private Func<IReadOnlyList<ShownFlaw>, IReadOnlyList<CanvasMark>> _flawBoxes = _ => [];
 
     private readonly Lock _trailLock = new();
     private List<PixelPoint>? _trail;
@@ -205,7 +205,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         // Put away, acted on or stopped since the reply began: whatever still arrives for it must not come back.
         if (_isReviewDone || _ignoreReply) return;
-        _flawBoxes = flaws => [.. flaws.Select((flaw, i) => new CanvasMark(MarkKind.Box, Placement.ToScreen(region, flaw.Bounds), (i + 1).ToString(CultureInfo.InvariantCulture), null))];
+        _flawBoxes = flaws => [.. flaws.Select(f => new CanvasMark(MarkKind.Box, Placement.ToScreen(region, f.Flaw.Bounds), f.Number.ToString(CultureInfo.InvariantCulture), null))];
         if (_review is not null)
         {
             if (_result == _review.Panel) _review.Update(review);
@@ -233,7 +233,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             Close();
             Raise(() => IdeaChosen?.Invoke(idea));
-        }, CopyColor, flaws => _layer.ShowMarks(_flawBoxes(flaws)), Close);
+        }, CopyColor, flaws =>
+        {
+            // Only while it is on screen: the pointer leaving a row as the panel goes must not bring its box back.
+            if (opened is null || _result == opened.Panel) _layer.ShowMarks(_flawBoxes(flaws));
+        }, Close);
         _result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;

@@ -25,6 +25,14 @@ internal static class Samples
         [new("Xanh lá", [new("#EFEEE5", "Nền"), new("#373D36", "Chữ"), new("#C7D27B", "Nhấn"), new("#A6B66C", "Phụ")], "Dịu, đủ tương phản.")],
         [new("Chữ chân trang quá nhạt", "Tăng độ tương phản", FlawSeverity.Major, new(30, 240, 140, 24)), new("Hai dòng chân trang bị lệch", "Căn cùng một hàng", FlawSeverity.Minor, new(230, 236, 130, 24))]);
 
+    /// <summary>One flaw of each severity, two with a reason.</summary>
+    public static readonly DesignReview Critique = new([], [],
+    [
+        new("Tiêu đề chìm vào ảnh nền", "Đặt chữ lên một mảng tối", FlawSeverity.Critical, new(30, 120, 200, 40), "Người xem không đọc được thông điệp chính."),
+        new("Chữ chân trang quá nhạt", "Tăng độ tương phản", FlawSeverity.Major, new(30, 240, 140, 24)),
+        new("Hai dòng chân trang bị lệch", "Căn cùng một hàng", FlawSeverity.Minor, new(230, 236, 130, 24), "Mắt thấy hai khối thay vì một."),
+    ]);
+
     /// <summary>The same review as the Brain sends it: flaws, palettes, then one layout at a time, each time with all that came before.</summary>
     public static IReadOnlyList<DesignReview> Parts { get; } =
     [
