@@ -68,6 +68,7 @@ internal sealed class PanelView : Grid
         {
             if (e.Key != Key.Escape || closed is null) return;
             e.Handled = true;
+            BeforeEscape?.Invoke();
             (Escaped ?? closed)();
         };
     }
@@ -82,6 +83,8 @@ internal sealed class PanelView : Grid
     public bool ClosesOnOutsideClick { get; init; }
     /// <summary>Esc does this instead of closing. A click on Tia then leaves the panel open too, because closing would lose work.</summary>
     public Action? Escaped { get; init; }
+    /// <summary>Runs when Esc closes the panel, before it closes, so Esc can mean more than any other way of closing.</summary>
+    public Action? BeforeEscape { get; init; }
     /// <summary>Text still to come; room is kept for it so the panel does not change sides while it grows.</summary>
     public double ExpectedHeight { get; init; }
 

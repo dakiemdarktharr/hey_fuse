@@ -102,19 +102,28 @@ internal static class PanelFactory
         return new(PanelKind.Bubble, text, row, close, showClose: false);
     }
 
-    public static PanelView Ask(Action<TypedRequest> send, Action close)
+    /// <param name="draft">What was written and dropped last time, kept until it is sent or let go with Esc on an empty box.</param>
+    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close)
     {
-        var files = new List<string>();
-        var box = new TextBox { MaxLength = 4000, MaxHeight = 110 };
+        var files = draft.Files;
+        var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text };
+        box.CaretIndex = box.Text.Length;
         var list = new StackPanel();
         PaperButton button = null!;
         bool Ready() => !string.IsNullOrWhiteSpace(box.Text) || files.Count > 0;
         void Send()
         {
-            if (Ready()) send(new(box.Text.Trim(), [.. files]));
+            if (!Ready()) return;
+            TypedRequest request = new(box.Text.Trim(), [.. files]);
+            draft.Clear();
+            send(request);
         }
         button = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false };
-        box.TextChanged += (_, _) => button.IsEnabled = Ready();
+        box.TextChanged += (_, _) =>
+        {
+            draft.Text = box.Text;
+            button.IsEnabled = Ready();
+        };
         box.PreviewKeyDown += (_, e) =>
         {
             if (e.Key != Key.Enter || Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) return;
@@ -149,7 +158,18 @@ internal static class PanelFactory
         Grid.SetColumn(button, 1);
         var line = new Grid { Margin = new(0, 0, 26, 0), Children = { input, button }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
         Paper.SetSlip(line, SlipKind.Wide);
-        var panel = new PanelView(PanelKind.Scrap, Words.Get("AskHint"), Paper.Column(0, line, list), close) { FirstFocus = box, AllowDrop = true, ClosesOnOutsideClick = true };
+        var panel = new PanelView(PanelKind.Scrap, Words.Get("AskHint"), Paper.Column(0, line, list), close)
+        {
+            FirstFocus = box,
+            AllowDrop = true,
+            ClosesOnOutsideClick = true,
+            // Esc on an empty box means the user is done with it, dropped files included.
+            BeforeEscape = () =>
+            {
+                if (string.IsNullOrWhiteSpace(box.Text)) draft.Clear();
+            },
+        };
+        ListFiles();
         void Over(object sender, DragEventArgs e)
         {
             e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;
@@ -492,5 +512,19 @@ internal sealed class PaintStrip : Grid
             var dab = new Rect(i % columns * width - (i % columns == 0 ? 0 : 2), i / columns * 60 + i % 2 * 2, width + 2, 42);
             Smudge.Large.Draw(dc, $"paint {_colors[i].Color} {i} {width:0.#}", dab, VisualTreeHelper.GetDpi(this).DpiScaleX, d => d.DrawRectangle(Ink.Solid(_colors[i].Color), null, dab));
         }
+    }
+}
+
+/// <summary>The text box's unsent words and files. It outlives the box: closing it by a click elsewhere keeps them.</summary>
+internal sealed class AskDraft
+{
+    public string Text { get; set; } = "";
+    public List<string> Files { get; } = [];
+    public bool IsEmpty => Text.Length == 0 && Files.Count == 0;
+
+    public void Clear()
+    {
+        Text = "";
+        Files.Clear();
     }
 }

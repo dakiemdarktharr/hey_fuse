@@ -249,7 +249,7 @@ public class OverlayTests
                 Assert.Same(panel, PanelHost.FocusFor(panel, onPurpose));
                 Assert.True(panel.Focusable);
             }
-        var ask = PanelFactory.Ask(_ => { }, () => { });
+        var ask = PanelFactory.Ask(new(), _ => { }, () => { });
         Assert.IsType<TextBox>(PanelHost.FocusFor(ask, true));
         Assert.Same(ask, PanelHost.FocusFor(ask, false));
     });
@@ -289,6 +289,43 @@ public class OverlayTests
         desk.Stage.IsExplorerInFront = false;
         surface.Deactivate();
         Assert.Null(await answer);
+    });
+
+    [Fact]
+    public Task The_text_box_keeps_its_draft_until_it_is_sent_or_let_go() => OnUi(async desk =>
+    {
+        async Task<TextBox> Open()
+        {
+            _ = desk.Overlay.AskForTextAsync(new(400, 400));
+            await Ui.Settle();
+            return All<TextBox>(desk.Panel!).Single();
+        }
+        var box = await Open();
+        box.Text = "Làm chữ to hơn";
+        desk.Stage.Visible(SurfaceLayer.Panel)!.Deactivate();
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+
+        box = await Open();
+        Assert.Equal(("Làm chữ to hơn", 14), (box.Text, box.CaretIndex));
+        Assert.True(All<PaperButton>(desk.Panel!).Single(b => b.Text == "Gửi").IsEnabled);
+        // Esc with words in the box closes it, the words stay.
+        desk.Key(Key.Escape);
+        await Ui.Settle();
+        box = await Open();
+        Assert.Equal("Làm chữ to hơn", box.Text);
+        desk.Press("Gửi");
+        await Ui.Settle();
+        Assert.Equal("", (await Open()).Text);
+
+        // Esc on an empty box lets the dropped files go too.
+        var draft = new AskDraft { Text = "" };
+        draft.Files.Add(@"D:\work\logo.svg");
+        var panel = PanelFactory.Ask(draft, _ => { }, () => { });
+        panel.Measure(new Size(400, 400));
+        Assert.Contains(All<TextBlock>(panel), t => t.Text == "logo.svg");
+        panel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        Assert.True(draft.IsEmpty);
     });
 
     // ---- Menu

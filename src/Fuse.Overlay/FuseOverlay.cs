@@ -44,6 +44,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private PanelView? _comparePanel;
     private bool _canUndo;
     private PanelView? _welcome;
+    private readonly AskDraft _draft = new();
     // The review of the current reply. It is shown as soon as its flaws are known and updated when the rest arrives.
     private ReviewPanel? _review;
     private bool _isReviewDone;
@@ -464,7 +465,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         _layer.EndPointing();
         _layer.MoveTia(Placement.BesideCursor(near, Placement.MonitorAt(_stage.Monitors, near)));
-        return PanelFactory.Ask(answer, () => answer(null));
+        return PanelFactory.Ask(_draft, answer, () => answer(null));
     }, null, ct, takeFocus: true);
 
     public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) =>
