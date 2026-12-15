@@ -15,6 +15,9 @@ public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures
     private readonly string _codeFile = codeFile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "figma-code.txt");
     private FigmaLink? _link;
 
+    /// <summary>Where the plugin finds Fuse. Tests use a free port.</summary>
+    internal int Port { get; init; } = FigmaLink.Port;
+
     /// <summary>What the user types into the plugin, like ABCD-EFGH-2345. It never leaves this PC. Empty until <see cref="Start"/>.</summary>
     public string ConnectionCode { get; private set; } = "";
 
@@ -23,11 +26,11 @@ public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures
     {
         if (_link is not null) return;
         var code = ReadCode();
-        try { _link = new FigmaLink(code); }
+        try { _link = new FigmaLink(code, Port); }
         catch (HttpListenerException e)
         {
             throw Say.Fail("Fuse không mở được kết nối cho Figma. Có thể một bản Fuse khác đang chạy; hãy đóng bản đó rồi mở lại Fuse.",
-                "Fuse couldn't open its connection for Figma. Another Fuse may be running; close it and start Fuse again.", $"Port {FigmaLink.Port}: {e.Message}", e);
+                "Fuse couldn't open its connection for Figma. Another Fuse may be running; close it and start Fuse again.", $"Port {Port}: {e.Message}", e);
         }
         ConnectionCode = $"{code[..4]}-{code[4..8]}-{code[8..]}";
     }
@@ -35,6 +38,9 @@ public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures
     public void Dispose() => _link?.Dispose();
 
     public override Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(_link?.Connected().Count == 1);
+
+    /// <summary>Plugin windows that proved the code and are still polling. Zero before <see cref="Start"/>.</summary>
+    public override int Connections => _link?.Connected().Count ?? 0;
 
     private string ReadCode()
     {

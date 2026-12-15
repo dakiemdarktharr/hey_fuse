@@ -10,9 +10,15 @@ public sealed class BlenderEditor(Func<UiLanguage> language, TimeSpan? stepPause
 {
     private readonly string _folder = bridgeFolder ?? BlenderLink.DefaultFolder;
 
-    public override Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.Run(() => BlenderLink.Running(_folder).Count == 1, ct);
+    /// <summary>The process that must still be alive for its bridge file to count. Tests point it at themselves.</summary>
+    internal string ProcessName { get; init; } = BlenderLink.ProcessName;
 
-    private protected override IBridge TheOne() => BlenderLink.Running(_folder) switch
+    public override Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.Run(() => BlenderLink.Running(_folder, ProcessName).Count == 1, ct);
+
+    /// <summary>Running Blenders whose add-on wrote its bridge file. Whether the add-on answers is only known when Fuse sends it something.</summary>
+    public override int Connections => BlenderLink.Running(_folder, ProcessName).Count;
+
+    private protected override IBridge TheOne() => BlenderLink.Running(_folder, ProcessName) switch
     {
         [var only] => only,
         [] => throw Say.Fail("Fuse chưa kết nối được với Blender. Hãy mở Blender và bật add-on Fuse Bridge trong Preferences, mục Add-ons.",

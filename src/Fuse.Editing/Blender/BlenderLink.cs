@@ -17,13 +17,15 @@ internal sealed record BlenderLink(int Port, string Token, int Pid) : IBridge
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
+    public const string ProcessName = "blender";
+
     public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "blender");
 
     /// <summary>A crashed Blender leaves its file behind, so only count files of a process that is still Blender.</summary>
-    public static IReadOnlyList<BlenderLink> Running(string folder)
+    public static IReadOnlyList<BlenderLink> Running(string folder, string processName = ProcessName)
     {
         if (!Directory.Exists(folder)) return [];
-        var blenders = Process.GetProcessesByName("blender");
+        var blenders = Process.GetProcessesByName(processName);
         var ids = blenders.Select(p => p.Id).ToHashSet();
         foreach (var p in blenders) p.Dispose();
         return [.. Directory.EnumerateFiles(folder, "*.json").Select(Read).OfType<BlenderLink>().Where(l => ids.Contains(l.Pid))];

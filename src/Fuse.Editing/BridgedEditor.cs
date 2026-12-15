@@ -34,6 +34,10 @@ public abstract class BridgedEditor : IAppEditor
 
     /// <summary>True when exactly one window is connected.</summary>
     public abstract Task<bool> IsAvailableAsync(CancellationToken ct = default);
+    /// <summary>How many windows have Fuse's add-on or plugin connected right now. Cheap; touches nothing in the app.</summary>
+    public abstract int Connections { get; }
+    /// <summary>At least one window is connected. Edits still need exactly one (<see cref="IsAvailableAsync"/>).</summary>
+    public bool IsConnected => Connections > 0;
     /// <summary>The connected window. Throws <see cref="EditException"/> when there is none or more than one.</summary>
     private protected abstract IBridge TheOne();
     /// <summary>Sentences for refusals only this app has.</summary>

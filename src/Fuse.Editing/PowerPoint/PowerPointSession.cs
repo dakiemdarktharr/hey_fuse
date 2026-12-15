@@ -38,6 +38,8 @@ internal sealed class PowerPointSession
     public string File { get; }
     public int SlideId => (int)_slide.SlideID;
 
+    public const string ProcessName = "POWERPNT";
+
     public static bool IsOpen() => Connect() is { } app && (int)((dynamic)app).Windows.Count > 0;
 
     public static PowerPointSession OpenActive(Say say, PictureShelf pictures)
@@ -64,7 +66,7 @@ internal sealed class PowerPointSession
     /// <summary>Joins the running PowerPoint. Never starts one, and never accepts WPS, which can answer to PowerPoint's name.</summary>
     private static object? Connect()
     {
-        var processes = Process.GetProcessesByName("POWERPNT");
+        var processes = Process.GetProcessesByName(ProcessName);
         foreach (var p in processes) p.Dispose();
         if (processes.Length == 0 || CLSIDFromProgID("PowerPoint.Application", out var id) < 0) return null;
         // PowerPoint only announces itself to GetActiveObject after losing focus once. It is single-instance, so creating joins it.

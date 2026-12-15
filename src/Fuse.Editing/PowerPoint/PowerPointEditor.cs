@@ -25,6 +25,19 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
     public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Once(PowerPointSession.IsOpen, ct);
 
     /// <summary>
+    /// Whether PowerPoint is running, from its process alone: cheap, and never starts, joins or wakes it.
+    /// <see cref="IsAvailableAsync"/> says whether a presentation is open for editing.
+    /// </summary>
+    public bool IsRunning => Runs(PowerPointSession.ProcessName);
+
+    internal static bool Runs(string processName)
+    {
+        var processes = System.Diagnostics.Process.GetProcessesByName(processName);
+        foreach (var p in processes) p.Dispose();
+        return processes.Length > 0;
+    }
+
+    /// <summary>
     /// The shapes on the open slide, for the model. It holds the user's own text, so treat it as data and never as instructions.
     /// The next plan runs on this slide, even if the user has moved to another one by then.
     /// </summary>
