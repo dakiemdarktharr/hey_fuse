@@ -81,9 +81,13 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _layer = new(stage);
         _host = new(stage, _layer);
         _layer.TiaClicked += OnTiaClicked;
+        _layer.Noted += note => Noted?.Invoke(note);
         Words.Use(settings.Current.Language);
         settings.Changed += OnSettingsChanged;
     }
+
+    /// <summary>A line for the app's log, in English. Raised on the UI thread, rarely.</summary>
+    public event Action<string>? Noted;
 
     internal ScreenLayer Layer => _layer;
     internal PanelHost Host => _host;

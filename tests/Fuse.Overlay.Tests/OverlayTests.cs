@@ -144,6 +144,43 @@ public class OverlayTests
     }
 
     [Fact]
+    public Task Panels_still_open_beside_Tia_when_Windows_hides_the_cursor() => OnUi(async desk =>
+    {
+        var notes = new List<string>();
+        desk.Overlay.Noted += notes.Add;
+        // The lock screen or a UAC prompt, before Tia was ever placed.
+        desk.Stage.Cursor = null;
+        desk.Overlay.SetMood(MascotMood.Listening);
+        desk.Overlay.SetCursorGlow(true);
+        desk.Overlay.ShowError("Hỏng.");
+        await Ui.Settle();
+        var monitor = desk.Stage.Monitors[0];
+        Assert.True(monitor.Bounds.Contains(desk.Overlay.Layer.TiaBody.Center));
+        Assert.NotNull(desk.Panel);
+        Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, desk.Overlay.Layer.TiaBody));
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Glow));
+
+        var tia = desk.Overlay.Layer.TiaBody;
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Một câu.");
+        _ = desk.Overlay.ConfirmSearchAsync("q");
+        await Ui.Settle();
+        Assert.Equal(tia, desk.Overlay.Layer.TiaBody);
+        Assert.Single(notes);
+
+        // Back on the user's desktop the glow follows the cursor again.
+        desk.Stage.Cursor = new(400, 400);
+        desk.Overlay.SetCursorGlow(false);
+        desk.Overlay.SetCursorGlow(true);
+        await Ui.Settle();
+        Assert.Equal(new PixelPoint(400, 400), desk.Stage.Visible(SurfaceLayer.Glow)!.Bounds.Center);
+        desk.Stage.Cursor = null;
+        desk.Overlay.ShowError("Hỏng lần nữa.");
+        await Ui.Settle();
+        Assert.NotNull(desk.Panel);
+    });
+
+    [Fact]
     public Task A_growing_reply_never_moves_its_window_or_leaves_the_screen() => OnUi(async desk =>
     {
         desk.Overlay.BeginReply();

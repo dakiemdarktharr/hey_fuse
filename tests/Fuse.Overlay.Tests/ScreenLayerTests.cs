@@ -169,7 +169,7 @@ public class ScreenLayerTests
         layer.SetGlow(true);
         var glow = stage.Visible(SurfaceLayer.Glow)!;
         Assert.Equal(stage.Cursor, glow.Bounds.Center);
-        Assert.False(layer.TiaBody.Contains(stage.Cursor));
+        Assert.False(layer.TiaBody.Contains(stage.Cursor!.Value));
         layer.SetGlow(false);
 
         layer.HasPanel = true;

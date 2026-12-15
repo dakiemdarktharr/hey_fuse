@@ -11,7 +11,8 @@ internal enum SurfaceLayer { Canvas, Board, Glow, Tia, Panel }
 internal interface IStage
 {
     IReadOnlyList<MonitorArea> Monitors { get; }
-    PixelPoint Cursor { get; }
+    /// <summary>Null when Windows will not say, as on the lock screen or while a UAC prompt is up.</summary>
+    PixelPoint? Cursor { get; }
     /// <summary>False when the user turned animations off in Windows.</summary>
     bool MotionEnabled { get; }
     ISurface Create(FrameworkElement content, SurfaceLayer layer);

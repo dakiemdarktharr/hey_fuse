@@ -48,15 +48,16 @@ internal static class Native
         {
             var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
             // A monitor unplugged during the listing is simply not there any more.
-            if (!GetMonitorInfo(monitor, ref info)) return true;
-            Marshal.ThrowExceptionForHR(GetDpiForMonitor(monitor, 0, out var dpi, out uint _));
+            // Nor is one whose scale cannot be read any more: it is being unplugged or switched off.
+            if (!GetMonitorInfo(monitor, ref info) || GetDpiForMonitor(monitor, 0, out var dpi, out uint _) != 0) return true;
             monitors.Add(new(info.Monitor.ToPixels(), info.Work.ToPixels(), dpi / 96.0));
             return true;
         }, 0);
         return monitors;
     }
 
-    public static PixelPoint Cursor() => GetCursorPos(out var p) ? new(p.X, p.Y) : throw new Win32Exception();
+    /// <summary>Null when this desktop is not the one taking input: the lock screen, a UAC prompt, another desktop.</summary>
+    public static PixelPoint? Cursor() => GetCursorPos(out var p) ? new(p.X, p.Y) : null;
 
     public static string ClassName(nint hwnd)
     {

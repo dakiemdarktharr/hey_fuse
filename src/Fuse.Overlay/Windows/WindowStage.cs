@@ -24,13 +24,15 @@ internal sealed class WindowStage : IStage, IDisposable
         if (!Native.AreDpiAwarenessContextsEqual(Native.GetThreadDpiAwarenessContext(), -4))
             throw new InvalidOperationException("The overlay needs per-monitor DPI awareness V2. Set dpiAwareness to PerMonitorV2 in the app manifest.");
         _monitors = Native.Monitors();
+        // Later, a moment without monitors keeps the last list; at the start there is none to keep.
+        if (_monitors.Count == 0) throw new InvalidOperationException("Windows reports no monitor, so the overlay has nowhere to draw. Connect a display and start Fuse again.");
         // A hidden top-level window, because message-only windows are not told about display changes.
         _messages = new HwndSource(new HwndSourceParameters("Fuse overlay messages") { WindowStyle = 0, ExtendedWindowStyle = (int)Native.ExToolWindow });
         _messages.AddHook(OnMessage);
     }
 
     public IReadOnlyList<MonitorArea> Monitors => _monitors;
-    public PixelPoint Cursor => Native.Cursor();
+    public PixelPoint? Cursor => Native.Cursor();
     public bool MotionEnabled => SystemParameters.ClientAreaAnimation;
     public bool IsExplorerInFront => Native.ClassName(Native.GetForegroundWindow()) is "CabinetWClass" or "Progman" or "WorkerW";
     public event Action? DisplayChanged;
@@ -80,8 +82,8 @@ internal sealed class WindowStage : IStage, IDisposable
         var timer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(40) };
         timer.Tick += (_, _) =>
         {
-            if (!Pressed()) return;
-            var at = Native.Cursor();
+            // A click on another desktop is not a click elsewhere on this one.
+            if (!Pressed() || Native.Cursor() is not { } at) return;
             var window = Native.WindowFromPoint(new() { X = at.X, Y = at.Y });
             if (_surfaces.All(s => s.Handle != window)) clicked();
         };

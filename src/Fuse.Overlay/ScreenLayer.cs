@@ -35,11 +35,15 @@ internal sealed class ScreenLayer : IDisposable
         stage.DisplayChanged += OnDisplayChanged;
         Tia.MouseLeftButtonDown += (_, e) =>
         {
-            BeginDrag(_stage.Cursor);
+            if (_stage.Cursor is not { } cursor) return;
+            BeginDrag(cursor);
             Tia.CaptureMouse();
             e.Handled = true;
         };
-        Tia.MouseMove += (_, _) => DragTo(_stage.Cursor);
+        Tia.MouseMove += (_, _) =>
+        {
+            if (_stage.Cursor is { } cursor) DragTo(cursor);
+        };
         Tia.MouseLeftButtonUp += (_, _) => Tia.ReleaseMouseCapture();
         Tia.LostMouseCapture += (_, _) => EndDrag();
     }
@@ -67,7 +71,33 @@ internal sealed class ScreenLayer : IDisposable
     /// <summary>She is somewhere else, or has started or stopped travelling.</summary>
     public event Action? TiaMoved;
 
-    public MonitorArea Monitor => Placement.MonitorAt(_stage.Monitors, _placed ? _at : _stage.Cursor);
+    public MonitorArea Monitor => Placement.MonitorAt(_stage.Monitors, _placed ? _at : Pointer());
+
+    /// <summary>Something worth a line in the log. Said once per spell, never per frame.</summary>
+    public event Action<string>? Noted;
+
+    private bool _isCursorLost;
+
+    /// <summary>
+    /// The cursor, or Tia when Windows will not give it (lock screen, a UAC prompt): nothing is placed by a cursor read that failed,
+    /// and placing never throws for it.
+    /// </summary>
+    private PixelPoint Pointer()
+    {
+        if (_stage.Cursor is { } cursor)
+        {
+            _isCursorLost = false;
+            return cursor;
+        }
+        if (!_isCursorLost)
+        {
+            _isCursorLost = true;
+            Noted?.Invoke("Windows did not give the cursor position (lock screen, UAC prompt or another desktop); panels are placed beside Tia until it does.");
+        }
+        if (_placed) return _at;
+        var primary = _stage.Monitors.FirstOrDefault(m => m.Bounds.Contains(new PixelPoint(0, 0))) ?? _stage.Monitors[0];
+        return primary.Work.Center;
+    }
 
     public PixelRect TiaBody
     {
@@ -96,7 +126,8 @@ internal sealed class ScreenLayer : IDisposable
 
     private void Follow()
     {
-        var cursor = _stage.Cursor;
+        // Nothing to follow while Windows hides the cursor from Fuse.
+        if (_stage.Cursor is not { } cursor) return;
         var monitor = Placement.MonitorAt(_stage.Monitors, cursor);
         var size = Placement.Px(GlowView.Diameter, monitor);
         _glowSurface.Show(new(cursor.X - size / 2, cursor.Y - size / 2, size, size));
@@ -193,7 +224,7 @@ internal sealed class ScreenLayer : IDisposable
     private void EnsurePlaced()
     {
         if (_placed) return;
-        var cursor = _stage.Cursor;
+        var cursor = Pointer();
         _at = Placement.BesideCursor(cursor, Placement.MonitorAt(_stage.Monitors, cursor));
         _placed = true;
     }

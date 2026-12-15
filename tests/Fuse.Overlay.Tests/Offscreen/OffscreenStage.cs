@@ -17,7 +17,7 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
 
     public List<Surface> Surfaces { get; } = [];
     public IReadOnlyList<MonitorArea> Monitors { get; set; } = monitors.Length > 0 ? monitors : [Screen()];
-    public PixelPoint Cursor { get; set; } = new(900, 600);
+    public PixelPoint? Cursor { get; set; } = new(900, 600);
     public bool MotionEnabled { get; set; }
     public bool IsExplorerInFront { get; set; }
     public bool RefuseFocus { get; set; }
