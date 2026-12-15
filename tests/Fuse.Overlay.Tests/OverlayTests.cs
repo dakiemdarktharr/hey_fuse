@@ -956,6 +956,29 @@ public class OverlayTests
         Assert.Contains("Đã xong 2 bước", desk.Words);
     });
 
+    // ---- Colours
+
+    [Fact]
+    public void Each_colour_says_its_role_and_how_text_reads_on_it() => Ui.Run(() =>
+    {
+        Assert.Equal(21, Contrast.Ratio(Colors.White, Colors.Black), 3);
+        Assert.Equal(1, Contrast.Ratio(Colors.Orange, Colors.Orange), 3);
+        Assert.Equal(4.48, Contrast.Ratio(Color.FromRgb(0x77, 0x77, 0x77), Colors.White), 2);
+
+        var strip = new PaintStrip(new("Biển", [new("#1F3A5F", "Chữ và nút chính"), new("#F2C94C", " ")], "Vì sao"), _ => { });
+        var swatches = All<PaperButton>(strip).ToArray();
+        Assert.Equal("Chữ và nút chính. Chữ trắng 11,5:1. Chữ đen 1,8:1", AutomationProperties.GetHelpText(swatches[0]));
+        Assert.Equal("Chữ trắng 1,6:1. Chữ đen 13,2:1", AutomationProperties.GetHelpText(swatches[1]));
+
+        var card = (StackPanel)((ToolTip)swatches[0].ToolTip).Content;
+        Assert.Equal("Chữ và nút chính", ((TextBlock)card.Children[0]).Text);
+        var samples = All<TextBlock>(card).SelectMany(t => t.Inlines.OfType<System.Windows.Documents.Run>()).Where(r => r.Text.EndsWith(":1")).ToArray();
+        Assert.Equal(["11,5:1", "1,8:1"], samples.Select(r => r.Text));
+        Assert.Equal([false, true], samples.Select(r => r.TextDecorations == TextDecorations.Strikethrough));
+        // No role, no empty line.
+        Assert.IsType<StackPanel>(((StackPanel)((ToolTip)swatches[1].ToolTip).Content).Children[0]);
+    });
+
     // ---- Welcome
 
     [Fact]

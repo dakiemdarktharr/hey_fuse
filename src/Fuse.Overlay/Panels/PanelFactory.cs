@@ -494,12 +494,40 @@ internal sealed class PaintStrip : Grid
         {
             var hex = _colors[i].Hex;
             PaperButton button = null!;
-            button = new PaperButton(ButtonLook.Swatch, hex, () => copy(hex)) { ToolTip = palette.Colors[i].Role, HorizontalAlignment = HorizontalAlignment.Stretch };
+            var (role, color) = (palette.Colors[i].Role.Trim(), _colors[i].Color);
+            button = new PaperButton(ButtonLook.Swatch, hex, () => copy(hex)) { ToolTip = Card(role, color), HorizontalAlignment = HorizontalAlignment.Stretch };
             AutomationProperties.SetName(button, Words.Get("CopyColor", hex));
+            AutomationProperties.SetHelpText(button, string.Join(". ", new[] { role, Words.Get("ContrastWhite", Contrast.Ratio(color, Colors.White)), Words.Get("ContrastBlack", Contrast.Ratio(color, Colors.Black)) }.Where(t => t.Length > 0)));
             buttons.Children.Add(button);
         }
         Children.Add(buttons);
         Paper.SetSlip(this, SlipKind.Wide);
+    }
+
+    /// <summary>What the colour is for, and white and black text on it with their contrast. Too little for body text is struck through.</summary>
+    internal static ToolTip Card(string role, Color color)
+    {
+        Border Sample(Color text)
+        {
+            var ratio = Contrast.Ratio(color, text);
+            var line = new TextBlock { Foreground = Ink.Solid(text), FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+            line.Inlines.Add(new Run("Aa ") { FontWeight = FontWeights.Bold, FontSize = 15 });
+            line.Inlines.Add(new Run(ratio.ToString("0.0", Words.Culture) + ":1") { TextDecorations = ratio < Contrast.ForText ? TextDecorations.Strikethrough : null });
+            return new Border { Background = Ink.Solid(color), BorderBrush = Ink.Iron, BorderThickness = new(1.2), CornerRadius = new(6), Padding = new(10, 5, 10, 6), Margin = new(0, 0, 6, 0), Child = line };
+        }
+        var column = new StackPanel();
+        if (role.Length > 0) column.Children.Add(new TextBlock { Text = role, FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new(0, 0, 0, 6), MaxWidth = 240, TextWrapping = TextWrapping.Wrap });
+        column.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Children = { Sample(Colors.White), Sample(Colors.Black) } });
+        return new ToolTip
+        {
+            Content = column,
+            Background = Ink.Paper,
+            Foreground = Ink.Iron,
+            BorderBrush = Ink.Iron,
+            BorderThickness = new(1.5),
+            Padding = new(10, 8, 10, 10),
+            FontFamily = Ink.Body,
+        };
     }
 
     protected override void OnRender(DrawingContext dc)

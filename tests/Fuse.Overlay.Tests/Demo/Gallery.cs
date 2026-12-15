@@ -27,7 +27,23 @@ internal static class Gallery
         Fresh(Path.Combine(folder, "fresh.png"));
         Board(Path.Combine(folder, "board.png"));
         Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
-        Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true))), Path.Combine(folder, "settings.png"));
+        Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
+        Cards(Path.Combine(folder, "colour-cards.png"));
+    }
+
+    /// <summary>What hovering each colour of a palette shows.</summary>
+    private static void Cards(string path)
+    {
+        var row = new System.Windows.Controls.StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal };
+        foreach (var (hex, role) in new[] { ("#1F3A5F", "Chữ và nút chính"), ("#F2C94C", "Điểm nhấn"), ("#E07A5F", "Nút phụ"), ("#F4F1EA", "Nền") })
+        {
+            var card = PaintStrip.Card(role, (Color)ColorConverter.ConvertFromString(hex));
+            var content = (UIElement)card.Content;
+            card.Content = null;
+            row.Children.Add(new System.Windows.Controls.Border { Background = card.Background, BorderBrush = card.BorderBrush, BorderThickness = card.BorderThickness, Padding = card.Padding, Margin = new(0, 0, 14, 0), VerticalAlignment = VerticalAlignment.Top, Child = content });
+        }
+        var window = new Window { Content = new System.Windows.Controls.Border { Padding = new(16), Child = row } };
+        Window(window, path);
     }
 
     private static void Window(Window window, string path)
