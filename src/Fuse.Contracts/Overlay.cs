@@ -29,8 +29,7 @@ public interface IOverlay
     /// Fuse's answer under the user's objection, in the box below the review. The flaws in <see cref="ObjectionReply.Kept"/> are marked
     /// kept and left out of Fix. The thread stays until a new review replaces it.
     /// </summary>
-    /// <remarks>The default body lasts only until the overlay implements the objection box; nothing calls it before ObjectionSent is raised.</remarks>
-    void ShowObjectionReply(ObjectionReply reply) => throw new NotSupportedException("This overlay has no objection box yet.");
+    void ShowObjectionReply(ObjectionReply reply);
     /// <summary>Small text box by the cursor that also accepts dropped files. Null when dismissed.</summary>
     Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default);
     /// <summary>One approval for the whole plan.</summary>
@@ -104,8 +103,7 @@ public interface IOverlay
     /// <summary>The user left the practice before its end.</summary>
     event Action? TutorialSkipped;
     /// <summary>The user sent text from the objection box under the open review.</summary>
-    /// <remarks>The empty default lasts only until the overlay implements the objection box.</remarks>
-    event Action<Objection>? ObjectionSent { add { } remove { } }
+    event Action<Objection>? ObjectionSent;
 }
 
 /// <param name="Files">Full paths of files dropped into the box.</param>
