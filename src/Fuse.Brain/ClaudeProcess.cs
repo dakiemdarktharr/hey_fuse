@@ -85,9 +85,10 @@ internal sealed class ClaudeProcess : IAsyncDisposable
     /// Whether Claude Code is there, which version, and whether it is signed in, without sending a prompt: `claude --version`
     /// and `claude auth status --json`, which only read local state. Only the sign-in flag is read from the status, never the account.
     /// </summary>
-    public static async Task<ClaudeCodeStatus> ProbeAsync(BrainOptions options, CancellationToken ct)
+    /// <param name="home">The user's folder; the default is this user's.</param>
+    public static async Task<ClaudeCodeStatus> ProbeAsync(BrainOptions options, CancellationToken ct, string? home = null, bool searchPath = true)
     {
-        var path = options.ClaudePath ?? Find();
+        var path = options.ClaudePath ?? Find(home, searchPath);
         if (path is null || !File.Exists(path)) return new(false, null, null, "claude.exe was not found in ~/.local/bin or PATH.");
         Directory.CreateDirectory(options.WorkingDirectory);
 
@@ -95,15 +96,22 @@ internal sealed class ClaudeProcess : IAsyncDisposable
         if (code != 0) return new(true, null, null, $"`claude --version` failed ({(code is null ? "no answer in 10 s" : $"exit code {code}")}).");
         var version = output.Trim().Split(' ', 2)[0];
 
-        (code, output) = await RunAsync(path, ["auth", "status", "--json"], options.WorkingDirectory, ct);
+        var (signedIn, problem) = await SignedInAsync(path, options.WorkingDirectory, ct);
+        return new(true, version, signedIn, problem);
+    }
+
+    /// <summary>Only `claude auth status --json`, and only its sign-in flag.</summary>
+    public static async Task<(bool? SignedIn, string? Problem)> SignedInAsync(string path, string folder, CancellationToken ct)
+    {
+        var (code, output) = await RunAsync(path, ["auth", "status", "--json"], folder, ct);
         try
         {
             using var status = JsonDocument.Parse(output);
             if (status.RootElement.TryGetProperty("loggedIn", out var loggedIn) && loggedIn.ValueKind is JsonValueKind.True or JsonValueKind.False)
-                return new(true, version, loggedIn.GetBoolean(), null);
+                return (loggedIn.GetBoolean(), null);
         }
         catch (JsonException) { }
-        return new(true, version, null, $"`claude auth status` gave no sign-in answer ({(code is null ? "no answer in 10 s" : $"exit code {code}")}).");
+        return (null, $"`claude auth status` gave no sign-in answer ({(code is null ? "no answer in 10 s" : $"exit code {code}")}).");
     }
 
     /// <returns>The exit code, or null when it did not finish in 10 seconds; and what it wrote.</returns>
@@ -134,12 +142,19 @@ internal sealed class ClaudeProcess : IAsyncDisposable
         }
     }
 
-    private static string? Find()
+    /// <summary>
+    /// The official installer's folder comes first and is read from disk each time, not from this process's PATH,
+    /// so a Claude Code installed while Fuse runs is found by the next question without restarting Fuse.
+    /// </summary>
+    internal static string? Find(string? home = null, bool searchPath = true)
     {
-        var folders = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin") };
-        folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        var folders = new List<string> { InstallFolder(home) };
+        if (searchPath) folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         return folders.Select(f => Path.Combine(f, "claude.exe")).FirstOrDefault(File.Exists);
     }
+
+    /// <summary>Where Anthropic's native installer puts claude.exe.</summary>
+    internal static string InstallFolder(string? home = null) => Path.Combine(home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");
 
     /// <summary>A message that cannot be written whole leaves the pipe unusable, so the process is killed.</summary>
     public async Task SendAsync(object message, TimeSpan timeout, CancellationToken ct)

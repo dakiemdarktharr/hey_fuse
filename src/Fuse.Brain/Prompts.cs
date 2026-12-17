@@ -96,6 +96,9 @@ internal static class Prompts
         }
         if (c.Measured is { Length: > 0 }) text.AppendLine($"<{c.Fence} kind=\"measured facts about the image\">\n{c.Measured}\n</{c.Fence}>");
         if (request.Document is { Length: > 0 }) text.AppendLine($"<{c.Fence} kind=\"open document\">\n{request.Document}\n</{c.Fence}>");
+        if (request.Brand is { Count: > 0 } brand)
+            text.AppendLine($"<{c.Fence} kind=\"this project's brand, remembered from earlier work\">\n{string.Join('\n', brand.Select(line => OneLine(line, 200)))}\n</{c.Fence}>\n"
+                + "Keep these brand values in every suggestion, palette and plan unless the user asks to change them. If the screen clearly contradicts one, say so in a few words.");
         if (c.Image is not null && request.Kind == RequestKind.Question && request.Attachments.Any(Attachments.IsPicture))
             text.AppendLine("The attached pictures are references the user pasted. Unless the user asks for something else, list the concrete changes that would bring the design on screen closer to them, such as layout, spacing, type sizes and colours. "
                 + "Keep its brand: logo, brand colours, typefaces and recognisable graphics. End with one short line naming the brand values you kept.");

@@ -188,4 +188,22 @@ public class MockupTests
             File.Delete(text);
         }
     }
+
+    [Fact]
+    public async Task A_remembered_brand_is_kept_in_rebuilds_and_answers()
+    {
+        await using (var brain = Brain())
+        {
+            var known = await brain.RebuildAsync(Source(), null, "brandecho", [], ["Xanh #1D4ED8 là màu chính", "Chữ Inter đậm"], UiLanguage.Vietnamese);
+            Assert.Equal(["Xanh #1D4ED8 là màu chính", "Chữ Inter đậm", "Mới thấy: nút bo 8 px"], known.Brand);
+            Assert.Equal(["Mới thấy: nút bo 8 px"], (await brain.RebuildAsync(Source(), null, "brandecho", [], UiLanguage.Vietnamese)).Brand);
+        }
+        await using var asker = TestData.Brain();
+        var request = TestData.Ask("prompt", RequestKind.RegionSuggestions, TestData.Screen()) with { Brand = ["Xanh #1D4ED8 là màu chính"] };
+        var prompt = (await asker.AllAsync(request)).TextOf();
+        Assert.Contains("Xanh #1D4ED8 là màu chính", prompt);
+        Assert.Contains("Keep these brand values", prompt);
+        await asker.ResetAsync();
+        Assert.DoesNotContain("brand, remembered", (await asker.AllAsync(TestData.Ask("prompt", RequestKind.Question, TestData.Screen()))).TextOf());
+    }
 }

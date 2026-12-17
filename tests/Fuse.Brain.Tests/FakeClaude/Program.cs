@@ -3,6 +3,46 @@ using System.Text;
 using System.Text.Json;
 
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
+// Stands in for PowerShell running Anthropic's installer: "fake-install <home> <mode>" writes where the real one does.
+if (args is ["fake-install", var home, var mode])
+{
+    var downloads = Path.Combine(home, ".claude", "downloads");
+    Directory.CreateDirectory(downloads);
+    var download = Path.Combine(downloads, "claude-9.9.9-win32-x64.exe");
+    if (mode == "region")
+    {
+        Console.Error.WriteLine("Failed to get a valid version from downloads.claude.ai (got unexpected content). See https://www.anthropic.com/supported-countries");
+        return 1;
+    }
+    using (var file = File.Create(download))
+        for (var i = 0; i < 10; i++) { file.Write(new byte[100_000]); file.Flush(); Thread.Sleep(mode == "hang" ? 1000 : 150); }
+    if (mode == "hang") Thread.Sleep(Timeout.Infinite);
+    Console.WriteLine("Setting up Claude Code...");
+    File.Delete(download);
+    if (mode == "broken") { Console.Error.WriteLine("Installation failed (exit code 1)"); return 1; }
+    if (mode == "installed")
+    {
+        var bin = Path.Combine(home, ".local", "bin");
+        Directory.CreateDirectory(bin);
+        foreach (var part in Directory.GetFiles(AppContext.BaseDirectory, "FakeClaude.*"))
+            File.Copy(part, Path.Combine(bin, part.EndsWith(".exe") ? "claude.exe" : Path.GetFileName(part)), overwrite: true);
+    }
+    Console.WriteLine("\u2705 Installation complete!");
+    return 0;
+}
+// Sign-in: "login.txt" in the working folder picks what happens; success writes "signed-in" for the probe.
+if (args is ["auth", "login", ..])
+{
+    var how = File.Exists("login.txt") ? File.ReadAllText("login.txt").Trim() : "ok";
+    if (how == "fail") { Console.Error.WriteLine("OAuth error: access denied"); return 1; }
+    Console.WriteLine("Opening browser to sign in… If it didn't open, visit: https://claude.ai/oauth/authorize?code=true&state=test");
+    if (how == "wait") Thread.Sleep(Timeout.Infinite);
+    Thread.Sleep(600);
+    File.WriteAllText("probe.txt", "signed-in");
+    Console.WriteLine("Login successful.");
+    if (how == "stay") Thread.Sleep(Timeout.Infinite);
+    return 0;
+}
 // The probe: a file "probe.txt" in the working folder picks the answer, so tests running at once do not share it.
 if (args is ["--version"] or ["auth", "status", ..])
 {
@@ -60,6 +100,13 @@ while (Console.In.ReadLine() is { } line)
         case "who": Begin(); Delta($"{pid}/{turns}"); End(); break;
         case "full": Begin(tokens: 1_000_000); Delta($"{pid}/{turns}"); End(); break;
         case "prompt": Begin(); Delta(prompt); End(); break;
+        case "brandecho": // a mockup whose brand is the remembered brand it was given
+            var from = prompt.IndexOf("earlier work\">", StringComparison.Ordinal) + 15;
+            var lines = from < 15 ? [] : prompt[from..prompt.IndexOf("\n</", from, StringComparison.Ordinal)].Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            Begin();
+            Delta("[MOCKUP]" + JsonSerializer.Serialize(new { brand = lines.Append("Mới thấy: nút bo 8 px"), background = "#FFFFFF", elements = new[] { new { id = "a", kind = "box", box = new[] { 0, 0, 9, 9 } } } }) + "[/MOCKUP]");
+            End();
+            break;
         case "blocks": Begin(); Delta(string.Join(",", content.EnumerateArray().Select(b => b.GetProperty("type").GetString()))); End(); break;
         case "start":
             Begin();
