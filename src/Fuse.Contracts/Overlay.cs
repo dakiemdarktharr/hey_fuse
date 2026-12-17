@@ -48,6 +48,16 @@ public interface IOverlay
     void SetCommands(IReadOnlyList<CommandEntry> commands);
     /// <summary>The diagnostics panel. Rows with an action act when clicked; the panel has two buttons, copy report and open log.</summary>
     void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows);
+    /// <summary>
+    /// Opens the editor on a rebuilt screen: elements can be moved, resized, retyped and given a motion; a loop drawn in it marks an
+    /// area and opens the note box, which takes text and pasted pictures. Enter in the note box raises <see cref="MockupRevisionRequested"/>
+    /// and shows the fuse cord until <see cref="UpdateMockup"/> or <see cref="ShowMockupProblem"/>.
+    /// </summary>
+    void ShowMockup(Mockup mockup);
+    /// <summary>Replaces the editor's mockup with the changed one and shows the summary; the user's earlier version stays one undo away.</summary>
+    void UpdateMockup(MockupChange change);
+    /// <summary>Ends the wait in the editor with a message; the mockup stays as it was.</summary>
+    void ShowMockupProblem(string userMessage);
 
     /// <summary>These may be raised on the UI thread; handlers must return quickly.</summary>
     event Action<LayoutIdea>? IdeaChosen;
@@ -66,6 +76,7 @@ public interface IOverlay
     event Action<string>? DiagnosticAction;
     event Action? CopyReportRequested;
     event Action? OpenLogRequested;
+    event Action<MockupRevision>? MockupRevisionRequested;
 }
 
 /// <param name="Files">Full paths of files dropped into the box.</param>

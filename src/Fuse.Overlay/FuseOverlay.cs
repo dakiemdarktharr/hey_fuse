@@ -233,6 +233,14 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public event Action? CopyReportRequested;
     public event Action? OpenLogRequested;
 
+    // Placeholders from the orchestrator's contract change for the rebuild editor; Design UI replaces them.
+    public void ShowMockup(Mockup mockup) => throw new NotImplementedException("ShowMockup is not built yet.");
+    public void UpdateMockup(MockupChange change) => throw new NotImplementedException("UpdateMockup is not built yet.");
+    public void ShowMockupProblem(string userMessage) => throw new NotImplementedException("ShowMockupProblem is not built yet.");
+#pragma warning disable CS0067 // raised once the editor exists
+    public event Action<MockupRevision>? MockupRevisionRequested;
+#pragma warning restore CS0067
+
     public void ShowProgress(string? message) => ShowProgress(message, null);
 
     public void ShowProgress(string message, double done)

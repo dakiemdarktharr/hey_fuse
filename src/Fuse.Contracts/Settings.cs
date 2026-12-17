@@ -10,7 +10,7 @@ public sealed record FuseSettings(
     bool SaveScreenshots = false,
     string? ScreenshotFolder = null,
     bool MenuKeyEnabled = true,
-    bool StartWithWindows = false,
+    bool StartWithWindows = true,
     bool KeepSkillLog = false);
 
 public interface ISettingsStore

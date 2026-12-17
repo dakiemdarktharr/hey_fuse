@@ -776,6 +776,14 @@ public class ConductorTests
         public void Diagnose(string action) => DiagnosticAction?.Invoke(action);
         public void CopyReport() => CopyReportRequested?.Invoke();
         public void OpenLog() => OpenLogRequested?.Invoke();
+        public Mockup? Mockup;
+        public MockupChange? Change;
+        public string? MockupProblem;
+        public void ShowMockup(Mockup mockup) { Mockup = mockup; Add("mockup"); }
+        public void UpdateMockup(MockupChange change) { Change = change; Mockup = change.Result; Add("mockup changed"); }
+        public void ShowMockupProblem(string userMessage) { MockupProblem = userMessage; Add("mockup problem"); }
+        public event Action<MockupRevision>? MockupRevisionRequested;
+        public void Revise(MockupRevision revision) => MockupRevisionRequested?.Invoke(revision);
 
         public event Action<LayoutIdea>? IdeaChosen { add { } remove { } }
         public event Action<MenuChoice>? MenuChosen;

@@ -1,0 +1,57 @@
+namespace Fuse.Contracts;
+
+/// <summary>What an element of a rebuilt screen is, so the editor draws and moves it the right way.</summary>
+public enum MockupKind { Box, Title, Text, Button, Input, Image, Icon, Line }
+
+/// <summary>A short entrance animation the user can give an element and play back in the editor.</summary>
+public enum MockupMotion { None, Fade, SlideUp, SlideLeft, Scale, Pop }
+
+/// <summary>One element of a rebuilt screen.</summary>
+/// <param name="Id">Stable within one mockup and kept by a revision, so the editor can follow each element across changes.</param>
+/// <param name="Bounds">In image pixels of the mockup's source picture, the top-left at 0, 0.</param>
+/// <param name="Text">What it says, for titles, text, buttons and inputs.</param>
+/// <param name="FillHex">Background such as "#1F6FEB", or null for none.</param>
+/// <param name="TextHex">Text colour, or null for the editor's choice.</param>
+/// <param name="FontSize">In image pixels; 0 when the element has no text.</param>
+/// <param name="CornerRadius">In image pixels.</param>
+/// <param name="Bold">Whether the text looks bold.</param>
+/// <param name="UsesSourcePixels">For images, icons and logos: the editor shows that part of the source picture instead of drawing it, so real graphics stay as they are. A revision that moves the element keeps the pixels; one that changes the element's look sets it to false and describes it with <paramref name="Text"/>.</param>
+/// <param name="Z">Drawing order, higher on top.</param>
+public sealed record MockupElement(
+    string Id, MockupKind Kind, PixelRect Bounds, string? Text = null, string? FillHex = null, string? TextHex = null,
+    double FontSize = 0, double CornerRadius = 0, bool Bold = false, bool UsesSourcePixels = false, int Z = 0,
+    MockupMotion Motion = MockupMotion.None);
+
+/// <summary>An editable copy of what Fuse saw: the user moves, resizes and retypes elements, and asks Fuse to change them.</summary>
+/// <param name="Source">The picture it was rebuilt from; element bounds are in its image pixels.</param>
+/// <param name="Brand">What makes the design theirs and must survive changes, in the user's language, such as "Logo xanh #1F6FEB, góc bo 12 px".</param>
+public sealed record Mockup(Screenshot Source, string BackgroundHex, IReadOnlyList<MockupElement> Elements, IReadOnlyList<string> Brand);
+
+/// <summary>What the user asked to change in the editor.</summary>
+/// <param name="Current">The mockup as it is now, after the user's own moves.</param>
+/// <param name="CurrentPng">The editor's picture of <paramref name="Current"/>, the size of its source picture.</param>
+/// <param name="Note">What they typed in the note box.</param>
+/// <param name="Focus">The area they circled, in image pixels. A hint about where to look, never a crop: the brain still sees everything.</param>
+/// <param name="FocusIds">Elements inside or touching the circled area.</param>
+/// <param name="References">Pictures they pasted or dropped, as file paths, to take ideas from.</param>
+public sealed record MockupRevision(
+    Mockup Current, byte[] CurrentPng, string Note, PixelRect? Focus, IReadOnlyList<string> FocusIds, IReadOnlyList<string> References, UiLanguage Language);
+
+/// <param name="Summary">One or two sentences in the user's language saying what changed and what was kept for the brand.</param>
+public sealed record MockupChange(Mockup Result, string Summary);
+
+/// <summary>Turns a picture into an editable mockup and changes it on request. Failures throw <see cref="MockupException"/>.</summary>
+public interface IMockupBrain
+{
+    /// <param name="focus">The circled area in image pixels, if any: rebuild everything, but take most care there.</param>
+    /// <param name="references">Pasted pictures: the first rebuild already follows them, keeping the brand.</param>
+    Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, UiLanguage language, CancellationToken ct = default);
+
+    Task<MockupChange> ReviseAsync(MockupRevision revision, CancellationToken ct = default);
+}
+
+/// <summary>A rebuild or revision that failed, with a message written for the user.</summary>
+public sealed class MockupException(string userMessage, string detail, Exception? inner = null) : Exception(detail, inner)
+{
+    public string UserMessage { get; } = userMessage;
+}
