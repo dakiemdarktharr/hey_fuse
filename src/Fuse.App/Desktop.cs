@@ -32,12 +32,33 @@ internal static class Desktop
         return right > left && bottom > top ? new(left, top, right - left, bottom - top) : null;
     }
 
+    /// <summary>The foreground window's process name and title, or null for none or for Fuse itself.</summary>
+    public static (string Process, string Title)? ActiveTitle()
+    {
+        var window = GetForegroundWindow();
+        if (window == 0) return null;
+        GetWindowThreadProcessId(window, out var id);
+        if (id == Environment.ProcessId) return null;
+        var title = new char[512];
+        var length = GetWindowText(window, title, title.Length);
+        try
+        {
+            using var process = System.Diagnostics.Process.GetProcessById((int)id);
+            return (process.ProcessName, new string(title, 0, length));
+        }
+        catch (ArgumentException)
+        {
+            return null; // it closed meanwhile
+        }
+    }
+
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [StructLayout(LayoutKind.Sequential)] private struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
 
     [DllImport("user32")] private static extern bool GetCursorPos(out Point p);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, char[] text, int max);
     [DllImport("user32")] private static extern nint GetShellWindow();
     [DllImport("user32")] private static extern bool IsIconic(nint window);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint window, out int process);

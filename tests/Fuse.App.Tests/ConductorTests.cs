@@ -30,6 +30,7 @@ public class ConductorTests
     private PixelRect? _window = new(0, 0, 400, 300);
     private int _forgotten;
     private readonly string _skillFile = Path.Combine(Path.GetTempPath(), $"fuse-skills-{Guid.NewGuid():N}.json");
+    private readonly string _brandFile = Path.Combine(Path.GetTempPath(), $"fuse-brand-{Guid.NewGuid():N}.json");
 
     public ConductorTests()
     {
@@ -38,7 +39,7 @@ public class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups });
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint") });
     }
 
     private async Task OpenTheBoxAndClose()
@@ -616,6 +617,36 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task A_rebuild_remembers_the_brand_and_later_reviews_and_rebuilds_of_the_project_keep_it()
+    {
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Empty(_mockups.KnownBrands[0]);
+
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [])));
+        Circle();
+        await _conductor.Job;
+        Assert.Equal(["Xanh #1F6FEB"], _brain.Requests[^1].Brand);
+
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Equal(["Xanh #1F6FEB"], _mockups.KnownBrands[^1]);
+    }
+
+    [Fact]
+    public async Task With_brand_memory_off_nothing_is_kept_or_sent()
+    {
+        _settings.Set(_settings.Current with { KeepBrand = false });
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.False(File.Exists(_brandFile));
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [])));
+        Circle();
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests[^1].Brand ?? []);
+    }
+
+    [Fact]
     public async Task A_failed_rebuild_says_so()
     {
         _mockups.Fails = true;
@@ -702,6 +733,13 @@ public class ConductorTests
     {
         public readonly List<(Screenshot Source, PixelRect? Focus, string Note, IReadOnlyList<string> References)> Rebuilds = [];
         public readonly List<MockupRevision> Revisions = [];
+        public readonly List<IReadOnlyList<string>> KnownBrands = [];
+
+        public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, UiLanguage language, CancellationToken ct = default)
+        {
+            KnownBrands.Add(knownBrand);
+            return RebuildAsync(source, focus, note, references, language, ct);
+        }
         public bool Fails;
         public Mockup Made = null!;
         private TaskCompletionSource _revised = new(TaskCreationOptions.RunContinuationsAsynchronously);

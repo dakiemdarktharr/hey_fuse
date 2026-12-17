@@ -28,6 +28,10 @@ internal sealed record Parts(
     public CommandBoard? Commands { get; init; }
     /// <summary>Rebuilds a screen as an editable mockup; without it the rebuild command is not offered.</summary>
     public IMockupBrain? Mockups { get; init; }
+    /// <summary>Each project's brand, used while the user keeps <see cref="FuseSettings.KeepBrand"/> on.</summary>
+    public BrandMemory? Brand { get; init; }
+    /// <summary>The foreground window's process and title, to know which project a rebuild is about.</summary>
+    public Func<(string Process, string Title)?> ActiveTitle { get; init; } = () => null;
 }
 
 /// <summary>
@@ -61,6 +65,8 @@ internal sealed partial class Conductor : IDisposable
     /// <summary>The last circled area and when, so "rebuild" right after circling rebuilds that area.</summary>
     private (PixelRect Area, long At)? _lastArea;
     private static readonly TimeSpan AreaStaysFresh = TimeSpan.FromMinutes(2);
+    /// <summary>The project of the last thing Fuse looked at, and of the open editor.</summary>
+    private volatile string? _lastProject, _mockupProject;
     internal static readonly string[] RebuildWords = ["dựng lại", "bàn dựng", "dựng lại màn hình", "rebuild", "mockup", "debug screen"];
     private sealed record CachedReview(string Pixels, DesignReview Review, Screenshot Seen, long At = 0);
 
@@ -448,6 +454,33 @@ internal sealed partial class Conductor : IDisposable
         await AnswerAsync(new(RequestRouter.Route(typed.Text, hasRegion: false), typed.Text, at, Files: typed.Files), ct);
     }
 
+    private IReadOnlyList<string> KnownBrand(string? project)
+    {
+        if (_parts.Brand is not { } memory || !_parts.Settings.Current.KeepBrand) return [];
+        try
+        {
+            return memory.Read(project);
+        }
+        catch (InvalidDataException x)
+        {
+            _parts.Log(x.ToString());
+            return [];
+        }
+    }
+
+    private void RememberBrand(string? project, IReadOnlyList<string> lines)
+    {
+        if (_parts.Brand is not { } memory || !_parts.Settings.Current.KeepBrand) return;
+        try
+        {
+            memory.Remember(project, lines);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _parts.Log($"Could not remember the brand: {x.Message}");
+        }
+    }
+
     private static bool IsPicture(string file) => Path.GetExtension(file).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp";
 
     private static bool StartsWithRebuild(string text)
@@ -464,7 +497,7 @@ internal sealed partial class Conductor : IDisposable
         if (_lastReview is { } reviewed && Environment.TickCount64 - reviewed.At < AreaStaysFresh.TotalMilliseconds
             && (_lastArea is not { } circled || circled.At <= reviewed.At) && !_isDemo)
         {
-            await OpenMockupAsync(reviewed.Seen, note, references, reviewed.Review.Flaws, ct);
+            await OpenMockupAsync(reviewed.Seen, note, references, reviewed.Review.Flaws, _lastProject, ct);
             return;
         }
         var area = _lastArea is { } last && Environment.TickCount64 - last.At < AreaStaysFresh.TotalMilliseconds ? last.Area : _parts.ActiveWindow();
@@ -473,17 +506,20 @@ internal sealed partial class Conductor : IDisposable
             _parts.Overlay.ShowError(T("Không thấy cửa sổ nào để dựng lại. Bấm vào cửa sổ cần chỉnh rồi thử lại.", "There's no window to rebuild. Click the window you want to adjust, then try again."));
             return;
         }
-        await OpenMockupAsync(RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value), note, references, [], ct);
+        var project = _parts.ActiveTitle() is { } window ? BrandMemory.ProjectKey(window.Process, window.Title) : null;
+        await OpenMockupAsync(RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value), note, references, [], project, ct);
     }
 
-    private async Task OpenMockupAsync(Screenshot source, string note, IReadOnlyList<string> references, IReadOnlyList<DesignFlaw> flaws, CancellationToken ct)
+    private async Task OpenMockupAsync(Screenshot source, string note, IReadOnlyList<string> references, IReadOnlyList<DesignFlaw> flaws, string? project, CancellationToken ct)
     {
         _parts.Overlay.SetMood(MascotMood.Thinking);
         _parts.Overlay.ShowProgress(T("Đang dựng lại để bạn chỉnh…", "Rebuilding it so you can adjust it…"));
         try
         {
-            var mockup = await _parts.Mockups!.RebuildAsync(source, null, note, references, Language, ct);
+            var mockup = await _parts.Mockups!.RebuildAsync(source, null, note, references, KnownBrand(project), Language, ct);
             _parts.Overlay.ShowProgress(null);
+            _mockupProject = project;
+            RememberBrand(project, mockup.Brand);
             if (flaws.Count > 0) _parts.Overlay.ShowMockup(mockup, flaws);
             else _parts.Overlay.ShowMockup(mockup);
         }
@@ -510,6 +546,7 @@ internal sealed partial class Conductor : IDisposable
             var mockups = _parts.Mockups!;
             var change = await Task.Run(() => mockups.ReviseAsync(revision with { Language = Language }, _closing.Token));
             _parts.Overlay.UpdateMockup(change);
+            RememberBrand(_mockupProject, change.Result.Brand);
         }
         catch (ArgumentException x)
         {
@@ -564,6 +601,8 @@ internal sealed partial class Conductor : IDisposable
         if (editor is null) screen = screen with { App = screen.App with { App = DesignApp.Unknown } };
         if (ask.Reference is { } wanted) screen = screen with { Screenshot = wanted, Elements = [] };
 
+        var project = BrandMemory.ProjectKey(screen.App.ProcessName, screen.App.WindowTitle);
+        _lastProject = project;
         var pictures = ShelvePictures(ask.Files ?? []);
         var document = editor is not null && ask.Kind == RequestKind.EditPlan ? await editor.DescribeAsync(ct) : null;
 
@@ -587,7 +626,7 @@ internal sealed partial class Conductor : IDisposable
         EditPlan? plan = null;
         BrainEvent.ImageNeeded? picture = null;
         var pointing = Task.CompletedTask;
-        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, ask.Region, ask.Files ?? [], Language, document), ct))
+        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, ask.Region, ask.Files ?? [], Language, document, KnownBrand(project)), ct))
         {
             switch (e)
             {
