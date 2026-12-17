@@ -910,6 +910,18 @@ public class ConductorTests
         public Mockup? Mockup;
         public MockupChange? Change;
         public string? MockupProblem;
+        public ClaudeSetup? Setup;
+        public TutorialStep? Tutorial;
+        public string? Hello;
+        public bool ListAll;
+        public void SetCommands(IReadOnlyList<CommandEntry> commands, bool listAll) { Commands = commands; ListAll = listAll; }
+        public void ShowClaudeSetup(ClaudeSetup? setup) { Setup = setup; Add("setup " + setup?.Stage); }
+        public void ShowTutorial(TutorialStep? step) { Tutorial = step; Add("tutorial " + step); }
+        public void ShowHello(string text) { Hello = text; Add("hello"); }
+        public event Action<ClaudeSetupAction>? ClaudeSetupChosen;
+        public event Action? TutorialSkipped;
+        public void ChooseSetup(ClaudeSetupAction action) => ClaudeSetupChosen?.Invoke(action);
+        public void SkipTutorial() => TutorialSkipped?.Invoke();
         public bool RefusesMockup;
         public IReadOnlyList<DesignFlaw> Pinned = [];
         public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws) { ShowMockup(mockup); Pinned = flaws; }

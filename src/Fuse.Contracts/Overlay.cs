@@ -46,6 +46,15 @@ public interface IOverlay
     void ShowWelcome(IReadOnlyList<string> problems);
     /// <summary>What the text box can do besides asking: matched as the user types, and the first ones offered in an empty box. Replaces the previous list.</summary>
     void SetCommands(IReadOnlyList<CommandEntry> commands);
+    /// <summary>Like <see cref="SetCommands(IReadOnlyList{CommandEntry})"/>; with <paramref name="listAll"/> an empty box lists every command instead of two, for someone new to Fuse.</summary>
+    void SetCommands(IReadOnlyList<CommandEntry> commands, bool listAll) => SetCommands(commands);
+
+    /// <summary>The panel that connects Fuse to Claude Code, step by step. Calling it again moves it to the given step; null closes it.</summary>
+    void ShowClaudeSetup(ClaudeSetup? setup);
+    /// <summary>The first-launch practice on a sample picture, one step at a time; null ends it.</summary>
+    void ShowTutorial(TutorialStep? step);
+    /// <summary>Tia appears for a few seconds with one line, such as after an update, then goes back to rest.</summary>
+    void ShowHello(string text);
     /// <summary>The diagnostics panel. Rows with an action act when clicked; the panel has two buttons, copy report and open log.</summary>
     void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows);
     /// <summary>
@@ -82,6 +91,10 @@ public interface IOverlay
     event Action? CopyReportRequested;
     event Action? OpenLogRequested;
     event Action<MockupRevision>? MockupRevisionRequested;
+    /// <summary>A button in the Claude setup panel.</summary>
+    event Action<ClaudeSetupAction>? ClaudeSetupChosen;
+    /// <summary>The user left the practice before its end.</summary>
+    event Action? TutorialSkipped;
 }
 
 /// <param name="Files">Full paths of files dropped into the box.</param>
@@ -101,3 +114,17 @@ public sealed record CommandEntry(string Id, string Label, IReadOnlyList<string>
 /// <param name="Text">One plain line in the user's language, such as "Claude Code 2.1, đã đăng nhập".</param>
 /// <param name="ActionId">Raised by <see cref="IOverlay.DiagnosticAction"/> when the row is clicked; null for a row that only informs.</param>
 public sealed record DiagnosticRow(string Id, string Text, bool IsProblem, string? ActionId = null);
+
+public enum ClaudeSetupStage { Checking, NotInstalled, Installing, NotSignedIn, SigningIn, Ready, Failed }
+
+/// <summary>What the setup panel shows: one stage, its one action, and for <see cref="ClaudeSetupStage.Failed"/> what went wrong.</summary>
+/// <param name="Done">Share of an install that is done, 0 to 1, when known.</param>
+/// <param name="Problem">In the user's language: what failed and what to do.</param>
+/// <param name="Version">Claude Code's version once found.</param>
+public sealed record ClaudeSetup(ClaudeSetupStage Stage, double? Done = null, string? Problem = null, string? Version = null);
+
+/// <summary>Install runs Anthropic's official installer; SignIn opens Claude's sign-in in the browser; Later closes the panel, which "kết nối claude" reopens.</summary>
+public enum ClaudeSetupAction { Install, SignIn, Retry, Later }
+
+/// <summary>The practice: hold the keys, circle on the sample, then read the review. Done says where to find everything else.</summary>
+public enum TutorialStep { HoldKeys, Circle, ReadReview, Done }

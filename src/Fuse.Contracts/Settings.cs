@@ -2,7 +2,13 @@ namespace Fuse.Contracts;
 
 public enum UiLanguage { Vietnamese, English }
 
+/// <summary>A single key that summons Fuse like Ctrl+Win+Alt, for hands that can't hold three keys or keyboards without a Menu key.</summary>
+public enum SummonKey { None, CapsLock, RightCtrl, RightAlt, ScrollLock, Pause }
+
 /// <param name="Language">Null until the user picks one on first launch.</param>
+/// <param name="SummonKey">Held alone, it works like holding Ctrl+Win+Alt; the key's own job is suppressed only while Fuse uses it.</param>
+/// <param name="KeepBrand">Remembers each project's brand (colours, fonts, logos as words, never pictures) on this PC so reviews and rebuilds keep it.</param>
+/// <param name="TutorialDone">The first-launch practice was finished or skipped.</param>
 /// <param name="KeepSkillLog">Counts flaw principles (names and numbers only, never images or text) on this PC so reviews can say when a mistake repeats.</param>
 public sealed record FuseSettings(
     UiLanguage? Language = null,
@@ -11,7 +17,10 @@ public sealed record FuseSettings(
     string? ScreenshotFolder = null,
     bool MenuKeyEnabled = true,
     bool StartWithWindows = true,
-    bool KeepSkillLog = false);
+    bool KeepSkillLog = false,
+    SummonKey SummonKey = SummonKey.None,
+    bool KeepBrand = true,
+    bool TutorialDone = false);
 
 public interface ISettingsStore
 {

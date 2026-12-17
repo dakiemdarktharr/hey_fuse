@@ -305,6 +305,15 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _mockup = null;
     }
 
+    // Placeholders from the orchestrator's 0.5 contract; Design UI replaces them.
+    public void ShowClaudeSetup(ClaudeSetup? setup) => throw new NotImplementedException("ShowClaudeSetup is not built yet.");
+    public void ShowTutorial(TutorialStep? step) => throw new NotImplementedException("ShowTutorial is not built yet.");
+    public void ShowHello(string text) => throw new NotImplementedException("ShowHello is not built yet.");
+#pragma warning disable CS0067 // raised once the panels exist
+    public event Action<ClaudeSetupAction>? ClaudeSetupChosen;
+    public event Action? TutorialSkipped;
+#pragma warning restore CS0067
+
     public void ShowProgress(string? message) => ShowProgress(message, null);
 
     public void ShowProgress(string message, double done)

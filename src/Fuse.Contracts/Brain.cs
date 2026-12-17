@@ -5,9 +5,10 @@ public enum RequestKind { Question, RegionSuggestions, LiveGuidance, EditPlan }
 /// <param name="Region">The circled area in screen pixels, if any.</param>
 /// <param name="Attachments">Files the user dropped in, such as interview transcripts or references.</param>
 /// <param name="Document">What the app's editor described, from <see cref="IAppEditor.DescribeAsync"/>.</param>
+/// <param name="Brand">What was learned earlier about this project's brand, such as "Xanh #1D4ED8 là màu chính". Suggestions keep it unless the user asks otherwise.</param>
 public sealed record BrainRequest(
     RequestKind Kind, string Text, ScreenContext? Screen, PixelRect? Region,
-    IReadOnlyList<string> Attachments, UiLanguage Language, string? Document = null);
+    IReadOnlyList<string> Attachments, UiLanguage Language, string? Document = null, IReadOnlyList<string>? Brand = null);
 
 public abstract record BrainEvent
 {

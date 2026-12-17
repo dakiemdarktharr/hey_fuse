@@ -47,6 +47,10 @@ public interface IMockupBrain
     /// <param name="references">Pasted pictures: the first rebuild already follows them, keeping the brand.</param>
     Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, UiLanguage language, CancellationToken ct = default);
 
+    /// <param name="knownBrand">The project's brand as remembered from earlier work; the rebuild's <see cref="Mockup.Brand"/> starts from it.</param>
+    Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, UiLanguage language, CancellationToken ct = default)
+        => RebuildAsync(source, focus, note, references, language, ct);
+
     Task<MockupChange> ReviseAsync(MockupRevision revision, CancellationToken ct = default);
 }
 
