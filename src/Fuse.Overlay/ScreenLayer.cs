@@ -157,8 +157,9 @@ internal sealed class ScreenLayer : IDisposable
         if (IsAway) PlaceIsland(_at);
         // Called on another screen: she comes to it, and shows what can be done.
         if (_stage.Cursor is { } cursor) FollowMonitor(cursor);
-        // Over an open panel the island keeps that panel's shape.
-        if (!_hasPanel) Island.Show(IslandState.Menu);
+        // Over an open panel the island keeps that panel's shape. Lighting up has its own sound, so the menu opens quietly.
+        if (!_hasPanel) Island.Show(IslandState.Menu, quiet: true);
+        Island.Moved?.Invoke(Fuse.Overlay.Sounds.UiMoment.KeysHeld);
         Follow();
         Tick();
     }

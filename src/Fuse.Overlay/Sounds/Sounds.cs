@@ -1,0 +1,203 @@
+using System.IO;
+using System.Media;
+using System.Reflection;
+
+namespace Fuse.Overlay.Sounds;
+
+/// <summary>The nine sounds Fuse has. Their files are <c>Sounds/&lt;name&gt;.wav</c>, named as in <see cref="SoundFiles.Name"/>.</summary>
+internal enum SoundId { IslandPeek, IslandOpen, IslandExpand, IslandClose, SummonHold, MenuKey, AnalyzeDone, ChatSend, ChatReply }
+
+/// <summary>Everything that happens on screen that could make a sound. Most of it stays silent, by the user's choice.</summary>
+internal enum UiMoment
+{
+    /// <summary>The pointer enters the island and "Ask Fuse" shows.</summary>
+    IslandHovered,
+    /// <summary>The pointer leaves the island.</summary>
+    IslandLeft,
+    /// <summary>The island opens into the menu.</summary>
+    MenuOpened,
+    /// <summary>The island grows into the review.</summary>
+    ReviewOpened,
+    /// <summary>The island takes the shape of any other panel: the wait, an answer, a guide step, done, hello.</summary>
+    PanelOpened,
+    /// <summary>A panel on the island changes size.</summary>
+    PanelResized,
+    /// <summary>The island shrinks back to rest.</summary>
+    IslandClosed,
+    /// <summary>Enough keys are held and the pointer lights up.</summary>
+    KeysHeld,
+    /// <summary>A keycap or any button is pressed.</summary>
+    ButtonPressed,
+    /// <summary>A review result arrives.</summary>
+    ReviewArrived,
+    /// <summary>The words of an answer arrive.</summary>
+    AnswerArrived,
+    /// <summary>The user sends an objection to the review.</summary>
+    ObjectionSent,
+    /// <summary>Fuse answers an objection.</summary>
+    ObjectionAnswered,
+    /// <summary>The brush paints a guide step's target.</summary>
+    StepPainted,
+    /// <summary>Marks are drawn on the screen.</summary>
+    MarksShown,
+    /// <summary>Something failed and the user is told.</summary>
+    ErrorShown,
+}
+
+internal static class SoundFiles
+{
+    public static string Name(SoundId id) => id switch
+    {
+        SoundId.IslandPeek => "island_peek",
+        SoundId.IslandOpen => "island_open",
+        SoundId.IslandExpand => "island_expand",
+        SoundId.IslandClose => "island_close",
+        SoundId.SummonHold => "summon_hold",
+        SoundId.MenuKey => "menu_key",
+        SoundId.AnalyzeDone => "analyze_done",
+        SoundId.ChatSend => "chat_send",
+        SoundId.ChatReply => "chat_reply",
+        _ => throw new ArgumentOutOfRangeException(nameof(id), id, null),
+    };
+
+    /// <summary>Which sound a moment makes. Null: it is silent.</summary>
+    public static SoundId? For(UiMoment moment) => moment switch
+    {
+        UiMoment.IslandHovered => SoundId.IslandPeek,
+        UiMoment.MenuOpened => SoundId.IslandOpen,
+        UiMoment.ReviewOpened => SoundId.IslandExpand,
+        UiMoment.IslandClosed => SoundId.IslandClose,
+        UiMoment.KeysHeld => SoundId.SummonHold,
+        UiMoment.ButtonPressed => SoundId.MenuKey,
+        UiMoment.ReviewArrived => SoundId.AnalyzeDone,
+        UiMoment.ObjectionSent => SoundId.ChatSend,
+        UiMoment.ObjectionAnswered => SoundId.ChatReply,
+        _ => null,
+    };
+}
+
+/// <summary>Plays a sound and returns at once; it never waits for the sound to finish.</summary>
+internal interface ISoundPlayer
+{
+    void Play(SoundId id, double volume);
+}
+
+/// <summary>Makes no sound. Only for an overlay drawn off screen, as in tests and the demo sheets.</summary>
+internal sealed class NoSound : ISoundPlayer
+{
+    public void Play(SoundId id, double volume) { }
+}
+
+/// <summary>Whether Fuse makes sounds, and how loud, 0 to 1.</summary>
+internal readonly record struct SoundSettings(bool On, double Volume);
+
+/// <summary>Turns what happens on screen into sounds, as the user set them.</summary>
+internal sealed class Sounds(ISoundPlayer player, Func<SoundSettings> settings)
+{
+    public void Play(UiMoment moment)
+    {
+        if (SoundFiles.For(moment) is not { } id) return;
+        var (on, volume) = settings();
+        if (!on || volume <= 0) return;
+        player.Play(id, Math.Clamp(volume, 0, 1));
+    }
+}
+
+/// <summary>
+/// The nine WAV files built into Fuse, played through Windows without blocking.
+/// Each is checked when Fuse starts: a missing or unreadable one is named in <see cref="Problems"/>, never skipped quietly.
+/// </summary>
+internal sealed class WavPlayer : ISoundPlayer
+{
+    private readonly Dictionary<SoundId, Pcm> _sounds = [];
+    private readonly Dictionary<(SoundId, int), byte[]> _scaled = [];
+    private SoundPlayer? _playing;
+
+    /// <param name="open">Finds a sound's file by name; null when it is not there. The built-in files by default.</param>
+    public WavPlayer(Func<string, Stream?>? open = null)
+    {
+        open ??= name => Assembly.GetExecutingAssembly().GetManifestResourceStream($"sound.{name}.wav");
+        var problems = new List<string>();
+        foreach (var id in Enum.GetValues<SoundId>())
+        {
+            var name = SoundFiles.Name(id);
+            try
+            {
+                using var stream = open(name);
+                if (stream is null) problems.Add($"{name}.wav is missing");
+                else _sounds[id] = Pcm.Read(stream);
+            }
+            catch (InvalidDataException e)
+            {
+                problems.Add($"{name}.wav cannot be read: {e.Message}");
+            }
+        }
+        Problems = problems;
+    }
+
+    public IReadOnlyList<string> Problems { get; }
+
+    public void Play(SoundId id, double volume)
+    {
+        if (!_sounds.TryGetValue(id, out var pcm)) return;
+        // Twenty steps of loudness are plenty, and each is made once.
+        var step = (int)Math.Round(Math.Clamp(volume, 0, 1) * 20);
+        if (step == 0) return;
+        if (!_scaled.TryGetValue((id, step), out var wav)) _scaled[(id, step)] = wav = pcm.Wav(step / 20.0);
+        // Windows plays one sound at a time: a new one cuts the last, which suits short clicks.
+        _playing?.Stop();
+        _playing = new SoundPlayer(new MemoryStream(wav, writable: false));
+        _playing.Play();
+    }
+
+    /// <summary>16-bit PCM samples and the format they came in.</summary>
+    internal sealed record Pcm(byte[] Format, short[] Samples)
+    {
+        public static Pcm Read(Stream stream)
+        {
+            using var reader = new BinaryReader(stream);
+            if (stream.Length < 12 || new string(reader.ReadChars(4)) != "RIFF") throw new InvalidDataException("it is not a WAV file");
+            reader.ReadInt32();
+            if (new string(reader.ReadChars(4)) != "WAVE") throw new InvalidDataException("it is not a WAV file");
+            byte[]? format = null;
+            while (stream.Position + 8 <= stream.Length)
+            {
+                var chunk = new string(reader.ReadChars(4));
+                var size = reader.ReadInt32();
+                if (size < 0 || stream.Position + size > stream.Length) throw new InvalidDataException($"its {chunk.Trim()} part is cut short");
+                if (chunk == "fmt ")
+                {
+                    format = reader.ReadBytes(size);
+                    if (BitConverter.ToInt16(format, 0) != 1 || BitConverter.ToInt16(format, 14) != 16) throw new InvalidDataException("it is not 16-bit PCM");
+                }
+                else if (chunk == "data")
+                {
+                    if (format is null) throw new InvalidDataException("its sound comes before its format");
+                    var samples = new short[size / 2];
+                    for (var i = 0; i < samples.Length; i++) samples[i] = reader.ReadInt16();
+                    return new(format, samples);
+                }
+                else stream.Position += size;
+                if ((size & 1) == 1 && stream.Position < stream.Length) stream.Position++;
+            }
+            throw new InvalidDataException("it has no sound in it");
+        }
+
+        public byte[] Wav(double volume)
+        {
+            using var memory = new MemoryStream();
+            using var writer = new BinaryWriter(memory);
+            writer.Write("RIFF"u8);
+            writer.Write(4 + 8 + Format.Length + 8 + Samples.Length * 2);
+            writer.Write("WAVE"u8);
+            writer.Write("fmt "u8);
+            writer.Write(Format.Length);
+            writer.Write(Format);
+            writer.Write("data"u8);
+            writer.Write(Samples.Length * 2);
+            foreach (var sample in Samples) writer.Write((short)Math.Round(sample * volume));
+            writer.Flush();
+            return memory.ToArray();
+        }
+    }
+}

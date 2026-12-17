@@ -28,7 +28,7 @@ public partial class OverlayTests
         {
             Stage = new OffscreenStage(monitors);
             Settings = new(new(language));
-            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyForAi = (picture, brief) => (CopiedPicture, CopiedBrief) = (picture, brief), ExportFolder = Path.Combine(PasteFolder, "export") };
+            Overlay = new(Settings, null, Stage, Sound) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyForAi = (picture, brief) => (CopiedPicture, CopiedBrief) = (picture, brief), ExportFolder = Path.Combine(PasteFolder, "export") };
             Overlay.MockupRevisionRequested += Revisions.Add;
             Overlay.CancelRequested += () => Log.Add("cancel");
             Overlay.UndoRequested += () => Log.Add("undo");
@@ -44,6 +44,7 @@ public partial class OverlayTests
         }
 
         public OffscreenStage Stage { get; }
+        public FakeSound Sound { get; } = new();
         public Samples.Settings Settings { get; }
         public FuseOverlay Overlay { get; }
         public List<string> Log { get; } = [];

@@ -11,6 +11,7 @@ using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Island;
 using Fuse.Overlay.Mockups;
 using Fuse.Overlay.Panels;
+using Fuse.Overlay.Sounds;
 using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay;
@@ -78,11 +79,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private sealed record RunningPlan(EditPlan Plan, int Finished, bool Stopped, IDisposable? Escape);
 
     /// <param name="images">Lets the board fill holes with a generated picture. Without it that button is not offered.</param>
-    public FuseOverlay(ISettingsStore settings, IImageGenerator? images = null) : this(settings, images, new WindowStage())
+    public FuseOverlay(ISettingsStore settings, IImageGenerator? images = null) : this(settings, images, new WindowStage(), new WavPlayer())
     {
     }
 
-    internal FuseOverlay(ISettingsStore settings, IImageGenerator? images, IStage stage)
+    /// <param name="player">Plays the sounds; off screen, as in tests, nothing does.</param>
+    internal FuseOverlay(ISettingsStore settings, IImageGenerator? images, IStage stage, ISoundPlayer? player = null)
     {
         (_settings, _images, _stage) = (settings, images, stage);
         Words.Use(settings.Current.Language);
@@ -90,6 +92,28 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _host = new(stage, _layer);
         _layer.TiaClicked += OnTiaClicked;
         _layer.Island.Chosen += Choose;
+        _sounds = new(player ?? new NoSound(), () => SoundSettings);
+        _layer.Island.Moved = _sounds.Play;
+        // Any button or keycap clicks as it is pressed, by the pointer or by Space and Enter.
+        foreach (var root in new UIElement[] { _host.Root, _layer.Island })
+        {
+            // The left-button event goes to one element only; the general one passes through the whole panel.
+            root.AddHandler(UIElement.PreviewMouseDownEvent, new MouseButtonEventHandler((_, e) =>
+            {
+                if (e.ChangedButton == MouseButton.Left) Pressed(e.OriginalSource);
+            }), true);
+            root.AddHandler(UIElement.PreviewKeyDownEvent, new KeyEventHandler((_, e) =>
+            {
+                if (e.Key is Key.Space or Key.Enter && !e.IsRepeat) Pressed(e.OriginalSource);
+            }), true);
+        }
+        // A sound that cannot be played is said when Fuse starts, never skipped quietly.
+        if (player is WavPlayer { Problems.Count: > 0 } broken)
+            Post(() =>
+            {
+                Noted?.Invoke("Sounds failed to load: " + string.Join("; ", broken.Problems));
+                ShowError(Words.Get("SoundsBroken", string.Join(", ", broken.Problems.Select(p => p.Split(' ')[0]))));
+            });
         _layer.Noted += note => Noted?.Invoke(note);
         settings.Changed += OnSettingsChanged;
     }
@@ -536,6 +560,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             if (_result == _review.Panel) _review.Update(review);
             return;
         }
+        _sounds.Play(UiMoment.ReviewArrived);
         // Text that arrives from now on waits behind the review.
         if (_setReplyText is null) _reply = null;
         else (_reply, _setReplyText, _nextStep, _setStep) = (null, null, null, null);
@@ -931,7 +956,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C, Key.Escape], key =>
         {
             if (key == Key.Escape) CloseMenu();
-            else Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
+            else
+            {
+                _sounds.Play(UiMoment.ButtonPressed);
+                Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
+            }
         });
         _menuClicks?.Dispose();
         _menuClicks = _stage.WatchClicksElsewhere(CloseMenu);
@@ -943,6 +972,21 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _menuClicks?.Dispose();
         (_menuKeys, _menuClicks) = (null, null);
         if (!_layer.IsGlowing) _layer.Island.Show(IslandState.Idle);
+    }
+
+    private readonly Sounds.Sounds _sounds;
+
+    /// <summary>Whether sounds are on, and how loud. On at 0.8 until Settings has its own row for them.</summary>
+    internal SoundSettings SoundSettings { get; set; } = new(true, .8);
+
+    private void Pressed(object source)
+    {
+        for (var at = source as DependencyObject; at is not null; at = at is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+            if (at is System.Windows.Controls.Primitives.ButtonBase { IsEnabled: true })
+            {
+                _sounds.Play(UiMoment.ButtonPressed);
+                return;
+            }
     }
 
     private void Choose(MenuChoice choice)

@@ -9,6 +9,7 @@ using System.Windows.Threading;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Panels;
+using Fuse.Overlay.Sounds;
 
 namespace Fuse.Overlay.Island;
 
@@ -163,10 +164,12 @@ internal sealed class IslandView : Grid
     public event Action? RoomChanged;
 
     /// <summary>Takes the shape of the panel lying over it. A panel that grows or shrinks calls this again.</summary>
-    public void Hold(Size shape)
+    /// <param name="moment">What this opening is, for its sound; a panel that only changes size is always silent.</param>
+    public void Hold(Size shape, UiMoment moment = UiMoment.PanelOpened)
     {
         if (State == IslandState.Panel && shape == _shown) return;
         var opening = State != IslandState.Panel;
+        Strike(opening ? moment : UiMoment.PanelResized, shape);
         if (opening)
         {
             State = IslandState.Panel;
@@ -181,9 +184,11 @@ internal sealed class IslandView : Grid
         if (opening) Hop();
     }
 
-    public void Show(IslandState state)
+    /// <param name="quiet">The move makes no sound of its own, as when held keys open the menu: that has its own sound.</param>
+    public void Show(IslandState state, bool quiet = false)
     {
         if (state == State || state == IslandState.Panel) return;
+        if (!quiet) Strike(state == IslandState.Menu ? UiMoment.MenuOpened : UiMoment.IslandClosed, state == IslandState.Menu ? MenuSize : IdleSize);
         State = state;
         IsHovered = false;
         _ask.Visibility = Visibility.Collapsed;
@@ -209,6 +214,7 @@ internal sealed class IslandView : Grid
     {
         if (State != IslandState.Idle || on == IsHovered) return;
         IsHovered = on;
+        Strike(on ? UiMoment.IslandHovered : UiMoment.IslandLeft, on ? HoverSize : IdleSize);
         _ask.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
         Morph(on ? HoverSize : IdleSize);
         Lay();
@@ -264,7 +270,31 @@ internal sealed class IslandView : Grid
         _pill.BeginAnimation(HeightProperty, Phases(nowHeight, nowHeight * (grows ? .9 : 1.06), to.Height * (grows ? 1.05 : .95), to.Height, duration));
     }
 
-    private DispatcherTimer? _settle;
+    private DispatcherTimer? _settle, _strike;
+
+    /// <summary>Hears each move of the island, as it hits: after the wind-up, at the start of the strong move. At once when nothing moves.</summary>
+    public Action<UiMoment>? Moved { get; set; }
+
+    /// <summary>The time from the start of a move to its strong part.</summary>
+    internal static TimeSpan WindUp(Size from, Size to) => MorphTime(from, to) * .2;
+
+    private void Strike(UiMoment moment, Size to)
+    {
+        _strike?.Stop();
+        if (Moved is not { } moved) return;
+        if (!MotionEnabled)
+        {
+            moved(moment);
+            return;
+        }
+        _strike = new DispatcherTimer { Interval = WindUp(_shown, to) };
+        _strike.Tick += (_, _) =>
+        {
+            _strike.Stop();
+            moved(moment);
+        };
+        _strike.Start();
+    }
 
     /// <summary>Tall enough for the move at once, then just tall enough for where it ended.</summary>
     private void Resize(double during, double after, TimeSpan time)
@@ -377,6 +407,7 @@ internal sealed class IslandView : Grid
     {
         _tick.Stop();
         _settle?.Stop();
+        _strike?.Stop();
     }
 }
 

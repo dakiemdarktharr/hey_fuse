@@ -9,6 +9,8 @@
   <ItemGroup>
     <!-- Tia is drawn from the same SVG files the prototype uses, so there is one source for her shape. -->
     <EmbeddedResource Include="..\..\design\mascots\tia\*.svg" LogicalName="tia.%(Filename).svg" />
+    <!-- Kenney CC0 sounds; where each came from is in Sounds/SOURCES.txt. -->
+    <EmbeddedResource Include="Sounds\*.wav" LogicalName="sound.%(Filename).wav" />
     <InternalsVisibleTo Include="Fuse.Overlay.Tests" />
     <InternalsVisibleTo Include="Fuse.Overlay.Demo" />
   </ItemGroup>

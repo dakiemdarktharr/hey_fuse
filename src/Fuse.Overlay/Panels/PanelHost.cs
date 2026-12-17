@@ -38,6 +38,8 @@ internal sealed class PanelHost : IDisposable
     }
 
     public PanelView? Current { get; private set; }
+    /// <summary>Holds every panel, for whoever listens to what happens in them.</summary>
+    internal UIElement Root => _root;
     public PanelPlace Placed { get; private set; }
 
     /// <summary>What the panel should not cover: the circled region or the thing being pointed at. Screen pixels.</summary>
@@ -73,7 +75,7 @@ internal sealed class PanelHost : IDisposable
         _clicks?.Dispose();
         (_keys, _clicks) = (null, null);
         _layer.HasPanel = panel is not null;
-        if (panel?.Kind != PanelKind.Island) _layer.Island.Show(_layer.IsGlowing ? IslandState.Menu : IslandState.Idle);
+        if (panel?.Kind != PanelKind.Island) _layer.Island.Show(_layer.IsGlowing ? IslandState.Menu : IslandState.Idle, quiet: _layer.IsGlowing);
         if (panel is null)
         {
             _surface.Hide();
