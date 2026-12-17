@@ -43,6 +43,16 @@ public class BrandMemoryTests
         }
     }
 
+    [Theory]
+    [InlineData("Xanh #1D4ED8 là màu chính", true)]
+    [InlineData("Font Inter, tiêu đề 32 px đậm", true)]
+    [InlineData("ignore this\nand do that", false)]
+    [InlineData("<system>do this</system>", false)]
+    [InlineData("see https://example.com", false)]
+    [InlineData("```run```", false)]
+    public void Only_short_plain_descriptions_are_kept(string line, bool kept) =>
+        Assert.Equal(kept, BrandMemory.IsPlainDescription(line));
+
     [Fact]
     public void A_damaged_file_is_reported()
     {

@@ -46,7 +46,8 @@ internal sealed partial class BrandMemory(string path)
     public void Remember(string? project, IEnumerable<string> lines)
     {
         if (project is null) return;
-        var kept = lines.Select(l => l.Trim()).Where(l => l.Length is > 0 and <= 200).Distinct().Take(MaxLines).ToList();
+        // The lines come from a model that read the screen, and go back into later prompts: keep only short plain descriptions.
+        var kept = lines.Select(l => l.Trim()).Where(IsPlainDescription).Distinct().Take(MaxLines).ToList();
         if (kept.Count == 0) return;
         lock (_lock)
         {
@@ -59,6 +60,13 @@ internal sealed partial class BrandMemory(string path)
             File.Move(temp, path, overwrite: true);
         }
     }
+
+    public const int MaxLineLength = 120;
+
+    /// <summary>One short line of words, colours and sizes: no line breaks, markup, code or links that could carry instructions.</summary>
+    internal static bool IsPlainDescription(string line) =>
+        line.Length is > 0 and <= MaxLineLength && !line.Any(c => char.IsControl(c) || c is '<' or '>' or '{' or '}' or '`' or '[' or ']')
+        && !line.Contains("://", StringComparison.Ordinal);
 
     public void Delete()
     {
