@@ -9,6 +9,10 @@ public enum SummonKey { None, CapsLock, RightCtrl, RightAlt, ScrollLock, Pause }
 /// <param name="SummonKey">Held alone, it works like holding Ctrl+Win+Alt; the key's own job is suppressed only while Fuse uses it.</param>
 /// <param name="KeepBrand">Remembers each project's brand (colours, fonts, logos as words, never pictures) on this PC so reviews and rebuilds keep it.</param>
 /// <param name="TutorialDone">The first-launch practice was finished or skipped.</param>
+/// <param name="ShareUsage">
+/// Sends anonymous usage events (which feature, how long, what failed, where people stop) to improve the Beta. Never pictures,
+/// screen text, questions, file or window names. On by default for the Beta, off in Settings.
+/// </param>
 /// <param name="KeepSkillLog">Counts flaw principles (names and numbers only, never images or text) on this PC so reviews can say when a mistake repeats.</param>
 public sealed record FuseSettings(
     UiLanguage? Language = null,
@@ -20,7 +24,8 @@ public sealed record FuseSettings(
     bool KeepSkillLog = false,
     SummonKey SummonKey = SummonKey.None,
     bool KeepBrand = true,
-    bool TutorialDone = false);
+    bool TutorialDone = false,
+    bool ShareUsage = true);
 
 public interface ISettingsStore
 {
