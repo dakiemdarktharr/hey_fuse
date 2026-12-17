@@ -96,6 +96,9 @@ internal static class Prompts
         }
         if (c.Measured is { Length: > 0 }) text.AppendLine($"<{c.Fence} kind=\"measured facts about the image\">\n{c.Measured}\n</{c.Fence}>");
         if (request.Document is { Length: > 0 }) text.AppendLine($"<{c.Fence} kind=\"open document\">\n{request.Document}\n</{c.Fence}>");
+        if (c.Image is not null && request.Kind == RequestKind.Question && request.Attachments.Any(Attachments.IsPicture))
+            text.AppendLine("The attached pictures are references the user pasted. Unless the user asks for something else, list the concrete changes that would bring the design on screen closer to them, such as layout, spacing, type sizes and colours. "
+                + "Keep its brand: logo, brand colours, typefaces and recognisable graphics. End with one short line naming the brand values you kept.");
         if (c.ActionGuide is { Length: > 0 }) text.AppendLine($"Editor actions available for {Name(request.Screen!.App.App)}:\n{c.ActionGuide}");
 
         switch (request.Kind)

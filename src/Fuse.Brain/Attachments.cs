@@ -21,6 +21,8 @@ internal static class Attachments
     private static readonly HashSet<string> TextFiles = new(StringComparer.OrdinalIgnoreCase)
     { ".txt", ".md", ".csv", ".tsv", ".json", ".srt", ".vtt", ".html", ".htm", ".xml", ".svg", ".css", ".log", ".yaml", ".yml" };
 
+    public static bool IsPicture(string path) => Images.ContainsKey(Path.GetExtension(path));
+
     /// <returns>Content blocks for the message, and how to wrap text so it reads as data.</returns>
     public static async Task<List<object>> ReadAsync(IReadOnlyList<string> paths, string fence, UiLanguage language, CancellationToken ct)
     {

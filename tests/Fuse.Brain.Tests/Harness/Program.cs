@@ -1,5 +1,6 @@
 // Tries the real programs by hand. "ask" spends the signed-in Claude plan, "image codex" the ChatGPT plan, and "image api" OpenAI credit.
 //   Fuse.Brain.Harness ask                        one question per input line: kind|app|image.png|x,y,w,h|file;file|text (kind "route" picks it from the text, "cancel" stops it after half a second)
+//   Fuse.Brain.Harness mockup source.png out-folder "note" [reference.png]    one rebuild, then one revision with the note; spends the Claude plan
 //   Fuse.Brain.Harness image codex|api out.png "prompt" [reference.png]      "codex-cancel" stops it after 12 seconds; upright when the file name contains "portrait"; api reads .env.local in the current directory
 using System.Diagnostics;
 using System.IO;
@@ -28,6 +29,9 @@ switch (args)
             var frame = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
             Console.WriteLine($"{args[1]}, {references.Length} reference(s): {image.CostUsd?.ToString() ?? "unknown"} USD, {clock.Elapsed.TotalSeconds:0.0} s, {frame.PixelWidth}x{frame.PixelHeight}, {image.Png.Length / 1024} KB");
         }
+        return 0;
+    case ["mockup", var sourcePath, var folder, var note, .. var pasted]:
+        await MockupAsync(sourcePath, folder, note, pasted);
         return 0;
     case ["ask"]:
         await AskAsync();
@@ -102,6 +106,34 @@ static ScreenContext Load(string path, DesignApp app)
 }
 
 /// <summary>Shows the raw review; the Design module owns the real checks.</summary>
+static async Task MockupAsync(string sourcePath, string folder, string note, string[] references)
+{
+    var png = File.ReadAllBytes(sourcePath);
+    BitmapSource bitmap;
+    using (var stream = new MemoryStream(png)) bitmap = BitmapFrame.Create(stream, BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+    var source = new Screenshot(png, bitmap.PixelWidth, bitmap.PixelHeight, new PixelRect(0, 0, bitmap.PixelWidth, bitmap.PixelHeight));
+    Directory.CreateDirectory(folder);
+    await using var brain = new ClaudeMockupBrain();
+    brain.Diagnostic += d => Console.WriteLine($"  ! {d}");
+    var json = new JsonSerializerOptions { WriteIndented = true, Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+    void Show(string name, Mockup m, double seconds)
+    {
+        Console.WriteLine($"{name}: {seconds:0.0} s, {m.Elements.Count} elements ({string.Join(", ", m.Elements.GroupBy(e => e.Kind).Select(g => $"{g.Count()} {g.Key}"))}), {m.Elements.Count(e => e.UsesSourcePixels)} with source pixels");
+        Console.WriteLine($"  brand: {string.Join(" | ", m.Brand)}");
+        File.WriteAllText(Path.Combine(folder, name + ".json"), JsonSerializer.Serialize(new { m.BackgroundHex, m.Brand, m.Elements }, json));
+    }
+
+    var clock = Stopwatch.StartNew();
+    var first = await brain.RebuildAsync(source, null, "", [], UiLanguage.Vietnamese);
+    Show("rebuild", first, clock.Elapsed.TotalSeconds);
+    clock.Restart();
+    var change = await brain.ReviseAsync(new MockupRevision(first, png, note, null, [], references, UiLanguage.Vietnamese));
+    Show("revision", change.Result, clock.Elapsed.TotalSeconds);
+    Console.WriteLine($"  summary: {change.Summary}");
+    var before = first.Elements.ToDictionary(e => e.Id);
+    Console.WriteLine($"  ids kept {change.Result.Elements.Count(e => before.ContainsKey(e.Id))}/{first.Elements.Count}, changed {change.Result.Elements.Count(e => before.TryGetValue(e.Id, out var b) && b != e)}, new {change.Result.Elements.Count(e => !before.ContainsKey(e.Id))}");
+}
+
 internal sealed class PrintingAdvisor : IDesignAdvisor
 {
     private readonly DesignAdvisor _real = new();

@@ -296,7 +296,7 @@ public sealed class ClaudeBrain : IBrain
         await process.SendAsync(new { type = "control_response", response = new { subtype = "success", request_id = id, response = answer } }, _options.SilenceTimeout, ct);
     }
 
-    private static BrainException Failure(string? error, string? apiError, string? result, UiLanguage language)
+    internal static BrainException Failure(string? error, string? apiError, string? result, UiLanguage language)
     {
         var message = (error, apiError) switch
         {
@@ -325,7 +325,7 @@ public sealed class ClaudeBrain : IBrain
         ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
         if (_process is { HasExited: false }) return;
         await StopProcessAsync();
-        _process = ClaudeProcess.Start(_options, _designGuide, language);
+        _process = ClaudeProcess.Start(_options, Prompts.System(_designGuide), "WebSearch", language);
     }
 
     /// <summary>Stops the running answer but keeps the conversation; a process that does not stop is killed.</summary>
