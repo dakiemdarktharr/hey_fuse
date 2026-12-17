@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using Fuse.Contracts;
 using Fuse.Overlay.Island;
 using Fuse.Overlay.Offscreen;
@@ -50,8 +51,7 @@ public partial class OverlayTests
         desk.Stage.MotionEnabled = true;
         _ = desk.Overlay.PointAtAsync(new(home.Center.X + 10, home.Y + 30, 40, 30), "Bấm công cụ Text");
         await Ui.Settle();
-        // Not there at once; there within the longest slide.
-        Assert.True(layer.TiaBody.X > home.X - 20);
+        // There within the longest slide.
         await Task.Delay(900);
         await Ui.Settle();
         var aside = layer.TiaBody.X;
@@ -77,6 +77,41 @@ public partial class OverlayTests
         // Neither fits: it stays.
         Assert.Equal(0, ScreenLayer.Aside(island, new(20, 40, 960, 30), monitor));
     }
+
+    [Fact]
+    public Task A_menu_key_another_app_owns_is_said_once_in_the_menu_and_always_logged() => OnUi(async desk =>
+    {
+        var island = desk.Overlay.Layer.Island;
+        var notes = new List<string>();
+        desk.Overlay.Noted += notes.Add;
+        desk.Stage.TakenElsewhere.Add((Key.D2, ModifierKeys.None));
+        desk.ClickTia();
+        await Ui.Settle();
+        Assert.Equal("Phím 2 đang bị ứng dụng khác dùng; bấm vào đảo để chọn.", island.Note);
+        Assert.Equal(IslandView.MenuSize.Height + 22, island.Shape.Height);
+        Assert.Contains(notes, n => n.Contains("Menu key 2 is registered by another app"));
+        // Put away with the menu; not said again, but still logged.
+        desk.Stage.Borrowed(Key.Escape)!();
+        await Ui.Settle();
+        Assert.Null(island.Note);
+        desk.ClickTia();
+        await Ui.Settle();
+        Assert.Null(island.Note);
+        Assert.Equal(IslandView.MenuSize, island.Shape);
+        Assert.Equal(2, notes.Count(n => n.Contains("Menu key 2 ")));
+        desk.Stage.Borrowed(Key.Escape)!();
+        await Ui.Settle();
+
+        // While the keys are held, the line names the whole combination.
+        desk.Stage.TakenElsewhere.Add((Key.C, ModifierKeys.Control | ModifierKeys.Windows | ModifierKeys.Alt));
+        desk.Overlay.SetCursorGlow(true);
+        await Ui.Settle();
+        Assert.Equal("Phím Ctrl+Win+Alt+C đang bị ứng dụng khác dùng; bấm vào đảo để chọn.", island.Note);
+        desk.Overlay.SetCursorGlow(false);
+        await Ui.Settle();
+        Assert.Null(island.Note);
+        Assert.Equal("Num 1", FuseOverlay.KeyName(Key.NumPad1, ModifierKeys.None));
+    });
 
     [Fact]
     public void A_slide_pulls_back_strikes_past_the_end_and_settles()

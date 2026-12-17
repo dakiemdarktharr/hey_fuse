@@ -978,6 +978,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _isMenuHeld = held;
         // Esc only when nothing is held: Ctrl+Esc and its kin belong to Windows.
         Key[] keys = [Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C];
+        var taken = new List<string>();
         _menuKeys = _stage.WatchKeys(_isMenuHeld ? keys : [.. keys, Key.Escape], key =>
         {
             if (key == Key.Escape) CloseMenu();
@@ -986,7 +987,31 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 _sounds.Play(UiMoment.ButtonPressed);
                 Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
             }
-        }, with);
+        }, with, (key, mods) =>
+        {
+            var name = KeyName(key, mods);
+            Noted?.Invoke($"Menu key {name} is registered by another app, so it cannot choose from Fuse's menu.");
+            if (!taken.Contains(name) && !_saidTaken.Contains(name)) taken.Add(name);
+        });
+        // Said once in a run, in the menu itself; the log has every time.
+        if (taken.Count == 0) return;
+        _saidTaken.UnionWith(taken);
+        _layer.Island.Note = Words.Get("MenuKeyTaken", string.Join(", ", taken));
+    }
+
+    private readonly HashSet<string> _saidTaken = [];
+
+    /// <summary>A key as the user presses it, such as "Ctrl+Win+Alt+2". Number pad digits are "Num 1".</summary>
+    internal static string KeyName(Key key, ModifierKeys mods)
+    {
+        var name = key switch
+        {
+            >= Key.D0 and <= Key.D9 => ((int)(key - Key.D0)).ToString(CultureInfo.InvariantCulture),
+            >= Key.NumPad0 and <= Key.NumPad9 => "Num " + (int)(key - Key.NumPad0),
+            _ => key.ToString(),
+        };
+        string[] held = [.. new[] { (ModifierKeys.Control, "Ctrl"), (ModifierKeys.Windows, "Win"), (ModifierKeys.Alt, "Alt"), (ModifierKeys.Shift, "Shift") }.Where(m => mods.HasFlag(m.Item1)).Select(m => m.Item2)];
+        return string.Join("+", [.. held, name]);
     }
 
     private void CloseMenu()
@@ -994,6 +1019,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _menuKeys?.Dispose();
         _menuClicks?.Dispose();
         (_menuKeys, _menuClicks, _isMenuHeld) = (null, null, false);
+        _layer.Island.Note = null;
         if (!_layer.IsGlowing) _layer.Island.Show(IslandState.Idle);
     }
 

@@ -53,6 +53,26 @@ internal sealed class IslandView : Grid
     private readonly Canvas _inside = new() { ClipToBounds = false };
     private readonly Grid _idle;
     private readonly StackPanel _menu;
+    /// <summary>One line under the keycaps, such as a key another app has taken.</summary>
+    private readonly TextBlock _note;
+    private const double NoteRoom = 22;
+
+    private Size MenuShape => _note.Visibility == Visibility.Visible ? new(MenuSize.Width, MenuSize.Height + NoteRoom) : MenuSize;
+
+    /// <summary>The menu's line under its keycaps; null takes it away.</summary>
+    public string? Note
+    {
+        get => _note.Visibility == Visibility.Visible ? _note.Text : null;
+        set
+        {
+            if (value == Note) return;
+            _note.Text = value ?? "";
+            _note.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
+            if (State != IslandState.Menu) return;
+            Morph(MenuShape);
+            Lay();
+        }
+    }
     private readonly Canvas _idleTia = new() { Width = IdleTia, Height = IdleTia }, _menuTia = new() { Width = MenuTia, Height = MenuTia }, _panelTia = new() { Width = PanelTia, Height = PanelTia };
     private readonly TextBlock _ask, _clock;
     private readonly DispatcherTimer _tick;
@@ -95,6 +115,11 @@ internal sealed class IslandView : Grid
         _idleTia.VerticalAlignment = VerticalAlignment.Center;
         _inside.Children.Add(_idle);
         _inside.Children.Add(_menu);
+        _note = Line("", 12, FontWeights.Normal);
+        _note.Opacity = .75;
+        _note.Visibility = Visibility.Collapsed;
+        _note.Id("IslandNote");
+        _inside.Children.Add(_note);
         _inside.Children.Add(_panelTia);
         Canvas.SetLeft(_panelTia, 12);
 
@@ -195,14 +220,14 @@ internal sealed class IslandView : Grid
     public void Show(IslandState state, bool quiet = false)
     {
         if (state == State || state == IslandState.Panel) return;
-        if (!quiet) Strike(state == IslandState.Menu ? UiMoment.MenuOpened : UiMoment.IslandClosed, state == IslandState.Menu ? MenuSize : IdleSize);
+        if (!quiet) Strike(state == IslandState.Menu ? UiMoment.MenuOpened : UiMoment.IslandClosed, state == IslandState.Menu ? MenuShape : IdleSize);
         State = state;
         IsHovered = false;
         _ask.Visibility = Visibility.Collapsed;
         _idle.Visibility = state == IslandState.Idle ? Visibility.Visible : Visibility.Collapsed;
         _menu.Visibility = state == IslandState.Menu ? Visibility.Visible : Visibility.Collapsed;
         Seat(Slot, SlotSize);
-        var size = state == IslandState.Menu ? MenuSize : IdleSize;
+        var size = state == IslandState.Menu ? MenuShape : IdleSize;
         Morph(size);
         Reveal(state == IslandState.Menu ? _menu : _idle);
         Hop();
@@ -236,12 +261,16 @@ internal sealed class IslandView : Grid
     private void Lay()
     {
         var (width, height) = (_pill.ActualWidth, _pill.ActualHeight);
-        foreach (var content in new FrameworkElement[] { _idle, _menu })
+        foreach (var content in new FrameworkElement[] { _idle, _menu, _note })
         {
             content.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             Canvas.SetLeft(content, (width - content.DesiredSize.Width) / 2);
             Canvas.SetTop(content, (height - content.DesiredSize.Height) / 2);
         }
+        // With a note the keycaps keep their row at the top and the line sits under them.
+        if (_note.Visibility != Visibility.Visible) return;
+        Canvas.SetTop(_menu, (MenuSize.Height - _menu.DesiredSize.Height) / 2);
+        Canvas.SetTop(_note, MenuSize.Height - 6);
     }
 
     /// <summary>Tia, sized for the slot she sits in. She is one view, so she moves between slots.</summary>

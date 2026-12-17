@@ -57,7 +57,7 @@ internal sealed class WindowStage : IStage, IDisposable
         return surface;
     }
 
-    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed, ModifierKeys alsoHeld = ModifierKeys.None)
+    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed, ModifierKeys alsoHeld = ModifierKeys.None, Action<Key, ModifierKeys>? taken = null)
     {
         // RegisterHotKey's MOD_ALT, MOD_CONTROL, MOD_SHIFT and MOD_WIN have the same values as ModifierKeys.
         uint[] modifiers = alsoHeld == ModifierKeys.None ? [0] : [0, (uint)alsoHeld];
@@ -79,7 +79,11 @@ internal sealed class WindowStage : IStage, IDisposable
             if (!Native.RegisterHotKey(_messages.Handle, id, held, (uint)KeyInterop.VirtualKeyFromKey(key)))
             {
                 var error = Marshal.GetLastPInvokeError();
-                if (error == alreadyRegistered) continue;
+                if (error == alreadyRegistered)
+                {
+                    taken?.Invoke(key, (ModifierKeys)held);
+                    continue;
+                }
                 release.Dispose();
                 throw new Win32Exception(error);
             }

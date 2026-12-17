@@ -18,7 +18,8 @@ internal interface IStage
     ISurface Create(FrameworkElement content, SurfaceLayer layer);
     /// <summary>Borrows these keys from whichever app is in front until disposed. A key another program already owns is left out.</summary>
     /// <param name="alsoHeld">Modifier keys the user may be holding meanwhile, as while they call Fuse: each key is borrowed with them too.</param>
-    IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed, ModifierKeys alsoHeld = ModifierKeys.None);
+    /// <param name="taken">Told of each key, with the modifiers it was asked with, that another program already owns.</param>
+    IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed, ModifierKeys alsoHeld = ModifierKeys.None, Action<Key, ModifierKeys>? taken = null);
     /// <summary>Calls back when the user clicks anything that is not Fuse, until disposed.</summary>
     IDisposable WatchClicksElsewhere(Action clicked);
     /// <summary>The window the user is working in belongs to File Explorer or the desktop, where a drag into Fuse may start.</summary>
