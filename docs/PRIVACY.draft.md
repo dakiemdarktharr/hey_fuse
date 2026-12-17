@@ -1,0 +1,83 @@
+# Privacy
+
+> Draft for 0.5 Beta. Items marked **[TBC]** are not yet confirmed and must be checked before release.
+
+## What leaves this PC
+
+- **Screenshots and circled areas** go only to your own Claude Code, which you sign in to. Anthropic's terms and privacy policy apply to that. Fuse sends the image of the area or window you called it about, the text it read from that window, and what you typed or said.
+- **Pictures** are made by the Codex app, which you sign in to with ChatGPT. Codex receives your prompt and any reference pictures you chose. OpenAI's terms apply.
+- **Web search** by Claude needs your approval each time. The exact search words are shown first. After a file you dropped in joins a conversation, Fuse refuses web search.
+- **Pinterest** opens only after you approve the search words. Fuse does not download from Pinterest.
+- **Voice recognition and speech run on your PC.** Turning voice on downloads the speech models once from Hugging Face (about 890 MB), and checks their SHA-256.
+- **Claude Code installation** (only if you press Install): Fuse runs Anthropic's official installer, `irm https://claude.ai/install.ps1`.
+- **Updates** come from GitHub Releases of `dakiemdarktharr/hey_fuse`. Fuse checks when it starts and every 6 hours. **[TBC: no release has been published yet.]**
+- **No telemetry and no crash reports** are sent. A search of the code found no analytics or crash-reporting code. **[TBC: confirm with the orchestrator before release.]**
+
+## What is kept on this PC
+
+| What | Where | Default | How to delete |
+|---|---|---|---|
+| Settings | `%APPDATA%\Fuse\settings.json` | On | Delete the file (Fuse then uses defaults) |
+| Brand memory: short notes on colours, fonts and logo words per project | `%LOCALAPPDATA%\Fuse\brand.json` | **[TBC: the code default is on; this draft assumes you asked for off]** | Settings: turn off, then delete the file |
+| Skill log: names and counts of design principles, no images or text | `%LOCALAPPDATA%\Fuse\skills.json` | Off | Settings, or the command "Xóa nhật ký kỹ năng" / "Delete the skill log" |
+| Log file, for finding problems. Keeps about 1 MB and one older file | `%LOCALAPPDATA%\Fuse\log.txt` | On | Delete the file |
+| Pasted pictures | `%TEMP%\Fuse\pasted` | On while in use | Cleared when Fuse starts; you can delete the folder |
+| Exported pictures from the editor | `%TEMP%\Fuse\export` | On while in use | Delete the folder |
+| Pictures you keep | Your Pictures folder, `Fuse\Generated` (or the folder in Settings) | Kept only when you choose | Delete the files |
+| Screenshots | Your Pictures folder, `Fuse` | Off (save screenshots is off by default) | Delete the files |
+| Fuse's Claude working folder | `%APPDATA%\Fuse\brain` | On | Delete the folder. **[TBC: what Claude Code keeps on its own side is not covered here.]** |
+| Codex pictures | Codex's own folder; Fuse reads the picture and deletes that folder's files | Temporary | Nothing to do |
+| Start with Windows | Registry, `HKCU\...\Run` | On (default) | Settings, or turn off |
+
+Voice models are in the `models` folder next to `Fuse.exe`. Uninstalling Fuse removes them.
+
+## Diagnostics
+
+"Diagnose" shows each check on one screen. The "Copy report" button puts a text report on the clipboard only when you press it. The report holds versions, check results and recent log lines. Known secrets are redacted from it. Nothing is sent by Fuse; you paste it where you choose.
+
+## Who to ask
+
+Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put personal data, screenshots or API keys in public issues.
+
+---
+
+# Quyền riêng tư (tiếng Việt)
+
+> Bản nháp cho 0.5 Beta. Mục đánh dấu **[TBC]** chưa được xác nhận, phải kiểm tra trước khi phát hành.
+
+## Dữ liệu rời khỏi máy
+
+- **Ảnh chụp và vùng bạn khoanh** chỉ gửi tới Claude Code của chính bạn, nơi bạn đăng nhập. Điều khoản và chính sách của Anthropic áp dụng. Fuse gửi ảnh vùng hoặc cửa sổ bạn gọi Fuse, chữ Fuse đọc được từ cửa sổ đó, và những gì bạn gõ hoặc nói.
+- **Ảnh tạo mới** do app Codex làm, nơi bạn đăng nhập bằng ChatGPT. Codex nhận câu lệnh và ảnh tham khảo bạn chọn. Điều khoản của OpenAI áp dụng.
+- **Tìm web** của Claude cần bạn duyệt mỗi lần. Câu tìm được hiện trước. Khi trong cuộc trò chuyện đã có file bạn thả vào, Fuse từ chối tìm web.
+- **Pinterest** chỉ mở sau khi bạn duyệt từ khóa. Fuse không tải gì từ Pinterest.
+- **Nhận dạng và đọc giọng nói chạy trên máy bạn.** Khi bật giọng nói, Fuse tải model một lần từ Hugging Face (khoảng 890 MB) và kiểm tra SHA-256.
+- **Cài Claude Code** (chỉ khi bạn bấm Cài): Fuse chạy trình cài đặt chính thức của Anthropic, `irm https://claude.ai/install.ps1`.
+- **Cập nhật** lấy từ GitHub Releases của `dakiemdarktharr/hey_fuse`. Fuse kiểm tra khi mở và mỗi 6 giờ. **[TBC: chưa có bản phát hành nào.]**
+- **Không gửi telemetry, không gửi báo lỗi tự động.** Tìm trong mã không thấy code phân tích hay báo lỗi. **[TBC: xác nhận với điều phối trước khi phát hành.]**
+
+## Dữ liệu lưu trên máy
+
+| Gì | Ở đâu | Mặc định | Cách xóa |
+|---|---|---|---|
+| Cài đặt | `%APPDATA%\Fuse\settings.json` | Bật | Xóa file (Fuse dùng mặc định) |
+| Bộ nhớ thương hiệu: ghi chú ngắn về màu, font, chữ logo của từng dự án | `%LOCALAPPDATA%\Fuse\brand.json` | **[TBC: mã mặc định là bật; bản nháp giả định bạn chọn tắt]** | Cài đặt: tắt, rồi xóa file |
+| Nhật ký kỹ năng: tên và số lần của nguyên tắc thiết kế, không có ảnh hay chữ | `%LOCALAPPDATA%\Fuse\skills.json` | Tắt | Cài đặt, hoặc lệnh "Xóa nhật ký kỹ năng" |
+| File nhật ký, để tìm lỗi. Giữ khoảng 1 MB và một file cũ | `%LOCALAPPDATA%\Fuse\log.txt` | Bật | Xóa file |
+| Ảnh đã dán | `%TEMP%\Fuse\pasted` | Khi đang dùng | Xóa khi Fuse khởi động; có thể xóa thư mục |
+| Ảnh xuất từ trình sửa | `%TEMP%\Fuse\export` | Khi đang dùng | Xóa thư mục |
+| Ảnh bạn giữ lại | Thư mục Pictures, `Fuse\Generated` (hoặc thư mục trong Cài đặt) | Chỉ khi bạn chọn giữ | Xóa file |
+| Ảnh chụp màn hình | Thư mục Pictures, `Fuse` | Tắt (lưu ảnh chụp mặc định tắt) | Xóa file |
+| Thư mục làm việc của Fuse với Claude | `%APPDATA%\Fuse\brain` | Bật | Xóa thư mục. **[TBC: phần Claude Code giữ bên phía nó chưa được nêu ở đây.]** |
+| Ảnh của Codex | Thư mục của Codex; Fuse đọc ảnh rồi xóa file trong thư mục đó | Tạm thời | Không cần làm gì |
+| Khởi động cùng Windows | Registry, `HKCU\...\Run` | Bật (mặc định) | Cài đặt, hoặc tắt |
+
+Model giọng nói nằm trong thư mục `models` cạnh `Fuse.exe`. Gỡ Fuse sẽ xóa chúng.
+
+## Chẩn đoán
+
+"Chẩn đoán" hiện từng kiểm tra trên một màn hình. Nút "Sao chép báo cáo" chỉ đưa báo cáo văn bản lên clipboard khi bạn bấm. Báo cáo gồm phiên bản, kết quả kiểm tra và vài dòng nhật ký gần nhất. Các khóa bí mật đã được che. Fuse không tự gửi gì; bạn tự dán vào nơi bạn chọn.
+
+## Liên hệ
+
+Mở issue tại https://github.com/dakiemdarktharr/hey_fuse/issues. Đừng đưa dữ liệu cá nhân, ảnh chụp hay API key lên issue công khai.
