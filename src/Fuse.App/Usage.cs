@@ -13,10 +13,10 @@ namespace Fuse.App;
 /// </summary>
 internal sealed partial class Usage : IDisposable
 {
-    /// <summary>PostHog's public project key, which is meant to ship inside apps. Empty until the project exists: nothing is sent.</summary>
-    public const string ProjectKey = "";
+    /// <summary>PostHog's public project key (write-only, meant to ship inside apps; US region).</summary>
+    public const string ProjectKey = "phc_tuhn6PrQdMRGJXPviXcN4VeNuYQzJfyXiarwERDvNFmo";
     public const string KeyVariable = "FUSE_POSTHOG_KEY";
-    public static readonly Uri BatchAddress = new("https://eu.i.posthog.com/batch/");
+    public static readonly Uri BatchAddress = new("https://us.i.posthog.com/batch/");
     public const int MaxQueued = 500, SendAt = 20;
     public static readonly TimeSpan SendEvery = TimeSpan.FromSeconds(60);
 
