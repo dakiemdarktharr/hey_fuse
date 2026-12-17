@@ -86,6 +86,8 @@ internal sealed partial class Conductor : IDisposable
     private PixelPoint _startedAt;
     private LassoGesture? _loop;
     private bool _isIgnoringHold, _hasDrawn;
+    // A menu key pressed while the summon keys are still held already says what the user wants; releasing them then starts nothing else.
+    private bool _isHolding, _choseDuringHold;
     private object? _listening;
     private readonly Ears _ears;
     /// <summary>The first-launch practice's step, or null when it isn't running. Advanced by the activation events above.</summary>
@@ -155,6 +157,7 @@ internal sealed partial class Conductor : IDisposable
         lock (_lock) _isIgnoringHold = _isEditing;
         if (_isIgnoringHold) return;
         _heldSince = Environment.TickCount64;
+        (_isHolding, _choseDuringHold) = (true, false);
         _parts.Track("summoned", null);
         if (_tutorial == TutorialStep.HoldKeys) ShowTutorial(TutorialStep.Circle);
         else if (_tutorial == TutorialStep.ReadReview) ShowTutorial(TutorialStep.Done);
@@ -195,6 +198,7 @@ internal sealed partial class Conductor : IDisposable
     private void OnEnded(ActivationEnd end)
     {
         if (_isIgnoringHold) return;
+        _isHolding = false;
         _parts.Overlay.SetCursorGlow(false);
         var (at, loop) = (_startedAt, _loop);
         _parts.Track("hold_ended", new Dictionary<string, object?>
@@ -205,6 +209,12 @@ internal sealed partial class Conductor : IDisposable
         // An open stroke ends the hold as cancelled; saying so beats silently doing nothing.
         if (end == ActivationEnd.Cancelled && _hasDrawn && loop is null) _parts.Overlay.ShowMissedLoop();
         else _parts.Overlay.ClearTrail();
+        if (_choseDuringHold)
+        {
+            _choseDuringHold = false;
+            _ = DiscardAsync(_listening);
+            return;
+        }
         if (end == ActivationEnd.Cancelled)
         {
             _ = DiscardAsync(_listening);
@@ -316,6 +326,8 @@ internal sealed partial class Conductor : IDisposable
 
     private void OnMenu(MenuChoice choice)
     {
+        // Circling during a hold is ended by the release as usual; asking and reviewing are complete on their own.
+        if (_isHolding && choice != MenuChoice.Region) _choseDuringHold = true;
         switch (choice)
         {
             case MenuChoice.Region:

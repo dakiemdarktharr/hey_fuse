@@ -287,6 +287,27 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task A_menu_key_pressed_while_the_keys_are_held_is_all_the_release_does()
+    {
+        _overlay.Typed = new("would be asked if the release opened the box", []);
+        _keys.Start(new(10, 10));
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        await _conductor.Job;
+        Assert.Equal(RequestKind.RegionSuggestions, Assert.Single(_brain.Requests).Kind);
+
+        _keys.Start(new(10, 10));
+        _overlay.Menu(MenuChoice.Region);
+        _keys.Draw(new(11, 11));
+        _keys.Complete(new([], Circled, Monitor));
+        _keys.End(ActivationEnd.LassoCompleted);
+        await _conductor.Job;
+        Assert.Equal(1, _keys.Drawings);
+        Assert.Equal(Circled, _brain.Requests[^1].Region);
+    }
+
+    [Fact]
     public async Task The_menu_reviews_the_active_window_or_says_there_is_none()
     {
         _overlay.Menu(MenuChoice.Review);
