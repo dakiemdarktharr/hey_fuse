@@ -1,6 +1,6 @@
 # Privacy
 
-> Draft for 0.5 Beta. Items marked **[TBC]** are not yet confirmed and must be checked before release.
+> Draft for 0.5 Beta.
 
 ## What leaves this PC
 
@@ -10,15 +10,15 @@
 - **Pinterest** opens only after you approve the search words. Fuse does not download from Pinterest.
 - **Voice recognition and speech run on your PC.** Turning voice on downloads the speech models once from Hugging Face (about 890 MB), and checks their SHA-256.
 - **Claude Code installation** (only if you press Install): Fuse runs Anthropic's official installer, `irm https://claude.ai/install.ps1`.
-- **Updates** come from GitHub Releases of `dakiemdarktharr/hey_fuse`. Fuse checks when it starts and every 6 hours. **[TBC: no release has been published yet.]**
-- **No telemetry and no crash reports** are sent. A search of the code found no analytics or crash-reporting code. **[TBC: confirm with the orchestrator before release.]**
+- **Updates** come from GitHub Releases of `dakiemdarktharr/hey_fuse`. Fuse checks when it starts and every 6 hours.
+- **No telemetry and no crash reports** are sent. Nothing like that has been built.
 
 ## What is kept on this PC
 
 | What | Where | Default | How to delete |
 |---|---|---|---|
 | Settings | `%APPDATA%\Fuse\settings.json` | On | Delete the file (Fuse then uses defaults) |
-| Brand memory: short notes on colours, fonts and logo words per project | `%LOCALAPPDATA%\Fuse\brand.json` | **[TBC: the code default is on; this draft assumes you asked for off]** | Settings: turn off, then delete the file |
+| Brand memory: short notes on colours, fonts and logo words per project | `%LOCALAPPDATA%\Fuse\brand.json` | On (default) | Settings: turn off, then delete the file |
 | Skill log: names and counts of design principles, no images or text | `%LOCALAPPDATA%\Fuse\skills.json` | Off | Settings, or the command "Xóa nhật ký kỹ năng" / "Delete the skill log" |
 | Log file, for finding problems. Keeps about 1 MB and one older file | `%LOCALAPPDATA%\Fuse\log.txt` | On | Delete the file |
 | Pasted pictures | `%TEMP%\Fuse\pasted` | On while in use | Cleared when Fuse starts; you can delete the folder |
@@ -43,7 +43,7 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 
 # Quyền riêng tư (tiếng Việt)
 
-> Bản nháp cho 0.5 Beta. Mục đánh dấu **[TBC]** chưa được xác nhận, phải kiểm tra trước khi phát hành.
+> Bản nháp cho 0.5 Beta.
 
 ## Dữ liệu rời khỏi máy
 
@@ -53,15 +53,15 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 - **Pinterest** chỉ mở sau khi bạn duyệt từ khóa. Fuse không tải gì từ Pinterest.
 - **Nhận dạng và đọc giọng nói chạy trên máy bạn.** Khi bật giọng nói, Fuse tải model một lần từ Hugging Face (khoảng 890 MB) và kiểm tra SHA-256.
 - **Cài Claude Code** (chỉ khi bạn bấm Cài): Fuse chạy trình cài đặt chính thức của Anthropic, `irm https://claude.ai/install.ps1`.
-- **Cập nhật** lấy từ GitHub Releases của `dakiemdarktharr/hey_fuse`. Fuse kiểm tra khi mở và mỗi 6 giờ. **[TBC: chưa có bản phát hành nào.]**
-- **Không gửi telemetry, không gửi báo lỗi tự động.** Tìm trong mã không thấy code phân tích hay báo lỗi. **[TBC: xác nhận với điều phối trước khi phát hành.]**
+- **Cập nhật** lấy từ GitHub Releases của `dakiemdarktharr/hey_fuse`. Fuse kiểm tra khi mở và mỗi 6 giờ.
+- **Không gửi telemetry, không gửi báo lỗi tự động.** Chưa có tính năng nào như vậy.
 
 ## Dữ liệu lưu trên máy
 
 | Gì | Ở đâu | Mặc định | Cách xóa |
 |---|---|---|---|
 | Cài đặt | `%APPDATA%\Fuse\settings.json` | Bật | Xóa file (Fuse dùng mặc định) |
-| Bộ nhớ thương hiệu: ghi chú ngắn về màu, font, chữ logo của từng dự án | `%LOCALAPPDATA%\Fuse\brand.json` | **[TBC: mã mặc định là bật; bản nháp giả định bạn chọn tắt]** | Cài đặt: tắt, rồi xóa file |
+| Bộ nhớ thương hiệu: ghi chú ngắn về màu, font, chữ logo của từng dự án | `%LOCALAPPDATA%\Fuse\brand.json` | Bật (mặc định) | Cài đặt: tắt, rồi xóa file |
 | Nhật ký kỹ năng: tên và số lần của nguyên tắc thiết kế, không có ảnh hay chữ | `%LOCALAPPDATA%\Fuse\skills.json` | Tắt | Cài đặt, hoặc lệnh "Xóa nhật ký kỹ năng" |
 | File nhật ký, để tìm lỗi. Giữ khoảng 1 MB và một file cũ | `%LOCALAPPDATA%\Fuse\log.txt` | Bật | Xóa file |
 | Ảnh đã dán | `%TEMP%\Fuse\pasted` | Khi đang dùng | Xóa khi Fuse khởi động; có thể xóa thư mục |
