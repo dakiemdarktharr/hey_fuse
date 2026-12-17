@@ -2005,9 +2005,9 @@ public partial class OverlayTests
             return content;
         }
         var checks = All<PaperCheck>(Content()).ToArray();
-        Assert.Equal(7, checks.Length);
+        Assert.Equal(8, checks.Length);
         foreach (var check in checks) check.IsChecked = !check.IsChecked;
-        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, false, true, KeepBrand: false, ShareUsage: false), settings.Current);
+        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, false, true, KeepBrand: false, ShareUsage: false, SoundEnabled: false), settings.Current);
         Assert.DoesNotContain(All<PaperButton>(Content()), b => b.Text == "Delete");
         Assert.Contains(Texts(Content()), t => t == "Choose folder");
 
@@ -2069,7 +2069,7 @@ public partial class OverlayTests
         Assert.Equal(["/Vietnamese", "/English"], AutomationIds((DependencyObject)language.Content));
         language.Close();
         var settings = new SettingsWindow(new Samples.Settings(new(UiLanguage.English, SaveScreenshots: true))) { DeleteSkillLog = () => Task.CompletedTask };
-        Assert.Equal(["/LanguageVietnamese", "/LanguageEnglish", "/VoiceEnabled", "/MenuKeyEnabled", "/SummonKeyNone", "/SummonKeyCapsLock", "/SummonKeyRightCtrl", "/SummonKeyRightAlt", "/SummonKeyScrollLock", "/SummonKeyPause", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/KeepBrand", "/KeepSkillLog", "/DeleteSkillLog", "/ShareUsage"], AutomationIds((DependencyObject)settings.Content));
+        Assert.Equal(["/LanguageVietnamese", "/LanguageEnglish", "/VoiceEnabled", "/MenuKeyEnabled", "/SummonKeyNone", "/SummonKeyCapsLock", "/SummonKeyRightCtrl", "/SummonKeyRightAlt", "/SummonKeyScrollLock", "/SummonKeyPause", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/SoundEnabled", "/SoundQuiet", "/SoundNormal", "/SoundLoud", "/KeepBrand", "/KeepSkillLog", "/DeleteSkillLog", "/ShareUsage"], AutomationIds((DependencyObject)settings.Content));
         settings.Close();
     });
 

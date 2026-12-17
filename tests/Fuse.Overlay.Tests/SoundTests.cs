@@ -163,12 +163,44 @@ public partial class OverlayTests
         heard.Played.Clear();
         desk.Panel!.Closed!();
         await Ui.Settle();
-        desk.Overlay.SoundSettings = new(false, .8);
+        await desk.Settings.SaveAsync(desk.Settings.Current with { SoundEnabled = false });
         island.Hover(true);
         desk.ClickTia();
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
         Assert.Empty(heard.Played);
+    });
+
+    [Fact]
+    public void Settings_turn_sound_off_and_pick_how_loud() => Ui.Run(() =>
+    {
+        var settings = new Samples.Settings(new(UiLanguage.Vietnamese));
+        var window = new SettingsWindow(settings);
+        UIElement Content()
+        {
+            var content = (UIElement)window.Content;
+            content.Measure(new(500, 1400));
+            content.Arrange(new(content.DesiredSize));
+            return content;
+        }
+        static string Id(DependencyObject d) => System.Windows.Automation.AutomationProperties.GetAutomationId(d);
+        PaperButton Level(string id) => All<PaperButton>(Content()).Single(b => Id(b) == id);
+
+        // On by default, at the normal loudness.
+        Assert.True(All<PaperCheck>(Content()).Single(c => Id(c) == "SoundEnabled").IsChecked);
+        Assert.True(Level("SoundNormal").IsSelected);
+        Level("SoundQuiet").RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+        Assert.Equal(.4, settings.Current.SoundVolume);
+        Assert.True(Level("SoundQuiet").IsSelected);
+        Assert.False(Level("SoundNormal").IsSelected);
+
+        // Off: the loudness goes away with it, and comes back as it was.
+        All<PaperCheck>(Content()).Single(c => Id(c) == "SoundEnabled").IsChecked = false;
+        Assert.False(settings.Current.SoundEnabled);
+        Assert.DoesNotContain(All<PaperButton>(Content()), b => Id(b).StartsWith("Sound"));
+        All<PaperCheck>(Content()).Single(c => Id(c) == "SoundEnabled").IsChecked = true;
+        Assert.True(Level("SoundQuiet").IsSelected);
+        window.Close();
     });
 
     [Fact]

@@ -84,6 +84,10 @@
   <data name="IslandReviewKey" xml:space="preserve"><value>Review window</value></data>
   <data name="IslandCircleKey" xml:space="preserve"><value>Circle</value></data>
   <data name="SoundsBroken" xml:space="preserve"><value>Fuse can't play its sounds: {0} is missing or broken. Reinstall Fuse to get them back.</value></data>
+  <data name="SoundEnabled" xml:space="preserve"><value>Play sounds</value></data>
+  <data name="SoundQuiet" xml:space="preserve"><value>Quiet</value></data>
+  <data name="SoundNormal" xml:space="preserve"><value>Normal</value></data>
+  <data name="SoundLoud" xml:space="preserve"><value>Loud</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>

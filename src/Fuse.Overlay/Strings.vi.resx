@@ -84,6 +84,10 @@
   <data name="IslandReviewKey" xml:space="preserve"><value>Nhận xét cửa sổ</value></data>
   <data name="IslandCircleKey" xml:space="preserve"><value>Khoanh</value></data>
   <data name="SoundsBroken" xml:space="preserve"><value>Fuse không phát được âm thanh vì thiếu hoặc hỏng tệp {0}. Cài lại Fuse để có lại âm thanh.</value></data>
+  <data name="SoundEnabled" xml:space="preserve"><value>Phát âm thanh</value></data>
+  <data name="SoundQuiet" xml:space="preserve"><value>Nhỏ</value></data>
+  <data name="SoundNormal" xml:space="preserve"><value>Vừa</value></data>
+  <data name="SoundLoud" xml:space="preserve"><value>To</value></data>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Gõ "hoàn tác", "cài đặt", "chẩn đoán"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Thả file vào đây…</value></data>

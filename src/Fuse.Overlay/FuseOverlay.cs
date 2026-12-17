@@ -92,7 +92,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _host = new(stage, _layer);
         _layer.TiaClicked += OnTiaClicked;
         _layer.Island.Chosen += Choose;
-        _sounds = new(player ?? new NoSound(), () => SoundSettings);
+        _sounds = new(player ?? new NoSound(), () => new(_settings.Current.SoundEnabled, _settings.Current.SoundVolume));
         _layer.Island.Moved = _sounds.Play;
         // Any button or keycap clicks as it is pressed, by the pointer or by Space and Enter.
         foreach (var root in new UIElement[] { _host.Root, _layer.Island })
@@ -975,9 +975,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     private readonly Sounds.Sounds _sounds;
-
-    /// <summary>Whether sounds are on, and how loud. On at 0.8 until Settings has its own row for them.</summary>
-    internal SoundSettings SoundSettings { get; set; } = new(true, .8);
 
     private void Pressed(object source)
     {

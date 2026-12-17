@@ -75,6 +75,8 @@ public sealed class SettingsWindow : Window
             Check("StartWithWindows", now.StartWithWindows, (s, on) => s with { StartWithWindows = on }),
             Check("SaveScreenshots", now.SaveScreenshots, (s, on) => s with { SaveScreenshots = on }, rebuild: true),
             folder,
+            Check("SoundEnabled", now.SoundEnabled, (s, on) => s with { SoundEnabled = on }, rebuild: true),
+            now.SoundEnabled ? Loudness(now.SoundVolume) : null,
             Check("KeepBrand", now.KeepBrand, (s, on) => s with { KeepBrand = on }),
             Check("KeepSkillLog", now.KeepSkillLog, (s, on) => s with { KeepSkillLog = on }),
             SkillLogRow(),
@@ -94,6 +96,17 @@ public sealed class SettingsWindow : Window
         // Under "call Fuse with the Menu key", lined up with its words: another way to call Fuse.
         ((FrameworkElement)row).Margin = new(34, -4, 0, 0);
         ((FrameworkElement)row).HorizontalAlignment = HorizontalAlignment.Left;
+        return row;
+    }
+
+    /// <summary>Three loudnesses rather than a slider: quiet, normal, loud. The nearest one to what is saved is chosen.</summary>
+    private UIElement Loudness(double now)
+    {
+        (string Key, double Volume)[] levels = [("SoundQuiet", .4), ("SoundNormal", .8), ("SoundLoud", 1)];
+        var nearest = levels.MinBy(l => Math.Abs(l.Volume - now)).Key;
+        var row = new WrapPanel { Margin = new(34, -6, 0, 0), HorizontalAlignment = HorizontalAlignment.Left };
+        foreach (var (key, volume) in levels)
+            row.Children.Add(new PaperButton(ButtonLook.Tab, Words.Get(key), () => Save(s => s with { SoundVolume = volume }, rebuild: true)) { IsSelected = key == nearest, Margin = new(-10, 0, 12, 0) }.Id(key));
         return row;
     }
 
