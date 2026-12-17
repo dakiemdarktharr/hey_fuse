@@ -77,7 +77,10 @@ public sealed class SettingsWindow : Window
             folder,
             Check("KeepBrand", now.KeepBrand, (s, on) => s with { KeepBrand = on }),
             Check("KeepSkillLog", now.KeepSkillLog, (s, on) => s with { KeepSkillLog = on }),
-            SkillLogRow(), _error));
+            SkillLogRow(),
+            Check("ShareUsage", now.ShareUsage, (s, on) => s with { ShareUsage = on }),
+            Quiet("ShareUsageNever"),
+            _error));
     }
 
     /// <summary>One key held alone instead of Ctrl+Win+Alt. Picking one is saved at once, like the rest.</summary>
@@ -93,6 +96,9 @@ public sealed class SettingsWindow : Window
         ((FrameworkElement)row).HorizontalAlignment = HorizontalAlignment.Left;
         return row;
     }
+
+    /// <summary>A small line under the setting above it, lined up with its words.</summary>
+    private static UIElement Quiet(string key) => new TextBlock { Text = Words.Get(key), FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 330, Margin = new(34, -8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }.Id(key);
 
     private UIElement? SkillLogRow()
     {

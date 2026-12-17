@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using Fuse.Contracts;
+using Fuse.Overlay.Drawing;
 
 namespace Fuse.Overlay.Panels;
 
@@ -36,7 +37,8 @@ internal static class SetupPanel
 
     /// <param name="cord">Burning while the stage waits; null otherwise.</param>
     /// <param name="choose">Called with the action of the button pressed, Later included.</param>
-    public static PanelView Build(ClaudeSetup setup, FuseCord? cord, Action<ClaudeSetupAction> choose)
+    /// <param name="notice">A quiet line under the sentence once connected, such as that usage stats are on; null for none.</param>
+    public static PanelView Build(ClaudeSetup setup, FuseCord? cord, Action<ClaudeSetupAction> choose, string? notice = null)
     {
         var text = Sentence(setup);
         var sentence = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 }.Id("SetupText");
@@ -49,7 +51,10 @@ internal static class SetupPanel
         if (later)
             buttons.Children.Add(new PaperButton(ButtonLook.Quiet, Words.Get("SetupLater"), () => choose(ClaudeSetupAction.Later)) { VerticalAlignment = VerticalAlignment.Center }.Id("SetupLater"));
         if (cord is not null) cord.Margin = new(0, 10, 0, 0);
-        var content = Paper.Column(0, sentence, cord, buttons.Children.Count > 0 ? buttons : null);
+        var quiet = setup.Stage == ClaudeSetupStage.Ready && notice is not null
+            ? new TextBlock { Text = notice, FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 260, Margin = new(0, 6, 0, 0) }.Id("UsageNotice")
+            : null;
+        var content = Paper.Column(0, sentence, quiet, cord, buttons.Children.Count > 0 ? buttons : null);
         // Esc is "Later" wherever Later is offered; elsewhere it only puts the panel away.
         return new PanelView(PanelKind.Scrap, text, content, () => choose(ClaudeSetupAction.Later), showClose: false) { Cord = cord, FirstFocus = first };
     }

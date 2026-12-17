@@ -76,6 +76,9 @@
   <data name="Kind_Image" xml:space="preserve"><value>Image</value></data>
   <data name="Kind_Icon" xml:space="preserve"><value>Icon</value></data>
   <data name="Kind_Line" xml:space="preserve"><value>Line</value></data>
+  <data name="ShareUsage" xml:space="preserve"><value>Send anonymous usage stats to improve the Beta</value></data>
+  <data name="ShareUsageNever" xml:space="preserve"><value>Never your pictures, screen text or questions.</value></data>
+  <data name="UsageNotice" xml:space="preserve"><value>Fuse sends anonymous usage stats to improve the Beta; turn them off in Settings.</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>

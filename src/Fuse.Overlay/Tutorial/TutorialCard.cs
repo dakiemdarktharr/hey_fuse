@@ -15,7 +15,7 @@ namespace Fuse.Overlay.Tutorial;
 internal sealed class TutorialCard : Border
 {
     public const double PosterWidth = 420, PosterHeight = 560;
-    private readonly TextBlock _step;
+    private readonly TextBlock _step, _notice;
     private readonly PaperButton _skipButton, _finishButton;
     private readonly SamplePoster _poster = new();
     private readonly Action _skip, _finish;
@@ -41,7 +41,9 @@ internal sealed class TutorialCard : Border
         var leave = new Grid { Children = { _skipButton, _finishButton } };
         DockPanel.SetDock(leave, Dock.Right);
         var top = new DockPanel { Width = PosterWidth, Margin = new(0, 0, 0, 12), Children = { leave, _step } };
-        Child = new StackPanel { Children = { top, _poster } };
+        // A quiet line at the end, where a first-time user surely reads it.
+        _notice = new TextBlock { Text = Words.Get("UsageNotice"), FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, Width = PosterWidth, Margin = new(0, -4, 0, 12), Visibility = Visibility.Collapsed }.Id("UsageNotice");
+        Child = new StackPanel { Children = { top, _notice, _poster } };
         // Clicks here are the practice's, not the app's underneath.
         MouseLeftButtonDown += (_, e) => e.Handled = true;
     }
@@ -51,7 +53,10 @@ internal sealed class TutorialCard : Border
     internal SamplePoster Poster => _poster;
 
     /// <param name="summonKey">The single key the user chose, said beside Ctrl+Win+Alt.</param>
-    public void Show(TutorialStep step, SummonKey summonKey)
+    internal string? Notice => _notice.Visibility == Visibility.Visible ? _notice.Text : null;
+
+    /// <param name="sharesUsage">Anonymous usage stats are on: the last step says so, and where to turn them off.</param>
+    public void Show(TutorialStep step, SummonKey summonKey, bool sharesUsage)
     {
         Step = step;
         _step.Text = step == TutorialStep.HoldKeys && summonKey != SummonKey.None
@@ -60,6 +65,7 @@ internal sealed class TutorialCard : Border
         _skipButton.Visibility = step == TutorialStep.Done ? Visibility.Collapsed : Visibility.Visible;
         _finishButton.Visibility = step == TutorialStep.Done ? Visibility.Visible : Visibility.Collapsed;
         _poster.ShowsTarget = step == TutorialStep.Circle;
+        _notice.Visibility = step == TutorialStep.Done && sharesUsage ? Visibility.Visible : Visibility.Collapsed;
     }
 }
 

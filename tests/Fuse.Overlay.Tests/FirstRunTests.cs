@@ -161,6 +161,39 @@ public partial class OverlayTests
         Assert.Equal(0, skipped);
     });
 
+    [Fact]
+    public Task A_first_time_user_reads_that_usage_stats_are_on_at_the_end_of_the_practice_and_when_connected() => OnUi(async desk =>
+    {
+        const string notice = "Fuse gửi thống kê dùng ẩn danh để cải thiện bản Beta; tắt trong Cài đặt.";
+        desk.Overlay.ShowTutorial(TutorialStep.ReadReview);
+        await Ui.Settle();
+        Assert.Null(desk.Overlay.TutorialCard!.Notice);
+        desk.Overlay.ShowTutorial(TutorialStep.Done);
+        await Ui.Settle();
+        Assert.Equal(notice, desk.Overlay.TutorialCard!.Notice);
+        Assert.True(IsShown(All<TextBlock>(desk.Overlay.TutorialCard).Single(t => t.Text == notice)));
+
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn));
+        await Ui.Settle();
+        Assert.DoesNotContain(notice, Texts(desk.Panel!));
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Ready, Version: "2.1.3"));
+        await Ui.Settle();
+        Assert.Equal(["Đã nối với Claude Code 2.1.3.", notice], Texts(desk.Panel!));
+        Assert.Empty(PanelActions(desk));
+    });
+
+    [Fact]
+    public Task With_usage_stats_off_nothing_says_they_are_on() => OnUi(async desk =>
+    {
+        await desk.Settings.SaveAsync(desk.Settings.Current with { ShareUsage = false });
+        desk.Overlay.ShowTutorial(TutorialStep.Done);
+        await Ui.Settle();
+        Assert.Null(desk.Overlay.TutorialCard!.Notice);
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Ready));
+        await Ui.Settle();
+        Assert.Equal(["Đã nối với Claude Code."], Texts(desk.Panel!));
+    });
+
     // ---- Every command, for someone new
 
     [Fact]
@@ -232,6 +265,13 @@ public partial class OverlayTests
         keys.Single(k => k.Text == "Alt phải").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Assert.Equal(SummonKey.RightAlt, settings.Current.SummonKey);
         Assert.True(All<PaperButton>(Content()).Single(b => b.Text == "Alt phải").IsSelected);
+
+        // Usage stats: on by default, with a line saying what is never sent; one click turns them off.
+        Assert.Contains("Không gửi ảnh, chữ trên màn hình hay câu hỏi của bạn.", Texts(Content()));
+        var share = All<PaperCheck>(Content()).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "ShareUsage");
+        Assert.True(share.IsChecked);
+        share.IsChecked = false;
+        Assert.False(settings.Current.ShareUsage);
 
         Assert.True(settings.Current.KeepBrand);
         All<PaperCheck>(Content()).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "KeepBrand").IsChecked = false;

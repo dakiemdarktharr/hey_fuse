@@ -319,7 +319,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private PanelView? _setup;
     private DispatcherTimer? _setupClosing;
     /// <summary>How long "connected" stays before the panel closes itself. Tests make it short.</summary>
-    internal TimeSpan SetupReadyStays { get; set; } = TimeSpan.FromSeconds(3);
+    /// <summary>Long enough to read the line and the usage notice under it.</summary>
+    internal TimeSpan SetupReadyStays { get; set; } = TimeSpan.FromSeconds(5);
 
     public void ShowClaudeSetup(ClaudeSetup? setup)
     {
@@ -345,7 +346,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             {
                 if (action == ClaudeSetupAction.Later) CloseSetup();
                 Raise(() => ClaudeSetupChosen?.Invoke(action));
-            });
+            }, _settings.Current.ShareUsage ? Words.Get("UsageNotice") : null);
             Refresh(takeFocus: SetupPanel.Actions(setup.Stage).Main is not null);
             if (setup.Stage != ClaudeSetupStage.Ready) return;
             // Connected: said for a moment, then out of the way.
@@ -393,7 +394,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             surface.KeepsAppInFront = true;
             _tutorial = (card, surface);
         }
-        _tutorial.Value.Card.Show(now, _settings.Current.SummonKey);
+        _tutorial.Value.Card.Show(now, _settings.Current.SummonKey, _settings.Current.ShareUsage);
         PlaceTutorial();
     });
 
