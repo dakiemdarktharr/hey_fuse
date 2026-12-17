@@ -45,6 +45,10 @@ public partial class App : Application
     private FigmaEditor? _figma;
     private BlenderEditor? _blender;
     private ClaudeCodeStatus? _claude;
+    private Conductor? _conductor;
+    private ClaudeConnection? _connection;
+    /// <summary>Openings of the text box in this run; a new user's first ones list every command.</summary>
+    private int _boxOpenings;
     private float? _micLevel;
     private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt");
     private static string Version => typeof(App).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
@@ -107,9 +111,50 @@ public partial class App : Application
         }
         ForgetPastedPictures();
         Compose();
-        if (isFirstLaunch) _overlay!.ShowWelcome([.. StartProblems(), .. _startMessages]);
-        else if (_startMessages.Count > 0) _overlay!.ShowError(string.Join("\n\n", _startMessages));
+        var problems = (IReadOnlyList<string>)[.. StartProblems(), .. _startMessages];
+        if (problems.Count > 0) _overlay!.ShowError(string.Join("\n\n", problems));
+        if (isFirstLaunch)
+        {
+            // Connect Claude first, then the practice; the practice needs no Claude, so leaving the panel for later still starts it.
+            _connection!.Finished += () => Dispatcher.BeginInvoke(StartTutorialOnce);
+            _connection.Open();
+        }
+        else
+        {
+            _connection!.Open(quietIfReady: true);
+            SayHelloAfterUpdate();
+        }
         ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Dispatcher.BeginInvoke(ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
+    }
+
+    private bool _tutorialStarted;
+
+    private void StartTutorialOnce()
+    {
+        if (_tutorialStarted || _settings.Current.TutorialDone) return;
+        _tutorialStarted = true;
+        _conductor!.StartTutorial();
+    }
+
+    private static string SeenVersionPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "version.txt");
+
+    /// <summary>Tia says hello once after each update, so the user knows Fuse is still there and what changed in how to call it.</summary>
+    private void SayHelloAfterUpdate()
+    {
+        try
+        {
+            var seen = File.Exists(SeenVersionPath) ? File.ReadAllText(SeenVersionPath).Trim() : null;
+            if (seen == Version) return;
+            Directory.CreateDirectory(Path.GetDirectoryName(SeenVersionPath)!);
+            File.WriteAllText(SeenVersionPath, Version);
+            if (seen is null && _settings.Current.TutorialDone) return; // version tracking began with this build; nothing to announce
+            _overlay!.ShowHello(T($"Fuse đã lên bản {Version}. Giữ Ctrl+Win+Alt để gọi; gõ chữ trong ô để xem mọi lệnh.",
+                $"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command."));
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"Could not read or write the seen version: {x.Message}");
+        }
     }
 
     /// <summary>Pictures pasted in an earlier run are only needed while that question or note is open.</summary>
@@ -185,7 +230,15 @@ public partial class App : Application
             _log.Write($"Saving a screenshot copy failed: {cause}");
             Dispatcher.BeginInvoke(() => tray?.Notify(message));
         };
-        var commands = _commands = new CommandBoard(overlay, () => Language, _log.Write);
+        var commands = _commands = new CommandBoard(overlay, () => Language, _log.Write)
+        {
+            ListAll = () => !_settings.Current.TutorialDone || ++_boxOpenings <= 20,
+        };
+        var claudeSetup = new ClaudeCodeSetup(() => Language);
+        claudeSetup.Output += line => _log.Write($"claude setup: {line}");
+        var connection = _connection = new ClaudeConnection(overlay, new OfficialClaudeSetup(claudeSetup), () => Language, _log.Write);
+        connection.Ready += status => _claude = status;
+        _owned.Add(connection);
         overlay.DiagnosticAction += OnDiagnosticAction;
         overlay.CopyReportRequested += CopyReport;
         overlay.OpenLogRequested += OpenLog;
@@ -195,6 +248,7 @@ public partial class App : Application
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
             page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle });
         _owned.Add(conductor);
+        _conductor = conductor;
         voice.Failed += conductor.OnVoiceFailed;
 
         _installFolder = feed.InstallFolder;
@@ -243,6 +297,13 @@ public partial class App : Application
             () => System.Windows.Clipboard.SetText(figma.ConnectionCode!), () => figma.ConnectionCode is { Length: > 0 }));
         commands.Add(new("blender", "Nối với Blender", "Connect Blender", ["nối blender", "nối với blender", "connect blender", "blender"], ConnectBlender));
         commands.Add(new("update", "Cập nhật", "Update", ["cập nhật", "update"], () => _ = UpdateNowAsync(updater)));
+        commands.Add(new("connectClaude", "Kết nối Claude", "Connect Claude", ["kết nối claude", "nối claude", "cài claude", "đăng nhập claude", "connect claude", "claude"],
+            () => _connection!.Open()));
+        commands.Add(new("practice", "Tập dùng Fuse", "Practice", ["tập", "tập dùng", "luyện tập", "practice", "tutorial"], () =>
+        {
+            _tutorialStarted = true;
+            _conductor!.StartTutorial();
+        }));
         commands.Add(new("help", "Cách gọi Fuse", "How to call Fuse", ["trợ giúp", "hướng dẫn", "help"], () => _overlay!.ShowWelcome(StartProblems())));
         commands.Add(new("deleteSkillLog", "Xóa nhật ký kỹ năng", "Delete the skill log", ["xóa nhật ký", "delete skill log"], DeleteSkillLog));
         commands.Add(new("diagnose", "Chẩn đoán", "Diagnose", ["chẩn đoán", "diagnose", "debug", "/debug"], ShowDiagnostics));
@@ -304,7 +365,7 @@ public partial class App : Application
 
         async Task ResetAsync()
         {
-            await _settings.SaveAsync(_settings.Current with { Language = null });
+            await _settings.SaveAsync(_settings.Current with { Language = null, TutorialDone = false });
             _overlay!.BeginReply();
             _overlay.AppendReply("Đã đặt lại. Thoát rồi mở lại Fuse. / Reset done. Quit and open Fuse again.");
         }
@@ -326,8 +387,8 @@ public partial class App : Application
         rows.Add(_claude switch
         {
             null => new("claude", T("Claude Code: đang kiểm tra…", "Claude Code: checking…"), false),
-            { Found: false } => new("claude", T("Chưa có Claude Code: bấm để mở trang cài", "Claude Code isn't installed: click to open its page"), true, "claudePage"),
-            { SignedIn: false } => new("claude", T("Claude Code chưa đăng nhập: mở Claude Code và đăng nhập", "Claude Code isn't signed in: open Claude Code and sign in"), true, "claudePage"),
+            { Found: false } => new("claude", T("Chưa có Claude Code: bấm để cài", "Claude Code isn't installed: click to install it"), true, "claudePage"),
+            { SignedIn: false } => new("claude", T("Claude Code chưa đăng nhập: bấm để đăng nhập", "Claude Code isn't signed in: click to sign in"), true, "claudePage"),
             { SignedIn: null } => new("claude", T($"Claude Code {_claude.Version}, không rõ đã đăng nhập chưa", $"Claude Code {_claude.Version}, sign-in unknown"), false),
             _ => new("claude", T($"Claude Code {_claude.Version}, đã đăng nhập", $"Claude Code {_claude.Version}, signed in"), false),
         });
@@ -394,7 +455,7 @@ public partial class App : Application
             switch (action)
             {
                 case "claudePage":
-                    Process.Start(new ProcessStartInfo("https://claude.com/claude-code") { UseShellExecute = true })?.Dispose();
+                    _connection!.Open();
                     return;
                 case "restartKeys":
                     _activation!.RestartHooks();

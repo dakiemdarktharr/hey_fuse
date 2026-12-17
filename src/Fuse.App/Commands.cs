@@ -42,10 +42,13 @@ internal sealed class CommandBoard
     private IEnumerable<Command> Available() => All.Where(c => c.IsAvailable?.Invoke() ?? true);
 
     /// <summary>Hands the overlay what can be done right now, in the user's language. Call before the text box opens.</summary>
+    /// <summary>Whether an empty box lists every command, for someone new to Fuse.</summary>
+    public Func<bool> ListAll { get; init; } = () => false;
+
     public void Publish()
     {
         var vietnamese = language() == UiLanguage.Vietnamese;
-        overlay.SetCommands([.. Available().Select(c => new CommandEntry(c.Id, vietnamese ? c.Vi : c.En, c.Words, c.Rank?.Invoke() ?? 0))]);
+        overlay.SetCommands([.. Available().Select(c => new CommandEntry(c.Id, vietnamese ? c.Vi : c.En, c.Words, c.Rank?.Invoke() ?? 0))], ListAll());
     }
 
     /// <returns>False when the command is unknown or not available now.</returns>

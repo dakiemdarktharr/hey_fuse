@@ -76,6 +76,8 @@ internal sealed partial class Conductor : IDisposable
     private bool _isIgnoringHold, _hasDrawn;
     private object? _listening;
     private readonly Ears _ears;
+    /// <summary>The first-launch practice's step, or null when it isn't running. Advanced by the activation events above.</summary>
+    private TutorialStep? _tutorial;
 
     public Conductor(Parts parts)
     {
@@ -95,6 +97,7 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.FixRequested += OnFix;
         parts.Overlay.IdeaChosen += OnIdea;
         parts.Overlay.MockupRevisionRequested += OnRevision;
+        parts.Overlay.TutorialSkipped += EndTutorial;
         FollowVoiceSetting(parts.Settings.Current);
         if (parts.Commands is { } commands) AddCommands(commands);
     }
@@ -133,6 +136,8 @@ internal sealed partial class Conductor : IDisposable
     {
         lock (_lock) _isIgnoringHold = _isEditing;
         if (_isIgnoringHold) return;
+        if (_tutorial == TutorialStep.HoldKeys) ShowTutorial(TutorialStep.Circle);
+        else if (_tutorial == TutorialStep.ReadReview) ShowTutorial(TutorialStep.Done);
         (_startedAt, _loop, _hasDrawn) = (at, null, false);
         _parts.Overlay.SetCursorGlow(true);
         _parts.Overlay.SetMood(MascotMood.Listening);
@@ -179,6 +184,14 @@ internal sealed partial class Conductor : IDisposable
         {
             _ = DiscardAsync(_listening);
             _parts.Overlay.SetMood(MascotMood.Idle);
+            return;
+        }
+        if (_tutorial == TutorialStep.Circle && loop is not null)
+        {
+            // The practice answers with the sample review, so it costs nothing and works before Claude is connected.
+            _ = DiscardAsync(_listening);
+            ShowTutorial(TutorialStep.ReadReview);
+            ShowDemo();
             return;
         }
         var wasDeaf = _listening is null && _parts.Settings.Current.VoiceEnabled;
@@ -330,6 +343,37 @@ internal sealed partial class Conductor : IDisposable
         _parts.Overlay.BeginReply();
         _parts.Overlay.AppendReply(T("Đây là bản mẫu nên Fuse không sửa gì. Khoanh một vùng trên thiết kế thật để dùng.", "This is a sample, so Fuse changes nothing. Circle part of a real design to use it."));
         return true;
+    }
+
+    /// <summary>Starts the first-launch practice: hold the keys, circle, read the sample review.</summary>
+    public void StartTutorial() => ShowTutorial(TutorialStep.HoldKeys);
+
+    private void ShowTutorial(TutorialStep step)
+    {
+        _tutorial = step;
+        _parts.Overlay.ShowTutorial(step);
+        if (step == TutorialStep.Done) EndTutorial();
+    }
+
+    /// <summary>Finished or skipped: not offered again.</summary>
+    private void EndTutorial()
+    {
+        if (_tutorial is null) return;
+        _tutorial = null;
+        if (_parts.Settings.Current.TutorialDone) return;
+        _ = SaveAsync(_parts.Settings.Current with { TutorialDone = true });
+    }
+
+    private async Task SaveAsync(FuseSettings settings)
+    {
+        try
+        {
+            await _parts.Settings.SaveAsync(settings);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _parts.Log($"Could not save settings: {x.Message}");
+        }
     }
 
     /// <summary>Every part of a review on a drawn picture, without asking Claude, so a new user sees what Fuse does.</summary>

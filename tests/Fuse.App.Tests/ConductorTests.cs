@@ -2,6 +2,7 @@ using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using Fuse.Brain;
 using Fuse.Contracts;
 using Fuse.Editing;
 using Fuse.Voice;
@@ -647,6 +648,131 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task The_practice_follows_the_keys_answers_a_circle_with_the_sample_and_is_not_offered_again()
+    {
+        _conductor.StartTutorial();
+        Assert.Equal(TutorialStep.HoldKeys, _overlay.Tutorial);
+
+        Circle();
+        await _conductor.Job;
+        Assert.Equal(TutorialStep.ReadReview, _overlay.Tutorial);
+        Assert.NotNull(_overlay.Review);
+        Assert.Empty(_brain.Requests);
+
+        _keys.Start(new(10, 10));
+        Assert.Equal(TutorialStep.Done, _overlay.Tutorial);
+        Assert.True(_settings.Current.TutorialDone);
+        _keys.End(ActivationEnd.Cancelled);
+    }
+
+    [Fact]
+    public void Skipping_the_practice_ends_it_for_good()
+    {
+        _conductor.StartTutorial();
+        _overlay.SkipTutorial();
+        Assert.True(_settings.Current.TutorialDone);
+        _keys.Start(new(10, 10));
+        Assert.Equal(TutorialStep.HoldKeys, _overlay.Tutorial);
+        _keys.End(ActivationEnd.Cancelled);
+    }
+
+    [Fact]
+    public async Task Connecting_installs_then_signs_in_then_says_ready()
+    {
+        var setup = new FakeSetup { Status = new(false, null, null, null) };
+        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.Vietnamese, _ => { });
+        var finished = 0;
+        connection.Finished += () => finished++;
+
+        connection.Open();
+        await connection.Job;
+        Assert.Equal(ClaudeSetupStage.NotInstalled, _overlay.Setup?.Stage);
+
+        setup.AfterInstall = new(true, "2.3.0", false, null);
+        _overlay.ChooseSetup(ClaudeSetupAction.Install);
+        await connection.Job;
+        Assert.Contains("setup Installing", _overlay.Calls);
+        Assert.Equal(ClaudeSetupStage.NotSignedIn, _overlay.Setup?.Stage);
+
+        _overlay.ChooseSetup(ClaudeSetupAction.SignIn);
+        await connection.Job;
+        Assert.Equal(new ClaudeSetup(ClaudeSetupStage.Ready, Version: "2.3.0"), _overlay.Setup);
+        Assert.Equal(1, finished);
+    }
+
+    [Fact]
+    public async Task A_failed_step_shows_what_to_do_and_retry_checks_again()
+    {
+        var setup = new FakeSetup { Status = new(false, null, null, null), InstallFails = true };
+        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.Vietnamese, _ => { });
+        connection.Open();
+        await connection.Job;
+        _overlay.ChooseSetup(ClaudeSetupAction.Install);
+        await connection.Job;
+        Assert.Equal(new ClaudeSetup(ClaudeSetupStage.Failed, Problem: "Ổ đĩa đầy. Dọn bớt rồi bấm Thử lại."), _overlay.Setup);
+
+        setup.Status = new(true, "2.3.0", true, null);
+        _overlay.ChooseSetup(ClaudeSetupAction.Retry);
+        await connection.Job;
+        Assert.Equal(ClaudeSetupStage.Ready, _overlay.Setup?.Stage);
+    }
+
+    [Fact]
+    public async Task A_quiet_check_shows_nothing_when_ready_and_later_stops_a_sign_in()
+    {
+        var setup = new FakeSetup { Status = new(true, "2.3.0", true, null) };
+        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.English, _ => { });
+        connection.Open(quietIfReady: true);
+        await connection.Job;
+        Assert.DoesNotContain(_overlay.Calls, c => c.StartsWith("setup", StringComparison.Ordinal));
+
+        setup.Status = new(true, "2.3.0", false, null);
+        setup.SignInWaits = true;
+        _overlay.ChooseSetup(ClaudeSetupAction.SignIn);
+        await setup.SignInStarted.Task;
+        _overlay.ChooseSetup(ClaudeSetupAction.Later);
+        await connection.Job;
+        Assert.Null(_overlay.Setup);
+        Assert.True(setup.SignInCancelled);
+    }
+
+    private sealed class FakeSetup : IClaudeSetup
+    {
+        public required ClaudeCodeStatus Status;
+        public ClaudeCodeStatus? AfterInstall;
+        public bool InstallFails, SignInWaits, SignInCancelled;
+        public readonly TaskCompletionSource SignInStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<ClaudeCodeStatus> CheckAsync(CancellationToken ct) => Task.FromResult(Status);
+
+        public Task<ClaudeCodeStatus> InstallAsync(IProgress<double> progress, CancellationToken ct)
+        {
+            if (InstallFails) throw new BrainException("Ổ đĩa đầy. Dọn bớt rồi bấm Thử lại.", "disk full");
+            progress.Report(0.5);
+            Status = AfterInstall!;
+            return Task.FromResult(Status);
+        }
+
+        public async Task<ClaudeCodeStatus> SignInAsync(CancellationToken ct)
+        {
+            SignInStarted.TrySetResult();
+            if (SignInWaits)
+            {
+                try
+                {
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                catch (OperationCanceledException)
+                {
+                    SignInCancelled = true;
+                    throw;
+                }
+            }
+            return Status = Status with { SignedIn = true };
+        }
+    }
+
+    [Fact]
     public async Task A_failed_rebuild_says_so()
     {
         _mockups.Fails = true;
@@ -726,7 +852,11 @@ public class ConductorTests
         public FuseSettings Current { get; private set; } = new(UiLanguage.Vietnamese);
         public event Action<FuseSettings>? Changed;
         public void Set(FuseSettings settings) => Changed?.Invoke(Current = settings);
-        public Task SaveAsync(FuseSettings settings, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task SaveAsync(FuseSettings settings, CancellationToken ct = default)
+        {
+            Set(settings);
+            return Task.CompletedTask;
+        }
     }
 
     private sealed class FakeMockups : IMockupBrain
