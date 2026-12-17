@@ -31,6 +31,8 @@ internal static class Gallery
         Cards(Path.Combine(folder, "colour-cards.png"));
         Cord(Path.Combine(folder, "fuse-cord.png"));
         Mockup(Path.Combine(folder, "mockup.png"));
+        Pins(Path.Combine(folder, "mockup-pins.png"));
+        Sheet(Path.Combine(folder, "review-rebuild.png"), [[Rebuildable(Samples.Parts[^1]), Rebuildable(Samples.Parts[^1] with { Flaws = [] })]]);
     }
 
     /// <summary>The wait from lighting to the pop or the fizzle, at three times its size.</summary>
@@ -278,6 +280,32 @@ internal static class Gallery
         OffscreenStage.Save(image, path);
         OffscreenStage.Save(waiting, Path.Combine(Path.GetDirectoryName(path)!, "mockup-full.png"));
         File.Delete(reference);
+    }
+
+    private static Action<FuseOverlay> Rebuildable(DesignReview review) => o =>
+    {
+        o.SetCommands([new("rebuild", "Dựng lại", ["dựng lại", "rebuild"])]);
+        Settle();
+        o.ShowReview(review, Samples.Region);
+    };
+
+    /// <summary>A review's flaws on the rebuild: the first one's note open, the third ticked done.</summary>
+    private static void Pins(string path)
+    {
+        var monitor = OffscreenStage.Screen(1920, 1200, 1.25);
+        var stage = new OffscreenStage(monitor);
+        using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage) { CopyPicture = _ => { } };
+        overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
+        Settle();
+        var view = overlay.Mockup!.View;
+        void Click(UIElement on) => on.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Click(view.Pins[2]);
+        view.PinNote.Done.IsChecked = true;
+        Click(view.Pins[2]);
+        overlay.Mockup.Editor.Select("button");
+        Click(view.Pins[0]);
+        Settle();
+        OffscreenStage.Save(stage.Picture(monitor), path);
     }
 
     /// <summary>A keyboard event needs a source; this one has no window.</summary>

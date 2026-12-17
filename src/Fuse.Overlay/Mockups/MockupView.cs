@@ -285,13 +285,18 @@ internal sealed class MockupView : Canvas
         Draw();
     }
 
+    /// <summary>Beside the flaw, never over it: right of it, else left of it, else under it.</summary>
     private void PlacePinNote(FlawPin pin)
     {
-        double x = GetLeft(pin) + FlawPin.Size + 6, y = GetTop(pin);
         _pinNote.Measure(new Size(PinNote.NoteWidth, double.PositiveInfinity));
-        if (x + PinNote.NoteWidth > Width - 8) x = GetLeft(pin) - 6 - PinNote.NoteWidth;
-        SetLeft(_pinNote, Math.Max(8, x));
-        SetTop(_pinNote, Math.Clamp(y, 8, Math.Max(8, Height - _pinNote.DesiredSize.Height - 8)));
+        var size = _pinNote.DesiredSize;
+        var area = ToView(pin.Flaw.Bounds);
+        double x, y = area.Top;
+        if (area.Right + 12 + size.Width <= Width - 8) x = area.Right + 12;
+        else if (area.Left - 12 - size.Width >= 8) x = area.Left - 12 - size.Width;
+        else (x, y) = (area.Left, area.Bottom + 12);
+        SetLeft(_pinNote, Math.Clamp(x, 8, Math.Max(8, Width - size.Width - 8)));
+        SetTop(_pinNote, Math.Clamp(y, 8, Math.Max(8, Height - size.Height - 8)));
     }
 
     private void ClosePinNote()
