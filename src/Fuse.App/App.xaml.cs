@@ -105,10 +105,25 @@ public partial class App : Application
             Shutdown();
             return;
         }
+        ForgetPastedPictures();
         Compose();
         if (isFirstLaunch) _overlay!.ShowWelcome([.. StartProblems(), .. _startMessages]);
         else if (_startMessages.Count > 0) _overlay!.ShowError(string.Join("\n\n", _startMessages));
         ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Dispatcher.BeginInvoke(ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
+    }
+
+    /// <summary>Pictures pasted in an earlier run are only needed while that question or note is open.</summary>
+    private void ForgetPastedPictures()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "Fuse", "pasted");
+        try
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"Could not clear pasted pictures: {x.Message}");
+        }
     }
 
     /// <summary>What would stop Fuse from answering, told once on first launch instead of at the first question.</summary>

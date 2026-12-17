@@ -475,6 +475,13 @@ internal sealed partial class Conductor : IDisposable
             _parts.Overlay.ShowProgress(null);
             _parts.Overlay.ShowMockup(mockup);
         }
+        catch (ArgumentException x)
+        {
+            // The editor refused what the brain made: a bad colour, a zero size or repeated ids.
+            _parts.Log(x.ToString());
+            _parts.Overlay.ShowProgress(null);
+            _parts.Overlay.ShowError(T("Fuse dựng lại chưa đúng nên không mở được bản chỉnh. Hãy thử lại.", "Fuse's rebuild came out wrong, so the editor couldn't open it. Try again."));
+        }
         catch (MockupException x)
         {
             _parts.Log(x.ToString());
@@ -488,8 +495,14 @@ internal sealed partial class Conductor : IDisposable
     {
         try
         {
-            var change = await _parts.Mockups!.ReviseAsync(revision with { Language = Language }, _closing.Token);
+            var mockups = _parts.Mockups!;
+            var change = await Task.Run(() => mockups.ReviseAsync(revision with { Language = Language }, _closing.Token));
             _parts.Overlay.UpdateMockup(change);
+        }
+        catch (ArgumentException x)
+        {
+            _parts.Log(x.ToString());
+            _parts.Overlay.ShowMockupProblem(T("Fuse sửa chưa đúng khổ của bản chỉnh nên chưa áp dụng. Hãy dặn lại.", "Fuse's change didn't fit the page, so it wasn't applied. Try the note again."));
         }
         catch (MockupException x)
         {

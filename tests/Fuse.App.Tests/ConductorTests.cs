@@ -585,6 +585,23 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task An_editor_that_refuses_the_rebuild_or_the_change_is_explained()
+    {
+        _overlay.RefusesMockup = true;
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Contains("error", _overlay.Calls);
+
+        _overlay.RefusesMockup = false;
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        _overlay.RefusesMockup = true;
+        _overlay.Revise(new(_mockups.Made, [], "x", null, [], [], UiLanguage.Vietnamese));
+        await _mockups.Revised;
+        Assert.NotNull(_overlay.MockupProblem);
+    }
+
+    [Fact]
     public async Task A_failed_rebuild_says_so()
     {
         _mockups.Fails = true;
@@ -878,8 +895,9 @@ public class ConductorTests
         public Mockup? Mockup;
         public MockupChange? Change;
         public string? MockupProblem;
-        public void ShowMockup(Mockup mockup) { Mockup = mockup; Add("mockup"); }
-        public void UpdateMockup(MockupChange change) { Change = change; Mockup = change.Result; Add("mockup changed"); }
+        public bool RefusesMockup;
+        public void ShowMockup(Mockup mockup) { if (RefusesMockup) throw new ArgumentException("bad colour"); Mockup = mockup; Add("mockup"); }
+        public void UpdateMockup(MockupChange change) { if (RefusesMockup) throw new ArgumentException("size"); Change = change; Mockup = change.Result; Add("mockup changed"); }
         public void ShowMockupProblem(string userMessage) { MockupProblem = userMessage; Add("mockup problem"); }
         public event Action<MockupRevision>? MockupRevisionRequested;
         public void Revise(MockupRevision revision) => MockupRevisionRequested?.Invoke(revision);
