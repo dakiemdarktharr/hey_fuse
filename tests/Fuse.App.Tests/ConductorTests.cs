@@ -92,6 +92,57 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task An_objection_sends_the_review_and_thread_as_text_and_shows_the_answer()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _brain.Answer(new BrainEvent.ObjectionAnswered(new("Được, giữ màu đó.", [1])));
+        _overlay.Object("  Màu đỏ là màu thương hiệu  ");
+        await _conductor.Job;
+        var first = _brain.Requests[^1];
+        Assert.Equal((RequestKind.Objection, "Màu đỏ là màu thương hiệu"), (first.Kind, first.Text));
+        Assert.Null(first.Screen);
+        Assert.Equal([Flaw], first.Review!.Flaws);
+        Assert.Empty(first.Thread!);
+        Assert.Equal([1], Assert.Single(_overlay.Replies).Kept);
+
+        _brain.Answer(new BrainEvent.ObjectionAnswered(new("Vẫn nên sửa.", [], Confirm: 1)));
+        _overlay.Object("Còn lỗi kia?");
+        await _conductor.Job;
+        Assert.Equal([new(true, "Màu đỏ là màu thương hiệu"), new ObjectionTurn(false, "Được, giữ màu đó.")], _brain.Requests[^1].Thread!);
+
+        // The same pixels show the same review and keep its thread; a new review starts a new one.
+        _screen.Shade = 90;
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _brain.Answer(new BrainEvent.ObjectionAnswered(new("Ừ.", [])));
+        _overlay.Object("Lại nữa");
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests[^1].Thread!);
+    }
+
+    [Fact]
+    public async Task An_objection_without_a_review_or_without_an_answer_says_so()
+    {
+        _overlay.Object("Không đồng ý");
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests);
+        Assert.NotNull(_overlay.Error);
+
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _overlay.Error = null;
+        _brain.Answer(new BrainEvent.TextDelta("chỉ có chữ"));
+        _overlay.Object("Không đồng ý");
+        await _conductor.Job;
+        Assert.Empty(_overlay.Replies);
+        Assert.NotNull(_overlay.Error);
+    }
+
+    [Fact]
     public async Task A_cancelled_hold_asks_nothing_even_after_a_loop()
     {
         _keys.Start(new(10, 10));
@@ -1177,6 +1228,10 @@ public class ConductorTests
         public event Action? UndoRequested;
         public event Action? NewConversationRequested;
         public void Menu(MenuChoice choice) => MenuChosen?.Invoke(choice);
+        public event Action<Objection>? ObjectionSent;
+        public readonly List<ObjectionReply> Replies = [];
+        public void ShowObjectionReply(ObjectionReply reply) => Replies.Add(reply);
+        public void Object(string text) => ObjectionSent?.Invoke(new(text));
         public void Fix(IReadOnlyList<DesignFlaw> flaws) => FixRequested?.Invoke(flaws);
         public void NextStep() => NextStepRequested?.Invoke();
         public void Cancel() => CancelRequested?.Invoke();

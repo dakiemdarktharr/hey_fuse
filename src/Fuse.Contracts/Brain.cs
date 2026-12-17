@@ -1,14 +1,18 @@
 namespace Fuse.Contracts;
 
-public enum RequestKind { Question, RegionSuggestions, LiveGuidance, EditPlan }
+/// <summary><see cref="Objection"/>: the user argues against flaws of <see cref="BrainRequest.Review"/>; the answer is one <see cref="BrainEvent.ObjectionAnswered"/>.</summary>
+public enum RequestKind { Question, RegionSuggestions, LiveGuidance, EditPlan, Objection }
 
 /// <param name="Region">The circled area in screen pixels, if any.</param>
 /// <param name="Attachments">Files the user dropped in, such as interview transcripts or references.</param>
 /// <param name="Document">What the app's editor described, from <see cref="IAppEditor.DescribeAsync"/>.</param>
+/// <param name="Review">For an objection: the review being argued about. Its flaws are numbered from 1 in this order.</param>
+/// <param name="Thread">For an objection: the earlier messages about this review, oldest first, without the new one in Text.</param>
 /// <param name="Brand">What was learned earlier about this project's brand, such as "Xanh #1D4ED8 là màu chính". Suggestions keep it unless the user asks otherwise.</param>
 public sealed record BrainRequest(
     RequestKind Kind, string Text, ScreenContext? Screen, PixelRect? Region,
-    IReadOnlyList<string> Attachments, UiLanguage Language, string? Document = null, IReadOnlyList<string>? Brand = null);
+    IReadOnlyList<string> Attachments, UiLanguage Language, string? Document = null, IReadOnlyList<string>? Brand = null,
+    DesignReview? Review = null, IReadOnlyList<ObjectionTurn>? Thread = null);
 
 public abstract record BrainEvent
 {
@@ -17,6 +21,8 @@ public abstract record BrainEvent
     public sealed record Mark(ScreenMark Value) : BrainEvent;
     public sealed record Suggestions(DesignReview Review) : BrainEvent;
     public sealed record Plan(EditPlan Value) : BrainEvent;
+    /// <summary>The answer to an objection. Flaw numbers outside the review are dropped before this is raised.</summary>
+    public sealed record ObjectionAnswered(ObjectionReply Reply) : BrainEvent;
     /// <summary>The answer needs a generated picture. The app turns this into an <see cref="ImageRequest"/>.</summary>
     /// <param name="UsesScreen">Send the circled area as the reference image.</param>
     public sealed record ImageNeeded(string Prompt, bool Portrait, bool UsesScreen) : BrainEvent;

@@ -73,6 +73,8 @@ internal sealed partial class Conductor : IDisposable
     private volatile IAppEditor? _lastEditor;
     /// <summary>The last full review and a fingerprint of the pixels it was about, so asking again about the same pixels costs no call.</summary>
     private volatile CachedReview? _lastReview;
+    /// <summary>The user's objections to the last review and Fuse's answers, oldest first; a new review starts it again.</summary>
+    private volatile IReadOnlyList<ObjectionTurn> _thread = [];
     private volatile bool _canUndo, _isDemo;
     /// <summary>The last circled area and when, so "rebuild" right after circling rebuilds that area.</summary>
     private (PixelRect Area, long At)? _lastArea;
@@ -113,6 +115,7 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.IdeaChosen += OnIdea;
         parts.Overlay.MockupRevisionRequested += OnRevision;
         parts.Overlay.TutorialSkipped += EndTutorial;
+        parts.Overlay.ObjectionSent += OnObjection;
         parts.Overlay.MockupClosed += m => parts.Track("editor_closed", new Dictionary<string, object?>
         {
             ["moves"] = m.Moves, ["resizes"] = m.Resizes, ["retypes"] = m.Retypes, ["motions"] = m.MotionsSet, ["notes"] = m.Notes,
@@ -346,6 +349,53 @@ internal sealed partial class Conductor : IDisposable
                 _parts.Overlay.ShowError(T("Không có cửa sổ nào đang mở để nhận xét. Mở thiết kế của bạn rồi thử lại.", "No window is open to review. Open your design, then try again."));
                 break;
         }
+    }
+
+    private void OnObjection(Objection objection)
+    {
+        var text = objection.Text.Trim();
+        if (text.Length == 0) return;
+        if (_isDemo)
+        {
+            _parts.Overlay.ShowError(T("Đây là bản nhận xét mẫu nên chưa phản biện được. Nhận xét thiết kế của bạn rồi thử lại.",
+                "This is the sample review, so it can't be argued with. Review your own design, then try again."));
+            return;
+        }
+        if (_lastReview is not { } kept)
+        {
+            _parts.Overlay.ShowError(T("Chưa có nhận xét nào để phản biện. Nhận xét một cửa sổ hoặc khoanh một vùng trước.",
+                "There is no review to argue with yet. Review a window or circle an area first."));
+            return;
+        }
+        Start(ct => ObjectAsync(kept.Review, text, ct));
+    }
+
+    /// <summary>Claude sees the review and the thread as text only; no picture is sent again.</summary>
+    private async Task ObjectAsync(DesignReview review, string text, CancellationToken ct)
+    {
+        var thread = _thread;
+        _parts.Overlay.SetMood(MascotMood.Thinking);
+        ObjectionReply? reply = null;
+        await foreach (var e in _parts.Brain.AskAsync(new(RequestKind.Objection, text, null, null, [], Language, Review: review, Thread: thread), ct))
+        {
+            switch (e)
+            {
+                case BrainEvent.ObjectionAnswered answered:
+                    reply = answered.Reply;
+                    break;
+                case BrainEvent.Failed failed:
+                    throw new BrainException(failed.UserMessage, failed.Detail);
+            }
+        }
+        if (reply is null) throw new BrainException(T("Fuse chưa trả lời được lời phản biện này. Gửi lại sau ít phút.",
+            "Fuse couldn't answer this objection. Send it again in a few minutes."), "The objection ended without an answer.");
+        ct.ThrowIfCancellationRequested();
+        _thread = [.. thread, new(true, text), new(false, reply.Text)];
+        _parts.Overlay.ShowObjectionReply(reply);
+        _parts.Track("objection_answered", new Dictionary<string, object?>
+        {
+            ["kept"] = reply.Kept.Count, ["asks_to_confirm"] = reply.Confirm is not null, ["turn"] = thread.Count / 2 + 1,
+        });
     }
 
     private void OnNextStep()
@@ -833,6 +883,7 @@ internal sealed partial class Conductor : IDisposable
         if (review is not null)
         {
             _lastReview = new(pixels, WithRepeats(review, skills), seen, Environment.TickCount64);
+            _thread = [];
             if (skills is not null) RecordSkills(review);
         }
         var speaking = SpeakAsync(reply, ct);
