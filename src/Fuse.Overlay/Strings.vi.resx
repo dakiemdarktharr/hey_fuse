@@ -20,6 +20,8 @@
   <data name="Motion_SlideLeft" xml:space="preserve"><value>Trượt sang trái</value></data>
   <data name="Motion_Scale" xml:space="preserve"><value>Phóng ra</value></data>
   <data name="Motion_Pop" xml:space="preserve"><value>Bật nảy</value></data>
+  <data name="ReviewRebuild" xml:space="preserve"><value>Chỉnh trong bản dựng</value></data>
+  <data name="PinDone" xml:space="preserve"><value>Đã sửa</value></data>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Gõ "hoàn tác", "cài đặt", "chẩn đoán"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Thả file vào đây…</value></data>

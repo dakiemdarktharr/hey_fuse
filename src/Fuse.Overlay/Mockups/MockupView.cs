@@ -35,6 +35,10 @@ internal sealed class MockupView : Canvas
     private MonitorArea _monitor;
     private double _scale = 1;
     private (TextBox Box, string Id)? _retyping;
+    private readonly List<FlawPin> _pins = [];
+    private readonly PinNote _pinNote;
+    /// <summary>Clicked open, so it stays when the pointer leaves.</summary>
+    private bool _isPinNoteHeld;
 
     public MockupView(MockupEditor editor, MockupArt art, MonitorArea monitor, Action copy, Action close)
     {
@@ -66,6 +70,10 @@ internal sealed class MockupView : Canvas
 
         _motion = new PaperButton(ButtonLook.Chip, "", NextMotion) { Visibility = Visibility.Collapsed }.Id("Motion");
         Children.Add(_motion);
+        _pinNote = new PinNote(done =>
+        {
+            if (_pinNote!.Pin is { } pin) pin.IsDone = done;
+        });
 
         _player.Tick += (_, _) =>
         {
@@ -99,6 +107,7 @@ internal sealed class MockupView : Canvas
         Width = width;
         Height = height;
         _stripHolder.Width = Math.Max(0, width - 18);
+        PlacePins();
         Draw();
     }
 
@@ -142,6 +151,12 @@ internal sealed class MockupView : Canvas
                 var pen = Ink.Pen(Ink.Orange, 1.2 * u, PenLineCap.Flat, new DashStyle([4, 3], 0));
                 if (guide.IsVertical) dc.DrawLine(pen, new(guide.At, 0), new(guide.At, _editor.Height));
                 else dc.DrawLine(pen, new(0, guide.At), new(_editor.Width, guide.At));
+            }
+            if (_pinNote.Pin is { } open)
+            {
+                // Where the review found it, in the review's own words beside it.
+                var b = open.Flaw.Bounds;
+                dc.DrawRectangle(null, Ink.Pen(Ink.Iron, 2.5 * u, PenLineCap.Flat, new DashStyle([3, 2], 0)), new Rect(b.X, b.Y, b.Width, b.Height));
             }
             if (_editor.Loop is { Count: > 1 } loop)
             {
@@ -210,6 +225,83 @@ internal sealed class MockupView : Canvas
         _playOnly = null;
     }
 
+    // ---- Pins
+
+    internal IReadOnlyList<FlawPin> Pins => _pins;
+    internal PinNote PinNote => _pinNote;
+
+    /// <summary>The review's flaws, numbered as they were there. They stay where they were found, whatever moves over them.</summary>
+    public void ShowFlaws(IReadOnlyList<DesignFlaw> flaws)
+    {
+        foreach (var old in _pins) Children.Remove(old);
+        _pins.Clear();
+        ClosePinNote();
+        foreach (var (index, flaw) in flaws.Index())
+        {
+            var pin = new FlawPin(index + 1, flaw);
+            pin.MouseEnter += (_, _) =>
+            {
+                if (!_isPinNoteHeld) OpenPinNote(pin);
+            };
+            pin.MouseLeave += (_, _) =>
+            {
+                if (!_isPinNoteHeld && _pinNote.Pin == pin) ClosePinNote();
+            };
+            pin.Click += (_, _) =>
+            {
+                if (_isPinNoteHeld && _pinNote.Pin == pin) ClosePinNote();
+                else
+                {
+                    OpenPinNote(pin);
+                    _isPinNoteHeld = true;
+                }
+            };
+            _pins.Add(pin);
+            Children.Add(pin);
+        }
+        // The note goes over the pins.
+        Children.Remove(_pinNote);
+        Children.Add(_pinNote);
+        PlacePins();
+    }
+
+    /// <summary>Each pin at the top left corner of its flaw, half outside it so it covers little of it, and always on the view.</summary>
+    private void PlacePins()
+    {
+        foreach (var pin in _pins)
+        {
+            var place = ToView(pin.Flaw.Bounds);
+            SetLeft(pin, Math.Clamp(place.Left - FlawPin.Size / 2, 0, Math.Max(0, Width - FlawPin.Size)));
+            SetTop(pin, Math.Clamp(place.Top - FlawPin.Size / 2, 0, Math.Max(0, Height - FlawPin.Size)));
+        }
+        if (_pinNote.Pin is { } open) PlacePinNote(open);
+    }
+
+    private void OpenPinNote(FlawPin pin)
+    {
+        _isPinNoteHeld = false;
+        _pinNote.Show(pin);
+        PlacePinNote(pin);
+        Draw();
+    }
+
+    private void PlacePinNote(FlawPin pin)
+    {
+        double x = GetLeft(pin) + FlawPin.Size + 6, y = GetTop(pin);
+        _pinNote.Measure(new Size(PinNote.NoteWidth, double.PositiveInfinity));
+        if (x + PinNote.NoteWidth > Width - 8) x = GetLeft(pin) - 6 - PinNote.NoteWidth;
+        SetLeft(_pinNote, Math.Max(8, x));
+        SetTop(_pinNote, Math.Clamp(y, 8, Math.Max(8, Height - _pinNote.DesiredSize.Height - 8)));
+    }
+
+    private void ClosePinNote()
+    {
+        _isPinNoteHeld = false;
+        if (_pinNote.Pin is null) return;
+        _pinNote.Hide();
+        Draw();
+    }
+
     // ---- Telling
 
     public void Tell(string? message)
@@ -226,6 +318,7 @@ internal sealed class MockupView : Canvas
         if (e.Handled) return;
         e.Handled = true;
         FinishRetyping();
+        ClosePinNote();
         Focus();
         var at = ToImage(e.GetPosition(this));
         if (e.ClickCount == 2 && _editor.Hit(at) is { } id && _editor.Find(id) is { Text: not null } element && element.Kind is not (MockupKind.Image or MockupKind.Icon or MockupKind.Line))
@@ -406,6 +499,9 @@ internal sealed class MockupView : Canvas
                 return true;
             case Key.Enter:
                 NoteWanted?.Invoke();
+                return true;
+            case Key.Escape when _pinNote.Pin is not null:
+                ClosePinNote();
                 return true;
             case Key.Escape when Note is not null:
                 NoteClosed?.Invoke();

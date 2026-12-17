@@ -236,6 +236,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     public event Action<string>? CommandChosen;
+    /// <summary>The command App publishes for rebuilding the area just reviewed.</summary>
+    internal const string RebuildCommand = "rebuild";
     public event Action<string>? DiagnosticAction;
     public event Action? CopyReportRequested;
     public event Action? OpenLogRequested;
@@ -244,9 +246,14 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     /// <summary>Opens the editor in a window of its own, replacing one already open.</summary>
     /// <exception cref="ArgumentException">Thrown here, before anything shows, when a colour or a size in the mockup is not one.</exception>
-    public void ShowMockup(Mockup mockup)
+    public void ShowMockup(Mockup mockup) => ShowMockup(mockup, []);
+
+    /// <summary>The editor with a review's flaws pinned where they were found. The pins are notes only, never in the copied picture.</summary>
+    public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws)
     {
+        ArgumentNullException.ThrowIfNull(flaws);
         MockupArt.Check(mockup);
+        flaws = [.. flaws];
         Post(() =>
         {
             CloseMockup();
@@ -254,7 +261,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             Refresh();
             try
             {
-                _mockup = new MockupWindow(_stage, mockup, Pasting, revision => MockupRevisionRequested?.Invoke(revision), CopyPicture, CloseMockup);
+                _mockup = new MockupWindow(_stage, mockup, Pasting, revision => MockupRevisionRequested?.Invoke(revision), CopyPicture, CloseMockup, flaws);
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or System.IO.FileFormatException or COMException or OverflowException)
             {
@@ -367,7 +374,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             // Put away by the user, like a reply: the work still coming for it stops.
             Close();
             Raise(CancelRequested);
-        });
+        }, _commands.Any(c => c.Id == RebuildCommand) ? () =>
+        {
+            Close();
+            Raise(() => CommandChosen?.Invoke(RebuildCommand));
+        } : null);
         _result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;

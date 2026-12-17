@@ -20,6 +20,8 @@
   <data name="Motion_SlideLeft" xml:space="preserve"><value>Slide in from right</value></data>
   <data name="Motion_Scale" xml:space="preserve"><value>Grow</value></data>
   <data name="Motion_Pop" xml:space="preserve"><value>Pop</value></data>
+  <data name="ReviewRebuild" xml:space="preserve"><value>Adjust in a rebuild</value></data>
+  <data name="PinDone" xml:space="preserve"><value>Done</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>

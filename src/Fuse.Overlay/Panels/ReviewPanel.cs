@@ -25,6 +25,7 @@ internal sealed class ReviewPanel
     private Tab? _selected;
 
     private readonly TextBlock _noFlaws = Paper.Text(Words.Get("NoFlaws"));
+    private readonly StackPanel _noFlawsBox;
     private readonly StackPanel _flawRows = new();
     private readonly UIElement _flawList;
     private readonly PaperButton _fix;
@@ -44,17 +45,25 @@ internal sealed class ReviewPanel
     /// <param name="look">Shows the reviewed area another way; returns what went wrong, or null.</param>
     /// <param name="fix">Called with the flaws the user left ticked.</param>
     /// <param name="flawsShown">Called with the flaws whose places should be marked on the screen: the one pointed at, else all that will be fixed, and none when another tab is open.</param>
-    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Func<FreshView, string?> look, Action close)
+    /// <param name="rebuild">Opens the reviewed area as an editable rebuild with the flaws pinned on it. Null when Fuse cannot rebuild.</param>
+    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Func<FreshView, string?> look, Action close, Action? rebuild = null)
     {
         (_flawsShown, _copy) = (flawsShown, copy);
         // Always the list on the paper, never the one that was there when the button was made.
-        _fix = new PaperButton(ButtonLook.Main, "", () => fix([.. Included.Select(r => r.Flaw)])) { Margin = new(0, 14, 0, 0) }.Id("Fix");
-        _flawList = PanelFactory.WithFooter(_flawRows, _fix);
+        _fix = new PaperButton(ButtonLook.Main, "", () => fix([.. Included.Select(r => r.Flaw)])) { Margin = new(0, 0, 14, 0) }.Id("Fix");
+        // Beside Fix, quieter: Fuse fixing it is the first offer, the user fixing it by hand the second. Never more than these two.
+        var rebuildButton = rebuild is null ? null : new PaperButton(ButtonLook.Quiet, Words.Get("ReviewRebuild"), rebuild) { VerticalAlignment = VerticalAlignment.Center }.Id("Rebuild");
+        var actions = new WrapPanel { Margin = new(0, 14, 0, 0), Children = { _fix } };
+        if (rebuildButton is not null) actions.Children.Add(rebuildButton);
+        _flawList = PanelFactory.WithFooter(_flawRows, actions);
         _useLayout = new PaperButton(ButtonLook.Main, Words.Get("UseLayout"), () => use(_chosen!.Idea)).Id("UseLayout");
         _why.Margin = new(0, 6, 0, 10);
         var hint = Paper.Text(Words.Get("CopyHint"));
         hint.Margin = new(0, 0, 0, 4);
-        _flaws = NewTab("TabFlaws", Paper.Column(0, _noFlaws, _flawList));
+        // With nothing to fix, the rebuild is still there to try things by hand.
+        var rebuildAlone = rebuild is null ? null : new PaperButton(ButtonLook.Quiet, Words.Get("ReviewRebuild"), rebuild) { Margin = new(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }.Id("Rebuild");
+        _noFlawsBox = Paper.Column(0, _noFlaws, rebuildAlone);
+        _flaws = NewTab("TabFlaws", Paper.Column(0, _noFlawsBox, _flawList));
         _colors = NewTab("TabColors", Paper.Column(0, hint, _strips));
         // A fourth layout is reached by scrolling. A second row would push the button from under the pointer.
         var row = new ScrollViewer { Content = new Border { Child = _cards, Padding = new(8, 8, 4, 0) }, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false, Margin = new(-8, -8, -14, 0) };
@@ -193,7 +202,7 @@ internal sealed class ReviewPanel
         });
         foreach (var (row, flaw) in Rows.Zip(review.Flaws)) row.Explain(flaw);
         var hasFlaws = review.Flaws.Count > 0;
-        _noFlaws.Visibility = hasFlaws ? Visibility.Collapsed : Visibility.Visible;
+        _noFlawsBox.Visibility = hasFlaws ? Visibility.Collapsed : Visibility.Visible;
         _flawList.Visibility = hasFlaws ? Visibility.Visible : Visibility.Collapsed;
         CountFix();
 

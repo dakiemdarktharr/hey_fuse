@@ -350,6 +350,86 @@ public partial class OverlayTests
         Assert.Single(desk.Revisions);
     });
 
+    // ---- From a review
+
+    [Fact]
+    public Task A_review_offers_the_rebuild_beside_Fix_only_when_Fuse_can_rebuild() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowReview(Samples.Review, Samples.Region);
+        await Ui.Settle();
+        Assert.DoesNotContain("Rebuild", Ids(desk.Panel!));
+
+        using var other = new Desk();
+        other.Overlay.SetCommands([.. SomeCommands, new("rebuild", "Dựng lại", ["dựng lại", "rebuild"])]);
+        await Ui.Settle();
+        other.Overlay.ShowReview(Samples.Review, Samples.Region);
+        await Ui.Settle();
+        // Two actions at most: Fix, and the rebuild beside it.
+        Assert.Equal(["Fix", "Rebuild"], Ids(other.Panel!).Where(id => id is "Fix" or "Rebuild" or "UseLayout"));
+        var rebuild = All<PaperButton>(other.Panel!).Single(b => b.Text == "Chỉnh trong bản dựng" && IsShown(b));
+        Click(rebuild);
+        await Ui.Settle();
+        Assert.Equal(["command rebuild"], other.Log);
+        Assert.Null(other.Panel);
+    });
+
+    private static string[] Ids(DependencyObject root) => [.. All<PaperButton>(root).Where(IsShown).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b))];
+
+    [Fact]
+    public Task A_reviews_flaws_are_pinned_where_they_were_found_and_say_what_to_do() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
+        await Ui.Settle();
+        var view = Editor(desk).View;
+        var pins = view.Pins;
+        Assert.Equal([1, 2, 3], pins.Select(p => p.Number));
+        // Centred on the top left corner of its flaw.
+        var corner = view.ToUnits.Transform(new Point(64, 330));
+        Assert.Equal(corner.X - FlawPin.Size / 2, Canvas.GetLeft(pins[0]), 3);
+        Assert.Equal(corner.Y - FlawPin.Size / 2, Canvas.GetTop(pins[0]), 3);
+
+        // Pointing at a pin opens its note; leaving closes it.
+        pins[0].RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
+        Assert.Equal(["1. Nút mua quá nhỏ", "Tăng nút lên cao 56 px và rộng hơn chữ", "Khó bấm trên màn cảm ứng."], view.PinNote.Lines);
+        pins[0].RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
+        Assert.Null(view.PinNote.Pin);
+
+        // A click keeps it open; ticking it marks the pin done.
+        Click(pins[1]);
+        pins[1].RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseLeaveEvent });
+        Assert.Same(pins[1], view.PinNote.Pin);
+        Assert.Equal(["2. Tiêu đề sát đường kẻ", "Chừa 24 px dưới tiêu đề"], view.PinNote.Lines);
+        view.PinNote.Done.IsChecked = true;
+        Assert.True(pins[1].IsDone);
+        Assert.False(pins[0].IsDone);
+        Assert.True(view.OnKey(System.Windows.Input.Key.Escape, ModifierKeys.None));
+        Assert.Null(view.PinNote.Pin);
+        // Opened again, it remembers.
+        Click(pins[1]);
+        Assert.True(view.PinNote.Done.IsChecked);
+        Click(pins[1]);
+        Assert.Null(view.PinNote.Pin);
+    });
+
+    [Fact]
+    public Task Pins_are_never_in_the_copied_picture() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
+        await Ui.Settle();
+        var view = Editor(desk).View;
+        Click(view.Pins[0]);
+        Click(All<PaperButton>(view).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyPicture"));
+        var withPins = Ui.Pixels(desk.CopiedPicture!);
+
+        using var plain = new Desk();
+        plain.Overlay.ShowMockup(Samples.Pricing());
+        await Ui.Settle();
+        Click(All<PaperButton>(Editor(plain).View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyPicture"));
+        Assert.Equal(Ui.Pixels(plain.CopiedPicture!), withPins);
+    });
+
+    private static void Click(UIElement on) => on.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+
     [Fact]
     public Task Double_click_words_retype_them_in_place() => OnUi(async desk =>
     {

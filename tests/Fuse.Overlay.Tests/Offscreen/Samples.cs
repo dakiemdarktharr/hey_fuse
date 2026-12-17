@@ -95,6 +95,14 @@ internal static class Samples
         new("photo", MockupKind.Image, new(420, 110, 340, 300), "Ảnh đội ngũ", CornerRadius: 16, UsesSourcePixels: true),
     ], ["#FF5C00", "#252421", "#F4F0E6"]);
 
+    /// <summary>What a review found on <see cref="Pricing"/>, in its image pixels.</summary>
+    public static readonly DesignFlaw[] PricingFlaws =
+    [
+        new("Nút mua quá nhỏ", "Tăng nút lên cao 56 px và rộng hơn chữ", FlawSeverity.Critical, new(64, 330, 160, 48), "Khó bấm trên màn cảm ứng."),
+        new("Tiêu đề sát đường kẻ", "Chừa 24 px dưới tiêu đề", FlawSeverity.Major, new(40, 30, 400, 48)),
+        new("Chữ mô tả hơi nhạt", "Dùng màu than đậm hơn", FlawSeverity.Minor, new(64, 140, 300, 60), "Độ tương phản 3.9:1."),
+    ];
+
     public static byte[] Picture(int width = 320, int height = 200)
     {
         var visual = new DrawingVisual();

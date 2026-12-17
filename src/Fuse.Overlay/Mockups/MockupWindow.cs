@@ -21,7 +21,8 @@ internal sealed class MockupWindow : IDisposable
     /// <param name="revise">Called with what Fuse should change; Fuse answers with <see cref="Update"/> or <see cref="Fail"/>.</param>
     /// <param name="copy">Puts the picture of the mockup on the clipboard.</param>
     /// <exception cref="ArgumentException">The mockup cannot be drawn: a colour that is not one, or a source picture that is not the size it says.</exception>
-    public MockupWindow(IStage stage, Mockup mockup, Pasting pasting, Action<MockupRevision> revise, Action<BitmapSource> copy, Action close)
+    /// <param name="flaws">A review's flaws to pin on the page, in the same image pixels as the mockup's source.</param>
+    public MockupWindow(IStage stage, Mockup mockup, Pasting pasting, Action<MockupRevision> revise, Action<BitmapSource> copy, Action close, IReadOnlyList<DesignFlaw>? flaws = null)
     {
         MockupArt.Check(mockup);
         var source = PanelFactory.ReadImage(mockup.Source.Png);
@@ -38,6 +39,7 @@ internal sealed class MockupWindow : IDisposable
             if (View.Note is null) OpenNote();
         };
         View.NoteClosed += CloseNote;
+        View.ShowFlaws(flaws ?? []);
         _surface = stage.Create(View, SurfaceLayer.Board);
         _stage.DisplayChanged += Place;
     }
