@@ -220,4 +220,30 @@ public class MockupTests
         await asker.ResetAsync();
         Assert.DoesNotContain("brand, remembered", (await asker.AllAsync(TestData.Ask("prompt", RequestKind.Question, TestData.Screen()))).TextOf());
     }
+
+    // A Canva flyer as Claude should answer it: the display headline and the script word laid over it keep their pixels.
+    private const string Flyer = """{"brand":["Đỏ #C8102E cho tiêu đề"],"background":"#F4E9D8","elements":[{"id":"logo","kind":"image","box":[10,10,20,20],"pixels":true},{"id":"headline","kind":"title","box":[40,40,300,90],"text":"GREAT WALL OF CHINA","pixels":true,"z":2},{"id":"script","kind":"text","box":[120,100,160,50],"text":"Adventure","pixels":true,"z":3},{"id":"photo","kind":"image","box":[0,120,400,100],"pixels":true},{"id":"date","kind":"text","box":[40,230,200,20],"text":"12 đến 20/5","size":14},{"id":"price","kind":"text","box":[40,240,200,20],"text":"Từ 9.900.000 đ","size":14}]}""";
+
+    [Fact]
+    public async Task Display_lettering_stays_a_picture_and_one_headline_is_one_element()
+    {
+        Assert.Contains("Display lettering keeps its pixels", MockupFormat.System);
+        await using var brain = Brain();
+        var said = new List<string>();
+        brain.Diagnostic += said.Add;
+        var mockup = await brain.RebuildAsync(Source(), null, $"say [MOCKUP]{Flyer}[/MOCKUP]", [], UiLanguage.Vietnamese);
+
+        var headline = mockup.Elements.Single(e => e.Id == "headline");
+        Assert.Equal(new MockupElement("headline", MockupKind.Title, new(40, 40, 300, 110), "GREAT WALL OF CHINA Adventure", UsesSourcePixels: true, Z: 3), headline);
+        Assert.DoesNotContain(mockup.Elements, e => e.Id == "script");
+        Assert.Contains(said, d => d.Contains("\"script\"") && d.Contains("\"headline\""));
+        // Pictures are not lettering, and retyped text is never merged, even where it overlaps.
+        Assert.Equal(["logo", "headline", "photo", "date", "price"], mockup.Elements.Select(e => e.Id));
+        Assert.False(mockup.Elements.Single(e => e.Id == "date").UsesSourcePixels);
+
+        // A change keeps every id the editor follows, so nothing is merged then.
+        var current = mockup.Elements.Append(new MockupElement("script", MockupKind.Text, new(120, 100, 160, 50), "Adventure", UsesSourcePixels: true)).ToDictionary(e => e.Id);
+        var changed = MockupFormat.Read($"[MOCKUP]{Flyer.Replace("\"brand\"", "\"summary\":\"Giữ nguyên.\",\"brand\"")}[/MOCKUP]", Same, current, _ => { });
+        Assert.Contains(changed.Elements, e => e.Id == "script");
+    }
 }

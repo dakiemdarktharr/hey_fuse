@@ -66,6 +66,7 @@ internal static partial class MockupFormat
         - fill is the background colour. color is the text colour. size is the text height in pixels. radius is the corner radius in pixels. Colours are #RRGGBB.
         - z is the drawing order, higher on top. Containers such as cards and panels sit below what is inside them.
         - pixels true means the editor shows image 1's own pixels inside box, so logos, photos, illustrations and icons stay exact.
+        - Display lettering keeps its pixels too: script or handwritten words, very heavy or condensed headlines, outlined, textured, shadowed, curved or stacked titles. The editor cannot draw those typefaces. Give such a headline one element of kind title with pixels true and its words in text, one box around all of its lines and words, never one box per line or word. Plain text in ordinary fonts is retyped, without pixels.
         - motion is fade, slideUp, slideLeft, scale or pop, only when the user asks for motion.
         - id is short and unique, such as "title", "cta" or "nav-3".
         - At most 80 elements. Keep every visible element; if there are too many, group small repeated details, such as table rows, into one box with their text.
@@ -124,7 +125,8 @@ internal static partial class MockupFormat
                 if (!ids.Add(element.Id)) throw new FormatException($"Two elements have the id \"{element.Id}\".");
                 elements.Add(element);
             }
-            return new(background, elements, brand, summary);
+            // In a first rebuild nothing has an id the editor follows yet, so a headline cut into overlapping pieces can still become one.
+            return new(background, current is null ? MergeLettering(elements, report) : elements, brand, summary);
         }
     }
 
@@ -156,19 +158,56 @@ internal static partial class MockupFormat
         var text = Text(f, "text", what);
         if (text?.Length > MaxText) throw new FormatException($"{what} has too much text.");
         var size = Number(f, "size", what, 0, frame.Height);
-        if (kind is MockupKind.Title or MockupKind.Text or MockupKind.Button or MockupKind.Input && !string.IsNullOrWhiteSpace(text) && size == 0)
+        var pixels = Flag(f, "pixels", what);
+        // Lettering kept as pixels is shown as the picture, so it needs no size.
+        if (kind is MockupKind.Title or MockupKind.Text or MockupKind.Button or MockupKind.Input && !string.IsNullOrWhiteSpace(text) && size == 0 && !pixels)
             throw new FormatException($"{what} has text but no size.");
         var radius = Math.Min(Number(f, "radius", what, 0, Math.Max(frame.Width, frame.Height)) / ((frame.ScaleX + frame.ScaleY) / 2), Math.Min(bounds.Width, bounds.Height) / 2.0);
         var z = Number(f, "z", what, -1000, 1000);
         if (z != Math.Floor(z)) throw new FormatException($"{what} has a z that is not a whole number.");
 
-        var pixels = Flag(f, "pixels", what);
         // The editor takes these pixels from where the element was first rebuilt. Something new has nothing there to show.
         if (pixels && current is not null && !(current.TryGetValue(id, out var was) && was.UsesSourcePixels))
             throw new FormatException($"{what} shows source pixels but had none before.");
 
         return new MockupElement(id, kind, bounds, string.IsNullOrEmpty(text) ? null : text, Hex(f, "fill", what), Hex(f, "color", what),
             Math.Round(size / frame.ScaleY, 1), Math.Round(radius, 1), Flag(f, "bold", what), pixels, (int)z, motion);
+    }
+
+    /// <summary>
+    /// Pieces of one piece of display lettering that overlap, such as a headline and the script word laid over it, become one
+    /// element around all of them: moved apart they would show torn halves of the same pixels. Retyped text is never merged.
+    /// </summary>
+    private static List<MockupElement> MergeLettering(List<MockupElement> elements, Action<string> report)
+    {
+        static bool IsLettering(MockupElement e) => e.UsesSourcePixels && e.Kind is MockupKind.Title or MockupKind.Text;
+        static bool Overlap(PixelRect a, PixelRect b) =>
+            a.X < b.X + b.Width && b.X < a.X + a.Width && a.Y < b.Y + b.Height && b.Y < a.Y + a.Height;
+        var merged = new List<MockupElement>(elements);
+        for (var changed = true; changed;)
+        {
+            changed = false;
+            for (var i = 0; i < merged.Count && !changed; i++)
+                for (var j = i + 1; j < merged.Count && !changed; j++)
+                {
+                    var (a, b) = (merged[i], merged[j]);
+                    if (!IsLettering(a) || !IsLettering(b) || !Overlap(a.Bounds, b.Bounds)) continue;
+                    int left = Math.Min(a.Bounds.X, b.Bounds.X), top = Math.Min(a.Bounds.Y, b.Bounds.Y);
+                    int right = Math.Max(a.Bounds.X + a.Bounds.Width, b.Bounds.X + b.Bounds.Width), bottom = Math.Max(a.Bounds.Y + a.Bounds.Height, b.Bounds.Y + b.Bounds.Height);
+                    var (first, second) = a.Bounds.Y <= b.Bounds.Y ? (a, b) : (b, a); // words in reading order
+                    merged[i] = a with
+                    {
+                        Kind = a.Kind == MockupKind.Title || b.Kind == MockupKind.Title ? MockupKind.Title : MockupKind.Text,
+                        Bounds = new PixelRect(left, top, right - left, bottom - top),
+                        Text = string.Join(' ', new[] { first.Text, second.Text }.Where(t => !string.IsNullOrWhiteSpace(t))) is { Length: > 0 } words ? words : null,
+                        Z = Math.Max(a.Z, b.Z),
+                    };
+                    merged.RemoveAt(j);
+                    report($"Lettering \"{b.Id}\" overlapped \"{a.Id}\" and became part of it.");
+                    changed = true;
+                }
+        }
+        return merged;
     }
 
     /// <summary>The mockup as Claude should see it: in the frame's pixels, with the same keys it answers with.</summary>
