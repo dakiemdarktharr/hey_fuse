@@ -754,6 +754,13 @@ internal sealed partial class Conductor : IDisposable
         var seen = !isReview || ask.Region is not { } circled ? screen.Screenshot
             : ask.Window != 0 ? await WindowAsync(ask.Window, circled, ct)
             : RegionImage.Crop(screen.Screenshot, circled);
+        // A whole window: Claude gets only its own pixels. The read elements come from the whole screen, so they are left out.
+        var region = ask.Region;
+        if (isReview && ask.Window != 0)
+        {
+            screen = screen with { Screenshot = seen, Elements = [] };
+            region = seen.ScreenBounds;
+        }
         var view = screen with { Screenshot = seen };
         var pixels = isReview ? Fingerprint(seen) : "";
         if (isReview && ask.Text.Length == 0 && _lastReview is { } kept && kept.Pixels == pixels)
@@ -772,7 +779,7 @@ internal sealed partial class Conductor : IDisposable
         EditPlan? plan = null;
         BrainEvent.ImageNeeded? picture = null;
         var pointing = Task.CompletedTask;
-        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, ask.Region, ask.Files ?? [], Language, document, KnownBrand(project)), ct))
+        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, region, ask.Files ?? [], Language, document, KnownBrand(project)), ct))
         {
             switch (e)
             {

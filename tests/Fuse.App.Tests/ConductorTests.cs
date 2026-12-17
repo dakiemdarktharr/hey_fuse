@@ -310,6 +310,10 @@ public class ConductorTests
         _overlay.Menu(MenuChoice.Review);
         await _conductor.Job;
         Assert.Equal([42], _windowCaptures);
+        var sent = Assert.Single(_brain.Requests);
+        Assert.Equal(_window, sent.Screen!.Screenshot.ScreenBounds);
+        Assert.Equal(_window, sent.Region);
+        Assert.Empty(sent.Screen.Elements);
         Circle();
         await _conductor.Job;
         Assert.Equal([42], _windowCaptures);
