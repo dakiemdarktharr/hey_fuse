@@ -1891,7 +1891,7 @@ public class OverlayTests
         var checks = All<PaperCheck>(Content()).ToArray();
         Assert.Equal(5, checks.Length);
         foreach (var check in checks) check.IsChecked = !check.IsChecked;
-        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, true, true), settings.Current);
+        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, false, true), settings.Current);
         Assert.DoesNotContain(All<PaperButton>(Content()), b => b.Text == "Delete");
         Assert.Contains(Texts(Content()), t => t == "Choose folder");
 
