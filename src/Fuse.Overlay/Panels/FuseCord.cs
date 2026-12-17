@@ -59,6 +59,8 @@ internal sealed class FuseCord : FrameworkElement
     internal Func<TimeSpan> Clock { get; set; }
 
     public bool IsMeasured => _isMeasured;
+    /// <summary>It burns on with time; otherwise it is drawn still.</summary>
+    public bool Moves => _moves;
 
     /// <summary>Work that can be measured: <paramref name="done"/> of it is finished, and the part under way is <paramref name="step"/> long.</summary>
     public void Measure(double done, double step)

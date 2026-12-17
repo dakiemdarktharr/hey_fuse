@@ -477,7 +477,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             }
             var monitor = _stage.Monitors.FirstOrDefault(m => m.Bounds.X == 0 && m.Bounds.Y == 0) ?? _stage.Monitors[0];
             var line = new System.Windows.Controls.TextBlock { Text = text.Trim(), FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 300 }.Id("Hello");
-            var shown = _hello = new PanelView(PanelKind.Bubble, text.Trim(), line, CloseHello, showClose: false);
+            var shown = _hello = new PanelView(PanelKind.Island, text.Trim(), line, CloseHello, showClose: false) { MinHeight = 44 };
             Refresh();
             _helloClosing?.Stop();
             _helloClosing = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = HelloStays };

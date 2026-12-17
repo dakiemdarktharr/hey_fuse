@@ -35,6 +35,10 @@ internal sealed class ScreenLayer : IDisposable
         Tia = new TiaView { MotionEnabled = stage.MotionEnabled }.Id("Tia");
         Island = new IslandView(Tia) { MotionEnabled = stage.MotionEnabled };
         Island.Clicked += () => TiaClicked?.Invoke();
+        Island.RoomChanged += () =>
+        {
+            if (_placed) PlaceIsland(_at);
+        };
         _tiaSurface = stage.Create(Island, SurfaceLayer.Tia);
         // The island lives on the screen the pointer is on, while nothing is open on it.
         _follow = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
@@ -146,14 +150,15 @@ internal sealed class ScreenLayer : IDisposable
         if (!on)
         {
             _glowSurface.Hide();
-            Island.Show(IslandState.Idle);
+            if (!_hasPanel) Island.Show(IslandState.Idle);
             return;
         }
         EndPointing();
         if (IsAway) PlaceIsland(_at);
         // Called on another screen: she comes to it, and shows what can be done.
         if (_stage.Cursor is { } cursor) FollowMonitor(cursor);
-        Island.Show(IslandState.Menu);
+        // Over an open panel the island keeps that panel's shape.
+        if (!_hasPanel) Island.Show(IslandState.Menu);
         Follow();
         Tick();
     }
@@ -273,7 +278,7 @@ internal sealed class ScreenLayer : IDisposable
         if (IsAway && Busy) IsAway = false;
         var monitor = Monitor;
         int width = Placement.Px(IslandView.SurfaceWidth, monitor), middle = at.X + Placement.Px(IslandView.IdleSize.Width, monitor) / 2;
-        if (!IsAway) _tiaSurface.Show(new(middle - width / 2, monitor.Bounds.Y, width, Placement.Px(IslandView.SurfaceHeight, monitor)));
+        if (!IsAway) _tiaSurface.Show(new(middle - width / 2, monitor.Bounds.Y, width, Placement.Px(Island.Room, monitor)));
         // The cord comes out of her, wherever she goes.
         if (moved && _paint is null && _painted is { } painted) Canvas(painted.Monitor).ShowBrush(painted.Target, CordStart(), 1);
         if (moved) TiaMoved?.Invoke();

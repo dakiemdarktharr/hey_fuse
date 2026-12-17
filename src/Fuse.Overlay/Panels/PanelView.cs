@@ -9,8 +9,8 @@ using Fuse.Overlay.Drawing;
 
 namespace Fuse.Overlay.Panels;
 
-/// <summary>Each job has its own piece of paper.</summary>
-internal enum PanelKind { Scrap, Bubble, Sheet, Notebook, Ticket, Tray, Slab }
+/// <summary>Each job has its own piece of paper. <see cref="Island"/> has none: the island takes its shape underneath.</summary>
+internal enum PanelKind { Scrap, Bubble, Sheet, Notebook, Ticket, Tray, Slab, Island }
 
 /// <summary>One piece of paper with its content. It has no title; the name is only for screen readers.</summary>
 internal sealed class PanelView : Grid
@@ -34,10 +34,14 @@ internal sealed class PanelView : Grid
             PanelKind.Ticket => (PaperShape.Ticket, new(4, 5), new(18, 20, 18, 30), 280),
             PanelKind.Tray => (PaperShape.Tray, new(4, 6), new(16, 18, 16, 18), 290),
             PanelKind.Slab => (PaperShape.Slab, new(5, 6), new(20, 20, 20, 18), 270),
+            PanelKind.Island => (null, default, new(Island.IslandView.TiaRoom, 6, closed is not null && showClose ? 42 : 16, 6), double.NaN),
             _ => (null, default, default, double.NaN),
         };
         Width = width;
-        MaxWidth = 340;
+        MaxWidth = kind == PanelKind.Island ? 450 : 340;
+        // Clicks between the words stay with the panel instead of falling through to the island.
+        if (kind == PanelKind.Island) Background = Brushes.Transparent;
+        var light = kind is PanelKind.Slab or PanelKind.Island;
         Resources = Paper.NewTheme();
         AutomationProperties.SetName(this, name);
         Focusable = true;
@@ -55,13 +59,13 @@ internal sealed class PanelView : Grid
             Content = new Border { Child = content, Padding = new(8) }, Margin = new(padding.Left - 8, padding.Top - 8, padding.Right - 8, padding.Bottom - 8),
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Focusable = false,
         };
-        TextElement.SetForeground(_scroll, kind == PanelKind.Slab ? Ink.Paper : Ink.Iron);
+        TextElement.SetForeground(_scroll, light ? Ink.Paper : Ink.Iron);
         Children.Add(_scroll);
         if (hasClose)
         {
             // Same center as the rounded corner.
-            var close = new PaperButton(ButtonLook.Close, Words.Get("Close"), closed!) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 11, 11, 0) }.Id("Close");
-            TextElement.SetForeground(close, kind == PanelKind.Slab ? Ink.Paper : Ink.Iron);
+            var close = new PaperButton(ButtonLook.Close, Words.Get("Close"), closed!) { HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = kind == PanelKind.Island ? new(0, 9, 10, 0) : new(0, 11, 11, 0) }.Id("Close");
+            TextElement.SetForeground(close, light ? Ink.Paper : Ink.Iron);
             Children.Add(close);
         }
         PreviewKeyDown += (_, e) =>
@@ -173,9 +177,19 @@ internal sealed class PanelView : Grid
         }
     }
 
-    /// <summary>Unfolds from Tia's side.</summary>
+    /// <summary>Unfolds from Tia's side. On the island the words wait out its wind-up and come in as it lands.</summary>
     public void PlayOpening()
     {
+        if (Kind == PanelKind.Island)
+        {
+            RenderTransform = null;
+            BeginAnimation(OpacityProperty, new DoubleAnimationUsingKeyFrames
+            {
+                Duration = TimeSpan.FromMilliseconds(600),
+                KeyFrames = { new DiscreteDoubleKeyFrame(0, KeyTime.FromPercent(0)), new LinearDoubleKeyFrame(0, KeyTime.FromPercent(.28)), new SplineDoubleKeyFrame(1, KeyTime.FromPercent(.75), Island.IslandView.Hit) },
+            });
+            return;
+        }
         RenderTransformOrigin = new(_tail is { Left: true } ? .08 : .92, _tail is { Below: false } ? 0 : 1);
         var scale = new ScaleTransform();
         var turn = new RotateTransform();

@@ -215,17 +215,21 @@ public partial class OverlayTests
     // ---- Hello
 
     [Fact]
-    public Task Hello_shows_one_line_under_the_island_then_goes() => OnUi(async desk =>
+    public Task Hello_is_one_line_on_the_island_then_goes() => OnUi(async desk =>
     {
-        desk.Overlay.HelloStays = TimeSpan.FromMilliseconds(60);
+        desk.Overlay.HelloStays = TimeSpan.FromMilliseconds(600);
         desk.Overlay.ShowHello("Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình.");
         await Ui.Settle();
         Assert.Equal(["Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình."], Texts(desk.Panel!));
         Assert.Empty(PanelActions(desk));
+        // The island takes the hello's shape: it lies over it, centred, from its top.
         var island = desk.Overlay.Layer.TiaBody;
         var hello = desk.Overlay.Host.Placed.Bounds;
-        Assert.True(island.Y < 20 && hello.Y >= island.Y + island.Height, $"The hello is at {hello}, not under the island at {island}.");
-        await Task.Delay(250);
+        Assert.True(island.Y < 20 && hello.Y == island.Y && Math.Abs(hello.Center.X - island.Center.X) <= 1, $"The hello is at {hello}, not on the island at {island}.");
+        Assert.Equal(Fuse.Overlay.Island.IslandState.Panel, desk.Overlay.Layer.Island.State);
+        Assert.Equal(desk.Panel!.RenderSize.Width, desk.Overlay.Layer.Island.Shape.Width, 3);
+        Assert.Equal(desk.Panel.RenderSize.Height, desk.Overlay.Layer.Island.Shape.Height, 3);
+        await Task.Delay(900);
         await Ui.Settle();
         Assert.Null(desk.Panel);
     });

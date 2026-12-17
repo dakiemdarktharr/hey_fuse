@@ -19,6 +19,8 @@ internal enum IslandState
     Idle,
     /// <summary>The three ways to start, as keycaps. Also while the keys are held.</summary>
     Menu,
+    /// <summary>The shape of a panel, which lies over it; Tia sits at its left.</summary>
+    Panel,
 }
 
 /// <summary>
@@ -30,7 +32,11 @@ internal sealed class IslandView : Grid
     /// <summary>WPF units. The surface is wide and tall enough for the largest shape and its overshoot.</summary>
     public const double Top = 10, SurfaceWidth = 560, SurfaceHeight = 96;
     public static readonly Size IdleSize = new(150, 36), HoverSize = new(236, 36), MenuSize = new(520, 64);
-    private const double IdleTia = 26, MenuTia = 40;
+    private const double IdleTia = 26, MenuTia = 40, PanelTia = 30;
+    /// <summary>Room on a panel's left for Tia, and how far down she sits on a tall one, in WPF units.</summary>
+    public const double TiaRoom = 50, PanelTiaTop = 8;
+    /// <summary>The rounding of a panel's shape: a pill while it is one line high, a rounded card past that.</summary>
+    public static double Radius(Size shape) => Math.Min(shape.Height / 2, 30);
 
     // The prototype's three easings: wind-up, hit, rest (CSS cubic-bezier control points).
     internal static readonly KeySpline In = new(.5, 0, .8, .35), Hit = new(.12, .9, .22, 1), Rest = new(.4, 0, .3, 1);
@@ -39,7 +45,7 @@ internal sealed class IslandView : Grid
     private readonly Canvas _inside = new() { ClipToBounds = false };
     private readonly Grid _idle;
     private readonly StackPanel _menu;
-    private readonly Canvas _idleTia = new() { Width = IdleTia, Height = IdleTia }, _menuTia = new() { Width = MenuTia, Height = MenuTia };
+    private readonly Canvas _idleTia = new() { Width = IdleTia, Height = IdleTia }, _menuTia = new() { Width = MenuTia, Height = MenuTia }, _panelTia = new() { Width = PanelTia, Height = PanelTia };
     private readonly TextBlock _ask, _clock;
     private readonly DispatcherTimer _tick;
     private readonly TiaView _tia;
@@ -81,6 +87,8 @@ internal sealed class IslandView : Grid
         _idleTia.VerticalAlignment = VerticalAlignment.Center;
         _inside.Children.Add(_idle);
         _inside.Children.Add(_menu);
+        _inside.Children.Add(_panelTia);
+        Canvas.SetLeft(_panelTia, 12);
 
         _pill = new Border
         {
@@ -102,7 +110,7 @@ internal sealed class IslandView : Grid
         _pill.MouseEnter += (_, _) => Hover(true);
         _pill.MouseLeave += (_, _) => Hover(false);
         _pill.MouseLeftButtonUp += (_, e) => e.Handled = Click();
-        Hold(_idleTia, IdleTia);
+        Seat(_idleTia, IdleTia);
 
         _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
         _tick.Tick += (_, _) => Tick();
@@ -140,21 +148,48 @@ internal sealed class IslandView : Grid
     {
         get
         {
-            var slot = State == IslandState.Menu ? _menuTia : _idleTia;
+            var slot = Slot;
             UpdateLayout();
             return slot.IsVisible || slot.ActualWidth > 0 ? slot.TranslatePoint(new(slot.Width / 2, slot.Height * .92), this) : new(SurfaceWidth / 2, Top + IdleSize.Height);
         }
     }
 
+    private Canvas Slot => State switch { IslandState.Menu => _menuTia, IslandState.Panel => _panelTia, _ => _idleTia };
+    private double SlotSize => State switch { IslandState.Menu => MenuTia, IslandState.Panel => PanelTia, _ => IdleTia };
+
+    /// <summary>The surface must be this tall, in WPF units, for the shape it is going to and its overshoot.</summary>
+    public double Room { get; private set; } = SurfaceHeight;
+    /// <summary>The shape needs a taller or shorter surface.</summary>
+    public event Action? RoomChanged;
+
+    /// <summary>Takes the shape of the panel lying over it. A panel that grows or shrinks calls this again.</summary>
+    public void Hold(Size shape)
+    {
+        if (State == IslandState.Panel && shape == _shown) return;
+        var opening = State != IslandState.Panel;
+        if (opening)
+        {
+            State = IslandState.Panel;
+            IsHovered = false;
+            _ask.Visibility = Visibility.Collapsed;
+            _idle.Visibility = _menu.Visibility = Visibility.Collapsed;
+            Seat(_panelTia, PanelTia);
+        }
+        // One line high, she sits in its middle; on a taller one she stays at the top beside its first line.
+        Canvas.SetTop(_panelTia, shape.Height <= 60 ? (shape.Height - PanelTia) / 2 : PanelTiaTop);
+        Morph(shape);
+        if (opening) Hop();
+    }
+
     public void Show(IslandState state)
     {
-        if (state == State) return;
+        if (state == State || state == IslandState.Panel) return;
         State = state;
         IsHovered = false;
         _ask.Visibility = Visibility.Collapsed;
         _idle.Visibility = state == IslandState.Idle ? Visibility.Visible : Visibility.Collapsed;
         _menu.Visibility = state == IslandState.Menu ? Visibility.Visible : Visibility.Collapsed;
-        Hold(state == IslandState.Menu ? _menuTia : _idleTia, state == IslandState.Menu ? MenuTia : IdleTia);
+        Seat(Slot, SlotSize);
         var size = state == IslandState.Menu ? MenuSize : IdleSize;
         Morph(size);
         Reveal(state == IslandState.Menu ? _menu : _idle);
@@ -197,7 +232,7 @@ internal sealed class IslandView : Grid
     }
 
     /// <summary>Tia, sized for the slot she sits in. She is one view, so she moves between slots.</summary>
-    private void Hold(Canvas slot, double size)
+    private void Seat(Canvas slot, double size)
     {
         if (_tia.Parent is Panel old && old != slot) old.Children.Remove(_tia);
         if (_tia.Parent is null) slot.Children.Add(_tia);
@@ -213,7 +248,8 @@ internal sealed class IslandView : Grid
     {
         var from = _shown;
         _shown = to;
-        _pill.CornerRadius = new(to.Height / 2);
+        _pill.CornerRadius = new(Radius(to));
+        Resize(Math.Max(from.Height, to.Height) * 1.06, to.Height, MotionEnabled ? MorphTime(from, to) : TimeSpan.Zero);
         if (!MotionEnabled)
         {
             _pill.BeginAnimation(WidthProperty, null);
@@ -226,6 +262,34 @@ internal sealed class IslandView : Grid
         var duration = MorphTime(from, to);
         _pill.BeginAnimation(WidthProperty, Phases(now, now * (grows ? .94 : 1.035), to.Width * (grows ? 1.035 : .97), to.Width, duration));
         _pill.BeginAnimation(HeightProperty, Phases(nowHeight, nowHeight * (grows ? .9 : 1.06), to.Height * (grows ? 1.05 : .95), to.Height, duration));
+    }
+
+    private DispatcherTimer? _settle;
+
+    /// <summary>Tall enough for the move at once, then just tall enough for where it ended.</summary>
+    private void Resize(double during, double after, TimeSpan time)
+    {
+        _settle?.Stop();
+        SetRoom(Math.Max(SurfaceHeight, Top + during + 14));
+        if (time == TimeSpan.Zero)
+        {
+            SetRoom(Math.Max(SurfaceHeight, Top + after * 1.06 + 14));
+            return;
+        }
+        _settle = new DispatcherTimer { Interval = time };
+        _settle.Tick += (_, _) =>
+        {
+            _settle.Stop();
+            SetRoom(Math.Max(SurfaceHeight, Top + after * 1.06 + 14));
+        };
+        _settle.Start();
+    }
+
+    private void SetRoom(double room)
+    {
+        if (Math.Abs(room - Room) < .5) return;
+        Room = Height = room;
+        RoomChanged?.Invoke();
     }
 
     internal static TimeSpan MorphTime(Size from, Size to) =>
@@ -265,7 +329,7 @@ internal sealed class IslandView : Grid
     /// <summary>Tia squashes, hops and lands with the new shape.</summary>
     private void Hop()
     {
-        var slot = State == IslandState.Menu ? _menuTia : _idleTia;
+        var slot = Slot;
         if (!MotionEnabled)
         {
             slot.RenderTransform = Transform.Identity;
@@ -309,7 +373,11 @@ internal sealed class IslandView : Grid
         }
     }
 
-    public void Stop() => _tick.Stop();
+    public void Stop()
+    {
+        _tick.Stop();
+        _settle?.Stop();
+    }
 }
 
 /// <summary>A key on the island's menu: its word and the key that does the same, on a raised dark cap that turns orange under the pointer.</summary>

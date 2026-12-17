@@ -51,10 +51,14 @@ internal static class PanelFactory
     /// <param name="cord">Shown while Fuse works on it.</param>
     public static PanelView Bubble(string text, FuseCord? cord, (string Text, string Id) action, Action act, Action close, bool showClose, (string Text, string Id, Action Act)? second = null)
     {
-        var sentence = new TextBlock { Text = text, FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 170 };
-        if (cord is not null) cord.VerticalAlignment = VerticalAlignment.Center;
-        var row = Paper.Row(14, sentence, cord, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act).Id(s.Id) : null, new PaperButton(ButtonLook.Quiet, action.Text, act).Id(action.Id), showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center }.Id("Close") : null);
-        return new(PanelKind.Bubble, text, row, close, showClose: false) { Cord = cord };
+        var sentence = new TextBlock { Text = text, FontSize = 13, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 };
+        // A wait says it can be stopped with Esc too.
+        var esc = cord is null ? null : new TextBlock { Text = "Esc", FontSize = 10, FontWeight = FontWeights.Bold, FontFamily = new("Consolas"), Opacity = .6, VerticalAlignment = VerticalAlignment.Center };
+        var row = Paper.Row(14, sentence, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act).Id(s.Id) : null, new PaperButton(ButtonLook.Quiet, action.Text, act).Id(action.Id), esc, showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center }.Id("Close") : null);
+        var panel = new PanelView(PanelKind.Island, text, row, close, showClose: false) { Cord = cord, MinWidth = cord is null ? 250 : 330, MinHeight = cord is null ? 44 : 46 };
+        // The wait burns along the bottom edge.
+        if (cord is not null) panel.Children.Add(new EdgeFuse(cord, cord.Moves));
+        return panel;
     }
 
     /// <param name="draft">What was written and dropped last time, kept until it is sent or let go with Esc on an empty box.</param>
@@ -213,12 +217,14 @@ internal static class PanelFactory
         text.Margin = new(0, 0, 10, 0);
         text.VerticalAlignment = VerticalAlignment.Center;
         var number = new Border { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
-        var line = new Grid { ColumnDefinitions = { new() { Width = GridLength.Auto }, new() }, Children = { number, text } };
+        // A guide step is one row: its number, the line, and Next.
+        var nextButton = new PaperButton(ButtonLook.Main, Words.Get("NextStep"), next) { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center }.Id("NextStep");
+        var line = new Grid { ColumnDefinitions = { new() { Width = GridLength.Auto }, new(), new() { Width = GridLength.Auto } }, Children = { number, text, nextButton } };
         Grid.SetColumn(text, 1);
-        var nextButton = new PaperButton(ButtonLook.Main, Words.Get("NextStep"), next) { Visibility = Visibility.Collapsed, Margin = new(0, 0, 12, 0) }.Id("NextStep");
+        Grid.SetColumn(nextButton, 2);
         var fresh = new PaperButton(ButtonLook.Quiet, Words.Get("NewConversation"), newConversation).Id("NewConversation");
-        var buttons = new WrapPanel { Margin = new(0, 12, 0, 0), Children = { nextButton, fresh } };
-        var panel = new PanelView(PanelKind.Sheet, Words.Get("Reply"), Paper.Column(0, line, buttons), close) { ExpectedHeight = 220 };
+        var buttons = new WrapPanel { Margin = new(0, 8, 0, 0), Children = { fresh } };
+        var panel = new PanelView(PanelKind.Island, Words.Get("Reply"), Paper.Column(0, line, buttons), close) { ExpectedHeight = 220, MinHeight = 52, MinWidth = 300 };
         AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
         return (panel, value =>
         {
@@ -228,7 +234,9 @@ internal static class PanelFactory
         {
             number.Child = step is { } n ? new Dab(n).Id("GuideStep") : null;
             number.Visibility = step is null ? Visibility.Collapsed : Visibility.Visible;
-            fresh.Visibility = step is null ? Visibility.Visible : Visibility.Collapsed;
+            fresh.Visibility = buttons.Visibility = step is null ? Visibility.Visible : Visibility.Collapsed;
+            // A step is one short line, kept on one line.
+            text.TextWrapping = step is null ? TextWrapping.Wrap : TextWrapping.NoWrap;
             text.Margin = new(step is null ? 0 : 12, 0, 10, 0);
         });
     }

@@ -227,6 +227,7 @@ internal static class Gallery
             ("confirm", o => _ = o.ConfirmPlanAsync(Samples.Plan with { Steps = [.. Samples.Plan.Steps, new("Bỏ khung thừa", "delete", new Dictionary<string, string> { ["shape"] = "#12" })] })),
             ("steps", o => { o.SetMood(MascotMood.Thinking); o.ShowPlanProgress(Samples.Plan, 0); o.ShowPlanProgress(Samples.Plan, 1); }),
             ("done", o => { o.SetMood(MascotMood.Happy); o.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count); }),
+            ("guide", o => { o.SetMood(MascotMood.Talking); o.BeginReply(); o.AppendReply("Bấm công cụ Text"); _ = o.PointAtAsync(new(60, 300, 40, 40), "Bấm công cụ Text"); }),
             ("search", o => _ = o.ConfirmSearchAsync("poster hội sách tối giản 2026")),
             ("image", o => _ = o.ShowImageAsync(new(Samples.Picture(), .04m))),
             ("error", o => { o.SetMood(MascotMood.Confused); o.ShowError("Claude chưa đăng nhập. Mở Terminal, chạy `claude` để đăng nhập, rồi hỏi lại."); }),
@@ -246,7 +247,7 @@ internal static class Gallery
                 overlay.SetMood(MascotMood.Idle);
                 states[i].Show(overlay);
                 Settle();
-                var picture = stage.Picture(monitor, crop: new(0, 1100 - height, width, height));
+                var picture = stage.Picture(monitor, crop: new(0, 0, width, height));
                 dc.DrawImage(picture, new Rect(i % columns * width, i / columns * height, width, height));
             }
         }

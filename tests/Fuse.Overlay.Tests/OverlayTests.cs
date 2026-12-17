@@ -116,7 +116,8 @@ public partial class OverlayTests
         });
         await Ui.Settle();
         Assert.Contains(string.Concat(pieces).Trim(), desk.Words);
-        Assert.Equal(PanelKind.Sheet, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
+        Assert.Null(desk.Panel.Cord);
         Assert.Contains(desk.Overlay.Layer.Canvases, c => !c.IsEmpty);
     });
 
@@ -220,7 +221,7 @@ public partial class OverlayTests
     {
         desk.Overlay.BeginReply();
         await Ui.Settle();
-        Assert.Equal(PanelKind.Bubble, desk.Panel!.Kind);
+        Assert.NotNull(desk.Panel!.Cord);
         desk.Press("Dừng");
         desk.Overlay.AppendReply("muộn");
         await Ui.Settle();
@@ -737,13 +738,16 @@ public partial class OverlayTests
         Assert.Equal(MascotMood.Idle, tia.Mood);
         Assert.Equal(IslandState.Idle, island.State);
 
-        // Working moods still show her with nothing open, until the app sets rest again.
+        // Under a panel the island is that panel's shape, and a click on it is a click on the panel.
         desk.Overlay.SetMood(MascotMood.Thinking);
         desk.Overlay.BeginReply();
         await Ui.Settle();
-        desk.ClickTia();
+        Assert.Equal(IslandState.Panel, island.State);
+        Assert.False(island.Click());
+        desk.Press("Dừng");
         await Ui.Settle();
         Assert.Null(desk.Panel);
+        Assert.Equal(IslandState.Idle, island.State);
         Assert.Equal(MascotMood.Thinking, tia.Mood);
         desk.Overlay.SetMood(MascotMood.Idle);
         await Ui.Settle();

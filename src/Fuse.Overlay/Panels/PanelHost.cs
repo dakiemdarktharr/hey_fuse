@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Fuse.Contracts;
+using Fuse.Overlay.Island;
 using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Panels;
@@ -72,12 +73,14 @@ internal sealed class PanelHost : IDisposable
         _clicks?.Dispose();
         (_keys, _clicks) = (null, null);
         _layer.HasPanel = panel is not null;
+        if (panel?.Kind != PanelKind.Island) _layer.Island.Show(_layer.IsGlowing ? IslandState.Menu : IslandState.Idle);
         if (panel is null)
         {
             _surface.Hide();
             return;
         }
         _root.Children.Add(panel);
+        if (panel.Kind == PanelKind.Island) panel.SizeChanged += Resized;
         _surface.KeepsAppInFront = panel.BorrowedKeys is not null;
         if (panel.BorrowedKeys is { } keys)
         {
@@ -95,9 +98,11 @@ internal sealed class PanelHost : IDisposable
     /// <summary>Where the bomb is on the screen, before its panel goes.</summary>
     private (CordEnd End, Point Bomb, double Burnt)? Where(FuseCord cord, CordEnd end)
     {
-        if (!cord.IsDescendantOf(_root)) return null;
+        // On the island the cord is a fuse along the bottom edge, and it ends where its spark is.
+        var edge = Current?.Children.OfType<EdgeFuse>().FirstOrDefault(e => e.Cord == cord);
+        if (edge is null && !cord.IsDescendantOf(_root)) return null;
         var scale = _layer.Monitor.Scale;
-        var local = cord.TransformToAncestor(_root).Transform(FuseCord.BombCenter);
+        var local = edge is not null ? edge.TransformToAncestor(_root).Transform(edge.SparkPoint) : cord.TransformToAncestor(_root).Transform(FuseCord.BombCenter);
         var at = _surface.Bounds;
         return (end, new(at.X + local.X * scale, at.Y + local.Y * scale), cord.Burnt());
     }
@@ -133,6 +138,14 @@ internal sealed class PanelHost : IDisposable
         if (!_layer.IsTravelling) Place();
     }
 
+    /// <summary>The island under a panel keeps its shape; a panel that gets wider is centred again.</summary>
+    private void Resized(object sender, SizeChangedEventArgs e)
+    {
+        if (sender != Current) return;
+        if (e.WidthChanged) Place();
+        else _layer.Island.Hold(e.NewSize);
+    }
+
     private void Place()
     {
         if (Current is not { } panel) return;
@@ -142,6 +155,11 @@ internal sealed class PanelHost : IDisposable
         panel.Margin = default;
         panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = new Size(panel.DesiredSize.Width, Math.Max(panel.DesiredSize.Height, panel.ExpectedHeight));
+        if (panel.Kind == PanelKind.Island)
+        {
+            PlaceOnIsland(panel, panel.DesiredSize, monitor);
+            return;
+        }
         Placed = Placement.Panel(_layer.TiaBody, size, monitor, KeepClear, centred: true);
         var (bounds, side, tiaOnLeft, room) = Placed;
         // Beside her the paper hangs from its top edge and may grow to the bottom of the screen.
@@ -156,6 +174,22 @@ internal sealed class PanelHost : IDisposable
         panel.Margin = new(Margin);
         var pad = Placement.Px(Margin, monitor);
         _surface.Show(new(bounds.X - pad, top - pad, bounds.Width + pad * 2, room + pad * 2));
+    }
+
+    /// <summary>Lies over the island, which takes its shape: centred on it, from its top, growing downwards.</summary>
+    private void PlaceOnIsland(PanelView panel, Size size, MonitorArea monitor)
+    {
+        var island = _layer.TiaBody;
+        int width = Placement.Px(size.Width, monitor), height = Placement.Px(size.Height, monitor), pad = Placement.Px(Margin, monitor);
+        var room = monitor.Work.Y + monitor.Work.Height - island.Y - pad;
+        Placed = new(new(island.Center.X - width / 2, island.Y, width, Math.Min(height, room)), PanelSide.Below, true, room);
+        panel.SetSide(PanelSide.Beside, true);
+        panel.MaxHeight = Math.Max(1, room / monitor.Scale);
+        panel.VerticalAlignment = VerticalAlignment.Top;
+        panel.HorizontalAlignment = HorizontalAlignment.Left;
+        panel.Margin = new(Margin);
+        _surface.Show(new(Placed.Bounds.X - pad, island.Y - pad, width + pad * 2, room + pad * 2));
+        _layer.Island.Hold(new Size(size.Width, Math.Min(size.Height, panel.MaxHeight)));
     }
 
     public void Dispose()
