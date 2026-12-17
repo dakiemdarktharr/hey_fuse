@@ -93,6 +93,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     internal PanelHost Host => _host;
     /// <summary>Tests replace this so they never touch the user's clipboard.</summary>
     internal Action<string> Copy { get; init; } = Clipboard.SetText;
+    /// <summary>Tests give their own clipboard and folder for pasted pictures.</summary>
+    internal Pasting Pasting { get; init; } = Pasting.FromClipboard();
 
     public event Action<LayoutIdea>? IdeaChosen;
     /// <summary>Tia has no menu any more; what it offered are commands in the text box.</summary>
@@ -543,7 +545,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             answer(null);
             Raise(() => CommandChosen?.Invoke(id));
-        }, hint);
+        }, hint, Pasting);
     }, null, ct, takeFocus: true);
 
     private static readonly string[] Hints = ["AskHint", "AskHintWords", "AskHintFiles", "AskHintKeys"];

@@ -60,7 +60,8 @@ internal static class PanelFactory
     /// <param name="commands">What the box can run, read as the user types.</param>
     /// <param name="run">A command was chosen, by its id. The typed text is let go.</param>
     /// <param name="hint">The faint line in the empty box.</param>
-    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint)
+    /// <param name="pasting">Ctrl+V of a picture or of files adds them like a drop.</param>
+    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting)
     {
         var files = draft.Files;
         var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text }.Id("AskText");
@@ -134,7 +135,8 @@ internal static class PanelFactory
 
         void ListFiles()
         {
-            list.Children.Clear();
+            // The line saying a paste failed stays at the end.
+            foreach (var row in list.Children.OfType<DockPanel>().ToArray()) list.Children.Remove(row);
             foreach (var (index, file) in files.ToArray().Index())
             {
                 var name = System.IO.Path.GetFileName(file);
@@ -146,8 +148,9 @@ internal static class PanelFactory
                 }).Id("RemoveFile" + (index + 1));
                 DockPanel.SetDock(remove, Dock.Right);
                 row.Children.Add(remove);
+                if (Pasting.Thumbnail(file) is { } thumbnail) row.Children.Add(thumbnail);
                 row.Children.Add(new TextBlock { Text = name, ToolTip = file, FontSize = 12, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-                list.Children.Add(row);
+                list.Children.Insert(index, row);
             }
             Offer();
         }
@@ -184,6 +187,17 @@ internal static class PanelFactory
             files.AddRange(dropped.Where(f => !files.Contains(f, StringComparer.OrdinalIgnoreCase)));
             ListFiles();
         };
+        var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new(0, 6, 0, 0), Visibility = Visibility.Collapsed };
+        list.Children.Add(problem);
+        pasting.Attach(box, file =>
+        {
+            if (!files.Contains(file, StringComparer.OrdinalIgnoreCase)) files.Add(file);
+            ListFiles();
+        }, message =>
+        {
+            problem.Text = message;
+            problem.Visibility = Visibility.Visible;
+        });
         return panel;
     }
 

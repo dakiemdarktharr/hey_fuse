@@ -27,7 +27,7 @@ public class OverlayTests
         {
             Stage = new OffscreenStage(monitors);
             Settings = new(new(language));
-            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text };
+            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder) };
             Overlay.CancelRequested += () => Log.Add("cancel");
             Overlay.UndoRequested += () => Log.Add("undo");
             Overlay.NextStepRequested += () => Log.Add("next");
@@ -59,7 +59,15 @@ public class OverlayTests
 
         public void Key(Key key) => Panel!.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
 
-        public void Dispose() => Overlay.Dispose();
+        /// <summary>What Ctrl+V finds; null means text, which the box pastes itself.</summary>
+        public Pasted? Clip { get; set; }
+        public string PasteFolder { get; } = Path.Combine(Path.GetTempPath(), "FuseTests", Guid.NewGuid().ToString("N"));
+
+        public void Dispose()
+        {
+            Overlay.Dispose();
+            if (Directory.Exists(PasteFolder)) Directory.Delete(PasteFolder, true);
+        }
     }
 
     private sealed class NoSource : PresentationSource
@@ -354,7 +362,7 @@ public class OverlayTests
                 Assert.Same(panel, PanelHost.FocusFor(panel, onPurpose));
                 Assert.True(panel.Focusable);
             }
-        var ask = PanelFactory.Ask(new(), _ => { }, () => { }, () => [], _ => { }, "Hỏi");
+        var ask = PanelFactory.Ask(new(), _ => { }, () => { }, () => [], _ => { }, "Hỏi", new Pasting(() => null, "."));
         Assert.IsType<TextBox>(PanelHost.FocusFor(ask, true));
         Assert.Same(ask, PanelHost.FocusFor(ask, false));
     });
@@ -426,7 +434,7 @@ public class OverlayTests
         // Esc on an empty box lets the dropped files go too.
         var draft = new AskDraft { Text = "" };
         draft.Files.Add(@"D:\work\logo.svg");
-        var panel = PanelFactory.Ask(draft, _ => { }, () => { }, () => [], _ => { }, "Hỏi");
+        var panel = PanelFactory.Ask(draft, _ => { }, () => { }, () => [], _ => { }, "Hỏi", new Pasting(() => null, "."));
         panel.Measure(new Size(400, 400));
         Assert.Contains(All<TextBlock>(panel), t => t.Text == "logo.svg");
         panel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
@@ -565,6 +573,60 @@ public class OverlayTests
         Assert.Contains("chẩn đoán", hints[1]);
         Assert.Contains("Thả file", hints[2]);
         Assert.Contains("Ctrl Win Alt", hints[3]);
+    });
+
+    // ---- Pasting
+
+    [Fact]
+    public Task A_pasted_picture_becomes_a_file_beside_the_question() => OnUi(async desk =>
+    {
+        var answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        desk.Clip = new(PanelFactory.ReadImage(Samples.Picture()), []);
+        ApplicationCommands.Paste.Execute(null, Box(desk));
+        var file = Assert.Single(Directory.GetFiles(desk.PasteFolder));
+        Assert.Equal(".png", Path.GetExtension(file));
+        var saved = PanelFactory.ReadImage(File.ReadAllBytes(file));
+        var pasted = PanelFactory.ReadImage(Samples.Picture());
+        Assert.Equal((pasted.PixelWidth, pasted.PixelHeight), (saved.PixelWidth, saved.PixelHeight));
+        // Listed with a small picture, removable, and it can be sent on its own.
+        Assert.Contains(Path.GetFileName(file), desk.Words);
+        Assert.Single(All<Image>(desk.Panel!));
+        Assert.Contains("RemoveFile1", Offered(desk));
+        Assert.Contains("Send", Offered(desk));
+        // Files copied in Explorer come in the same way.
+        var copied = Path.Combine(desk.PasteFolder, "brief.txt");
+        File.WriteAllText(copied, "brief");
+        desk.Clip = new(null, [copied]);
+        ApplicationCommands.Paste.Execute(null, Box(desk));
+        Box(desk).Text = "Lấy ý từ ảnh này";
+        desk.Press("Gửi");
+        var request = await answer;
+        Assert.Equal([file, copied], request!.Files);
+    });
+
+    [Fact]
+    public Task A_picture_that_cannot_be_saved_says_so_in_the_box() => OnUi(async desk =>
+    {
+        var blocker = Path.Combine(Path.GetTempPath(), "FuseTests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.GetDirectoryName(blocker)!);
+        File.WriteAllText(blocker, "a file where the folder should be");
+        try
+        {
+            using var other = new Desk();
+            var overlay = new FuseOverlay(other.Settings, null, other.Stage) { Pasting = new(() => new(PanelFactory.ReadImage(Samples.Picture()), []), Path.Combine(blocker, "pasted")) };
+            _ = overlay.AskForTextAsync(new(400, 400));
+            await Ui.Settle();
+            var panel = overlay.Host.Current!;
+            ApplicationCommands.Paste.Execute(null, All<TextBox>(panel).Single());
+            Assert.Contains(Texts(panel), t => t.StartsWith("Không lưu được ảnh dán", StringComparison.Ordinal));
+            Assert.Empty(All<Image>(panel));
+            overlay.Dispose();
+        }
+        finally
+        {
+            File.Delete(blocker);
+        }
     });
 
     // ---- Diagnostics

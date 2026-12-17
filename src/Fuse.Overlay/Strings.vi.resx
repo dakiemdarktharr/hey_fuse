@@ -7,6 +7,7 @@
   <data name="CopyReport" xml:space="preserve"><value>Sao chép báo cáo</value></data>
   <data name="OpenLog" xml:space="preserve"><value>Mở nhật ký</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>Chẩn đoán</value></data>
+  <data name="PasteFailed" xml:space="preserve"><value>Không lưu được ảnh dán vào {0}: {1} Lưu ảnh ra file rồi kéo vào đây.</value></data>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Gõ "hoàn tác", "cài đặt", "chẩn đoán"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Thả file vào đây…</value></data>
