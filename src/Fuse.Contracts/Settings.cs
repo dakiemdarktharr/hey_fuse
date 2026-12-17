@@ -13,6 +13,8 @@ public enum SummonKey { None, CapsLock, RightCtrl, RightAlt, ScrollLock, Pause }
 /// Sends anonymous usage events (which feature, how long, what failed, where people stop) to improve the Beta. Never pictures,
 /// screen text, questions, file or window names. On by default for the Beta, off in Settings.
 /// </param>
+/// <param name="SoundEnabled">Plays Fuse's short sounds (island, summon, menu keys, results, objections).</param>
+/// <param name="SoundVolume">0 to 1; the overlay clamps values outside that range.</param>
 /// <param name="KeepSkillLog">Counts flaw principles (names and numbers only, never images or text) on this PC so reviews can say when a mistake repeats.</param>
 public sealed record FuseSettings(
     UiLanguage? Language = null,
@@ -25,7 +27,9 @@ public sealed record FuseSettings(
     SummonKey SummonKey = SummonKey.None,
     bool KeepBrand = true,
     bool TutorialDone = false,
-    bool ShareUsage = true);
+    bool ShareUsage = true,
+    bool SoundEnabled = true,
+    double SoundVolume = 0.8);
 
 public interface ISettingsStore
 {
