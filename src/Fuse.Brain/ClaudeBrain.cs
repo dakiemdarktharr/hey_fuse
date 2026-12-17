@@ -26,7 +26,7 @@ public sealed class ClaudeBrain : IBrain
     private ClaudeProcess? _process;
     private int _contextTokens;
     // Cleared only by ResetAsync: a recap still carries what was said about the files and the screen.
-    private bool _hasUserFiles, _hasScreen, _searchAllowed;
+    private bool _hasUserFiles, _hasScreen, _searchAllowed, _textOnly;
 
     /// <param name="designGuide">Design criteria and review format for the system prompt.</param>
     /// <param name="actionGuides">For each app Fuse can edit: the editor's actions and arguments, written for the model.</param>
@@ -267,6 +267,9 @@ public sealed class ClaudeBrain : IBrain
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
         var message = Objections.Message(request, fence);
         string? problem = null;
+        // The review came from the user's screen, and this path has no one to approve a search: every tool is refused at once.
+        _hasScreen = true;
+        _textOnly = true;
         try
         {
             for (var attempt = 0; attempt < 2; attempt++)
@@ -303,6 +306,10 @@ public sealed class ClaudeBrain : IBrain
                     ? Say.In(request.Language, "Claude không phản hồi. Kiểm tra mạng rồi thử lại.", "Claude isn't responding. Check your connection, then try again.")
                     : Say.In(request.Language, "Claude Code dừng đột ngột. Hãy hỏi lại.", "Claude Code stopped unexpectedly. Ask again."),
                 $"{e.Message}\n{process.Errors}".Trim(), e);
+        }
+        finally
+        {
+            _textOnly = false;
         }
         throw new BrainException(Say.In(request.Language,
             "Fuse chưa đọc được câu trả lời của Claude. Hãy gửi lại ý kiến của bạn.", "Fuse couldn't read Claude's answer. Send your reply again."),
@@ -364,7 +371,8 @@ public sealed class ClaudeBrain : IBrain
         var input = asked.GetProperty("input");
         var query = Text(input, "query");
         string? refusal = null;
-        if (Text(asked, "tool_name") != "WebSearch" || query is null) refusal = "This is not available in Fuse. Answer from what you know.";
+        if (_textOnly) refusal = "Do not use tools for this answer. Answer from the review alone.";
+        else if (Text(asked, "tool_name") != "WebSearch" || query is null) refusal = "This is not available in Fuse. Answer from what you know.";
         else if (_hasUserFiles) refusal = "Fuse does not search the web while the user's files are in the conversation, to keep them private. Say so briefly and answer from what you know.";
         else if (_hasScreen && !_searchAllowed)
         {

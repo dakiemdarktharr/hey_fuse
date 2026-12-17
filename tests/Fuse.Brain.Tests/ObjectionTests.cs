@@ -91,6 +91,15 @@ public class ObjectionTests
     }
 
     [Fact]
+    public async Task A_search_is_refused_at_once_rather_than_waiting_for_an_approval_nobody_can_give()
+    {
+        await using var brain = TestData.Brain();
+        var events = await brain.AllAsync(Objection("permission WebSearch")).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.DoesNotContain(events, e => e is BrainEvent.SearchApproval);
+        Assert.IsType<BrainEvent.Failed>(Assert.Single(events)); // the fake echoes "deny", which is no reply
+    }
+
+    [Fact]
     public async Task The_answer_language_follows_the_request()
     {
         await using var brain = TestData.Brain();
