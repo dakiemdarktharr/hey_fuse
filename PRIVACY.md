@@ -25,7 +25,7 @@
 | Exported pictures from the editor | `%TEMP%\Fuse\export` | On while in use | Delete the folder |
 | Pictures you keep | Your Pictures folder, `Fuse\Generated` (or the folder in Settings) | Kept only when you choose | Delete the files |
 | Screenshots | Your Pictures folder, `Fuse` | Off (save screenshots is off by default) | Delete the files |
-| Fuse's Claude working folder | `%APPDATA%\Fuse\brain` | On | Delete the folder. **[TBC: what Claude Code keeps on its own side is not covered here.]** |
+| Fuse's Claude working folder | `%APPDATA%\Fuse\brain` | On | Delete the folder. What Claude Code itself keeps follows Anthropic's terms and privacy policy (https://www.anthropic.com/legal/privacy). |
 | Codex pictures | Codex's own folder; Fuse reads the picture and deletes that folder's files | Temporary | Nothing to do |
 | Start with Windows | Registry, `HKCU\...\Run` | On (default) | Settings, or turn off |
 
@@ -68,7 +68,7 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 | Ảnh xuất từ trình sửa | `%TEMP%\Fuse\export` | Khi đang dùng | Xóa thư mục |
 | Ảnh bạn giữ lại | Thư mục Pictures, `Fuse\Generated` (hoặc thư mục trong Cài đặt) | Chỉ khi bạn chọn giữ | Xóa file |
 | Ảnh chụp màn hình | Thư mục Pictures, `Fuse` | Tắt (lưu ảnh chụp mặc định tắt) | Xóa file |
-| Thư mục làm việc của Fuse với Claude | `%APPDATA%\Fuse\brain` | Bật | Xóa thư mục. **[TBC: phần Claude Code giữ bên phía nó chưa được nêu ở đây.]** |
+| Thư mục làm việc của Fuse với Claude | `%APPDATA%\Fuse\brain` | Bật | Xóa thư mục. Phần Claude Code tự giữ theo điều khoản và chính sách riêng tư của Anthropic (https://www.anthropic.com/legal/privacy). |
 | Ảnh của Codex | Thư mục của Codex; Fuse đọc ảnh rồi xóa file trong thư mục đó | Tạm thời | Không cần làm gì |
 | Khởi động cùng Windows | Registry, `HKCU\...\Run` | Bật (mặc định) | Cài đặt, hoặc tắt |
 

@@ -1,4 +1,4 @@
-# Bắt đầu / Getting started (draft for README, 0.5)
+# Bắt đầu / Getting started
 
 ## Tiếng Việt
 
@@ -10,7 +10,7 @@
 6. **Gọi Fuse** bằng một trong các cách:
    - Giữ **Ctrl + Win + Alt**;
    - Giữ phím **Menu**;
-   - Giữ một phím đơn bạn chọn trong **Cài đặt** (Caps Lock, Ctrl phải, Alt phải, Scroll Lock hoặc Pause).
+   - Giữ một phím đơn bạn chọn trong **Cài đặt** (Caps Lock, Ctrl phải, Alt phải, Scroll Lock hoặc Pause; Pause thì bấm một lần để bắt đầu, lần nữa để xong).
    Khi giữ, khoanh vùng cần hỏi. Thả ra để kết thúc.
 7. **Xem mọi lệnh**: gõ "trợ giúp", "hướng dẫn" hoặc "help" trong ô chữ để mở "Cách gọi Fuse". Một số lệnh hữu ích:
    - "tập dùng fuse": chạy lại bài tập;
@@ -27,7 +27,7 @@
 6. **Call Fuse** in one of these ways:
    - hold **Ctrl + Win + Alt**;
    - hold the **Menu** key;
-   - hold the single key you chose in **Settings** (Caps Lock, right Ctrl, right Alt, Scroll Lock or Pause).
+   - hold the single key you chose in **Settings** (Caps Lock, right Ctrl, right Alt, Scroll Lock or Pause; Pause is pressed once to start and again to finish).
    Circle the area while holding. Release to finish.
 7. **See every command**: type "help", "trợ giúp" or "hướng dẫn" in the text box to open "How to call Fuse". Useful ones:
    - "practice" ("tập dùng fuse"): replay the practice;
