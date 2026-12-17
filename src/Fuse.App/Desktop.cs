@@ -13,14 +13,22 @@ internal static class Desktop
     }
 
     /// <summary>The part of the foreground window that is on its monitor. Null for the desktop, the taskbar and Fuse itself.</summary>
-    public static PixelRect? ActiveWindow()
+    public static PixelRect? ActiveWindow() => Bounds(ActiveHandle());
+
+    /// <summary>The foreground window the user works in, or 0 for the desktop, the taskbar, a minimized window and Fuse itself.</summary>
+    public static nint ActiveHandle()
     {
         var window = GetForegroundWindow();
-        if (window == 0 || window == GetShellWindow() || IsIconic(window)) return null;
+        if (window == 0 || window == GetShellWindow() || IsIconic(window)) return 0;
         GetWindowThreadProcessId(window, out var process);
-        if (process == Environment.ProcessId) return null;
+        if (process == Environment.ProcessId) return 0;
         var name = new char[64];
-        if (new string(name, 0, GetClassName(window, name, name.Length)) is "WorkerW" or "Progman" or "Shell_TrayWnd") return null;
+        return new string(name, 0, GetClassName(window, name, name.Length)) is "WorkerW" or "Progman" or "Shell_TrayWnd" ? 0 : window;
+    }
+
+    private static PixelRect? Bounds(nint window)
+    {
+        if (window == 0) return null;
 
         // The frame Windows draws; GetWindowRect would add the invisible resize border.
         const int extendedFrameBounds = 9, nearestMonitor = 2;

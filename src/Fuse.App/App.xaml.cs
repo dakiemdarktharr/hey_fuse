@@ -267,7 +267,8 @@ public partial class App : Application
         var conductor = new Conductor(new(
             _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track });
+            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track,
+                ActiveHandle = Desktop.ActiveHandle, CaptureWindow = capture.CaptureWindowAsync, UserMessage = e => e is WindowCaptureException w ? w.Message : null });
         _owned.Add(conductor);
         _conductor = conductor;
         voice.Failed += conductor.OnVoiceFailed;

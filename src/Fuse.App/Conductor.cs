@@ -20,6 +20,15 @@ internal sealed record Parts(
 {
     /// <summary>How long Fuse waits for the first words after "Hey Fuse".</summary>
     public TimeSpan WakePatience { get; init; } = TimeSpan.FromSeconds(12);
+    /// <summary>The foreground window the user works in, 0 when there is none.</summary>
+    public Func<nint> ActiveHandle { get; init; } = () => 0;
+    /// <summary>
+    /// Only that window's own pixels, never another window lying over it. Throws a message fit for the user when that is not possible.
+    /// Null only in tests that never review or rebuild a whole window.
+    /// </summary>
+    public Func<nint, CancellationToken, Task<Screenshot>>? CaptureWindow { get; init; }
+    /// <summary>Turns a failure of the parts into a message for the user, or null when it has none.</summary>
+    public Func<Exception, string?> UserMessage { get; init; } = _ => null;
     /// <summary>How long an app gets to redraw after a plan before the "after" picture is taken.</summary>
     public TimeSpan RedrawWait { get; init; } = TimeSpan.FromMilliseconds(400);
     /// <summary>Used only while the user has turned the skill log on.</summary>
@@ -50,7 +59,8 @@ internal sealed partial class Conductor : IDisposable
     /// The document whose listed flaws the user agreed to have fixed, as it was described then. While it is unchanged, a plan that
     /// deletes nothing and stays on the page runs without asking again.
     /// </param>
-    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, string? ApprovedFor = null);
+    /// <param name="Window">The whole window being reviewed, 0 when the user circled an area.</param>
+    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, string? ApprovedFor = null, nint Window = 0);
 
     private readonly Parts _parts;
     private readonly Lock _lock = new();
@@ -317,7 +327,8 @@ internal sealed partial class Conductor : IDisposable
                 Start(ct => TypeAsync(at, ct));
                 break;
             case MenuChoice.Review when _parts.ActiveWindow() is { } window:
-                Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", window.Center, window), ct));
+                var handle = _parts.ActiveHandle();
+                Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", window.Center, window, Window: handle), ct));
                 break;
             case MenuChoice.Review:
                 _parts.Overlay.ShowError(T("Không có cửa sổ nào đang mở để nhận xét. Mở thiết kế của bạn rồi thử lại.", "No window is open to review. Open your design, then try again."));
@@ -495,7 +506,13 @@ internal sealed partial class Conductor : IDisposable
         }
     }
 
-    private string MessageFor(Exception e) => e switch
+    /// <summary>A whole window as only its own pixels, so another app lying over it never ends up in what Fuse sends or shows.</summary>
+    private Task<Screenshot> WindowAsync(nint window, PixelRect area, CancellationToken ct) => _parts.CaptureWindow is { } capture
+        ? capture(window, ct)
+        // Tests without a window capturer see the screen copy; the app always sets one.
+        : _parts.Capture.CaptureMonitorAsync(area.Center, ct).ContinueWith(t => RegionImage.Crop(t.Result, area), ct, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+
+    private string MessageFor(Exception e) => _parts.UserMessage(e) ?? e switch
     {
         BrainException b => b.UserMessage,
         EditException b => b.UserMessage,
@@ -565,14 +582,17 @@ internal sealed partial class Conductor : IDisposable
             await OpenMockupAsync(reviewed.Seen, note, references, reviewed.Review.Flaws, _lastProject, ct);
             return;
         }
-        var area = _lastArea is { } last && Environment.TickCount64 - last.At < AreaStaysFresh.TotalMilliseconds ? last.Area : _parts.ActiveWindow();
+        var circledArea = _lastArea is { } last && Environment.TickCount64 - last.At < AreaStaysFresh.TotalMilliseconds ? last.Area : (PixelRect?)null;
+        var handle = circledArea is null ? _parts.ActiveHandle() : 0;
+        var area = circledArea ?? _parts.ActiveWindow();
         if (area is null)
         {
             _parts.Overlay.ShowError(T("Không thấy cửa sổ nào để dựng lại. Bấm vào cửa sổ cần chỉnh rồi thử lại.", "There's no window to rebuild. Click the window you want to adjust, then try again."));
             return;
         }
         var project = _parts.ActiveTitle() is { } window ? BrandMemory.ProjectKey(window.Process, window.Title) : null;
-        await OpenMockupAsync(RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value), note, references, [], project, ct);
+        var source = handle != 0 ? await WindowAsync(handle, area.Value, ct) : RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value);
+        await OpenMockupAsync(source, note, references, [], project, ct);
     }
 
     private async Task OpenMockupAsync(Screenshot source, string note, IReadOnlyList<string> references, IReadOnlyList<DesignFlaw> flaws, string? project, CancellationToken ct)
@@ -731,7 +751,9 @@ internal sealed partial class Conductor : IDisposable
 
         // Places in the answer are pixels of the image Claude saw, which for a review is only the circled area.
         var isReview = ask.Kind == RequestKind.RegionSuggestions;
-        var seen = isReview && ask.Region is { } circled ? RegionImage.Crop(screen.Screenshot, circled) : screen.Screenshot;
+        var seen = !isReview || ask.Region is not { } circled ? screen.Screenshot
+            : ask.Window != 0 ? await WindowAsync(ask.Window, circled, ct)
+            : RegionImage.Crop(screen.Screenshot, circled);
         var view = screen with { Screenshot = seen };
         var pixels = isReview ? Fingerprint(seen) : "";
         if (isReview && ask.Text.Length == 0 && _lastReview is { } kept && kept.Pixels == pixels)
@@ -872,7 +894,8 @@ internal sealed partial class Conductor : IDisposable
         var editor = _parts.Editors.FirstOrDefault(e => e.App == plan.App) ?? throw new InvalidOperationException($"No editor for {plan.App}.");
         if (!isApproved && !await _parts.Overlay.ConfirmPlanAsync(plan, ct)) return;
         var area = region ?? _parts.ActiveWindow();
-        var before = await PictureAsync(at, area, ct);
+        var window = region is null ? _parts.ActiveHandle() : 0;
+        var before = await PictureAsync(at, area, window, ct);
         var finished = 0;
         SetEditing(true);
         try
@@ -895,16 +918,16 @@ internal sealed partial class Conductor : IDisposable
         }
         if (before is null) return;
         await Task.Delay(_parts.RedrawWait, ct);
-        if (await PictureAsync(at, area, ct) is { } after) _parts.Overlay.OfferComparison(before, after);
+        if (await PictureAsync(at, area, window, ct) is { } after) _parts.Overlay.OfferComparison(before, after);
     }
 
     /// <summary>Only for showing before and after; never sent anywhere. Null when there is no area or it can't be taken, since the edit itself matters more.</summary>
-    private async Task<Screenshot?> PictureAsync(PixelPoint at, PixelRect? area, CancellationToken ct)
+    private async Task<Screenshot?> PictureAsync(PixelPoint at, PixelRect? area, nint window, CancellationToken ct)
     {
         if (area is not { } place) return null;
         try
         {
-            return RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), place);
+            return window != 0 ? await WindowAsync(window, place, ct) : RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), place);
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {

@@ -1,3 +1,4 @@
+using Fuse.Core;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Windows.Media;
@@ -41,7 +42,14 @@ public class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name) });
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name),
+            ActiveHandle = () => 42, UserMessage = e => e is WindowCaptureException w ? w.Message : null,
+            CaptureWindow = async (window, ct) =>
+            {
+                _windowCaptures.Add(window);
+                if (_windowFails) throw new WindowCaptureException("Có cửa sổ khác đang đè lên.");
+                return RegionImage.Crop(await screen.CaptureMonitorAsync(new(5, 5), ct), _window!.Value);
+            } });
     }
 
     private async Task OpenTheBoxAndClose()
@@ -291,6 +299,31 @@ public class ConductorTests
         Assert.NotNull(_overlay.Error);
         _overlay.Menu(MenuChoice.Region);
         Assert.Equal(1, _keys.Drawings);
+    }
+
+    private readonly List<nint> _windowCaptures = [];
+    private bool _windowFails;
+
+    [Fact]
+    public async Task A_whole_window_is_taken_from_its_own_pixels_and_a_circle_from_the_screen()
+    {
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        Assert.Equal([42], _windowCaptures);
+        Circle();
+        await _conductor.Job;
+        Assert.Equal([42], _windowCaptures);
+        Assert.Equal(2, _brain.Requests.Count);
+    }
+
+    [Fact]
+    public async Task A_window_that_cannot_be_taken_alone_sends_nothing_and_says_why()
+    {
+        _windowFails = true;
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests);
+        Assert.Equal("Có cửa sổ khác đang đè lên.", _overlay.Error);
     }
 
     [Fact]
