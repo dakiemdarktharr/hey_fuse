@@ -138,6 +138,11 @@ public sealed class ClaudeBrain : IBrain
 
     private async Task AnswerAsync(BrainRequest request, ChannelWriter<BrainEvent> events, CancellationToken ct)
     {
+        if (request.Kind == RequestKind.Objection)
+        {
+            events.TryWrite(new BrainEvent.ObjectionAnswered(await ObjectAsync(request, ct)));
+            return;
+        }
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
         if (request.Brand is { Count: > 0 } brand) request = request with { Brand = BrandLines.Plain(brand, d => Diagnostic?.Invoke(d)) };
         var content = await Attachments.ReadAsync(request.Attachments, fence, request.Language, ct);
@@ -247,6 +252,61 @@ public sealed class ClaudeBrain : IBrain
         }
         if (isStep) _guidanceSteps.Add(answer);
         if (_contextTokens > _options.ContextTokenLimit) await StopProcessAsync();
+    }
+
+    /// <summary>The user argues with a review: one short text exchange, read strictly, with one retry when the reply cannot be read.</summary>
+    private async Task<ObjectionReply> ObjectAsync(BrainRequest request, CancellationToken ct)
+    {
+        if (request.Review is not { } review || review.Flaws.Count == 0 || string.IsNullOrWhiteSpace(request.Text))
+            throw new BrainException(Say.In(request.Language,
+                "Fuse không biết bạn đang phản đối nhận xét nào. Hãy nhận xét lại rồi viết vào ô bên dưới.",
+                "Fuse doesn't know which review you're answering. Review again, then write in the box below it."), "Objection without a review, flaws or text");
+
+        await EnsureProcessAsync(request.Language);
+        var process = _process!;
+        var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
+        var message = Objections.Message(request, fence);
+        string? problem = null;
+        try
+        {
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                await process.SendAsync(new { type = "user", message = new { role = "user", content = new[] { Attachments.TextBlock(message) } } }, _options.SilenceTimeout, ct);
+                var said = new StringBuilder();
+                await ReadAnswerAsync(process, request.Language, text => said.Append(text), _ => { }, ct);
+                try
+                {
+                    var reply = Objections.Read(said.ToString(), review.Flaws.Count, d => Diagnostic?.Invoke(d));
+                    _history.Add((request.Text, reply.Text));
+                    if (_history.Count > RecapTurns) _history.RemoveAt(0);
+                    if (_contextTokens > _options.ContextTokenLimit) await StopProcessAsync();
+                    return reply;
+                }
+                catch (FormatException e)
+                {
+                    problem = $"{e.Message} Reply: {said.ToString().ReplaceLineEndings(" ").Trim()}";
+                    Diagnostic?.Invoke($"Objection reply unreadable, attempt {attempt + 1}: {problem}");
+                    message = Objections.Again;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            await InterruptAsync(process);
+            throw;
+        }
+        catch (Exception e)
+        {
+            await StopProcessAsync(kill: true);
+            throw new BrainException(
+                e is TimeoutException
+                    ? Say.In(request.Language, "Claude không phản hồi. Kiểm tra mạng rồi thử lại.", "Claude isn't responding. Check your connection, then try again.")
+                    : Say.In(request.Language, "Claude Code dừng đột ngột. Hãy hỏi lại.", "Claude Code stopped unexpectedly. Ask again."),
+                $"{e.Message}\n{process.Errors}".Trim(), e);
+        }
+        throw new BrainException(Say.In(request.Language,
+            "Fuse chưa đọc được câu trả lời của Claude. Hãy gửi lại ý kiến của bạn.", "Fuse couldn't read Claude's answer. Send your reply again."),
+            $"Objection reply unreadable after one retry: {problem}");
     }
 
     private async Task ReadAnswerAsync(ClaudeProcess process, UiLanguage language, Action<string> onText, Action<BrainEvent> onApproval, CancellationToken ct)
