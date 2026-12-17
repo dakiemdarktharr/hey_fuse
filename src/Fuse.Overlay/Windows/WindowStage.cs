@@ -37,6 +37,19 @@ internal sealed class WindowStage : IStage, IDisposable
     public bool IsExplorerInFront => Native.ClassName(Native.GetForegroundWindow()) is "CabinetWClass" or "Progman" or "WorkerW";
     public event Action? DisplayChanged;
 
+    public bool IsFullscreenInFront(MonitorArea monitor)
+    {
+        var front = Native.GetForegroundWindow();
+        // The desktop and the taskbar cover a screen too, and Fuse's own windows are not someone else's game.
+        if (front == 0 || Native.ClassName(front) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return false;
+        Native.GetWindowThreadProcessId(front, out var process);
+        if (process == Environment.ProcessId || !Native.GetWindowRect(front, out var rect)) return false;
+        PixelRect window = rect.ToPixels(), screen = monitor.Bounds;
+        if (window.X > screen.X || window.Y > screen.Y || window.X + window.Width < screen.X + screen.Width || window.Y + window.Height < screen.Y + screen.Height) return false;
+        const long caption = 0x00C00000;
+        return (Native.GetWindowLongPtr(front, -16) & caption) != caption;
+    }
+
     public ISurface Create(FrameworkElement content, SurfaceLayer layer)
     {
         var surface = new Surface(this, content, layer);

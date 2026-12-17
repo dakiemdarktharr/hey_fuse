@@ -203,6 +203,46 @@ public class ScreenLayerTests
     });
 
     [Fact]
+    public void A_fullscreen_game_or_video_hides_the_resting_island_and_calling_Fuse_brings_it_back() => Ui.Run(() =>
+    {
+        MonitorArea left = OffscreenStage.Screen(1920, 1080, 1, -1920, 0), right = OffscreenStage.Screen();
+        var stage = new OffscreenStage(left, right) { Cursor = new(600, 500) };
+        using var layer = new ScreenLayer(stage);
+        layer.SetMood(MascotMood.Idle);
+        // A game on the other screen leaves this one alone.
+        stage.FullscreenOn = left;
+        layer.FollowPointer();
+        Assert.False(layer.IsAway);
+        Assert.NotNull(stage.Visible(SurfaceLayer.Tia));
+
+        stage.FullscreenOn = right;
+        layer.FollowPointer();
+        Assert.True(layer.IsAway);
+        Assert.Null(stage.Visible(SurfaceLayer.Tia));
+        layer.SetMood(MascotMood.Thinking);
+        Assert.Null(stage.Visible(SurfaceLayer.Tia));
+
+        layer.SetGlow(true);
+        Assert.False(layer.IsAway);
+        Assert.NotNull(stage.Visible(SurfaceLayer.Tia));
+        layer.FollowPointer();
+        Assert.NotNull(stage.Visible(SurfaceLayer.Tia));
+        layer.SetGlow(false);
+        layer.FollowPointer();
+        Assert.Null(stage.Visible(SurfaceLayer.Tia));
+
+        // A panel brings it back too, and it stays while the panel is open.
+        layer.HasPanel = true;
+        layer.FollowPointer();
+        Assert.NotNull(stage.Visible(SurfaceLayer.Tia));
+        layer.HasPanel = false;
+        stage.FullscreenOn = null;
+        layer.FollowPointer();
+        Assert.False(layer.IsAway);
+        Assert.NotNull(stage.Visible(SurfaceLayer.Tia));
+    });
+
+    [Fact]
     public void The_island_sits_centred_at_the_top_of_the_screen_the_pointer_is_on() => Ui.Run(() =>
     {
         MonitorArea left = OffscreenStage.Screen(1920, 1080, 1.25, -1920, 0), right = OffscreenStage.Screen(2560, 1440, 1.38);

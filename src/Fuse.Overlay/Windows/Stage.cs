@@ -22,6 +22,8 @@ internal interface IStage
     IDisposable WatchClicksElsewhere(Action clicked);
     /// <summary>The window the user is working in belongs to File Explorer or the desktop, where a drag into Fuse may start.</summary>
     bool IsExplorerInFront { get; }
+    /// <summary>The window in front fills this whole monitor without a title bar, as a game, a video or a slideshow does. A maximized window does not.</summary>
+    bool IsFullscreenInFront(MonitorArea monitor);
     /// <summary>Monitors were added, removed, moved or rescaled.</summary>
     event Action? DisplayChanged;
 }

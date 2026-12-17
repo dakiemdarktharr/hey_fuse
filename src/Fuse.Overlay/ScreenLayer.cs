@@ -117,7 +117,19 @@ internal sealed class ScreenLayer : IDisposable
     internal void FollowPointer()
     {
         if (!_hasPanel && _painted is null && _stage.Cursor is { } cursor) FollowMonitor(cursor);
+        if (!_placed) return;
+        // A game, a video or a slideshow filling the screen hides the resting island; calling Fuse brings it back.
+        var away = !Busy && _stage.IsFullscreenInFront(Monitor);
+        if (away == IsAway) return;
+        IsAway = away;
+        if (away) _tiaSurface.Hide();
+        else PlaceIsland(_at);
     }
+
+    /// <summary>Hidden because a fullscreen app is in front.</summary>
+    public bool IsAway { get; private set; }
+
+    private bool Busy => _glow || _hasPanel || _painted is not null;
 
     private void FollowMonitor(PixelPoint cursor)
     {
@@ -138,6 +150,7 @@ internal sealed class ScreenLayer : IDisposable
             return;
         }
         EndPointing();
+        if (IsAway) PlaceIsland(_at);
         // Called on another screen: she comes to it, and shows what can be done.
         if (_stage.Cursor is { } cursor) FollowMonitor(cursor);
         Island.Show(IslandState.Menu);
@@ -257,9 +270,10 @@ internal sealed class ScreenLayer : IDisposable
     {
         var moved = !_placed || at != _at;
         (_at, _placed) = (at, true);
+        if (IsAway && Busy) IsAway = false;
         var monitor = Monitor;
         int width = Placement.Px(IslandView.SurfaceWidth, monitor), middle = at.X + Placement.Px(IslandView.IdleSize.Width, monitor) / 2;
-        _tiaSurface.Show(new(middle - width / 2, monitor.Bounds.Y, width, Placement.Px(IslandView.SurfaceHeight, monitor)));
+        if (!IsAway) _tiaSurface.Show(new(middle - width / 2, monitor.Bounds.Y, width, Placement.Px(IslandView.SurfaceHeight, monitor)));
         // The cord comes out of her, wherever she goes.
         if (moved && _paint is null && _painted is { } painted) Canvas(painted.Monitor).ShowBrush(painted.Target, CordStart(), 1);
         if (moved) TiaMoved?.Invoke();

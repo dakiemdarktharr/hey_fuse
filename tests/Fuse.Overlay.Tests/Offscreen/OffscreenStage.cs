@@ -20,6 +20,9 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
     public PixelPoint? Cursor { get; set; } = new(900, 600);
     public bool MotionEnabled { get; set; }
     public bool IsExplorerInFront { get; set; }
+    /// <summary>The monitor a fullscreen game or video fills, if any.</summary>
+    public MonitorArea? FullscreenOn { get; set; }
+    public bool IsFullscreenInFront(MonitorArea monitor) => FullscreenOn == monitor;
     public bool RefuseFocus { get; set; }
     private readonly List<(IReadOnlyList<Key> Keys, Action<Key> Pressed)> _keys = [];
     private readonly List<Action> _clicks = [];
