@@ -64,14 +64,15 @@ public class ScreenLayerTests
         var stage = new OffscreenStage(monitor, OffscreenStage.Screen()) { MotionEnabled = true };
         using var layer = new ScreenLayer(stage);
         layer.SetMood(MascotMood.Talking);
-        layer.MoveTia(new(400, 700));
+        var home = layer.TiaBody;
+        Assert.Equal(ScreenLayer.IslandSpot(stage.Monitors[1]), new PixelPoint(home.X, home.Y));
         var target = new PixelRect(-600, 300, 110, 36);
 
         var pointing = layer.PointAtAsync(target, "Căn giữa", default);
         var canvas = Assert.Single(layer.Canvases, c => !c.IsEmpty);
         Assert.Same(monitor, canvas.Monitor);
-        // Tia stays where she is; only the brush travels.
-        Assert.Equal(new PixelPoint(400, 700), new PixelPoint(layer.TiaBody.X, layer.TiaBody.Y));
+        // Tia stays in the island; only the brush travels.
+        Assert.Equal(home, layer.TiaBody);
         var pad = (int)Math.Round(CanvasView.StrokePad * 1.25);
         Assert.Equal(new PixelRect(-600 - pad, 300 - pad, 110 + pad * 2, 36 + pad * 2), canvas.Stroke);
         layer.StepPaint(.25);
@@ -84,12 +85,14 @@ public class ScreenLayerTests
         layer.StepPaint(1);
         await pointing;
         Assert.Equal(1, canvas.Painted);
-        Assert.Equal(new PixelPoint(400, 700), new PixelPoint(layer.TiaBody.X, layer.TiaBody.Y));
+        Assert.Equal(home, layer.TiaBody);
         // She holds the cord as she is, talking on.
         Assert.Equal(MascotMood.Talking, layer.Tia.Mood);
 
-        // Dragged elsewhere, she keeps the stroke and the cord follows her.
-        layer.MoveTia(new(500, 600));
+        // The pointer going to the other screen does not take the island away from a stroke it holds.
+        stage.Cursor = new(-900, 500);
+        layer.FollowPointer();
+        Assert.Equal(home, layer.TiaBody);
         Assert.True(layer.IsPointing);
         Assert.Equal(1, canvas.Painted);
 
@@ -98,7 +101,10 @@ public class ScreenLayerTests
         Assert.Equal(MascotMood.Idle, layer.Tia.Mood);
         Assert.True(layer.IsPointing);
         layer.EndPointing();
-        Assert.Equal(MascotMood.Hidden, layer.Tia.Mood);
+        // At rest she stays home, idle, and the island goes where the pointer is.
+        Assert.Equal(MascotMood.Idle, layer.Tia.Mood);
+        layer.FollowPointer();
+        Assert.Equal(ScreenLayer.IslandSpot(monitor), new PixelPoint(layer.TiaBody.X, layer.TiaBody.Y));
         Assert.Null(stage.Visible(SurfaceLayer.Canvas));
     });
 
@@ -197,24 +203,33 @@ public class ScreenLayerTests
     });
 
     [Fact]
-    public void A_small_shake_is_a_click_and_a_drag_is_not() => Ui.Run(() =>
+    public void The_island_sits_centred_at_the_top_of_the_screen_the_pointer_is_on() => Ui.Run(() =>
     {
-        var stage = new OffscreenStage();
+        MonitorArea left = OffscreenStage.Screen(1920, 1080, 1.25, -1920, 0), right = OffscreenStage.Screen(2560, 1440, 1.38);
+        var stage = new OffscreenStage(left, right) { Cursor = new(-500, 600) };
         using var layer = new ScreenLayer(stage);
         layer.SetMood(MascotMood.Idle);
-        int clicks = 0, drags = 0;
+        var island = stage.Visible(SurfaceLayer.Tia)!;
+        Assert.InRange(island.Bounds.Center.X, left.Bounds.Center.X - 1, left.Bounds.Center.X + 1);
+        Assert.Equal(left.Bounds.Y, island.Bounds.Y);
+        Assert.Equal(new PixelRect(-960 - 94, ScreenLayer.IslandSpot(left).Y, 188, 45), layer.TiaBody);
+        Assert.InRange(layer.TiaBody.Y, 12, 13);
+        int clicks = 0, moves = 0;
         layer.TiaClicked += () => clicks++;
-        layer.TiaMoved += () => drags += layer.IsTravelling ? 0 : 1;
-        layer.BeginDrag(new(500, 500));
-        layer.DragTo(new(503, 502));
-        layer.EndDrag();
-        Assert.Equal((1, 0), (clicks, drags));
-        var before = layer.TiaBody;
-        layer.BeginDrag(new(500, 500));
-        layer.DragTo(new(400, 450));
-        layer.EndDrag();
-        Assert.Equal((1, 1), (clicks, drags));
-        Assert.Equal((before.X - 100, before.Y - 50), (layer.TiaBody.X, layer.TiaBody.Y));
+        layer.TiaMoved += () => moves++;
+        Assert.True(layer.Island.Click());
+        Assert.Equal(1, clicks);
+
+        stage.Cursor = new(1200, 700);
+        layer.FollowPointer();
+        Assert.Equal(1, moves);
+        Assert.Equal(ScreenLayer.IslandSpot(right), new PixelPoint(layer.TiaBody.X, layer.TiaBody.Y));
+        Assert.InRange(stage.Visible(SurfaceLayer.Tia)!.Bounds.Center.X, 1279, 1281);
+        // Something open on it keeps it where it is.
+        layer.HasPanel = true;
+        stage.Cursor = new(-500, 600);
+        layer.FollowPointer();
+        Assert.Equal(1, moves);
     });
 
     [Fact]

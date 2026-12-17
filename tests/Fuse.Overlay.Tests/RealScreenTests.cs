@@ -71,8 +71,6 @@ public partial class OverlayTests
     {
         PixelRect loop = new(700, 400, 420, 320);
         desk.Overlay.SetCursorGlow(true);
-        // Tia follows the pointer, so she ends the loop on its edge.
-        desk.Overlay.Layer.MoveTia(new(760, 460));
         for (var i = 0; i <= 64; i++)
         {
             var a = i / 64.0 * 2 * Math.PI;
@@ -86,11 +84,8 @@ public partial class OverlayTests
         Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, loop), $"{desk.Overlay.Host.Placed.Bounds}");
         Assert.False(Placement.Overlap(desk.Overlay.Layer.TiaBody, loop));
 
-        // The loop is used once: the next answer, asked by voice, stays where Tia is.
-        desk.Overlay.Layer.MoveTia(new(100, 100));
-        desk.Overlay.BeginReply();
-        await Ui.Settle();
-        Assert.Equal(new PixelPoint(100, 100), new PixelPoint(desk.Overlay.Layer.TiaBody.X, desk.Overlay.Layer.TiaBody.Y));
+        // The loop is used once.
+        Assert.Null(desk.Overlay.Layer.LastLoop);
     });
 
     // ---- A guide, one step at a time
@@ -148,12 +143,15 @@ public partial class OverlayTests
     [Fact]
     public Task The_review_keeps_its_top_when_tabs_change() => OnUi(async desk =>
     {
-        // Low on the screen, so the review hangs above Tia.
+        // The review hangs from the island at the top, so it grows downwards and its top stays.
         var region = Samples.Region with { ScreenBounds = new(60, 760, 400, 300) };
         desk.Overlay.BeginReply();
         desk.Overlay.ShowReview(Samples.Review, region);
         await Ui.Settle();
-        Assert.Equal(PanelSide.Above, desk.Overlay.Host.Placed.Side);
+        Assert.Equal(PanelSide.Below, desk.Overlay.Host.Placed.Side);
+        var island = desk.Overlay.Layer.TiaBody;
+        Assert.True(desk.Overlay.Host.Placed.Bounds.Y >= island.Y + island.Height);
+        Assert.InRange(desk.Overlay.Host.Placed.Bounds.Center.X, island.Center.X - 1, island.Center.X + 1);
         var panel = desk.Panel!;
         double Top()
         {

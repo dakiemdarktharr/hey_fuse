@@ -29,14 +29,15 @@ internal static class Placement
 
     /// <summary>Above Tia if it fits, then below, then beside, so a panel never covers her. Stays off <paramref name="keepClear"/> when one of those does.</summary>
     /// <param name="panel">WPF units.</param>
-    public static PanelPlace Panel(PixelRect tia, Size panel, MonitorArea monitor, PixelRect? keepClear = null)
+    /// <param name="centred">Hung from the island at the top: centred under it rather than lined up with one of its edges.</param>
+    public static PanelPlace Panel(PixelRect tia, Size panel, MonitorArea monitor, PixelRect? keepClear = null, bool centred = false)
     {
         // Rounded up: half a pixel too little and WPF cuts the paper off at its edge.
         int gap = Px(Gap, monitor), edge = Px(Edge, monitor), w = (int)Math.Ceiling(panel.Width * monitor.Scale - 1e-6), h = (int)Math.Ceiling(panel.Height * monitor.Scale - 1e-6);
         var work = monitor.Work;
         int left = work.X + edge, top = work.Y + edge, right = work.X + work.Width - edge, bottom = work.Y + work.Height - edge;
         var onLeft = tia.Center.X < work.Center.X;
-        var x = Fit(onLeft ? tia.X : tia.X + tia.Width - w, left, right - w);
+        var x = Fit(centred ? tia.Center.X - w / 2 : onLeft ? tia.X : tia.X + tia.Width - w, left, right - w);
 
         int roomAbove = tia.Y - gap - top, roomBelow = bottom - (tia.Y + tia.Height + gap);
         int above = Math.Clamp(h, 1, Math.Max(1, roomAbove)), below = Math.Clamp(h, 1, Math.Max(1, roomBelow)), beside = Math.Min(h, bottom - top);

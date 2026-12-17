@@ -215,16 +215,16 @@ public partial class OverlayTests
     // ---- Hello
 
     [Fact]
-    public Task Hello_shows_one_line_by_the_tray_then_goes() => OnUi(async desk =>
+    public Task Hello_shows_one_line_under_the_island_then_goes() => OnUi(async desk =>
     {
         desk.Overlay.HelloStays = TimeSpan.FromMilliseconds(60);
         desk.Overlay.ShowHello("Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình.");
         await Ui.Settle();
         Assert.Equal(["Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình."], Texts(desk.Panel!));
         Assert.Empty(PanelActions(desk));
-        var tia = desk.Stage.Visible(SurfaceLayer.Tia)!.Bounds;
-        var screen = desk.Stage.Monitors[0].Work;
-        Assert.True(tia.X > screen.Width / 2 && tia.Y > screen.Height / 2, $"Tia is at {tia}, not by the tray.");
+        var island = desk.Overlay.Layer.TiaBody;
+        var hello = desk.Overlay.Host.Placed.Bounds;
+        Assert.True(island.Y < 20 && hello.Y >= island.Y + island.Height, $"The hello is at {hello}, not under the island at {island}.");
         await Task.Delay(250);
         await Ui.Settle();
         Assert.Null(desk.Panel);

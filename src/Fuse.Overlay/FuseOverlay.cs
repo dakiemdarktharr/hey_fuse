@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Fuse.Contracts;
 using Fuse.Overlay.Board;
 using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Island;
 using Fuse.Overlay.Mockups;
 using Fuse.Overlay.Panels;
 using Fuse.Overlay.Windows;
@@ -84,11 +85,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     internal FuseOverlay(ISettingsStore settings, IImageGenerator? images, IStage stage)
     {
         (_settings, _images, _stage) = (settings, images, stage);
+        Words.Use(settings.Current.Language);
         _layer = new(stage);
         _host = new(stage, _layer);
         _layer.TiaClicked += OnTiaClicked;
+        _layer.Island.Chosen += Choose;
         _layer.Noted += note => Noted?.Invoke(note);
-        Words.Use(settings.Current.Language);
         settings.Changed += OnSettingsChanged;
     }
 
@@ -116,19 +118,19 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private MockupWindow? _mockup;
 
     public event Action<LayoutIdea>? IdeaChosen;
-    /// <summary>Tia has no menu any more; what it offered are commands in the text box.</summary>
-    public event Action<MenuChoice>? MenuChosen
-    {
-        add { }
-        remove { }
-    }
+    /// <summary>A keycap on the island's menu: ask, review the window, or circle an area.</summary>
+    public event Action<MenuChoice>? MenuChosen;
     public event Action<IReadOnlyList<DesignFlaw>>? FixRequested;
     public event Action? NextStepRequested;
     public event Action? CancelRequested;
     public event Action? UndoRequested;
     public event Action? NewConversationRequested;
 
-    private void OnSettingsChanged(FuseSettings settings) => Post(() => Words.Use(settings.Language));
+    private void OnSettingsChanged(FuseSettings settings) => Post(() =>
+    {
+        Words.Use(settings.Language);
+        _layer.Island.Relabel();
+    });
 
     private void Post(Action action)
     {
@@ -229,7 +231,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         if (_layer.LastLoop is { } loop)
         {
             _layer.LastLoop = null;
-            _layer.MoveTia(Placement.BesideRegion(loop, new Size(300, 320), new(_layer.TiaBody.X, _layer.TiaBody.Y), Placement.MonitorAt(_stage.Monitors, loop.Center)));
             _host.KeepClear = loop;
         }
         Refresh();
@@ -475,7 +476,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 return;
             }
             var monitor = _stage.Monitors.FirstOrDefault(m => m.Bounds.X == 0 && m.Bounds.Y == 0) ?? _stage.Monitors[0];
-            _layer.MoveTia(Placement.KeepTia(new(monitor.Work.X + monitor.Work.Width, monitor.Work.Y + monitor.Work.Height), monitor));
             var line = new System.Windows.Controls.TextBlock { Text = text.Trim(), FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 300 }.Id("Hello");
             var shown = _hello = new PanelView(PanelKind.Bubble, text.Trim(), line, CloseHello, showClose: false);
             Refresh();
@@ -576,7 +576,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;
-        _layer.MoveTia(Placement.BesideRegion(area, new Size(300, 320), new(_layer.TiaBody.X, _layer.TiaBody.Y), Placement.MonitorAt(_stage.Monitors, area.Center)));
         _host.KeepClear = area;
         _host.EndCord(CordEnd.Pop);
         Refresh();
@@ -798,7 +797,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default) => AskAsync<TypedRequest?>(answer =>
     {
         _layer.EndPointing();
-        _layer.MoveTia(Placement.BesideCursor(near, Placement.MonitorAt(_stage.Monitors, near)));
         // A different hint each time, so the words and the dropping of files are found without a button for them.
         var hint = Words.Get(Hints[_asked++ % Hints.Length]);
         return PanelFactory.Ask(_draft, answer, () => answer(null), () => _commands, id =>
@@ -843,7 +841,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             _keptBoard = null;
             _layer.EndPointing();
             _layer.ShowMarks([]);
-            _layer.MoveTia(board.TiaPlace(new(_layer.TiaBody.X, _layer.TiaBody.Y)));
             _host.KeepClear = region;
             return board.Panel;
         }, null, ct, shown: () => board!.Show(), closed: () =>
@@ -910,12 +907,48 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     // ---- Menu and shared
 
-    /// <summary>Clicking her puts away what she holds; with nothing open she does nothing.</summary>
+    /// <summary>Clicking the island puts away what hangs on it; with nothing open it opens the menu.</summary>
     private void OnTiaClicked()
     {
+        if (_host.Current is not { } open)
+        {
+            OpenMenu();
+            return;
+        }
         // A running plan is stopped on purpose, with its button or Esc, never by a stray click.
-        if (_host.Current is not { } open || open.Escaped is not null) return;
+        if (open.Escaped is not null) return;
         if (_plan is null or { Stopped: true }) open.Closed?.Invoke();
+    }
+
+    private IDisposable? _menuKeys, _menuClicks;
+
+    /// <summary>The three keycaps, answered by a click or by their keys 1, 2 and C; Esc or a click elsewhere puts them away.</summary>
+    private void OpenMenu()
+    {
+        CloseWelcome();
+        _layer.Island.Show(IslandState.Menu);
+        _menuKeys?.Dispose();
+        _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C, Key.Escape], key =>
+        {
+            if (key == Key.Escape) CloseMenu();
+            else Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
+        });
+        _menuClicks?.Dispose();
+        _menuClicks = _stage.WatchClicksElsewhere(CloseMenu);
+    }
+
+    private void CloseMenu()
+    {
+        _menuKeys?.Dispose();
+        _menuClicks?.Dispose();
+        (_menuKeys, _menuClicks) = (null, null);
+        if (!_layer.IsGlowing) _layer.Island.Show(IslandState.Idle);
+    }
+
+    private void Choose(MenuChoice choice)
+    {
+        CloseMenu();
+        Raise(() => MenuChosen?.Invoke(choice));
     }
 
     private void Refresh(bool takeFocus = false) => _host.Show(_question?.View ?? _setup ?? _progress ?? _result ?? _reply ?? _hello, takeFocus);
@@ -930,6 +963,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public void Dispose()
     {
         _settings.Changed -= OnSettingsChanged;
+        _menuKeys?.Dispose();
+        _menuClicks?.Dispose();
         _question?.Dismiss();
         EndPlan();
         CloseMockup();

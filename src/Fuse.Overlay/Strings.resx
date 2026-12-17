@@ -79,6 +79,10 @@
   <data name="ShareUsage" xml:space="preserve"><value>Send anonymous usage stats to improve the Beta</value></data>
   <data name="ShareUsageNever" xml:space="preserve"><value>Never your pictures, screen text or questions.</value></data>
   <data name="UsageNotice" xml:space="preserve"><value>Fuse sends anonymous usage stats to improve the Beta; turn them off in Settings.</value></data>
+  <data name="IslandAsk" xml:space="preserve"><value>Ask Fuse</value></data>
+  <data name="IslandAskKey" xml:space="preserve"><value>Ask</value></data>
+  <data name="IslandReviewKey" xml:space="preserve"><value>Review window</value></data>
+  <data name="IslandCircleKey" xml:space="preserve"><value>Circle</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>

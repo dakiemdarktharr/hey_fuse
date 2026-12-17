@@ -4,11 +4,12 @@ using System.Windows.Media;
 using Fuse.Contracts;
 using Fuse.Overlay.Panels;
 using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Island;
 using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay;
 
-/// <summary>Everything drawn straight on the screen: cursor glow, trail, marks and Tia. Use on the UI thread.</summary>
+/// <summary>Everything drawn straight on the screen: cursor glow, trail, marks, and the island Tia lives in. Use on the UI thread.</summary>
 internal sealed class ScreenLayer : IDisposable
 {
     /// <summary>The brush's way out to the target and the stroke over it, half each.</summary>
@@ -23,7 +24,6 @@ internal sealed class ScreenLayer : IDisposable
     /// <summary>The brush on its way or painting; <see cref="_painted"/> is what it is about, kept until pointing ends.</summary>
     private (PixelRect Target, MonitorArea Monitor, Action Done)? _paint;
     private (PixelRect Target, MonitorArea Monitor)? _painted;
-    private (PixelPoint Cursor, PixelPoint Tia, bool Moved)? _drag;
     private MascotMood _mood = MascotMood.Hidden;
     private PixelPoint _at;
     private CanvasView? _trail;
@@ -32,29 +32,25 @@ internal sealed class ScreenLayer : IDisposable
     public ScreenLayer(IStage stage)
     {
         _stage = stage;
-        Tia = new TiaView { MotionEnabled = stage.MotionEnabled, Cursor = Cursors.Hand }.Id("Tia");
-        _tiaSurface = stage.Create(Tia, SurfaceLayer.Tia);
+        Tia = new TiaView { MotionEnabled = stage.MotionEnabled }.Id("Tia");
+        Island = new IslandView(Tia) { MotionEnabled = stage.MotionEnabled };
+        Island.Clicked += () => TiaClicked?.Invoke();
+        _tiaSurface = stage.Create(Island, SurfaceLayer.Tia);
+        // The island lives on the screen the pointer is on, while nothing is open on it.
+        _follow = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _follow.Tick += (_, _) => FollowPointer();
+        _follow.Start();
         _glowSurface = stage.Create(new GlowView(), SurfaceLayer.Glow);
         stage.DisplayChanged += OnDisplayChanged;
-        Tia.MouseLeftButtonDown += (_, e) =>
-        {
-            if (_stage.Cursor is not { } cursor) return;
-            BeginDrag(cursor);
-            Tia.CaptureMouse();
-            e.Handled = true;
-        };
-        Tia.MouseMove += (_, _) =>
-        {
-            if (_stage.Cursor is { } cursor) DragTo(cursor);
-        };
-        Tia.MouseLeftButtonUp += (_, _) => Tia.ReleaseMouseCapture();
-        Tia.LostMouseCapture += (_, _) => EndDrag();
     }
 
     public TiaView Tia { get; }
+    public IslandView Island { get; }
+    private readonly System.Windows.Threading.DispatcherTimer _follow;
     public bool IsPointing => _pointing;
-    /// <summary>Being dragged.</summary>
-    public bool IsTravelling => _drag is { Moved: true };
+    public bool IsGlowing => _glow;
+    /// <summary>The island stays put; kept for what hangs on it.</summary>
+    public bool IsTravelling => false;
     public IReadOnlyList<CanvasMark> Marks => _marks;
     public IEnumerable<CanvasView> Canvases => _canvases.Select(c => c.View);
 
@@ -102,13 +98,31 @@ internal sealed class ScreenLayer : IDisposable
         return primary.Work.Center;
     }
 
+    /// <summary>The island at rest, in screen pixels: what panels hang below and what is kept clear of.</summary>
     public PixelRect TiaBody
     {
         get
         {
             EnsurePlaced();
-            return Placement.TiaBody(_at, Monitor);
+            var monitor = Monitor;
+            return new(_at.X, _at.Y, Placement.Px(IslandView.IdleSize.Width, monitor), Placement.Px(IslandView.IdleSize.Height, monitor));
         }
+    }
+
+    /// <summary>Where the resting island's top left corner goes on this monitor: centred, just under the top edge.</summary>
+    public static PixelPoint IslandSpot(MonitorArea monitor) =>
+        new(monitor.Bounds.X + (monitor.Bounds.Width - Placement.Px(IslandView.IdleSize.Width, monitor)) / 2, monitor.Bounds.Y + Placement.Px(IslandView.Top, monitor));
+
+    /// <summary>To the screen the pointer is on, unless something is open on this one.</summary>
+    internal void FollowPointer()
+    {
+        if (!_hasPanel && _painted is null && _stage.Cursor is { } cursor) FollowMonitor(cursor);
+    }
+
+    private void FollowMonitor(PixelPoint cursor)
+    {
+        var spot = IslandSpot(Placement.MonitorAt(_stage.Monitors, cursor));
+        if (!_placed || spot != _at) PlaceIsland(spot);
     }
 
     // ---- Cursor glow and trail
@@ -120,9 +134,13 @@ internal sealed class ScreenLayer : IDisposable
         if (!on)
         {
             _glowSurface.Hide();
+            Island.Show(IslandState.Idle);
             return;
         }
         EndPointing();
+        // Called on another screen: she comes to it, and shows what can be done.
+        if (_stage.Cursor is { } cursor) FollowMonitor(cursor);
+        Island.Show(IslandState.Menu);
         Follow();
         Tick();
     }
@@ -134,7 +152,6 @@ internal sealed class ScreenLayer : IDisposable
         var monitor = Placement.MonitorAt(_stage.Monitors, cursor);
         var size = Placement.Px(GlowView.Diameter, monitor);
         _glowSurface.Show(new(cursor.X - size / 2, cursor.Y - size / 2, size, size));
-        if (!_hasPanel && _painted is null) MoveTia(Placement.BesideCursor(cursor, monitor));
     }
 
     private PixelRect? _trailBounds;
@@ -223,49 +240,39 @@ internal sealed class ScreenLayer : IDisposable
 
     private void ShowTia()
     {
-        // At rest she is away: Idle shows her only while a panel hangs on her, and a panel always brings her.
-        // While the brush is out she stays in sight, holding its cord.
-        var mood = _mood is MascotMood.Hidden or MascotMood.Idle ? _hasPanel || _painted is not null ? MascotMood.Idle : MascotMood.Hidden : _mood;
-        if (mood == MascotMood.Hidden)
-        {
-            Tia.Show(mood);
-            _tiaSurface.Hide();
-            return;
-        }
+        // She is always home in the island; at rest she is simply idle.
+        Tia.Show(_mood == MascotMood.Hidden ? MascotMood.Idle : _mood);
         EnsurePlaced();
-        Tia.Show(mood);
-        MoveTia(_at);
+        PlaceIsland(_at);
     }
 
     private void EnsurePlaced()
     {
         if (_placed) return;
-        var cursor = Pointer();
-        _at = Placement.BesideCursor(cursor, Placement.MonitorAt(_stage.Monitors, cursor));
+        _at = IslandSpot(Placement.MonitorAt(_stage.Monitors, Pointer()));
         _placed = true;
     }
 
-    public void MoveTia(PixelPoint to)
+    private void PlaceIsland(PixelPoint at)
     {
-        var moved = !_placed || to != _at;
-        (_at, _placed) = (to, true);
-        if (Tia.Mood != MascotMood.Hidden)
-        {
-            var monitor = Monitor;
-            int left = Placement.Px(TiaView.Room.Left, monitor), top = Placement.Px(TiaView.Room.Top, monitor);
-            _tiaSurface.Show(new(to.X - left, to.Y - top, Placement.Px(TiaView.ViewSize.Width, monitor), Placement.Px(TiaView.ViewSize.Height, monitor)));
-        }
+        var moved = !_placed || at != _at;
+        (_at, _placed) = (at, true);
+        var monitor = Monitor;
+        int width = Placement.Px(IslandView.SurfaceWidth, monitor), middle = at.X + Placement.Px(IslandView.IdleSize.Width, monitor) / 2;
+        _tiaSurface.Show(new(middle - width / 2, monitor.Bounds.Y, width, Placement.Px(IslandView.SurfaceHeight, monitor)));
         // The cord comes out of her, wherever she goes.
         if (moved && _paint is null && _painted is { } painted) Canvas(painted.Monitor).ShowBrush(painted.Target, CordStart(), 1);
         if (moved) TiaMoved?.Invoke();
     }
 
-    /// <summary>The end of her cord, where the brush's cord carries on from.</summary>
+    /// <summary>Tia's feet in the island, where the brush's cord comes out.</summary>
     private PixelPoint CordStart()
     {
-        var body = TiaBody;
-        var tip = TiaView.CordEnd(Tia.Mood);
-        return new(body.X + Placement.Px(tip.X, Monitor), body.Y + Placement.Px(tip.Y, Monitor));
+        EnsurePlaced();
+        var monitor = Monitor;
+        var feet = Island.TiaFeet;
+        var surface = _tiaSurface.Bounds;
+        return new(surface.X + Placement.Px(feet.X, monitor), surface.Y + Placement.Px(feet.Y, monitor));
     }
 
     /// <summary>
@@ -345,40 +352,6 @@ internal sealed class ScreenLayer : IDisposable
         ShowTia();
     }
 
-    // ---- Dragging
-
-    internal void BeginDrag(PixelPoint cursor)
-    {
-        EnsurePlaced();
-        _drag = (cursor, _at, false);
-    }
-
-    internal void DragTo(PixelPoint cursor)
-    {
-        if (_drag is not { } drag) return;
-        int dx = cursor.X - drag.Cursor.X, dy = cursor.Y - drag.Cursor.Y;
-        var scale = Monitor.Scale;
-        if (!drag.Moved)
-        {
-            if (Math.Sqrt((double)dx * dx + (double)dy * dy) <= 5 * scale) return;
-            _drag = drag with { Moved = true };
-        }
-        Tia.Lean(dx / scale);
-        MoveTia(Placement.KeepTia(new(drag.Tia.X + dx, drag.Tia.Y + dy), Placement.MonitorAt(_stage.Monitors, cursor)));
-    }
-
-    internal void EndDrag()
-    {
-        if (_drag is not { } drag) return;
-        _drag = null;
-        if (drag.Moved)
-        {
-            Tia.Play(TiaMotion.Splat);
-            TiaMoved?.Invoke();
-        }
-        else TiaClicked?.Invoke();
-    }
-
     private void OnDisplayChanged()
     {
         // The old places mean nothing on the new arrangement; marks are redrawn, pointing is not.
@@ -387,7 +360,7 @@ internal sealed class ScreenLayer : IDisposable
         _canvases.Clear();
         _trail = null;
         ShowMarks(_marks);
-        if (_placed) MoveTia(Placement.KeepTia(_at, Monitor));
+        if (_placed) PlaceIsland(IslandSpot(Monitor));
     }
 
     public void Dispose()
@@ -395,6 +368,8 @@ internal sealed class ScreenLayer : IDisposable
         _stage.DisplayChanged -= OnDisplayChanged;
         if (_ticking) CompositionTarget.Rendering -= OnFrame;
         Tia.Stop();
+        Island.Stop();
+        _follow.Stop();
         foreach (var (_, surface) in _canvases) surface.Dispose();
         _tiaSurface.Dispose();
         _glowSurface.Dispose();

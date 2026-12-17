@@ -249,7 +249,9 @@ internal sealed class CanvasView : FrameworkElement
         var turn = new RotateTransform(tilt, tip.X, tip.Y);
         Point At(double x, double y) => turn.Transform(new Point(tip.X + Px(x), tip.Y + Px(y)));
         var end = At(44, -44);
-        var cord = new PathGeometry([new PathFigure(from, [new BezierSegment(new(from.X, from.Y + Px(70)), new(end.X + Px(60), end.Y - Px(60)), end, true)], false)]);
+        // It hangs down out of the island before it reaches the handle, and never loops off the top of the screen.
+        var pull = new Point(end.X + Px(60), Math.Max(Px(6), end.Y - Px(60)));
+        var cord = new PathGeometry([new PathFigure(from, [new BezierSegment(new(from.X, from.Y + Px(70)), pull, end, true)], false)]);
         cord.Freeze();
         dc.DrawGeometry(null, Ink.Pen(Ink.Iron, Px(5.5)), cord);
         dc.DrawGeometry(null, Ink.Pen(Ink.Paper, Px(3.5)), cord);

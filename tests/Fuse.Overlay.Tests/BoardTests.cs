@@ -442,8 +442,7 @@ public class BoardTests
         result = await desk.OpenAsync();
         Drag(desk.Editor, new(250, 200), new(290, 200));
         desk.Panel.Escaped!();
-        desk.Overlay.Layer.BeginDrag(default);
-        desk.Overlay.Layer.EndDrag();
+        desk.Overlay.Layer.Island.Click();
         await Ui.Settle();
         Assert.False(result.IsCompleted);
         desk.Press("Hoàn tác");

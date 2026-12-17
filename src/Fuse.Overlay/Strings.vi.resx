@@ -79,6 +79,10 @@
   <data name="ShareUsage" xml:space="preserve"><value>Gửi thống kê dùng ẩn danh để cải thiện bản Beta</value></data>
   <data name="ShareUsageNever" xml:space="preserve"><value>Không gửi ảnh, chữ trên màn hình hay câu hỏi của bạn.</value></data>
   <data name="UsageNotice" xml:space="preserve"><value>Fuse gửi thống kê dùng ẩn danh để cải thiện bản Beta; tắt trong Cài đặt.</value></data>
+  <data name="IslandAsk" xml:space="preserve"><value>Ask Fuse</value></data>
+  <data name="IslandAskKey" xml:space="preserve"><value>Hỏi</value></data>
+  <data name="IslandReviewKey" xml:space="preserve"><value>Nhận xét cửa sổ</value></data>
+  <data name="IslandCircleKey" xml:space="preserve"><value>Khoanh</value></data>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Gõ "hoàn tác", "cài đặt", "chẩn đoán"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Thả file vào đây…</value></data>

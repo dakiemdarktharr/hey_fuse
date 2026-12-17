@@ -21,6 +21,7 @@ internal static class Gallery
         Marks(Path.Combine(folder, "marks.png"));
         Pointing(Path.Combine(folder, "pointing.png"));
         Brush(Path.Combine(folder, "brush.png"));
+        IslandSheet(Path.Combine(folder, "island.png"));
         foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
         Review(Path.Combine(folder, "review.png"));
         Flaws(Path.Combine(folder, "flaws.png"));
@@ -35,14 +36,14 @@ internal static class Gallery
         Pins(Path.Combine(folder, "mockup-pins.png"));
         Sheet(Path.Combine(folder, "review-rebuild.png"), [[Rebuildable(Samples.Parts[^1]), Rebuildable(Samples.Parts[^1] with { Flaws = [] })]]);
         Setup(Path.Combine(folder, "setup.png"));
-        Sheet(Path.Combine(folder, "tutorial.png"), [[.. Enum.GetValues<TutorialStep>().Select(step => (Action<FuseOverlay>)(o => o.ShowTutorial(step)))]], top: 0, width: 1200, height: 1500, screen: (1200, 1500), thinking: false);
+        Sheet(Path.Combine(folder, "tutorial.png"), [[.. Enum.GetValues<TutorialStep>().Select(step => (Action<FuseOverlay>)(o => o.ShowTutorial(step)))]], width: 1200, height: 1500, screen: (1200, 1500), thinking: false);
         Sheet(Path.Combine(folder, "commands-all.png"), [[o =>
         {
             o.SetCommands(Everything, listAll: true);
             Settle();
             _ = o.AskForTextAsync(new(330, 480));
-        }]], top: 0, width: 1000);
-        Sheet(Path.Combine(folder, "hello.png"), [[o => o.ShowHello("Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình.")]], top: 900, width: 1000, height: 552, thinking: false);
+        }]], width: 1000);
+        Sheet(Path.Combine(folder, "hello.png"), [[o => o.ShowHello("Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình.")]], width: 1000, height: 552, thinking: false);
         CopyForAi(Path.Combine(folder, "mockup-copied.png"), Path.Combine(folder, "copy-for-ai.txt"));
     }
 
@@ -71,7 +72,7 @@ internal static class Gallery
     ], [
         o => o.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: "Không tải được trình cài đặt: mạng bị ngắt. Nối mạng rồi bấm Thử lại.")),
         o => o.ShowClaudeSetup(new(ClaudeSetupStage.Ready, Version: "2.1.3")),
-    ]], top: 0, width: 1000, height: 700, thinking: false);
+    ]], width: 1000, height: 700, thinking: false);
 
     /// <summary>The editor right after Copy for AI, and the words that went with the picture.</summary>
     private static void CopyForAi(string path, string briefPath)
@@ -451,13 +452,13 @@ internal static class Gallery
         o => Point(Find<FlawRow>(o.Host.Current!).First()),
         o => { Leave(Find<FlawRow>(o.Host.Current!).First()); Skip(Find<FlawRow>(o.Host.Current!).ElementAt(1)); },
         o => Tap(Find<FlawRow>(o.Host.Current!).Last()),
-    ]], top: 0);
+    ]]);
 
     /// <summary>The reviewed area as it is, then each press of the eye: grayscale, blurred, thumbnail, mirrored.</summary>
     private static void Fresh(string path)
     {
         var press = (Action<FuseOverlay>)(o => Find<FreshEyesButton>(o.Host.Current!).Single().RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent)));
-        Sheet(path, [[o => o.ShowReview(Samples.Review with { Flaws = [Samples.Review.Flaws[0] with { Bounds = new(20, 30, 240, 50) }] }, Samples.Slide(false)), press, press, press, press]], top: 0, width: 1400, height: 1000, screen: (1400, 1400));
+        Sheet(path, [[o => o.ShowReview(Samples.Review with { Flaws = [Samples.Review.Flaws[0] with { Bounds = new(20, 30, 240, 50) }] }, Samples.Slide(false)), press, press, press, press]], width: 1400, height: 1000, screen: (1400, 1400));
     }
 
     /// <summary>The done bubble with Compare, the comparison after and held to show before, and Undo kept in the menu.</summary>
@@ -476,10 +477,9 @@ internal static class Gallery
         {
             // The comparison, then the thinking bubble every sheet starts with.
             while (o.Host.Current is { } open) open.Closed!();
-            o.Layer.BeginDrag(new(0, 0));
-            o.Layer.EndDrag();
+            o.Layer.Island.Click();
         },
-    ]], top: 120, width: 1400, height: 1200, screen: (1400, 1400));
+    ]], width: 1400, height: 1200, screen: (1400, 1400));
 
     private static Action<FuseOverlay> Show(DesignReview review) => o => o.ShowReview(review, Samples.Region);
     private static void Press(FuseOverlay overlay, string text) => Find<PaperButton>(overlay.Host.Current!).Single(b => b.Text == text).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -492,7 +492,7 @@ internal static class Gallery
 
     /// <summary>One overlay per row, a picture after each step, four to a row.</summary>
     /// <param name="screen">The monitor in pixels, at twice the size of WPF units.</param>
-    private static void Sheet(string path, Action<FuseOverlay>[][] rows, int top = 240, int width = 800, int height = 1080, (int Width, int Height)? screen = null, bool thinking = true)
+    private static void Sheet(string path, Action<FuseOverlay>[][] rows, int width = 800, int height = 1080, (int Width, int Height)? screen = null, bool thinking = true)
     {
         var monitor = OffscreenStage.Screen(screen?.Width ?? 1000, screen?.Height ?? 1500, 2);
         var sheet = new DrawingVisual();
@@ -507,7 +507,7 @@ internal static class Gallery
                 {
                     rows[row][i](overlay);
                     Settle();
-                    dc.DrawImage(stage.Picture(monitor, crop: new(0, top, width, height)), new Rect(i * width, row * height, width, height));
+                    dc.DrawImage(stage.Picture(monitor, crop: new(Math.Max(0, (monitor.Bounds.Width - width) / 2), 0, width, height)), new Rect(i * width, row * height, width, height));
                 }
             }
         var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width * rows.Max(r => r.Length), height * rows.Length, 96, 96, PixelFormats.Pbgra32);
@@ -527,14 +527,15 @@ internal static class Gallery
             for (var i = 0; i < moods.Length; i++)
                 for (var row = 0; row < 2; row++)
                 {
-                    var stage = new OffscreenStage(OffscreenStage.Screen(260, 310, 2)) { Cursor = new(50, 130) };
-                    using var layer = new ScreenLayer(stage);
-                    // Idle is how she rests beside a panel; with none she is away.
-                    layer.HasPanel = moods[i] == MascotMood.Idle;
-                    layer.SetMood(moods[i]);
-                    layer.MoveTia(new(54, 130));
-                    if (row == 1) layer.Tia.Seek(Rig.For(moods[i]), TimeSpan.FromMilliseconds(400));
-                    dc.DrawImage(stage.Picture(stage.Monitors[0], (_, _) => { }), new Rect(i * 260, row * 310, 260, 310));
+                    var tia = new TiaView { MotionEnabled = false };
+                    tia.Show(moods[i]);
+                    if (row == 1) tia.Seek(Rig.For(moods[i]), TimeSpan.FromMilliseconds(400));
+                    var size = TiaView.ViewSize;
+                    tia.Measure(size);
+                    tia.Arrange(new Rect(size));
+                    var art = new System.Windows.Media.Imaging.RenderTargetBitmap((int)(size.Width * 2), (int)(size.Height * 2), 192, 192, PixelFormats.Pbgra32);
+                    art.Render(tia);
+                    dc.DrawImage(art, new Rect(i * 260 + (260 - size.Width * 2) / 2, row * 310 + 40, size.Width * 2, size.Height * 2));
                 }
         }
         var image = new System.Windows.Media.Imaging.RenderTargetBitmap(monitor.Bounds.Width, 620, 96, 96, PixelFormats.Pbgra32);
@@ -575,7 +576,6 @@ internal static class Gallery
                 var stage = new OffscreenStage(monitor) { MotionEnabled = true };
                 using var layer = new ScreenLayer(stage);
                 layer.SetMood(MascotMood.Talking);
-                layer.MoveTia(new(560, 330));
                 _ = layer.PointAtAsync(tool, "Bấm công cụ Text", default);
                 layer.StepPaint(frames[i]);
                 var picture = stage.Picture(monitor, (d, area) =>
@@ -589,11 +589,47 @@ internal static class Gallery
                 });
                 // The top left of the screen at full size, where the brush works.
                 dc.PushClip(new RectangleGeometry(new Rect(i * 600, 0, 600, 470)));
-                dc.DrawImage(picture, new Rect(i * 600 - 120, -20, 1380, 860));
+                dc.DrawImage(picture, new Rect(i * 600 - 200, 0, 1380, 860));
                 dc.Pop();
             }
         }
         var image = new System.Windows.Media.Imaging.RenderTargetBitmap(1800, 470, 96, 96, PixelFormats.Pbgra32);
+        image.Render(all);
+        OffscreenStage.Save(image, path);
+    }
+
+    /// <summary>The island at the top of a screen: at rest, under the pointer, and opened to its menu.</summary>
+    private static void IslandSheet(string path)
+    {
+        var monitor = OffscreenStage.Screen(1600, 900, 1.25);
+        var all = new DrawingVisual();
+        const int width = 900, height = 140;
+        var states = new Action<ScreenLayer>[]
+        {
+            _ => { },
+            layer => layer.Island.Hover(true),
+            layer => layer.Island.Show(Fuse.Overlay.Island.IslandState.Menu),
+            layer => { layer.SetMood(MascotMood.Listening); layer.SetGlow(true); },
+        };
+        using (var dc = all.RenderOpen())
+        {
+            for (var i = 0; i < states.Length; i++)
+            {
+                var stage = new OffscreenStage(monitor) { Cursor = new(800, 600) };
+                using var layer = new ScreenLayer(stage);
+                layer.Island.Now = () => new DateTime(2026, 12, 17, 9, 41, 0);
+                layer.SetMood(MascotMood.Idle);
+                states[i](layer);
+                stage.Cursor = new(1300, 700);
+                var picture = stage.Picture(monitor, (d, area) =>
+                {
+                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xE9, 0xE6, 0xDF)), null, area);
+                    d.DrawRectangle(Brushes.White, new Pen(new SolidColorBrush(Color.FromRgb(0xD5, 0xD2, 0xCB)), 1), new Rect(0, 0, area.Width, 46));
+                }, new PixelRect(800 - width / 2, 0, width, height));
+                dc.DrawImage(picture, new Rect(0, i * height, width, height));
+            }
+        }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height * states.Length, 96, 96, PixelFormats.Pbgra32);
         image.Render(all);
         OffscreenStage.Save(image, path);
     }

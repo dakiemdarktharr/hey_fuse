@@ -13,6 +13,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Island;
 using Fuse.Overlay.Offscreen;
 using Fuse.Overlay.Panels;
 using Fuse.Overlay.Windows;
@@ -57,8 +58,7 @@ public partial class OverlayTests
 
         public void ClickTia()
         {
-            Overlay.Layer.BeginDrag(default);
-            Overlay.Layer.EndDrag();
+            Overlay.Layer.Island.Click();
         }
 
         public void Key(Key key) => Panel!.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
@@ -701,34 +701,41 @@ public partial class OverlayTests
     // ---- Tia at rest
 
     [Fact]
-    public Task Tia_is_away_at_rest_and_comes_with_the_keys_or_a_panel() => OnUi(async desk =>
+    public Task Tia_lives_in_the_island_and_a_click_on_it_opens_the_menu() => OnUi(async desk =>
     {
         var tia = desk.Overlay.Layer.Tia;
-        Assert.Equal(MascotMood.Hidden, tia.Mood);
-        Assert.Null(desk.Stage.Visible(SurfaceLayer.Tia));
+        var island = desk.Overlay.Layer.Island;
         desk.Overlay.SetMood(MascotMood.Listening);
         await Ui.Settle();
         Assert.Equal(MascotMood.Listening, tia.Mood);
-        // Idle is rest: she goes.
         desk.Overlay.SetMood(MascotMood.Idle);
         await Ui.Settle();
-        Assert.Equal(MascotMood.Hidden, tia.Mood);
-        // Clicking where she would be does nothing at all.
+        Assert.Equal(MascotMood.Idle, tia.Mood);
+        Assert.NotNull(desk.Stage.Visible(SurfaceLayer.Tia));
+        Assert.Equal(IslandState.Idle, island.State);
+
+        // Nothing open: a click opens the three keycaps; Esc puts them away, and so does a click elsewhere.
         desk.ClickTia();
         await Ui.Settle();
+        Assert.Equal(IslandState.Menu, island.State);
         Assert.Null(desk.Panel);
+        desk.Stage.Escape!();
+        Assert.Equal(IslandState.Idle, island.State);
+        desk.ClickTia();
+        desk.Stage.ClickElsewhere();
+        Assert.Equal(IslandState.Idle, island.State);
         Assert.Empty(desk.Log);
 
         desk.Overlay.ShowError("Hỏng.");
         await Ui.Settle();
         Assert.Equal(MascotMood.Idle, tia.Mood);
         Assert.NotNull(desk.Stage.Visible(SurfaceLayer.Tia));
-        // A click on her puts the panel away, and her with it.
+        // A click on her puts the panel away; she stays home.
         desk.ClickTia();
         await Ui.Settle();
         Assert.Null(desk.Panel);
-        Assert.Equal(MascotMood.Hidden, tia.Mood);
-        Assert.Null(desk.Stage.Visible(SurfaceLayer.Tia));
+        Assert.Equal(MascotMood.Idle, tia.Mood);
+        Assert.Equal(IslandState.Idle, island.State);
 
         // Working moods still show her with nothing open, until the app sets rest again.
         desk.Overlay.SetMood(MascotMood.Thinking);
@@ -740,7 +747,38 @@ public partial class OverlayTests
         Assert.Equal(MascotMood.Thinking, tia.Mood);
         desk.Overlay.SetMood(MascotMood.Idle);
         await Ui.Settle();
-        Assert.Equal(MascotMood.Hidden, tia.Mood);
+        Assert.Equal(MascotMood.Idle, tia.Mood);
+    });
+
+    [Fact]
+    public Task The_menu_keys_and_keycaps_each_say_what_was_chosen() => OnUi(async desk =>
+    {
+        var island = desk.Overlay.Layer.Island;
+        Assert.Equal(["Hỏi", "Nhận xét cửa sổ", "Khoanh"], island.Keys.Select(k => k.Word));
+        Assert.Equal(["1", "2", "C"], island.Keys.Select(k => k.Key));
+        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region") })
+        {
+            desk.ClickTia();
+            await Ui.Settle();
+            desk.Stage.Borrowed(key)!();
+            await Ui.Settle();
+            Assert.Equal("menu " + choice, desk.Log.Last());
+            Assert.Equal(IslandState.Idle, island.State);
+            Assert.Null(desk.Stage.Borrowed(key));
+        }
+        desk.ClickTia();
+        await Ui.Settle();
+        island.Keys[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Ui.Settle();
+        Assert.Equal("menu Review", desk.Log.Last());
+
+        // Holding the keys shows the same menu while she listens, and letting go puts it away.
+        desk.Overlay.SetCursorGlow(true);
+        await Ui.Settle();
+        Assert.Equal(IslandState.Menu, island.State);
+        desk.Overlay.SetCursorGlow(false);
+        await Ui.Settle();
+        Assert.Equal(IslandState.Idle, island.State);
     });
 
     // ---- Review

@@ -142,7 +142,7 @@ internal sealed class PanelHost : IDisposable
         panel.Margin = default;
         panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = new Size(panel.DesiredSize.Width, Math.Max(panel.DesiredSize.Height, panel.ExpectedHeight));
-        Placed = Placement.Panel(_layer.TiaBody, size, monitor, KeepClear);
+        Placed = Placement.Panel(_layer.TiaBody, size, monitor, KeepClear, centred: true);
         var (bounds, side, tiaOnLeft, room) = Placed;
         // Beside her the paper hangs from its top edge and may grow to the bottom of the screen.
         if (side == PanelSide.Beside) room = monitor.Work.Y + monitor.Work.Height - bounds.Y;
