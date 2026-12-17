@@ -22,6 +22,7 @@ public class ConductorTests
     private readonly FakeScreen _screen = new();
     private readonly FakeSettings _settings = new();
     private readonly FakeVoice _voice = new();
+    private readonly FakeMockups _mockups = new();
     private readonly List<Uri> _opened = [];
     private readonly List<string> _log = [];
     private readonly Conductor _conductor;
@@ -37,7 +38,7 @@ public class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands });
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups });
     }
 
     private async Task OpenTheBoxAndClose()
@@ -530,6 +531,70 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task Rebuild_opens_the_editor_on_the_window_in_front_without_asking_claude_a_question()
+    {
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Empty(_brain.Requests);
+        var (source, focus, note, references) = Assert.Single(_mockups.Rebuilds);
+        Assert.Equal(_window!.Value.Width, source.Width);
+        Assert.Null(focus);
+        Assert.Equal("", note);
+        Assert.Empty(references);
+        Assert.Same(_mockups.Made, _overlay.Mockup);
+    }
+
+    [Fact]
+    public async Task Rebuild_right_after_circling_takes_the_circled_area()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [])));
+        Circle();
+        await _conductor.Job;
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Equal(Circled.Width, Assert.Single(_mockups.Rebuilds).Source.Width);
+    }
+
+    [Fact]
+    public async Task Typing_rebuild_with_a_pasted_picture_follows_the_picture()
+    {
+        var picture = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
+        await Type("dựng lại theo ảnh này, giữ màu thương hiệu", picture, "notes.txt");
+        Assert.Empty(_brain.Requests);
+        var rebuild = Assert.Single(_mockups.Rebuilds);
+        Assert.Equal([picture], rebuild.References);
+        Assert.StartsWith("dựng lại", rebuild.Note);
+    }
+
+    [Fact]
+    public async Task A_note_in_the_editor_changes_the_mockup_or_says_why_not()
+    {
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        var revision = new MockupRevision(_mockups.Made, [], "nút to hơn", new(10, 10, 50, 20), ["b1"], [], UiLanguage.English);
+        _overlay.Revise(revision);
+        await _mockups.Revised;
+        Assert.Equal("Bigger button.", _overlay.Change!.Summary);
+        Assert.Equal(UiLanguage.Vietnamese, Assert.Single(_mockups.Revisions).Language);
+
+        _mockups.Fails = true;
+        _mockups.ResetRevised();
+        _overlay.Revise(revision);
+        await _mockups.Revised;
+        Assert.Equal("Không sửa được.", _overlay.MockupProblem);
+    }
+
+    [Fact]
+    public async Task A_failed_rebuild_says_so()
+    {
+        _mockups.Fails = true;
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Contains("error", _overlay.Calls);
+        Assert.Null(_overlay.Mockup);
+    }
+
+    [Fact]
     public async Task A_finished_edit_offers_before_and_after_and_keeps_undo_in_the_menu()
     {
         _brain.Answer(new BrainEvent.Plan(TwoSteps));
@@ -600,6 +665,40 @@ public class ConductorTests
         public event Action<FuseSettings>? Changed;
         public void Set(FuseSettings settings) => Changed?.Invoke(Current = settings);
         public Task SaveAsync(FuseSettings settings, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    private sealed class FakeMockups : IMockupBrain
+    {
+        public readonly List<(Screenshot Source, PixelRect? Focus, string Note, IReadOnlyList<string> References)> Rebuilds = [];
+        public readonly List<MockupRevision> Revisions = [];
+        public bool Fails;
+        public Mockup Made = null!;
+        private TaskCompletionSource _revised = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task Revised => _revised.Task;
+        public void ResetRevised() => _revised = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, UiLanguage language, CancellationToken ct = default)
+        {
+            Rebuilds.Add((source, focus, note, references));
+            if (Fails) throw new MockupException("Không dựng được.", "test");
+            Made = new(source, "#FFFFFF", [new("b1", MockupKind.Button, new(10, 10, 50, 20), "OK")], ["Xanh #1F6FEB"]);
+            return Task.FromResult(Made);
+        }
+
+        public Task<MockupChange> ReviseAsync(MockupRevision revision, CancellationToken ct = default)
+        {
+            Revisions.Add(revision);
+            try
+            {
+                if (Fails) throw new MockupException("Không sửa được.", "test");
+                return Task.FromResult(new MockupChange(revision.Current, "Bigger button."));
+            }
+            finally
+            {
+                // Let the conductor show the result before the test looks.
+                _ = Task.Delay(50).ContinueWith(_ => _revised.TrySetResult(), TaskScheduler.Default);
+            }
+        }
     }
 
     private sealed class FakeVoice : IVoice

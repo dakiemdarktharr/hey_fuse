@@ -26,6 +26,8 @@ internal sealed record Parts(
     public SkillLog? Skills { get; init; }
     /// <summary>Words the user can type or say instead of asking. The conductor adds its own.</summary>
     public CommandBoard? Commands { get; init; }
+    /// <summary>Rebuilds a screen as an editable mockup; without it the rebuild command is not offered.</summary>
+    public IMockupBrain? Mockups { get; init; }
 }
 
 /// <summary>
@@ -47,6 +49,7 @@ internal sealed partial class Conductor : IDisposable
     private readonly Parts _parts;
     private readonly Lock _lock = new();
     private CancellationTokenSource? _stop;
+    private readonly CancellationTokenSource _closing = new();
     private Task _job = Task.CompletedTask;
     private bool _isEditing, _isDisposed;
     private volatile Ask? _last;
@@ -55,6 +58,10 @@ internal sealed partial class Conductor : IDisposable
     /// <summary>The last full review and a fingerprint of the pixels it was about, so asking again about the same pixels costs no call.</summary>
     private volatile CachedReview? _lastReview;
     private volatile bool _canUndo, _isDemo;
+    /// <summary>The last circled area and when, so "rebuild" right after circling rebuilds that area.</summary>
+    private (PixelRect Area, long At)? _lastArea;
+    private static readonly TimeSpan AreaStaysFresh = TimeSpan.FromMinutes(2);
+    internal static readonly string[] RebuildWords = ["dựng lại", "bàn dựng", "dựng lại màn hình", "rebuild", "mockup", "debug screen"];
     private sealed record CachedReview(string Pixels, DesignReview Review, Screenshot Seen);
 
     // Only touched by activation events, which arrive in order on one thread.
@@ -81,6 +88,7 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.MenuChosen += OnMenu;
         parts.Overlay.FixRequested += OnFix;
         parts.Overlay.IdeaChosen += OnIdea;
+        parts.Overlay.MockupRevisionRequested += OnRevision;
         FollowVoiceSetting(parts.Settings.Current);
         if (parts.Commands is { } commands) AddCommands(commands);
     }
@@ -95,6 +103,8 @@ internal sealed partial class Conductor : IDisposable
         commands.Add(new("circle", "Khoanh một vùng", "Circle an area", ["khoanh", "khoanh vùng", "circle", "circle an area"], () => OnMenu(MenuChoice.Region)));
         commands.Add(new("newConversation", "Hội thoại mới", "New conversation", ["hội thoại mới", "new conversation"], OnNewConversation));
         commands.Add(new("demo", "Xem mẫu", "Show a sample", ["demo", "xem mẫu", "sample"], ShowDemo));
+        if (_parts.Mockups is not null)
+            commands.Add(new("rebuild", "Dựng lại để chỉnh", "Rebuild to adjust", RebuildWords, () => Start(ct => RebuildAsync("", [], ct))));
     }
 
     private void ShowLastReview()
@@ -145,7 +155,11 @@ internal sealed partial class Conductor : IDisposable
         _parts.Overlay.AddTrailPoint(at);
     }
 
-    private void OnLassoCompleted(LassoGesture loop) => _loop = loop;
+    private void OnLassoCompleted(LassoGesture loop)
+    {
+        _loop = loop;
+        _lastArea = (loop.Bounds, Environment.TickCount64);
+    }
 
     private void OnEnded(ActivationEnd end)
     {
@@ -425,7 +439,67 @@ internal sealed partial class Conductor : IDisposable
         _parts.Overlay.SetMood(MascotMood.Listening);
         _parts.Commands?.Publish();
         if (await _parts.Overlay.AskForTextAsync(at, ct) is not { } typed) return;
+        // "dựng lại theo ảnh này" with a pasted picture: rebuild, already following the picture.
+        if (_parts.Mockups is not null && StartsWithRebuild(typed.Text))
+        {
+            await RebuildAsync(typed.Text, [.. typed.Files.Where(IsPicture)], ct);
+            return;
+        }
         await AnswerAsync(new(RequestRouter.Route(typed.Text, hasRegion: false), typed.Text, at, Files: typed.Files), ct);
+    }
+
+    private static bool IsPicture(string file) => Path.GetExtension(file).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".bmp";
+
+    private static bool StartsWithRebuild(string text)
+    {
+        var said = CommandBoard.Normalize(text);
+        return RebuildWords.Select(CommandBoard.Normalize).Any(w => said == w || said.StartsWith(w + " ", StringComparison.Ordinal));
+    }
+
+    /// <summary>Opens the editor on the area just circled, or else the window in front.</summary>
+    private async Task RebuildAsync(string note, IReadOnlyList<string> references, CancellationToken ct)
+    {
+        var at = _parts.Cursor();
+        var area = _lastArea is { } last && Environment.TickCount64 - last.At < AreaStaysFresh.TotalMilliseconds ? last.Area : _parts.ActiveWindow();
+        if (area is null)
+        {
+            _parts.Overlay.ShowError(T("Không thấy cửa sổ nào để dựng lại. Bấm vào cửa sổ cần chỉnh rồi thử lại.", "There's no window to rebuild. Click the window you want to adjust, then try again."));
+            return;
+        }
+        _parts.Overlay.SetMood(MascotMood.Thinking);
+        _parts.Overlay.ShowProgress(T("Đang dựng lại để bạn chỉnh…", "Rebuilding it so you can adjust it…"));
+        try
+        {
+            var source = RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value);
+            var mockup = await _parts.Mockups!.RebuildAsync(source, null, note, references, Language, ct);
+            _parts.Overlay.ShowProgress(null);
+            _parts.Overlay.ShowMockup(mockup);
+        }
+        catch (MockupException x)
+        {
+            _parts.Log(x.ToString());
+            _parts.Overlay.ShowProgress(null);
+            _parts.Overlay.ShowError(x.UserMessage);
+        }
+    }
+
+    /// <summary>A note from the editor. It runs beside other jobs: the editor is its own window and waits on its own cord.</summary>
+    private async void OnRevision(MockupRevision revision)
+    {
+        try
+        {
+            var change = await _parts.Mockups!.ReviseAsync(revision with { Language = Language }, _closing.Token);
+            _parts.Overlay.UpdateMockup(change);
+        }
+        catch (MockupException x)
+        {
+            _parts.Log(x.ToString());
+            _parts.Overlay.ShowMockupProblem(x.UserMessage);
+        }
+        catch (OperationCanceledException)
+        {
+            _parts.Overlay.ShowMockupProblem(T("Đã dừng.", "Stopped."));
+        }
     }
 
     private async Task ArrangeAsync(LassoGesture loop, string said, CancellationToken ct)
@@ -746,6 +820,8 @@ internal sealed partial class Conductor : IDisposable
         _parts.Activation.Ended -= OnEnded;
         _parts.Voice.WakeWordHeard -= OnWakeWord;
         _parts.Settings.Changed -= FollowVoiceSetting;
+        _parts.Overlay.MockupRevisionRequested -= OnRevision;
+        _closing.Cancel();
         lock (_lock)
         {
             _isDisposed = true;

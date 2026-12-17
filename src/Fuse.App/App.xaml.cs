@@ -27,6 +27,7 @@ public partial class App : Application
     private SettingsStore _settings = null!;
     private ClaudeBrain? _brain;
     private LocalVoice? _voice;
+    private ClaudeMockupBrain? _mockups;
     private FuseOverlay? _overlay;
     private AppSetup _setup = null!;
     private SettingsWindow? _settingsWindow;
@@ -136,6 +137,8 @@ public partial class App : Application
         advisor.Diagnostic += _log.Write;
         var brain = _brain = new ClaudeBrain(advisor, DesignAdvisor.Guide, editors.ToDictionary(x => x.App, x => x.ActionGuide));
         brain.Diagnostic += _log.Write;
+        var mockups = _mockups = new ClaudeMockupBrain();
+        mockups.Diagnostic += _log.Write;
         var images = new CodexImageGenerator(() => Language);
         images.Diagnostic += _log.Write;
         var reader = new ScreenReader();
@@ -175,10 +178,12 @@ public partial class App : Application
         var conductor = new Conductor(new(
             _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands });
+            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups });
         _owned.Add(conductor);
         voice.Failed += conductor.OnVoiceFailed;
 
+        _installFolder = feed.InstallFolder;
+        ApplyStartWithWindows(_settings.Current.StartWithWindows);
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
         var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()));
         _owned.Add(updater);
@@ -482,11 +487,30 @@ public partial class App : Application
         return path;
     }
 
-    private static void ApplyStartWithWindows(bool on)
+    private string? _installFolder;
+
+    /// <summary>Starts Fuse when the user signs in to Windows. Points at the installer's own Fuse.exe, which survives updates.</summary>
+    private void ApplyStartWithWindows(bool on)
     {
-        using var run = Registry.CurrentUser.CreateSubKey(RunKey);
-        if (on) run.SetValue("Fuse", $"\"{Environment.ProcessPath}\"");
-        else run.DeleteValue("Fuse", throwOnMissingValue: false);
+        try
+        {
+            using var run = Registry.CurrentUser.CreateSubKey(RunKey);
+            var exe = _installFolder is { } root && File.Exists(Path.Combine(root, "Fuse.exe")) ? Path.Combine(root, "Fuse.exe") : Environment.ProcessPath!;
+            if (on) run.SetValue("Fuse", $"\"{exe}\"");
+            else run.DeleteValue("Fuse", throwOnMissingValue: false);
+        }
+        catch (Exception x) when (x is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            _log.Write(x.ToString());
+            _startMessages.Add(T("Fuse không tự bật cùng Windows được vì Windows chặn ghi cài đặt khởi động. Mở lại Fuse bằng tay.", "Fuse couldn't set itself to start with Windows because Windows blocked it. Open Fuse yourself."));
+        }
+    }
+
+    /// <summary>Removes the start-with-Windows entry; the uninstaller calls this.</summary>
+    internal static void ForgetStartWithWindows()
+    {
+        using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
+        run?.DeleteValue("Fuse", throwOnMissingValue: false);
     }
 
     protected override void OnExit(ExitEventArgs e)
@@ -494,7 +518,7 @@ public partial class App : Application
         _updater?.ApplyOnExit();
         foreach (var part in Enumerable.Reverse(_owned)) part.Dispose();
         // Windows frees whatever does not close in time.
-        Task.Run(() => Task.WhenAll(_brain?.DisposeAsync().AsTask() ?? Task.CompletedTask, _voice?.DisposeAsync().AsTask() ?? Task.CompletedTask)).Wait(TimeSpan.FromSeconds(5));
+        Task.Run(() => Task.WhenAll(_brain?.DisposeAsync().AsTask() ?? Task.CompletedTask, _mockups?.DisposeAsync().AsTask() ?? Task.CompletedTask, _voice?.DisposeAsync().AsTask() ?? Task.CompletedTask)).Wait(TimeSpan.FromSeconds(5));
         base.OnExit(e);
     }
 }
