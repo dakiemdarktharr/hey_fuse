@@ -8,7 +8,10 @@ internal static class Native
     public const int WhKeyboardLl = 13, WhMouseLl = 14;
     public const int WmQuit = 0x0012, WmApp = 0x8000, WmTimer = 0x0113, WmMouseMove = 0x0200, WmLButtonDown = 0x0201, WmLButtonUp = 0x0202;
     public const int LlkhfExtended = 0x01, LlkhfUp = 0x80;
+    public const int WmRButtonDown = 0x0204, WmMButtonDown = 0x0207, WmMouseWheel = 0x020A, WmXButtonDown = 0x020B, WmMouseHWheel = 0x020E;
     public const uint KeyEventExtended = 0x0001, KeyEventUp = 0x0002;
+    public const uint MouseEventLeftDown = 0x0002, MouseEventRightDown = 0x0008, MouseEventMiddleDown = 0x0020, MouseEventXDown = 0x0080,
+        MouseEventWheel = 0x0800, MouseEventHWheel = 0x1000;
     public const uint EventSystemDesktopSwitch = 0x0020;
     public const uint WdaExcludeFromCapture = 0x11;
     public const uint SrcCopy = 0x00CC0020;
@@ -25,6 +28,7 @@ internal static class Native
     [StructLayout(LayoutKind.Sequential)] public struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)] public struct LastInput { public int Size; public int Time; }
     [StructLayout(LayoutKind.Sequential)] public struct KeyboardInput { public ushort Vk, Scan; public uint Flags, Time; public nint ExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] public struct MouseInput { public int Dx, Dy, Data; public uint Flags, Time; public nint ExtraInfo; }
 
     /// <summary>INPUT on 64-bit Windows: the union starts at 8 and is as large as MOUSEINPUT.</summary>
     [StructLayout(LayoutKind.Explicit, Size = 40)]
@@ -32,6 +36,7 @@ internal static class Native
     {
         [FieldOffset(0)] public uint Type;
         [FieldOffset(8)] public KeyboardInput Key;
+        [FieldOffset(8)] public MouseInput Mouse;
     }
 
     [StructLayout(LayoutKind.Sequential)]

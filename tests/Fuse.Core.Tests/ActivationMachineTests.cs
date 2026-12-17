@@ -212,8 +212,8 @@ public class ActivationMachineTests
     public void Menu_hold_activates_and_opens_no_context_menu()
     {
         _windows.Press(Vk.Menu);
-        Assert.True(_windows.Machine.IsMenuPending);
-        _windows.Machine.OnMenuHeld();
+        Assert.True(_windows.Machine.IsPending);
+        _windows.Machine.OnHoldElapsed();
         _windows.Draw(Shapes.Circle());
         _windows.Release(Vk.Menu);
         Assert.Equal(["Started", "Lasso", "LassoCompleted"], _windows.Events);
@@ -225,7 +225,7 @@ public class ActivationMachineTests
     public void Key_after_Menu_hold_cancels_without_a_context_menu()
     {
         _windows.Press(Vk.Menu);
-        _windows.Machine.OnMenuHeld();
+        _windows.Machine.OnHoldElapsed();
         _windows.Press(K);
         _windows.Release(K, Vk.Menu);
         Assert.Equal(["Started", "Cancelled"], _windows.Events);
@@ -246,11 +246,11 @@ public class ActivationMachineTests
     public void Menu_is_left_alone_when_turned_off_or_combined()
     {
         _windows.Press(Vk.LeftShift, Vk.Menu);
-        Assert.False(_windows.Machine.IsMenuPending);
+        Assert.False(_windows.Machine.IsPending);
         _windows.Release(Vk.Menu, Vk.LeftShift);
         _windows.MenuKeyEnabled = false;
         _windows.Press(Vk.Menu);
-        Assert.False(_windows.Machine.IsMenuPending);
+        Assert.False(_windows.Machine.IsPending);
         Assert.Equal("+Menu", _windows.AppKeys[^1]);
     }
 
@@ -339,7 +339,7 @@ public class ActivationMachineTests
             for (var step = 0; step < 20; step++)
             {
                 var key = keys[random.Next(keys.Length)];
-                if (random.Next(6) == 0) windows.Machine.OnMenuHeld();
+                if (random.Next(6) == 0) windows.Machine.OnHoldElapsed();
                 if (random.Next(20) == 0) windows.Machine.StartDrawing();
                 if (down.Add(key)) windows.Press(key);
                 else if (down.Remove(key)) windows.Release(key);

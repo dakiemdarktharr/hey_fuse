@@ -12,7 +12,12 @@ namespace Fuse.Core;
 /// </summary>
 public sealed class ActivationSource(ISettingsStore settings) : IActivationSource, IActivationHost
 {
-    private const uint MenuHoldMs = 350, HeldCheckMs = 100, WatchdogMs = 5000;
+    /// <summary>
+    /// How long a single key (Menu, or the summon key) must be held alone to summon Fuse. A Caps Lock tap is about 100 ms;
+    /// shorter than this, the key does its own job.
+    /// </summary>
+    internal const uint HoldMs = 350;
+    private const uint HeldCheckMs = 100, WatchdogMs = 5000;
     /// <summary>Marks our own injected keys so the hook lets them through.</summary>
     private const nint InjectedMarker = 0x46555345;
 
@@ -21,7 +26,9 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     // Kept in fields so the garbage collector does not free them while Windows holds the pointers.
     private Native.HookProc _keyProc = null!, _mouseProc = null!;
     private Native.WinEventProc _desktopProc = null!;
-    private nint _keyHook, _mouseHook, _menuTimer, _heldTimer;
+    private nint _keyHook, _mouseHook, _holdTimer, _heldTimer;
+    /// <summary>The mouse event the hook is handling, for <see cref="IActivationHost.ReplayMouse"/>.</summary>
+    private (int Message, Native.MouseHookData Data) _mouse;
     private Thread? _hookThread, _eventThread;
     private uint _hookThreadId;
     private HookKeeper? _keeper;
@@ -145,7 +152,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
             if (msg.Message == Native.WmApp) _machine.StartDrawing();
             else if (msg.Message == Native.WmApp + 1) RestartOnHookThread();
             else if (msg.Message != Native.WmTimer) Native.DispatchMessage(msg);
-            else if (msg.WParam == _menuTimer) _machine.OnMenuHeld();
+            else if (msg.WParam == _holdTimer) _machine.OnHoldElapsed();
             else if (msg.WParam == _heldTimer) _machine.CheckStillHeld();
             else if (msg.WParam == watchdog) _keeper.CheckDropped();
             SyncTimers();
@@ -195,7 +202,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
 
     private void SyncTimers()
     {
-        Sync(ref _menuTimer, _machine.IsMenuPending, MenuHoldMs);
+        Sync(ref _holdTimer, _machine.IsPending, HoldMs);
         Sync(ref _heldTimer, _machine.IsActive, HeldCheckMs);
 
         static void Sync(ref nint timer, bool wanted, uint ms)
@@ -230,24 +237,34 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     private nint OnMouseHook(int code, nint wParam, nint lParam)
     {
         _keeper!.Seen();
-        if (code >= 0 && (int)wParam is Native.WmMouseMove or Native.WmLButtonDown or Native.WmLButtonUp)
+        if (code >= 0 && (int)wParam is Native.WmMouseMove or Native.WmLButtonDown or Native.WmLButtonUp or Native.WmRButtonDown
+                or Native.WmMButtonDown or Native.WmMouseWheel or Native.WmXButtonDown or Native.WmMouseHWheel)
         {
-            var pt = Marshal.PtrToStructure<Native.MouseHookData>(lParam).Pt;
-            var at = new PixelPoint(pt.X, pt.Y);
-            var hide = false;
-            switch ((int)wParam)
+            var data = Marshal.PtrToStructure<Native.MouseHookData>(lParam);
+            if (data.ExtraInfo == InjectedMarker) return Native.CallNextHookEx(0, code, wParam, lParam);
+            _mouse = ((int)wParam, data);
+            var at = new PixelPoint(data.Pt.X, data.Pt.Y);
+            var hide = (int)wParam switch
             {
-                case Native.WmMouseMove: _machine.OnMove(at); break;
-                case Native.WmLButtonDown: hide = _machine.OnLeftDown(at); break;
-                case Native.WmLButtonUp: hide = _machine.OnLeftUp(at); break;
-            }
+                Native.WmMouseMove => Move(at),
+                Native.WmLButtonDown => _machine.OnLeftDown(at),
+                Native.WmLButtonUp => _machine.OnLeftUp(at),
+                _ => _machine.OnOtherMouse(),
+            };
             SyncTimers();
             if (hide) return 1;
         }
         return Native.CallNextHookEx(0, code, wParam, lParam);
     }
 
+    private bool Move(PixelPoint at)
+    {
+        _machine.OnMove(at);
+        return false;
+    }
+
     bool IActivationHost.MenuKeyEnabled => settings.Current.MenuKeyEnabled;
+    SummonKey IActivationHost.SummonKey => settings.Current.SummonKey;
 
     PixelPoint IActivationHost.Cursor
     {
@@ -276,6 +293,25 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         });
         if (Native.SendInput((uint)inputs.Length, inputs, Marshal.SizeOf<Native.Input>()) != inputs.Length)
             Trace.TraceError($"Fuse could not send keys to Windows (error {Marshal.GetLastPInvokeError()}).");
+    }
+
+    void IActivationHost.ReplayMouse()
+    {
+        var (message, data) = _mouse;
+        var (flags, amount) = message switch
+        {
+            Native.WmLButtonDown => (Native.MouseEventLeftDown, 0),
+            Native.WmRButtonDown => (Native.MouseEventRightDown, 0),
+            Native.WmMButtonDown => (Native.MouseEventMiddleDown, 0),
+            Native.WmXButtonDown => (Native.MouseEventXDown, data.Data >> 16),
+            Native.WmMouseWheel => (Native.MouseEventWheel, data.Data >> 16),
+            Native.WmMouseHWheel => (Native.MouseEventHWheel, data.Data >> 16),
+            _ => (0u, 0),
+        };
+        if (flags == 0) return;
+        Native.Input[] input = [new() { Type = 0, Mouse = new() { Data = amount, Flags = flags, ExtraInfo = InjectedMarker } }];
+        if (Native.SendInput(1, input, Marshal.SizeOf<Native.Input>()) != 1)
+            Trace.TraceError($"Fuse could not send a mouse event to Windows (error {Marshal.GetLastPInvokeError()}).");
     }
 
     void IActivationHost.Started(PixelPoint at) => _events.Add(() => Started?.Invoke(at));
