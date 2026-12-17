@@ -196,12 +196,12 @@ internal sealed class IslandView : Grid
     public event Action? RoomChanged;
 
     /// <summary>Takes the shape of the panel lying over it. A panel that grows or shrinks calls this again.</summary>
-    /// <param name="moment">What this opening is, for its sound; a panel that only changes size is always silent.</param>
-    public void Hold(Size shape, UiMoment moment = UiMoment.PanelOpened)
+    /// <param name="moment">A new panel and what it is, for its sound; null when the same panel only changes size, which is silent.</param>
+    public void Hold(Size shape, UiMoment? moment = null)
     {
         if (State == IslandState.Panel && shape == _shown) return;
         var opening = State != IslandState.Panel;
-        Strike(opening ? moment : UiMoment.PanelResized, shape);
+        Strike(moment ?? (opening ? UiMoment.PanelOpened : UiMoment.PanelResized), shape);
         if (opening)
         {
             State = IslandState.Panel;

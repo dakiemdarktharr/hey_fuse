@@ -161,7 +161,8 @@ internal sealed class PaperButton : Button
         if (!IsPressed)
         {
             dc.PushTransform(new TranslateTransform(2.5, 3.5));
-            dc.DrawGeometry(Ink.Iron, null, shape);
+            // On the iron island its shadow is black, or it would not show.
+            dc.DrawGeometry(Ink.IsOnIron(this) ? Brushes.Black : Ink.Iron, null, shape);
             dc.Pop();
         }
         dc.PushTransform(IsPressed ? new TranslateTransform(2, 3) : IsMouseOver ? new TranslateTransform(-1, -1) : Transform.Identity);
@@ -178,7 +179,9 @@ internal sealed class PaperButton : Button
         dc.PushTransform(new TranslateTransform(2, 3));
         dc.DrawGeometry(Ink.SoftCast, null, shape);
         dc.Pop();
-        dc.DrawGeometry(IsHot ? Ink.Orange : Ink.Iron, IsHot ? Ink.Pen(Ink.Iron, 2) : null, shape);
+        // On the iron island: an outline in paper, filled orange while pointed at.
+        if (Ink.IsOnIron(this)) dc.DrawGeometry(IsHot ? Ink.Orange : Brushes.Transparent, Ink.Pen(IsHot ? Ink.Orange : Ink.Paper, 1.5), shape);
+        else dc.DrawGeometry(IsHot ? Ink.Orange : Ink.Iron, IsHot ? Ink.Pen(Ink.Iron, 2) : null, shape);
         Center(dc, Format(IsHot ? Ink.Iron : Ink.Paper), w, h);
         if (IsPressed) dc.Pop();
     }
@@ -208,7 +211,7 @@ internal sealed class PaperButton : Button
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        if (e.Property == IsMouseOverProperty || e.Property == IsPressedProperty || e.Property == IsKeyboardFocusedProperty) InvalidateVisual();
+        if (e.Property == IsMouseOverProperty || e.Property == IsPressedProperty || e.Property == IsKeyboardFocusedProperty || e.Property == ForegroundProperty) InvalidateVisual();
     }
 }
 

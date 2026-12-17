@@ -1,5 +1,4 @@
 using System.IO;
-using System.Media;
 using System.Reflection;
 
 namespace Fuse.Overlay.Sounds;
@@ -104,19 +103,21 @@ internal sealed class Sounds(ISoundPlayer player, Func<SoundSettings> settings)
 }
 
 /// <summary>
-/// The nine WAV files built into Fuse, played through Windows without blocking.
+/// The nine WAV files built into Fuse, played through Windows Media without blocking. Sounds overlap, as when a review arrives
+/// and the island grows into it a moment later; each new one does not cut the last.
 /// Each is checked when Fuse starts: a missing or unreadable one is named in <see cref="Problems"/>, never skipped quietly.
 /// </summary>
 internal sealed class WavPlayer : ISoundPlayer
 {
-    private readonly Dictionary<SoundId, Pcm> _sounds = [];
-    private readonly Dictionary<(SoundId, int), byte[]> _scaled = [];
-    private SoundPlayer? _playing;
+    private readonly Dictionary<SoundId, Uri> _files = [];
+    private readonly HashSet<System.Windows.Media.MediaPlayer> _playing = [];
 
     /// <param name="open">Finds a sound's file by name; null when it is not there. The built-in files by default.</param>
-    public WavPlayer(Func<string, Stream?>? open = null)
+    /// <param name="folder">Where the checked files are put for Windows Media to play; a folder under the user's temp folder by default.</param>
+    public WavPlayer(Func<string, Stream?>? open = null, string? folder = null)
     {
         open ??= name => Assembly.GetExecutingAssembly().GetManifestResourceStream($"sound.{name}.wav");
+        folder ??= Path.Combine(Path.GetTempPath(), "Fuse", "sounds");
         var problems = new List<string>();
         foreach (var id in Enum.GetValues<SoundId>())
         {
@@ -124,12 +125,27 @@ internal sealed class WavPlayer : ISoundPlayer
             try
             {
                 using var stream = open(name);
-                if (stream is null) problems.Add($"{name}.wav is missing");
-                else _sounds[id] = Pcm.Read(stream);
+                if (stream is null)
+                {
+                    problems.Add($"{name}.wav is missing");
+                    continue;
+                }
+                using var bytes = new MemoryStream();
+                stream.CopyTo(bytes);
+                bytes.Position = 0;
+                Pcm.Read(bytes);
+                Directory.CreateDirectory(folder);
+                var path = Path.Combine(folder, name + ".wav");
+                File.WriteAllBytes(path, bytes.ToArray());
+                _files[id] = new Uri(path);
             }
             catch (InvalidDataException e)
             {
                 problems.Add($"{name}.wav cannot be read: {e.Message}");
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                problems.Add($"{name}.wav cannot be put in {folder}: {e.Message}");
             }
         }
         Problems = problems;
@@ -137,17 +153,28 @@ internal sealed class WavPlayer : ISoundPlayer
 
     public IReadOnlyList<string> Problems { get; }
 
+    /// <summary>Windows Media could not play a sound; said in the log.</summary>
+    public event Action<string>? Failed;
+
     public void Play(SoundId id, double volume)
     {
-        if (!_sounds.TryGetValue(id, out var pcm)) return;
-        // Twenty steps of loudness are plenty, and each is made once.
-        var step = (int)Math.Round(Math.Clamp(volume, 0, 1) * 20);
-        if (step == 0) return;
-        if (!_scaled.TryGetValue((id, step), out var wav)) _scaled[(id, step)] = wav = pcm.Wav(step / 20.0);
-        // Windows plays one sound at a time: a new one cuts the last, which suits short clicks.
-        _playing?.Stop();
-        _playing = new SoundPlayer(new MemoryStream(wav, writable: false));
-        _playing.Play();
+        if (!_files.TryGetValue(id, out var file) || volume <= 0) return;
+        var player = new System.Windows.Media.MediaPlayer { Volume = Math.Clamp(volume, 0, 1) };
+        // Held until it has played, or it could be collected mid-sound.
+        _playing.Add(player);
+        void Done()
+        {
+            player.Close();
+            _playing.Remove(player);
+        }
+        player.MediaEnded += (_, _) => Done();
+        player.MediaFailed += (_, e) =>
+        {
+            Done();
+            Failed?.Invoke($"{SoundFiles.Name(id)}.wav did not play: {e.ErrorException.Message}");
+        };
+        player.Open(file);
+        player.Play();
     }
 
     /// <summary>16-bit PCM samples and the format they came in.</summary>

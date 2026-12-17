@@ -156,14 +156,16 @@ public partial class OverlayTests
         desk.Overlay.ShowReview(Samples.Review, Samples.Region);
         desk.Overlay.ShowReview(Samples.Review, Samples.Region);
         await Ui.Settle();
-        // The review still hangs below as paper, so the island shrinks back from the wait.
-        Assert.Equal([SoundId.AnalyzeDone, SoundId.IslandClose], heard.Ids);
+        // The island grows from the wait into the review.
+        Assert.Equal([SoundId.AnalyzeDone, SoundId.IslandExpand], heard.Ids);
 
         // Sound off: nothing at all.
         heard.Played.Clear();
         desk.Panel!.Closed!();
         await Ui.Settle();
         await desk.Settings.SaveAsync(desk.Settings.Current with { SoundEnabled = false });
+        // The review island shrinking back made its sound before the switch.
+        heard.Played.Clear();
         island.Hover(true);
         desk.ClickTia();
         desk.Overlay.SetCursorGlow(true);

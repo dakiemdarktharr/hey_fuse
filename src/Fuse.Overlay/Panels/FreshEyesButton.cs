@@ -54,10 +54,10 @@ internal sealed class FreshEyesButton : Button
     {
         double w = ActualWidth, h = ActualHeight;
         if (_view != FreshView.Normal || IsMouseOver)
-            dc.DrawGeometry(_view == FreshView.Normal ? null : Ink.Orange, Ink.Pen(Ink.Iron, 1.6), Hand.CutGeometry(PaperShape.Pill, w, h, "eyes"));
+            dc.DrawGeometry(_view == FreshView.Normal ? null : Ink.Orange, Ink.Pen(_view == FreshView.Normal ? Foreground : Ink.Iron, 1.6), Hand.CutGeometry(PaperShape.Pill, w, h, "eyes"));
         else dc.DrawRectangle(Brushes.Transparent, null, new Rect(0, 0, w, h));
         dc.PushTransform(new TranslateTransform(4, 3));
-        dc.DrawGeometry(null, Ink.Pen(Ink.Iron, 2), Eye);
+        dc.DrawGeometry(null, Ink.Pen(_view == FreshView.Normal ? Foreground : Ink.Iron, 2), Eye);
         dc.Pop();
         if (Label is { } label) dc.DrawText(label, new Point(30, (h - label.Height) / 2));
         if (IsKeyboardFocused) dc.DrawRoundedRectangle(null, Ink.Pen(Ink.Orange, 2), new Rect(-3, -3, w + 6, h + 6), 9, 9);
@@ -66,6 +66,6 @@ internal sealed class FreshEyesButton : Button
     protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
     {
         base.OnPropertyChanged(e);
-        if (e.Property == IsMouseOverProperty || e.Property == IsKeyboardFocusedProperty) InvalidateVisual();
+        if (e.Property == IsMouseOverProperty || e.Property == IsKeyboardFocusedProperty || e.Property == ForegroundProperty) InvalidateVisual();
     }
 }

@@ -89,6 +89,12 @@
   <data name="SoundNormal" xml:space="preserve"><value>Vừa</value></data>
   <data name="SoundLoud" xml:space="preserve"><value>To</value></data>
   <data name="MenuKeyTaken" xml:space="preserve"><value>Phím {0} đang bị ứng dụng khác dùng; bấm vào đảo để chọn.</value></data>
+  <data name="ObjectionHint" xml:space="preserve"><value>Không muốn sửa lỗi nào? Nói Fuse biết</value></data>
+  <data name="FlawKept" xml:space="preserve"><value>Giữ</value></data>
+  <data name="ChipKeep" xml:space="preserve"><value>Giữ</value></data>
+  <data name="ChipFix" xml:space="preserve"><value>Sửa</value></data>
+  <data name="ObjectionKeptLine" xml:space="preserve"><value>Đã giữ lỗi {0}.</value></data>
+  <data name="ObjectionFixLine" xml:space="preserve"><value>Được, lỗi {0} vẫn trong danh sách sửa.</value></data>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Gõ "hoàn tác", "cài đặt", "chẩn đoán"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Thả file vào đây…</value></data>

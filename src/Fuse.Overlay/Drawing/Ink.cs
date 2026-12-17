@@ -22,6 +22,17 @@ internal static class Ink
     public static readonly Brush Shade = Solid(Color.FromArgb(120, IronColor.R, IronColor.G, IronColor.B));
     public static readonly Brush Ground = Solid(Color.FromArgb(0x25, IronColor.R, IronColor.G, IronColor.B));
 
+    // The island's own inks, from the prototype: keycaps and the user's bubbles, quiet words, edges, the text field, Fuse's words, seams.
+    public static readonly Brush Cap = Solid(Color.FromRgb(0x3A, 0x38, 0x34));
+    public static readonly Brush Soft = Solid(Color.FromRgb(0xC9, 0xC3, 0xB6));
+    public static readonly Brush Edge = Solid(Color.FromRgb(0x5A, 0x56, 0x50));
+    public static readonly Brush Field = Solid(Color.FromRgb(0x2E, 0x2C, 0x29));
+    public static readonly Brush Said = Solid(Color.FromRgb(0xE8, 0xE2, 0xD4));
+    public static readonly Brush Seam = Solid(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+
+    /// <summary>Drawn on the iron island, where the words are paper.</summary>
+    public static bool IsOnIron(System.Windows.DependencyObject element) => System.Windows.Documents.TextElement.GetForeground(element) == Paper;
+
     public static readonly FontFamily Body = new("Segoe UI");
     public static readonly FontFamily Display = new("Segoe UI Black, Segoe UI");
     public static readonly FontFamily Code = new("Consolas");

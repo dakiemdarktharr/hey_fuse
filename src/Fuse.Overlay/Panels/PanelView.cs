@@ -21,7 +21,8 @@ internal sealed class PanelView : Grid
     private Tail? _tail;
 
     /// <param name="closed">Adds a close button. Also what Esc does.</param>
-    public PanelView(PanelKind kind, string name, UIElement content, Action? closed = null, bool showClose = true)
+    /// <param name="islandPadding">On the island, room around the content other than the usual: Tia's column on the left and the close button's on the right.</param>
+    public PanelView(PanelKind kind, string name, UIElement content, Action? closed = null, bool showClose = true, Thickness? islandPadding = null)
     {
         Kind = kind;
         Closed = closed;
@@ -37,6 +38,7 @@ internal sealed class PanelView : Grid
             PanelKind.Island => (null, default, new(Island.IslandView.TiaRoom, 6, closed is not null && showClose ? 42 : 16, 6), double.NaN),
             _ => (null, default, default, double.NaN),
         };
+        if (kind == PanelKind.Island && islandPadding is { } room) padding = room;
         Width = width;
         MaxWidth = kind == PanelKind.Island ? 450 : 340;
         // Clicks between the words stay with the panel instead of falling through to the island.
@@ -93,6 +95,9 @@ internal sealed class PanelView : Grid
     public Action? BeforeEscape { get; init; }
     /// <summary>Text still to come; room is kept for it so the panel does not change sides while it grows.</summary>
     public double ExpectedHeight { get; init; }
+
+    /// <summary>On the island: the moment the island takes this panel's shape, for its sound.</summary>
+    public Fuse.Overlay.Sounds.UiMoment Opening { get; init; } = Fuse.Overlay.Sounds.UiMoment.PanelOpened;
 
     /// <summary>Its top stays where it opened while its content changes, as tabs do: above Tia the paper keeps its height and scrolls.</summary>
     public bool KeepsTop { get; init; }

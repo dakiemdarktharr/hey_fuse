@@ -11,15 +11,16 @@ using Fuse.Overlay.Drawing;
 namespace Fuse.Overlay.Panels;
 
 /// <summary>
-/// One flaw: its number shows how bad it is, pointing at it or tapping it shows only its place on the screen and why it matters,
-/// and the mark on the right keeps it out of the fix.
+/// One flaw on the island: its number shows how bad it is, pointing at it or tapping it shows only its place on the screen and why it matters,
+/// and the mark on the right keeps it out of the fix. A flaw the user may keep, after arguing for it, is dimmed and tagged instead.
 /// </summary>
 internal sealed class FlawRow : Grid
 {
     private readonly SeverityDab _dab;
     private readonly TextBlock _text, _why;
     private readonly IncludeMark _include;
-    private bool _isPointedAt, _isPinned;
+    private readonly Border _kept;
+    private bool _isPointedAt, _isPinned, _isKept;
 
     public FlawRow(int number, DesignFlaw flaw)
     {
@@ -28,21 +29,29 @@ internal sealed class FlawRow : Grid
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         ColumnDefinitions.Add(new());
         ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        _dab = new(number, flaw.Severity) { VerticalAlignment = VerticalAlignment.Top };
-        _text = Paper.Text(Sentence(flaw.Title) + " " + Sentence(flaw.Fix), SlipKind.None);
-        _why = Paper.Text(Sentence(flaw.Why), SlipKind.None, 12.5);
-        _why.Foreground = Ink.Solid(Ink.Mix(Ink.IronColor, Ink.PaperColor, .78));
+        _dab = new(number, flaw.Severity);
+        _text = Paper.Text(Sentence(flaw.Title) + " " + Sentence(flaw.Fix), SlipKind.None, 13);
+        _why = Paper.Text(Sentence(flaw.Why), SlipKind.None, 12);
+        _why.Foreground = Ink.Soft;
         _why.Margin = new(0, 2, 0, 0);
         _why.Visibility = Visibility.Collapsed;
-        var words = new StackPanel { Margin = new(12, 3, 6, 0), Children = { _text, _why } };
-        _include = new(number) { VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 4, 0, 0) };
+        var words = new StackPanel { Margin = new(10, 10, 6, 9), Children = { _text, _why } };
+        _include = new(number) { VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 9, 0, 0) };
+        _kept = new Border
+        {
+            BorderBrush = Ink.Soft, BorderThickness = new(1.5), CornerRadius = new(6), Padding = new(7, 1, 7, 2), VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 11, 2, 0),
+            Child = new TextBlock { Text = Words.Get("FlawKept"), FontSize = 11, FontWeight = FontWeights.Bold, Foreground = Ink.Soft },
+            Visibility = Visibility.Collapsed,
+        }.Id("Flaw" + number + "Kept");
+        SetColumn(_kept, 2);
+        Children.Add(_kept);
         _include.Checked += (_, _) => Skip();
         _include.Unchecked += (_, _) => Skip();
         // Pointing at the mark is pointing at its flaw.
         _include.IsKeyboardFocusedChanged += (_, _) => Refresh();
         SetColumn(words, 1);
         SetColumn(_include, 2);
-        Children.Add(_dab);
+        Children.Add(new Border { Child = _dab, VerticalAlignment = VerticalAlignment.Top, Margin = new(0, 7, 0, 0) });
         Children.Add(words);
         Children.Add(_include);
         AutomationProperties.SetName(this, flaw.Title);
@@ -67,6 +76,32 @@ internal sealed class FlawRow : Grid
         Refresh();
     }
     public bool IsSkipped => _include.IsChecked != true;
+
+    /// <summary>The user argued for it and Fuse agreed: it stays as it is, out of the fix, dimmed and tagged.</summary>
+    public bool IsKept
+    {
+        get => _isKept;
+        set
+        {
+            if (value == _isKept) return;
+            _isKept = value;
+            _dab.IsKept = value;
+            _kept.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            _include.Visibility = value ? Visibility.Collapsed : Visibility.Visible;
+            AutomationProperties.SetItemStatus(this, value ? Words.Get("FlawKept") : Words.Get("Severity" + Flaw.Severity));
+            Skip();
+        }
+    }
+
+    /// <summary>Goes into the fix: ticked and not kept.</summary>
+    public bool IsIncluded => !IsSkipped && !IsKept;
+
+    // The seam above each row, as in the prototype.
+    protected override void OnRender(DrawingContext dc)
+    {
+        base.OnRender(dc);
+        dc.DrawRectangle(Ink.Seam, null, new Rect(0, 0, ActualWidth, 1));
+    }
 
     /// <summary>Pointed at, tapped, or its mark has the keyboard: only this flaw is marked on the screen.</summary>
     public bool IsActive => _isPointedAt || _isPinned || _include.IsKeyboardFocused;
@@ -118,9 +153,9 @@ internal sealed class FlawRow : Grid
     private void Refresh()
     {
         _why.Visibility = IsActive && Flaw.Why.Trim().Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var opacity = IsSkipped ? .4 : 1;
-        _dab.Opacity = _text.Opacity = opacity;
-        _text.TextDecorations = IsSkipped ? TextDecorations.Strikethrough : null;
+        _dab.Opacity = _text.Opacity = IsKept ? .45 : IsSkipped ? .4 : 1;
+        _why.Opacity = IsKept ? .45 : 1;
+        _text.TextDecorations = IsSkipped && !IsKept ? TextDecorations.Strikethrough : null;
         if (IsActive == _wasActive) return;
         _wasActive = IsActive;
         ActiveChanged?.Invoke();
@@ -147,8 +182,8 @@ internal sealed class FlawRow : Grid
         {
             dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
             dc.PushTransform(new TranslateTransform(3, 3));
-            dc.DrawGeometry(null, Ink.Pen(Ink.Iron, IsMouseOver ? 2.4 : 1.8), Hand.CutGeometry(PaperShape.Square, 20, 20, "include"));
-            if (IsChecked == true) dc.DrawGeometry(null, Ink.Pen(Ink.Iron, 2.6), Paper.Tick);
+            dc.DrawGeometry(null, Ink.Pen(Foreground, IsMouseOver ? 2.4 : 1.8), Hand.CutGeometry(PaperShape.Square, 20, 20, "include"));
+            if (IsChecked == true) dc.DrawGeometry(null, Ink.Pen(Foreground, 2.6), Paper.Tick);
             dc.Pop();
             if (IsKeyboardFocused) dc.DrawRoundedRectangle(null, Ink.Pen(Ink.Orange, 2), new Rect(-1, -1, 28, 28), 6, 6);
         }
@@ -156,7 +191,7 @@ internal sealed class FlawRow : Grid
         protected override void OnPropertyChanged(DependencyPropertyChangedEventArgs e)
         {
             base.OnPropertyChanged(e);
-            if (e.Property == IsCheckedProperty || e.Property == IsKeyboardFocusedProperty || e.Property == IsMouseOverProperty) InvalidateVisual();
+            if (e.Property == IsCheckedProperty || e.Property == IsKeyboardFocusedProperty || e.Property == IsMouseOverProperty || e.Property == ForegroundProperty) InvalidateVisual();
         }
 
         // Its own click, so the row under it does not take it as a tap.
@@ -174,12 +209,32 @@ internal sealed class FlawRow : Grid
 /// </summary>
 internal sealed class SeverityDab(int number, FlawSeverity severity) : FrameworkElement
 {
+    private bool _isKept;
+
+    /// <summary>Kept as it is: a grey dab with a paper number, whatever its severity.</summary>
+    public bool IsKept
+    {
+        get => _isKept;
+        set
+        {
+            _isKept = value;
+            InvalidateVisual();
+        }
+    }
+
     protected override Size MeasureOverride(Size availableSize) => new(30, 30);
 
     protected override void OnRender(DrawingContext dc)
     {
         var dpi = VisualTreeHelper.GetDpi(this).DpiScaleX;
         var shape = number % 2 == 0 ? Hand.CutGeometry(PaperShape.Round, 28, 28, "dab") : new EllipseGeometry(new Rect(1, 1, 28, 28));
+        if (IsKept)
+        {
+            dc.DrawGeometry(Ink.Edge, null, shape);
+            var kept = Paper.Format(this, number.ToString(CultureInfo.InvariantCulture), 14, Ink.Paper, FontWeights.Black, Ink.Display);
+            dc.DrawText(kept, new Point((30 - kept.Width) / 2, (30 - kept.Height) / 2));
+            return;
+        }
         switch (severity)
         {
             case FlawSeverity.Critical:

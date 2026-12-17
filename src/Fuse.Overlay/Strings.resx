@@ -89,6 +89,12 @@
   <data name="SoundNormal" xml:space="preserve"><value>Normal</value></data>
   <data name="SoundLoud" xml:space="preserve"><value>Loud</value></data>
   <data name="MenuKeyTaken" xml:space="preserve"><value>Key {0} is taken by another app; click the island instead.</value></data>
+  <data name="ObjectionHint" xml:space="preserve"><value>Want to keep a flaw? Tell Fuse</value></data>
+  <data name="FlawKept" xml:space="preserve"><value>Kept</value></data>
+  <data name="ChipKeep" xml:space="preserve"><value>Keep</value></data>
+  <data name="ChipFix" xml:space="preserve"><value>Fix</value></data>
+  <data name="ObjectionKeptLine" xml:space="preserve"><value>Kept flaw {0}.</value></data>
+  <data name="ObjectionFixLine" xml:space="preserve"><value>OK, flaw {0} stays in the fix.</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>

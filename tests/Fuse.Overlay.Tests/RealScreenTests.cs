@@ -143,14 +143,14 @@ public partial class OverlayTests
     [Fact]
     public Task The_review_keeps_its_top_when_tabs_change() => OnUi(async desk =>
     {
-        // The review hangs from the island at the top, so it grows downwards and its top stays.
+        // The review is the island at the top, so it grows downwards and its top stays.
         var region = Samples.Region with { ScreenBounds = new(60, 760, 400, 300) };
         desk.Overlay.BeginReply();
         desk.Overlay.ShowReview(Samples.Review, region);
         await Ui.Settle();
         Assert.Equal(PanelSide.Below, desk.Overlay.Host.Placed.Side);
         var island = desk.Overlay.Layer.TiaBody;
-        Assert.True(desk.Overlay.Host.Placed.Bounds.Y >= island.Y + island.Height);
+        Assert.Equal(island.Y, desk.Overlay.Host.Placed.Bounds.Y);
         Assert.InRange(desk.Overlay.Host.Placed.Bounds.Center.X, island.Center.X - 1, island.Center.X + 1);
         var panel = desk.Panel!;
         double Top()

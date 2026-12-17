@@ -36,6 +36,7 @@ internal sealed class ReviewPanel
     private readonly PaperButton _useLayout;
     private LayoutCard? _chosen;
 
+    private readonly ObjectionBox _objections;
     private readonly Border _error;
     private readonly TextBlock _errorText = Paper.Text("", SlipKind.None);
     private DesignReview _review = new([], [], []);
@@ -46,16 +47,19 @@ internal sealed class ReviewPanel
     /// <param name="fix">Called with the flaws the user left ticked.</param>
     /// <param name="flawsShown">Called with the flaws whose places should be marked on the screen: the one pointed at, else all that will be fixed, and none when another tab is open.</param>
     /// <param name="rebuild">Opens the reviewed area as an editable rebuild with the flaws pinned on it. Null when Fuse cannot rebuild.</param>
-    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Func<FreshView, string?> look, Action close, Action? rebuild = null)
+    /// <param name="objected">The user sent this from the objection box under the flaws.</param>
+    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Func<FreshView, string?> look, Action close, Action? rebuild = null, Action<string>? objected = null)
     {
         (_flawsShown, _copy) = (flawsShown, copy);
         // Always the list on the paper, never the one that was there when the button was made.
         _fix = new PaperButton(ButtonLook.Main, "", () => fix([.. Included.Select(r => r.Flaw)])) { Margin = new(0, 0, 14, 0) }.Id("Fix");
         // Beside Fix, quieter: Fuse fixing it is the first offer, the user fixing it by hand the second. Never more than these two.
         var rebuildButton = rebuild is null ? null : new PaperButton(ButtonLook.Quiet, Words.Get("ReviewRebuild"), rebuild) { VerticalAlignment = VerticalAlignment.Center }.Id("Rebuild");
-        var actions = new WrapPanel { Margin = new(0, 14, 0, 0), Children = { _fix } };
+        var actions = new WrapPanel { Margin = new(0, 12, 0, 0), Children = { _fix } };
         if (rebuildButton is not null) actions.Children.Add(rebuildButton);
-        _flawList = PanelFactory.WithFooter(_flawRows, actions);
+        _objections = new ObjectionBox(text => objected?.Invoke(text), Keep);
+        if (objected is null) _objections.Visibility = Visibility.Collapsed;
+        _flawList = Paper.Column(0, PanelFactory.WithFooter(_flawRows, actions), _objections);
         _useLayout = new PaperButton(ButtonLook.Main, Words.Get("UseLayout"), () => use(_chosen!.Idea)).Id("UseLayout");
         _why.Margin = new(0, 6, 0, 10);
         var hint = Paper.Text(Words.Get("CopyHint"));
@@ -81,7 +85,7 @@ internal sealed class ReviewPanel
             Select(next);
             next.Button.Focus();
         };
-        _error = new() { Background = Ink.Iron, CornerRadius = new(10), Padding = new(14, 10, 14, 10), Margin = new(0, 14, 0, 0), Child = _errorText, Visibility = Visibility.Collapsed };
+        _error = new() { Background = Ink.Cap, CornerRadius = new(10), Padding = new(14, 10, 14, 10), Margin = new(0, 14, 0, 0), Child = _errorText, Visibility = Visibility.Collapsed };
         _errorText.Foreground = Ink.Paper;
         AutomationProperties.SetLiveSetting(_errorText, AutomationLiveSetting.Assertive);
         _eyes.Changed += view =>
@@ -95,8 +99,16 @@ internal sealed class ReviewPanel
             // Boxes would point at the wrong places on a picture that is mirrored or small.
             ShowBoxes();
         };
-        var top = new Grid { Margin = new(-6, 0, 20, 10), Children = { _bar, _eyes } };
-        Panel = new(PanelKind.Notebook, Words.Get("Review"), Paper.Column(0, top, _body, _error), close) { ExpectedHeight = 340, KeepsTop = true }; // the layouts, which come last
+        // Tia sits on the island at the left of this row; the tabs start beside her, the close button is at the right.
+        _bar.Margin = new(42, 0, 0, 0);
+        _bar.VerticalAlignment = VerticalAlignment.Center;
+        var top = new Grid { Height = 30, Margin = new(0, 0, 30, 10), Children = { _bar, _eyes } };
+        var body = new Border { Margin = new(10, 0, 6, 0), Child = Paper.Column(0, _body, _error) };
+        Panel = new(PanelKind.Island, Words.Get("Review"), Paper.Column(0, top, body), close, islandPadding: new Thickness(12, 9, 16, 16))
+        {
+            Width = 450, ExpectedHeight = 340, KeepsTop = true, // the layouts, which come last
+            Opening = Fuse.Overlay.Sounds.UiMoment.ReviewOpened,
+        };
         Fill(review);
         // Nothing to fix: start with what there is.
         Select(review.Flaws.Count > 0 ? _flaws : IsThere(_layouts) ? _layouts : IsThere(_colors) ? _colors : _flaws);
@@ -146,7 +158,23 @@ internal sealed class ReviewPanel
     }
 
     private IEnumerable<FlawRow> Rows => _flawRows.Children.OfType<FlawRow>();
-    private IEnumerable<FlawRow> Included => Rows.Where(r => !r.IsSkipped);
+    private IEnumerable<FlawRow> Included => Rows.Where(r => r.IsIncluded);
+
+    public ObjectionBox Objections => _objections;
+
+    /// <summary>Fuse's answer to an objection: the flaws it agrees may stay are kept, out of Fix from now on.</summary>
+    public void Answer(ObjectionReply reply)
+    {
+        Panel.KeepSlips();
+        foreach (var number in reply.Kept) Keep(number);
+        _objections.Answer(reply);
+    }
+
+    /// <summary>Numbered from 1 in the review's order; a number with no flaw is left alone.</summary>
+    private void Keep(int number)
+    {
+        if (Rows.FirstOrDefault(r => r.Number == number) is { } row) row.IsKept = true;
+    }
 
     private void ShowBoxes()
     {
@@ -186,7 +214,7 @@ internal sealed class ReviewPanel
         // A row is its number and its flaw.
         Sync(_flawRows.Children, old.Flaws.Index().ToArray(), review.Flaws.Index().ToArray(), (a, b) => a.Index == b.Index && FlawRow.Bare(a.Item) == FlawRow.Bare(b.Item), f =>
         {
-            var row = new FlawRow(f.Index + 1, f.Item) { Margin = new(0, f.Index == 0 ? 0 : 8, 0, 0) };
+            var row = new FlawRow(f.Index + 1, f.Item);
             row.SkipChanged += () =>
             {
                 Panel.KeepSlips();

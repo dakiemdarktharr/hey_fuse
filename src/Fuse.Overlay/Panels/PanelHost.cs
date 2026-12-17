@@ -3,6 +3,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using Fuse.Contracts;
 using Fuse.Overlay.Island;
+using Fuse.Overlay.Sounds;
 using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Panels;
@@ -82,6 +83,7 @@ internal sealed class PanelHost : IDisposable
             return;
         }
         _root.Children.Add(panel);
+        _opening = panel.Kind == PanelKind.Island;
         if (panel.Kind == PanelKind.Island) panel.SizeChanged += Resized;
         _surface.KeepsAppInFront = panel.BorrowedKeys is not null;
         if (panel.BorrowedKeys is { } keys)
@@ -191,8 +193,13 @@ internal sealed class PanelHost : IDisposable
         panel.HorizontalAlignment = HorizontalAlignment.Left;
         panel.Margin = new(Margin);
         _surface.Show(new(Placed.Bounds.X - pad, island.Y - pad, width + pad * 2, room + pad * 2));
-        _layer.Island.Hold(new Size(size.Width, Math.Min(size.Height, panel.MaxHeight)));
+        // Only a panel just shown is an opening; placed again, it is the same panel moving or growing.
+        var moment = _opening ? panel.Opening : (UiMoment?)null;
+        _opening = false;
+        _layer.Island.Hold(new Size(size.Width, Math.Min(size.Height, panel.MaxHeight)), moment);
     }
+
+    private bool _opening;
 
     public void Dispose()
     {

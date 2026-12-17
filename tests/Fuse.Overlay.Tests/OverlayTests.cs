@@ -237,7 +237,6 @@ public partial class OverlayTests
     [Theory]
     [InlineData("close")]
     [InlineData("esc")]
-    [InlineData("tia")]
     [InlineData("fix")]
     public Task Putting_a_review_away_stops_the_work_behind_it_but_acting_on_it_does_not(string how) => OnUi(async desk =>
     {
@@ -819,7 +818,7 @@ public partial class OverlayTests
         desk.Overlay.ShowReview(Samples.Review, Samples.Region);
         desk.Overlay.AppendReply("Còn chữ tới sau.");
         await Ui.Settle();
-        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
         Assert.Equal(new PixelRect(70, 280, 140, 24), desk.Overlay.Layer.Marks[0].Target);
         Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, Samples.Region.ScreenBounds));
         Assert.False(Placement.Overlap(desk.Overlay.Layer.TiaBody, Samples.Region.ScreenBounds));
@@ -1090,7 +1089,7 @@ public partial class OverlayTests
         // The next reply has its own review.
         desk.Overlay.BeginReply();
         await Arrive(desk, Samples.Review);
-        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
     });
 
     [Fact]
@@ -1306,7 +1305,7 @@ public partial class OverlayTests
         desk.Overlay.ShowError("Claude ngắt giữa chừng. Hãy hỏi lại.");
         await Ui.Settle();
         Draw(desk);
-        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
         Assert.Contains("Claude ngắt giữa chừng. Hãy hỏi lại.", desk.Words);
         Assert.All(before.Keys, e => Assert.True(IsShown(e)));
         Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
@@ -1794,9 +1793,9 @@ public partial class OverlayTests
         Assert.DoesNotContain(all, id => id.Contains("<no id>"));
         Assert.Equal(all, english.SelectMany(v => v));
         Assert.Contains("Tia", all);
-        Assert.Contains("Notebook/Palette1/Color1", all);
-        Assert.Contains("Notebook/Flaw2/Flaw2Include", all);
-        Assert.Contains("Notebook/Fix", all);
+        Assert.Contains("Island/Palette1/Color1", all);
+        Assert.Contains("Island/Flaw2/Flaw2Include", all);
+        Assert.Contains("Island/Fix", all);
         Assert.Contains("Scrap/CommandUndo", all);
         Assert.Contains("Ticket/DiagnosticClaude", all);
         Assert.Contains("Ticket/CopyReport", all);
@@ -1909,7 +1908,7 @@ public partial class OverlayTests
         desk.Stage.MotionEnabled = true;
         desk.Overlay.BeginReply();
         await Arrive(desk, Samples.Review);
-        Assert.Equal(PanelKind.Notebook, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
         Assert.Equal(CordEnd.Pop, desk.Overlay.Host.Ending?.End);
     });
 

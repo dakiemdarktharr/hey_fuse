@@ -108,6 +108,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             }), true);
         }
         // A sound that cannot be played is said when Fuse starts, never skipped quietly.
+        if (player is WavPlayer wav) wav.Failed += problem => Noted?.Invoke(problem);
         if (player is WavPlayer { Problems.Count: > 0 } broken)
             Post(() =>
             {
@@ -609,13 +610,32 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             Close();
             Raise(() => CommandChosen?.Invoke(RebuildCommand));
-        } : null);
+        } : null, text =>
+        {
+            // The box keeps the keyboard: the user may well say more.
+            _sounds.Play(UiMoment.ObjectionSent);
+            ObjectionSent?.Invoke(new Objection(text));
+        });
         _result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;
         _host.KeepClear = area;
         _host.EndCord(CordEnd.Pop);
         Refresh();
+    });
+
+    public event Action<Objection>? ObjectionSent;
+
+    public void ShowObjectionReply(ObjectionReply reply) => Post(() =>
+    {
+        // The review it answers was put away, or another took its place: the answer has nowhere to go.
+        if (_review is not { } review || _result != review.Panel || _isReviewDone)
+        {
+            Noted?.Invoke("An answer to an objection arrived with no review open; it was dropped.");
+            return;
+        }
+        review.Answer(reply);
+        _sounds.Play(UiMoment.ObjectionAnswered);
     });
 
     /// <returns>What went wrong, for the panel to say.</returns>

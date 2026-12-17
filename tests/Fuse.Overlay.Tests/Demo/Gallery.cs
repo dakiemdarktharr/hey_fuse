@@ -25,6 +25,7 @@ internal static class Gallery
         foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
         Review(Path.Combine(folder, "review.png"));
         Flaws(Path.Combine(folder, "flaws.png"));
+        Objections(Path.Combine(folder, "objections.png"));
         Compare(Path.Combine(folder, "compare.png"));
         Fresh(Path.Combine(folder, "fresh.png"));
         Board(Path.Combine(folder, "board.png"));
@@ -443,7 +444,7 @@ internal static class Gallery
             [o => { Show(parts[2])(o); Settle(); Press(o, "Bố cục"); }, Show(parts[3]), Show(parts[4]), Show(parts[5])],
             [Show(parts[0] with { Flaws = [] }), Show(parts[^1] with { Flaws = [] }), o => { o.BeginReply(); Show(parts[1] with { Flaws = [] })(o); }, Show(parts[^1] with { Flaws = [] })],
             [Show(parts[0]), o => o.ShowError("Claude ngắt giữa chừng nên phần còn lại không tới. Hãy hỏi lại.")],
-        ]);
+        ], width: 1000);
     }
 
     /// <summary>Three flaws, one of each severity: as they open, the first pointed at, the second skipped, the third tapped.</summary>
@@ -453,7 +454,25 @@ internal static class Gallery
         o => Point(Find<FlawRow>(o.Host.Current!).First()),
         o => { Leave(Find<FlawRow>(o.Host.Current!).First()); Skip(Find<FlawRow>(o.Host.Current!).ElementAt(1)); },
         o => Tap(Find<FlawRow>(o.Host.Current!).Last()),
-    ]]);
+    ]], width: 1000);
+
+    /// <summary>The objection box: sent and waiting, a flaw kept, Fuse asking Keep or Fix for another, and that one kept too.</summary>
+    private static void Objections(string path)
+    {
+        static Action<FuseOverlay> Say(string text) => o =>
+        {
+            Find<Fuse.Overlay.Panels.ObjectionBox>(o.Host.Current!).Single().Input.Text = text;
+            Press(o, "Gửi");
+        };
+        // One overlay per row: each picture goes on from the one before.
+        Sheet(path,
+        [[
+            o => { Show(Samples.Critique)(o); Settle(); Say("Lỗi 2 là cố ý, đó là màu thương hiệu")(o); },
+            o => o.ShowObjectionReply(new("Được, giữ lỗi 2. Fuse sẽ không nhắc lại.", [2])),
+            o => { Say("Giữ cả lỗi 3")(o); o.ShowObjectionReply(new("Chữ này chỉ đạt 2,1:1, in ra khó đọc. Vẫn giữ?", [], 3)); },
+            o => Press(o, "Giữ"),
+        ]], width: 1000, height: 1400);
+    }
 
     /// <summary>The reviewed area as it is, then each press of the eye: grayscale, blurred, thumbnail, mirrored.</summary>
     private static void Fresh(string path)

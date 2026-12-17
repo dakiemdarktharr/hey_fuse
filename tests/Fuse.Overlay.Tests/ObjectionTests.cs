@@ -1,0 +1,130 @@
+using System.Windows;
+using System.Windows.Input;
+using Fuse.Contracts;
+using Fuse.Overlay.Offscreen;
+using Fuse.Overlay.Panels;
+using Fuse.Overlay.Sounds;
+
+namespace Fuse.Overlay.Tests;
+
+public partial class OverlayTests
+{
+    private static ObjectionBox Objections(Desk desk) => All<ObjectionBox>(desk.Panel!).Single();
+
+    /// <summary>Stands in for Brain until it answers objections: agrees to keep what is named, but asks about the low contrast one.</summary>
+    private static ObjectionReply FakeAnswer(string objection) => objection.Contains('3')
+        ? new("Chữ này chỉ đạt 2,1:1, in ra khó đọc. Vẫn giữ?", [], 3)
+        : new("Được, giữ lỗi 2. Fuse sẽ không nhắc lại.", [2]);
+
+    [Fact]
+    public Task An_objection_keeps_a_flaw_out_of_Fix_and_asks_Keep_or_Fix_for_one_it_still_wants_changed() => OnUi(async desk =>
+    {
+        var sent = new List<string>();
+        desk.Overlay.ObjectionSent += o => sent.Add(o.Text);
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Three);
+        var box = Objections(desk);
+        Assert.Empty(box.Said);
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa 3 lỗi");
+
+        // Sent with the button: the thread shows it, Fuse thinks, the box stays usable.
+        desk.Sound.Played.Clear();
+        box.Input.Text = "  Lỗi 2 là cố ý  ";
+        desk.Press("Gửi");
+        await Ui.Settle();
+        Assert.Equal(["Lỗi 2 là cố ý"], sent);
+        Assert.Equal([SoundId.ChatSend], desk.Sound.Ids);
+        Assert.True(box.IsWaiting);
+        Assert.Equal("", box.Input.Text);
+        Assert.True(box.Input.IsEnabled);
+        Assert.Equal(["me: Lỗi 2 là cố ý", "fuse: Đang phân tích…"], box.Said);
+        // Nothing is sent for an empty box.
+        desk.Press("Gửi");
+        Assert.Single(sent);
+
+        desk.Overlay.ShowObjectionReply(FakeAnswer(sent[^1]));
+        await Ui.Settle();
+        Assert.False(box.IsWaiting);
+        Assert.Equal(["me: Lỗi 2 là cố ý", "fuse: Được, giữ lỗi 2. Fuse sẽ không nhắc lại."], box.Said);
+        Assert.Equal(SoundId.ChatReply, desk.Sound.Ids.Last());
+        var rows = Rows(desk);
+        Assert.Equal([false, true, false], rows.Select(r => r.IsKept));
+        Assert.Equal("Giữ", System.Windows.Automation.AutomationProperties.GetItemStatus(rows[1]));
+        Assert.Equal(Visibility.Visible, All<FrameworkElement>(rows[1]).Single(e => System.Windows.Automation.AutomationProperties.GetAutomationId(e) == "Flaw2Kept").Visibility);
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa 2 lỗi");
+        // A kept flaw is not marked on the screen as one to fix.
+        Assert.Equal(["1", "3"], Boxes(desk));
+
+        // Sent with Enter, about the third: Fuse asks, and Keep keeps it, here, without telling anyone.
+        box.Input.Text = "Giữ lỗi 3";
+        box.Input.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        await Ui.Settle();
+        Assert.Equal(["Lỗi 2 là cố ý", "Giữ lỗi 3"], sent);
+        desk.Overlay.ShowObjectionReply(FakeAnswer(sent[^1]));
+        await Ui.Settle();
+        Assert.False(Rows(desk)[2].IsKept);
+        desk.Press("Giữ");
+        await Ui.Settle();
+        Assert.True(Rows(desk)[2].IsKept);
+        Assert.Equal(2, sent.Count);
+        Assert.Equal("fuse: Đã giữ lỗi 3.", box.Said.Last());
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => b.Text is "Giữ" or "Sửa");
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa lỗi này");
+        desk.Press("Sửa lỗi này");
+        await Ui.Settle();
+        Assert.Equal("fix 1", desk.Log.Last());
+    });
+
+    [Fact]
+    public Task Fix_on_a_flaw_Fuse_asks_about_leaves_it_in_and_a_new_review_starts_a_new_thread() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Three);
+        Objections(desk).Input.Text = "Giữ lỗi 3";
+        desk.Press("Gửi");
+        desk.Overlay.ShowObjectionReply(FakeAnswer("3"));
+        await Ui.Settle();
+        desk.Press("Sửa");
+        await Ui.Settle();
+        Assert.False(Rows(desk)[2].IsKept);
+        Assert.Equal("fuse: Được, lỗi 3 vẫn trong danh sách sửa.", Objections(desk).Said.Last());
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa 3 lỗi");
+
+        // A number the review does not have is left alone.
+        desk.Overlay.ShowObjectionReply(new("Lỗi 9 không có.", [9]));
+        await Ui.Settle();
+        Assert.All(Rows(desk), r => Assert.False(r.IsKept));
+
+        desk.Press("Đóng");
+        await Ui.Settle();
+        var notes = new List<string>();
+        desk.Overlay.Noted += notes.Add;
+        // An answer with no review open has nowhere to go: logged, not shown.
+        desk.Overlay.ShowObjectionReply(new("Muộn.", [1]));
+        await Ui.Settle();
+        Assert.Contains(notes, n => n.Contains("no review open"));
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Three);
+        Assert.Empty(Objections(desk).Said);
+        Assert.All(Rows(desk), r => Assert.False(r.IsKept));
+    });
+
+    [Fact]
+    public Task The_review_is_the_island_four_hundred_and_fifty_wide_with_its_tabs_beside_Tia() => OnUi(async desk =>
+    {
+        desk.Sound.Played.Clear();
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Three);
+        var panel = desk.Panel!;
+        Assert.Equal(PanelKind.Island, panel.Kind);
+        Assert.Equal(450, panel.ActualWidth);
+        var island = desk.Overlay.Layer.Island;
+        Assert.Equal(Island.IslandState.Panel, island.State);
+        Assert.Equal(panel.RenderSize.Width, island.Shape.Width, 3);
+        Assert.Equal(panel.RenderSize.Height, island.Shape.Height, 3);
+        Assert.Equal([SoundId.AnalyzeDone, SoundId.IslandExpand], desk.Sound.Ids);
+        // The tabs start right of Tia, who sits at the island's left edge.
+        var tabs = All<PaperButton>(panel).First(b => b.Text == "Lỗi");
+        Assert.InRange(tabs.TranslatePoint(default, panel).X, 50, 60);
+    });
+}
