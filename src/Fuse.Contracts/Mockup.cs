@@ -59,3 +59,8 @@ public sealed class MockupException(string userMessage, string detail, Exception
 {
     public string UserMessage { get; } = userMessage;
 }
+
+/// <summary>
+/// For usage stats only: how one editor was used, as counts, raised once when it closes. Never what it showed or said.
+/// </summary>
+public sealed record MockupSession(int Moves, int Resizes, int Retypes, int MotionsSet, int Notes, int PinsDone, int Copies, TimeSpan Open);

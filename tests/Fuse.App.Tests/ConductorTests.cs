@@ -776,6 +776,13 @@ public class ConductorTests
     }
 
     [Fact]
+    public void A_closed_editor_is_counted_without_its_content()
+    {
+        _overlay.CloseMockup(new(3, 1, 0, 2, 1, 1, 1, TimeSpan.FromSeconds(95)));
+        Assert.Contains("editor_closed", _tracked);
+    }
+
+    [Fact]
     public async Task A_failed_rebuild_says_so()
     {
         _mockups.Fails = true;
@@ -1091,6 +1098,8 @@ public class ConductorTests
         public void ShowHello(string text) { Hello = text; Add("hello"); }
         public event Action<ClaudeSetupAction>? ClaudeSetupChosen;
         public event Action? TutorialSkipped;
+        public event Action<MockupSession>? MockupClosed;
+        public void CloseMockup(MockupSession session) => MockupClosed?.Invoke(session);
         public void ChooseSetup(ClaudeSetupAction action) => ClaudeSetupChosen?.Invoke(action);
         public void SkipTutorial() => TutorialSkipped?.Invoke();
         public bool RefusesMockup;

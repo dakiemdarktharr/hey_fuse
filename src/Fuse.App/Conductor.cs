@@ -101,6 +101,11 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.IdeaChosen += OnIdea;
         parts.Overlay.MockupRevisionRequested += OnRevision;
         parts.Overlay.TutorialSkipped += EndTutorial;
+        parts.Overlay.MockupClosed += m => parts.Track("editor_closed", new Dictionary<string, object?>
+        {
+            ["moves"] = m.Moves, ["resizes"] = m.Resizes, ["retypes"] = m.Retypes, ["motions"] = m.MotionsSet, ["notes"] = m.Notes,
+            ["pins_done"] = m.PinsDone, ["copies_for_ai"] = m.Copies, ["open_s"] = (long)m.Open.TotalSeconds,
+        });
         FollowVoiceSetting(parts.Settings.Current);
         if (parts.Commands is { } commands) AddCommands(commands);
     }

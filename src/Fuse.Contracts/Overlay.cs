@@ -91,6 +91,8 @@ public interface IOverlay
     event Action? CopyReportRequested;
     event Action? OpenLogRequested;
     event Action<MockupRevision>? MockupRevisionRequested;
+    /// <summary>An editor closed; counts only, raised whether or not usage stats are on.</summary>
+    event Action<MockupSession>? MockupClosed;
     /// <summary>A button in the Claude setup panel.</summary>
     event Action<ClaudeSetupAction>? ClaudeSetupChosen;
     /// <summary>The user left the practice before its end.</summary>

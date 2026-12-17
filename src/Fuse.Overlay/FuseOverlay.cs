@@ -463,6 +463,10 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         Refresh();
     }
 
+#pragma warning disable CS0067 // Placeholder from the orchestrator; Design UI raises it.
+    public event Action<MockupSession>? MockupClosed;
+#pragma warning restore CS0067
+
     public void ShowProgress(string? message) => ShowProgress(message, null);
 
     public void ShowProgress(string message, double done)
