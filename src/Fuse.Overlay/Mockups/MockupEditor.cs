@@ -72,16 +72,27 @@ internal sealed class MockupEditor
 
     // ---- History
 
-    private void Commit(Mockup mockup, string? mergeKey = null)
+    /// <returns>A new step was made; false when nothing changed or it joined the step before, as a held arrow key does.</returns>
+    private bool Commit(Mockup mockup, string? mergeKey = null)
     {
         _draft = null;
-        if (Same(mockup, _history[_now])) return;
+        if (Same(mockup, _history[_now])) return false;
         // Holding an arrow key is one move, not thirty.
-        if (mergeKey is null || mergeKey != _mergeKey || CanRedo) _now++;
+        var isNew = mergeKey is null || mergeKey != _mergeKey || CanRedo;
+        if (isNew) _now++;
         _mergeKey = mergeKey;
         _history.RemoveRange(_now, _history.Count - _now);
         _history.Add(mockup);
+        return isNew;
     }
+
+    // ---- What the user did, as counts for usage stats
+
+    /// <summary>The user's own moves, each drag or held arrow key once; Fuse's changes, undo and redo do not count.</summary>
+    public int Moves { get; private set; }
+    public int Resizes { get; private set; }
+    public int Retypes { get; private set; }
+    public int MotionsSet { get; private set; }
 
     private static bool Same(Mockup a, Mockup b) => ReferenceEquals(a, b) || a.Source == b.Source && a.BackgroundHex == b.BackgroundHex && a.Elements.SequenceEqual(b.Elements) && a.Brand.SequenceEqual(b.Brand);
 
@@ -209,7 +220,11 @@ internal sealed class MockupEditor
             if (_loop is { } loop && IsLoop(loop)) closed = true;
             else _loop = null;
         }
-        else if (_draft is { } draft) Commit(draft);
+        else if (_draft is { } draft && Commit(draft))
+        {
+            if (_gesture == Gesture.Move) Moves++;
+            else Resizes++;
+        }
         (_press, _draft, _held, _gesture, Guides) = (null, null, null, Gesture.None, []);
         Changed?.Invoke();
         if (closed) Circled?.Invoke();
@@ -299,7 +314,7 @@ internal sealed class MockupEditor
     {
         if (_press is not null || Find(Selected) is not { } element) return;
         var b = element.Bounds;
-        Commit(With(State, element with { Bounds = b with { X = b.X + dx, Y = b.Y + dy } }), "nudge " + element.Id);
+        if (Commit(With(State, element with { Bounds = b with { X = b.X + dx, Y = b.Y + dy } }), "nudge " + element.Id)) Moves++;
         Changed?.Invoke();
     }
 
@@ -312,14 +327,14 @@ internal sealed class MockupEditor
     public void Retype(string id, string text)
     {
         if (Find(id) is not { } element || element.Text == text) return;
-        Commit(With(State, element with { Text = text }));
+        if (Commit(With(State, element with { Text = text }))) Retypes++;
         Changed?.Invoke();
     }
 
     public void SetMotion(string id, MockupMotion motion)
     {
         if (Find(id) is not { } element || element.Motion == motion) return;
-        Commit(With(State, element with { Motion = motion }));
+        if (Commit(With(State, element with { Motion = motion }))) MotionsSet++;
         Changed?.Invoke();
     }
 

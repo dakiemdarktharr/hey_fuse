@@ -87,6 +87,37 @@ public class MockupEditorTests
     }
 
     [Fact]
+    public void Only_the_users_own_changes_are_counted_each_once()
+    {
+        var editor = Editor();
+        // A click without moving changes nothing.
+        DragFrom(editor, new(100, 350), 1, 0);
+        Assert.Equal(0, editor.Moves);
+        DragFrom(editor, new(100, 350), 30, 0);
+        Assert.Equal(1, editor.Moves);
+        // A held arrow key is one move; another element starts another.
+        editor.Select("button");
+        for (var i = 0; i < 5; i++) editor.Nudge(1, 0);
+        Assert.Equal(2, editor.Moves);
+        editor.Select("title");
+        editor.Nudge(0, 1);
+        Assert.Equal(3, editor.Moves);
+        editor.Select("button");
+        DragFrom(editor, new(64 + 30 + 5 + 160, 378), 20, 10);
+        Assert.Equal(1, editor.Resizes);
+        editor.Retype("title", "Giá");
+        editor.Retype("title", "Giá");
+        editor.SetMotion("card", MockupMotion.Pop);
+        editor.SetMotion("card", MockupMotion.Pop);
+        Assert.Equal((1, 1), (editor.Retypes, editor.MotionsSet));
+        // Undo, redo and Fuse's own change are not the user's.
+        editor.Undo();
+        editor.Redo();
+        editor.Replace(Samples.Pricing());
+        Assert.Equal((3, 1, 1, 1), (editor.Moves, editor.Resizes, editor.Retypes, editor.MotionsSet));
+    }
+
+    [Fact]
     public void The_background_lets_a_loop_start_and_a_click_on_it_only_puts_the_selection_down()
     {
         var editor = Editor();
@@ -409,6 +440,49 @@ public partial class OverlayTests
         Assert.True(view.PinNote.Done.IsChecked);
         Click(pins[1]);
         Assert.Null(view.PinNote.Pin);
+    });
+
+    [Fact]
+    public Task Closing_the_editor_says_once_how_it_was_used_as_counts_only() => OnUi(async desk =>
+    {
+        var sessions = new List<MockupSession>();
+        desk.Overlay.MockupClosed += sessions.Add;
+        desk.Overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
+        await Ui.Settle();
+        var window = Editor(desk);
+        window.Editor.Select("button");
+        window.Editor.Nudge(4, 0);
+        window.Editor.Retype("title", "Giá các gói");
+        window.Editor.SetMotion("card", MockupMotion.Fade);
+        Click(window.View.Pins[1]);
+        window.View.PinNote.Done.IsChecked = true;
+        var copy = All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyForAi");
+        Click(copy);
+        Click(copy);
+        window.View.OnKey(System.Windows.Input.Key.Escape, ModifierKeys.None);
+        window.View.OnKey(System.Windows.Input.Key.Enter, ModifierKeys.None);
+        window.View.Note!.Box.Text = "Tối hơn";
+        Enter(window.View.Note.Box);
+        Assert.Single(desk.Revisions);
+        // Fuse's answer is not the user's work.
+        desk.Overlay.UpdateMockup(new(desk.Revisions[0].Current with { BackgroundHex = "#101010" }, "Đã tối hơn."));
+        await Ui.Settle();
+        Assert.Empty(sessions);
+
+        Click(All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Close"));
+        var session = Assert.Single(sessions);
+        Assert.Equal(new MockupSession(1, 0, 1, 1, 1, 1, 2, session.Open), session);
+        Assert.InRange(session.Open, TimeSpan.Zero, TimeSpan.FromMinutes(5));
+
+        // Replaced by a new rebuild, or put away with Fuse: each editor still says so once.
+        desk.Overlay.ShowMockup(Samples.Pricing());
+        await Ui.Settle();
+        desk.Overlay.ShowMockup(Samples.Pricing());
+        await Ui.Settle();
+        Assert.Equal(2, sessions.Count);
+        desk.Overlay.Dispose();
+        Assert.Equal(3, sessions.Count);
+        Assert.Equal(new MockupSession(0, 0, 0, 0, 0, 0, 0, sessions[2].Open), sessions[2]);
     });
 
     [Fact]

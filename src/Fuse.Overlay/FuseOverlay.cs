@@ -308,10 +308,14 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     /// <summary>Raised on the UI thread; the editor stays in front while Fuse works.</summary>
     public event Action<MockupRevision>? MockupRevisionRequested;
 
+    /// <summary>Closes the editor, if one is open, and says how it was used: once per editor, whether closed, replaced or disposed.</summary>
     private void CloseMockup()
     {
-        _mockup?.Dispose();
+        if (_mockup is not { } window) return;
         _mockup = null;
+        var session = window.Session();
+        window.Dispose();
+        MockupClosed?.Invoke(session);
     }
 
     // ---- Connecting Claude Code
@@ -463,9 +467,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         Refresh();
     }
 
-#pragma warning disable CS0067 // Placeholder from the orchestrator; Design UI raises it.
     public event Action<MockupSession>? MockupClosed;
-#pragma warning restore CS0067
 
     public void ShowProgress(string? message) => ShowProgress(message, null);
 

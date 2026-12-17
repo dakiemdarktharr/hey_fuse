@@ -22,6 +22,8 @@ internal sealed class MockupWindow : IDisposable
     private MonitorArea _monitor;
     /// <summary>Fuse's last version: what the brief says the user changed from.</summary>
     private Mockup _rebuild;
+    private readonly System.Diagnostics.Stopwatch _open = System.Diagnostics.Stopwatch.StartNew();
+    private int _notes, _copies;
 
     /// <param name="revise">Called with what Fuse should change; Fuse answers with <see cref="Update"/> or <see cref="Fail"/>.</param>
     /// <param name="copy">Puts the picture and the brief that goes with it on the clipboard, together.</param>
@@ -93,6 +95,7 @@ internal sealed class MockupWindow : IDisposable
             (path, saveProblem) = (null, e.Message);
         }
         var brief = AiBrief.Write(_rebuild, Editor.State, [.. View.Pins.Select(p => new PinState(p.Number, p.Flaw, p.IsDone))], path);
+        _copies++;
         try
         {
             _copy(picture, brief);
@@ -137,6 +140,7 @@ internal sealed class MockupWindow : IDisposable
         var revision = new MockupRevision(Editor.State, MockupArt.Encode(Picture()), note.Note, Editor.Focus, Editor.FocusIds(), [.. note.References],
             Words.Culture.TwoLetterISOLanguageName == "en" ? UiLanguage.English : UiLanguage.Vietnamese);
         note.Wait();
+        _notes++;
         View.Tell(null);
         _revise(revision);
     }
@@ -164,6 +168,9 @@ internal sealed class MockupWindow : IDisposable
         if (View.Note is { IsWaiting: true } note) note.Fail(userMessage);
         else View.Tell(userMessage);
     }
+
+    /// <summary>How this editor was used, as counts only: the user's own actions, and the pins ticked done as they are now.</summary>
+    public MockupSession Session() => new(Editor.Moves, Editor.Resizes, Editor.Retypes, Editor.MotionsSet, _notes, View.Pins.Count(p => p.IsDone), _copies, _open.Elapsed);
 
     public void Dispose()
     {
