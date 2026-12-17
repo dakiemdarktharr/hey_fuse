@@ -30,6 +30,7 @@ internal static class Gallery
         Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
         Cards(Path.Combine(folder, "colour-cards.png"));
         Cord(Path.Combine(folder, "fuse-cord.png"));
+        Mockup(Path.Combine(folder, "mockup.png"));
     }
 
     /// <summary>The wait from lighting to the pop or the fizzle, at three times its size.</summary>
@@ -225,6 +226,66 @@ internal static class Gallery
     {
         public bool IsConfigured => true;
         public Task<GeneratedImage> GenerateAsync(ImageRequest request, CancellationToken ct = default) => throw new NotSupportedException();
+    }
+
+    /// <summary>The rebuilt screen: left, a button chosen and a loop with its note waiting on Fuse; right, Fuse's answer.</summary>
+    private static void Mockup(string path)
+    {
+        var monitor = OffscreenStage.Screen(1920, 1200, 1.25);
+        var stage = new OffscreenStage(monitor);
+        var reference = Path.Combine(Path.GetDirectoryName(path)!, "mockup-reference.png");
+        File.WriteAllBytes(reference, Samples.Picture(160, 100));
+        using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage)
+        {
+            Pasting = new(() => new(null, [reference]), Path.GetDirectoryName(path)!),
+            CopyPicture = _ => { },
+        };
+        MockupRevision? sent = null;
+        overlay.MockupRevisionRequested += revision => sent = revision;
+        overlay.ShowMockup(Samples.Pricing());
+        Settle();
+        var window = overlay.Mockup!;
+        var editor = window.Editor;
+        editor.Select("button");
+        editor.Nudge(0, 6);
+        PixelPoint OnLoop(int i) => new(240 + (int)(230 * Math.Cos(i / 48.0 * Math.PI * 2 + Math.PI * 1.15)), 52 + (int)(46 * Math.Sin(i / 48.0 * Math.PI * 2 + Math.PI * 1.15)));
+        editor.Press(OnLoop(0), loop: true);
+        foreach (var i in Enumerable.Range(1, 50)) editor.Drag(OnLoop(i));
+        editor.Release();
+        var note = window.View.Note!;
+        System.Windows.Input.ApplicationCommands.Paste.Execute(null, note.Box);
+        note.Box.Text = "Tiêu đề to hơn, kiểu như ảnh này";
+        note.Box.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice, new FakeSource(), 0, System.Windows.Input.Key.Enter) { RoutedEvent = System.Windows.Input.Keyboard.PreviewKeyDownEvent });
+        editor.Select("button");
+        Settle();
+        var waiting = stage.Picture(monitor);
+
+        var result = sent!.Current with { Elements = [.. sent.Current.Elements.Select(e => e.Id == "title" ? e with { FontSize = 52, Bounds = e.Bounds with { Height = 62, Width = 520 }, Motion = MockupMotion.SlideUp } : e)] };
+        overlay.UpdateMockup(new(result, "Tiêu đề lớn hơn, đậm như ảnh mẫu, vẫn màu than của thương hiệu."));
+        Settle();
+        editor.Select("title");
+        Settle();
+        var answered = stage.Picture(monitor);
+
+        var sheet = new DrawingVisual();
+        using (var dc = sheet.RenderOpen())
+        {
+            dc.DrawImage(waiting, new Rect(0, 0, 1200, 750));
+            dc.DrawImage(answered, new Rect(1200, 0, 1200, 750));
+        }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(2400, 750, 96, 96, PixelFormats.Pbgra32);
+        image.Render(sheet);
+        OffscreenStage.Save(image, path);
+        OffscreenStage.Save(waiting, Path.Combine(Path.GetDirectoryName(path)!, "mockup-full.png"));
+        File.Delete(reference);
+    }
+
+    /// <summary>A keyboard event needs a source; this one has no window.</summary>
+    private sealed class FakeSource : PresentationSource
+    {
+        protected override CompositionTarget GetCompositionTargetCore() => null!;
+        public override Visual RootVisual { get; set; } = null!;
+        public override bool IsDisposed => false;
     }
 
     private static void Board(string path)

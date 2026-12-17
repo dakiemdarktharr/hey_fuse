@@ -27,6 +27,8 @@ internal sealed class MockupView : Canvas
     private readonly PaperButton _motion;
     private readonly TextBlock _tell = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, MaxWidth = 420, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0, 14, 0) };
     private readonly Border _strip;
+    /// <summary>Spans the top of the view, so the strip stays at the right edge however long its line gets.</summary>
+    private readonly Grid _stripHolder;
     private readonly DispatcherTimer _player = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(16) };
     private readonly Stopwatch _playClock = new();
     private MonitorArea _monitor;
@@ -56,7 +58,10 @@ internal sealed class MockupView : Canvas
             Child = Paper.Row(0, _tell, copyButton, closeButton),
         };
         _strip.MouseLeftButtonDown += (_, e) => e.Handled = true;
-        Children.Add(_strip);
+        _strip.HorizontalAlignment = HorizontalAlignment.Right;
+        _stripHolder = new Grid { Children = { _strip } };
+        SetTop(_stripHolder, 16);
+        Children.Add(_stripHolder);
 
         _motion = new PaperButton(ButtonLook.Chip, "", NextMotion) { Visibility = Visibility.Collapsed }.Id("Motion");
         Children.Add(_motion);
@@ -92,9 +97,7 @@ internal sealed class MockupView : Canvas
         _toUnits.Matrix = new(_scale, 0, 0, _scale, x, y);
         Width = width;
         Height = height;
-        _strip.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        SetLeft(_strip, width - _strip.DesiredSize.Width - 18);
-        SetTop(_strip, 16);
+        _stripHolder.Width = Math.Max(0, width - 18);
         Draw();
     }
 
@@ -212,7 +215,6 @@ internal sealed class MockupView : Canvas
     {
         _tell.Text = message ?? "";
         _tell.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
-        Place(_monitor);
     }
 
     // ---- Pointer

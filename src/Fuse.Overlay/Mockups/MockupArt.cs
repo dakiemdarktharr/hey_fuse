@@ -146,9 +146,10 @@ internal sealed class MockupArt(BitmapSource source)
         var formatted = Text(e, text, r.Width, size, ink);
         if (center) formatted.TextAlignment = TextAlignment.Center;
         var y = middle || center ? r.Top + (r.Height - formatted.Height) / 2 : r.Top;
-        dc.PushClip(new RectangleGeometry(Rect.Inflate(r, 2, 2)));
+        // Words that do not fit a title or a paragraph show it, instead of being cut where nobody notices.
+        if (middle) dc.PushClip(new RectangleGeometry(Rect.Inflate(r, 2, 2)));
         dc.DrawText(formatted, new Point(r.Left, y));
-        dc.Pop();
+        if (middle) dc.Pop();
     }
 
     private ImageSource? Crop(PixelRect home)
