@@ -602,6 +602,20 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task Rebuild_after_a_review_uses_the_reviewed_picture_and_pins_its_flaws()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        var reviewed = _overlay.Reviewed!;
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Equal(reviewed.Png, Assert.Single(_mockups.Rebuilds).Source.Png);
+        Assert.Equal([Flaw], _overlay.Pinned);
+        Assert.Single(_brain.Requests);
+    }
+
+    [Fact]
     public async Task A_failed_rebuild_says_so()
     {
         _mockups.Fails = true;
@@ -863,7 +877,8 @@ public class ConductorTests
         public void AppendReply(string text) => Reply += text;
         public void ShowProgress(string? message) { }
         public DesignReview? Review;
-        public void ShowReview(DesignReview review, Screenshot region) { (Review, ReviewArea) = (review, region.ScreenBounds); Add("review"); }
+        public Screenshot? Reviewed;
+        public void ShowReview(DesignReview review, Screenshot region) { (Review, ReviewArea, Reviewed) = (review, region.ScreenBounds, region); Add("review"); }
         public Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default) => Task.FromResult(Typed);
         public Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default) { PlansConfirmed++; return Task.FromResult(ApprovesPlans); }
         public void ShowPlanProgress(EditPlan plan, int finishedSteps) => Add($"progress {finishedSteps}");
@@ -896,6 +911,8 @@ public class ConductorTests
         public MockupChange? Change;
         public string? MockupProblem;
         public bool RefusesMockup;
+        public IReadOnlyList<DesignFlaw> Pinned = [];
+        public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws) { ShowMockup(mockup); Pinned = flaws; }
         public void ShowMockup(Mockup mockup) { if (RefusesMockup) throw new ArgumentException("bad colour"); Mockup = mockup; Add("mockup"); }
         public void UpdateMockup(MockupChange change) { if (RefusesMockup) throw new ArgumentException("size"); Change = change; Mockup = change.Result; Add("mockup changed"); }
         public void ShowMockupProblem(string userMessage) { MockupProblem = userMessage; Add("mockup problem"); }

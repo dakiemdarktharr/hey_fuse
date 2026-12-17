@@ -62,7 +62,7 @@ internal sealed partial class Conductor : IDisposable
     private (PixelRect Area, long At)? _lastArea;
     private static readonly TimeSpan AreaStaysFresh = TimeSpan.FromMinutes(2);
     internal static readonly string[] RebuildWords = ["dựng lại", "bàn dựng", "dựng lại màn hình", "rebuild", "mockup", "debug screen"];
-    private sealed record CachedReview(string Pixels, DesignReview Review, Screenshot Seen);
+    private sealed record CachedReview(string Pixels, DesignReview Review, Screenshot Seen, long At = 0);
 
     // Only touched by activation events, which arrive in order on one thread.
     private PixelPoint _startedAt;
@@ -460,20 +460,32 @@ internal sealed partial class Conductor : IDisposable
     private async Task RebuildAsync(string note, IReadOnlyList<string> references, CancellationToken ct)
     {
         var at = _parts.Cursor();
+        // Right after a review, the rebuild is of exactly what was reviewed, with its flaws pinned on it.
+        if (_lastReview is { } reviewed && Environment.TickCount64 - reviewed.At < AreaStaysFresh.TotalMilliseconds
+            && (_lastArea is not { } circled || circled.At <= reviewed.At) && !_isDemo)
+        {
+            await OpenMockupAsync(reviewed.Seen, note, references, reviewed.Review.Flaws, ct);
+            return;
+        }
         var area = _lastArea is { } last && Environment.TickCount64 - last.At < AreaStaysFresh.TotalMilliseconds ? last.Area : _parts.ActiveWindow();
         if (area is null)
         {
             _parts.Overlay.ShowError(T("Không thấy cửa sổ nào để dựng lại. Bấm vào cửa sổ cần chỉnh rồi thử lại.", "There's no window to rebuild. Click the window you want to adjust, then try again."));
             return;
         }
+        await OpenMockupAsync(RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value), note, references, [], ct);
+    }
+
+    private async Task OpenMockupAsync(Screenshot source, string note, IReadOnlyList<string> references, IReadOnlyList<DesignFlaw> flaws, CancellationToken ct)
+    {
         _parts.Overlay.SetMood(MascotMood.Thinking);
         _parts.Overlay.ShowProgress(T("Đang dựng lại để bạn chỉnh…", "Rebuilding it so you can adjust it…"));
         try
         {
-            var source = RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value);
             var mockup = await _parts.Mockups!.RebuildAsync(source, null, note, references, Language, ct);
             _parts.Overlay.ShowProgress(null);
-            _parts.Overlay.ShowMockup(mockup);
+            if (flaws.Count > 0) _parts.Overlay.ShowMockup(mockup, flaws);
+            else _parts.Overlay.ShowMockup(mockup);
         }
         catch (ArgumentException x)
         {
@@ -612,7 +624,7 @@ internal sealed partial class Conductor : IDisposable
         await pointing;
         if (review is not null)
         {
-            _lastReview = new(pixels, WithRepeats(review, skills), seen);
+            _lastReview = new(pixels, WithRepeats(review, skills), seen, Environment.TickCount64);
             if (skills is not null) RecordSkills(review);
         }
         var speaking = SpeakAsync(reply, ct);

@@ -54,6 +54,11 @@ public interface IOverlay
     /// and shows the fuse cord until <see cref="UpdateMockup"/> or <see cref="ShowMockupProblem"/>.
     /// </summary>
     void ShowMockup(Mockup mockup);
+    /// <summary>
+    /// The editor on a rebuild of a reviewed area, with the review's flaws pinned where they are (their bounds are in the same image
+    /// pixels as the mockup's source) so the user can fix them by hand. The pins are notes only and never part of the copied picture.
+    /// </summary>
+    void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws) => ShowMockup(mockup);
     /// <summary>Replaces the editor's mockup with the changed one and shows the summary; the user's earlier version stays one undo away.</summary>
     void UpdateMockup(MockupChange change);
     /// <summary>Ends the wait in the editor with a message; the mockup stays as it was.</summary>
