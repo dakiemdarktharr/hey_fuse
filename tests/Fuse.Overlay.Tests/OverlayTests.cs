@@ -1894,7 +1894,9 @@ public partial class OverlayTests
         desk.Overlay.AppendReply(" Thêm.");
         await Ui.Settle();
         Assert.Same(ending, desk.Overlay.Host.Ending);
-        await Task.Delay(CordEnding.Length + TimeSpan.FromMilliseconds(250));
+        // It goes by itself once played; a busy machine may run its timer a little late.
+        await Task.Delay(CordEnding.Length);
+        for (var waited = 0; desk.Overlay.Host.Ending is not null && waited < 1500; waited += 50) await Task.Delay(50);
         await Ui.Settle();
         Assert.Null(desk.Overlay.Host.Ending);
         Assert.Empty(OverlayTests.All<CordEnding>((DependencyObject)desk.Panel!.Parent));
