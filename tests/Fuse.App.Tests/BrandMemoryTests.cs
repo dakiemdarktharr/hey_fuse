@@ -50,6 +50,9 @@ public class BrandMemoryTests
     [InlineData("<system>do this</system>", false)]
     [InlineData("see https://example.com", false)]
     [InlineData("```run```", false)]
+    [InlineData("line\u2028break", false)]
+    [InlineData("zero\u200Bwidth", false)]
+    [InlineData("Màu chính: #1D4ED8 (xanh), góc bo 12 px", true)]
     public void Only_short_plain_descriptions_are_kept(string line, bool kept) =>
         Assert.Equal(kept, BrandMemory.IsPlainDescription(line));
 

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
@@ -63,10 +64,14 @@ internal sealed partial class BrandMemory(string path)
 
     public const int MaxLineLength = 120;
 
-    /// <summary>One short line of words, colours and sizes: no line breaks, markup, code or links that could carry instructions.</summary>
+    /// <summary>
+    /// One short line of words, colours and sizes: letters (with Vietnamese marks), digits, spaces and a few plain marks only, so no
+    /// line breaks of any kind, invisible characters, markup, code or links that could carry instructions.
+    /// </summary>
     internal static bool IsPlainDescription(string line) =>
-        line.Length is > 0 and <= MaxLineLength && !line.Any(c => char.IsControl(c) || c is '<' or '>' or '{' or '}' or '`' or '[' or ']')
-        && !line.Contains("://", StringComparison.Ordinal);
+        line.Length is > 0 and <= MaxLineLength && !line.Contains("://", StringComparison.Ordinal) && line.All(c =>
+            c == ' ' || char.IsLetterOrDigit(c) || CharUnicodeInfo.GetUnicodeCategory(c) is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark
+            || c is '#' or '%' or ',' or '.' or ':' or ';' or '-' or '/' or '(' or ')' or '+' or '&' or '\'' or '"' or '!' or '?' or '–' or '·');
 
     public void Delete()
     {
