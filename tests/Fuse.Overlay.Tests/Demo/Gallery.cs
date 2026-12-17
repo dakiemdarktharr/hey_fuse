@@ -33,6 +33,72 @@ internal static class Gallery
         Mockup(Path.Combine(folder, "mockup.png"));
         Pins(Path.Combine(folder, "mockup-pins.png"));
         Sheet(Path.Combine(folder, "review-rebuild.png"), [[Rebuildable(Samples.Parts[^1]), Rebuildable(Samples.Parts[^1] with { Flaws = [] })]]);
+        Setup(Path.Combine(folder, "setup.png"));
+        Sheet(Path.Combine(folder, "tutorial.png"), [[.. Enum.GetValues<TutorialStep>().Select(step => (Action<FuseOverlay>)(o => o.ShowTutorial(step)))]], top: 0, width: 1200, height: 1500, screen: (1200, 1500), thinking: false);
+        Sheet(Path.Combine(folder, "commands-all.png"), [[o =>
+        {
+            o.SetCommands(Everything, listAll: true);
+            Settle();
+            _ = o.AskForTextAsync(new(330, 480));
+        }]], top: 0, width: 1000);
+        Sheet(Path.Combine(folder, "hello.png"), [[o => o.ShowHello("Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình.")]], top: 900, width: 1000, height: 552, thinking: false);
+        CopyForAi(Path.Combine(folder, "mockup-copied.png"), Path.Combine(folder, "copy-for-ai.txt"));
+    }
+
+    /// <summary>What the App publishes, roughly: enough to see the box list them all.</summary>
+    private static readonly CommandEntry[] Everything =
+    [
+        new("review", "Nhận xét cửa sổ này", ["nhận xét"], 1),
+        new("rebuild", "Dựng lại để chỉnh", ["dựng lại"], 2),
+        new("lastReview", "Nhận xét lần trước", ["nhận xét lần trước"], 3),
+        new("undo", "Hoàn tác", ["hoàn tác"]),
+        new("board", "Mở bảng ghim", ["bảng"]),
+        new("pinterest", "Tìm cảm hứng trên Pinterest", ["pinterest"]),
+        new("claude", "Kết nối Claude", ["kết nối claude"]),
+        new("settings", "Cài đặt", ["cài đặt"]),
+        new("diagnose", "Chẩn đoán", ["chẩn đoán"]),
+        new("practice", "Tập lại từ đầu", ["tập"]),
+    ];
+
+    /// <summary>Each stage of connecting Claude Code, in the order a stranger meets them.</summary>
+    private static void Setup(string path) => Sheet(path,
+    [[
+        o => o.ShowClaudeSetup(new(ClaudeSetupStage.NotInstalled)),
+        o => o.ShowClaudeSetup(new(ClaudeSetupStage.Installing, Done: .45)),
+        o => o.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn)),
+        o => o.ShowClaudeSetup(new(ClaudeSetupStage.SigningIn)),
+    ], [
+        o => o.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: "Không tải được trình cài đặt: mạng bị ngắt. Nối mạng rồi bấm Thử lại.")),
+        o => o.ShowClaudeSetup(new(ClaudeSetupStage.Ready, Version: "2.1.3")),
+    ]], top: 0, width: 1000, height: 700, thinking: false);
+
+    /// <summary>The editor right after Copy for AI, and the words that went with the picture.</summary>
+    private static void CopyForAi(string path, string briefPath)
+    {
+        var monitor = OffscreenStage.Screen(1920, 1200, 1.25);
+        var stage = new OffscreenStage(monitor);
+        string? brief = null;
+        using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage)
+        {
+            CopyForAi = (_, words) => brief = words,
+            ExportFolder = Path.Combine(Path.GetDirectoryName(path)!, "export"),
+        };
+        overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
+        Settle();
+        var window = overlay.Mockup!;
+        void Click(UIElement on) => on.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        window.Editor.Select("button");
+        window.Editor.Nudge(16, 20);
+        window.Editor.Retype("title", "Giá các gói");
+        window.Editor.SetMotion("card", MockupMotion.Fade);
+        Click(window.View.Pins[0]);
+        window.View.PinNote.Done.IsChecked = true;
+        Click(window.View.Pins[0]);
+        window.Editor.Select(null);
+        Click(Find<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyForAi"));
+        Settle();
+        OffscreenStage.Save(stage.Picture(monitor), path);
+        File.WriteAllText(briefPath, brief);
     }
 
     /// <summary>The wait from lighting to the pop or the fizzle, at three times its size.</summary>
@@ -240,7 +306,7 @@ internal static class Gallery
         using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage)
         {
             Pasting = new(() => new(null, [reference]), Path.GetDirectoryName(path)!),
-            CopyPicture = _ => { },
+            CopyForAi = (_, _) => { },
         };
         MockupRevision? sent = null;
         overlay.MockupRevisionRequested += revision => sent = revision;
@@ -294,7 +360,7 @@ internal static class Gallery
     {
         var monitor = OffscreenStage.Screen(1920, 1200, 1.25);
         var stage = new OffscreenStage(monitor);
-        using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage) { CopyPicture = _ => { } };
+        using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage) { CopyForAi = (_, _) => { } };
         overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
         Settle();
         var view = overlay.Mockup!.View;
@@ -425,7 +491,7 @@ internal static class Gallery
 
     /// <summary>One overlay per row, a picture after each step, four to a row.</summary>
     /// <param name="screen">The monitor in pixels, at twice the size of WPF units.</param>
-    private static void Sheet(string path, Action<FuseOverlay>[][] rows, int top = 240, int width = 800, int height = 1080, (int Width, int Height)? screen = null)
+    private static void Sheet(string path, Action<FuseOverlay>[][] rows, int top = 240, int width = 800, int height = 1080, (int Width, int Height)? screen = null, bool thinking = true)
     {
         var monitor = OffscreenStage.Screen(screen?.Width ?? 1000, screen?.Height ?? 1500, 2);
         var sheet = new DrawingVisual();
@@ -435,7 +501,7 @@ internal static class Gallery
                 var stage = new OffscreenStage(monitor);
                 using var overlay = new FuseOverlay(new Samples.Settings(new()), null, stage);
                 overlay.SetMood(MascotMood.Idle);
-                overlay.BeginReply();
+                if (thinking) overlay.BeginReply();
                 for (var i = 0; i < rows[row].Length; i++)
                 {
                     rows[row][i](overlay);

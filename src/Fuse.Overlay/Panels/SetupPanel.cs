@@ -1,0 +1,56 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using Fuse.Contracts;
+
+namespace Fuse.Overlay.Panels;
+
+/// <summary>
+/// Connecting Fuse to Claude Code, one stage at a time: one sentence, the fuse cord while something runs,
+/// one main action and, where leaving makes sense, a quiet "Later". Never more than two actions, never a title.
+/// </summary>
+internal static class SetupPanel
+{
+    /// <summary>The action the stage offers, if any, and whether it may be put off.</summary>
+    public static (ClaudeSetupAction? Main, bool Later) Actions(ClaudeSetupStage stage) => stage switch
+    {
+        ClaudeSetupStage.NotInstalled => (ClaudeSetupAction.Install, true),
+        ClaudeSetupStage.NotSignedIn => (ClaudeSetupAction.SignIn, true),
+        ClaudeSetupStage.Failed => (ClaudeSetupAction.Retry, true),
+        // The browser is open; someone who gives up there can still say so here.
+        ClaudeSetupStage.SigningIn => (null, true),
+        ClaudeSetupStage.Checking or ClaudeSetupStage.Installing or ClaudeSetupStage.Ready => (null, false),
+        _ => throw new ArgumentOutOfRangeException(nameof(stage), stage, "Unknown setup stage."),
+    };
+
+    /// <summary>Something runs while the stage is shown, so the cord burns.</summary>
+    public static bool Waits(ClaudeSetupStage stage) => stage is ClaudeSetupStage.Checking or ClaudeSetupStage.Installing or ClaudeSetupStage.SigningIn;
+
+    public static string Sentence(ClaudeSetup setup) => setup.Stage switch
+    {
+        ClaudeSetupStage.Ready => setup.Version is { Length: > 0 } version ? Words.Get("SetupReadyVersion", version.Trim()) : Words.Get("SetupReady"),
+        // Every failure says what went wrong; one without words is a bug in the caller, shown as plainly as possible.
+        ClaudeSetupStage.Failed => setup.Problem is { Length: > 0 } problem ? problem.Trim() : Words.Get("SetupFailed"),
+        _ => Words.Get("Setup" + setup.Stage),
+    };
+
+    /// <param name="cord">Burning while the stage waits; null otherwise.</param>
+    /// <param name="choose">Called with the action of the button pressed, Later included.</param>
+    public static PanelView Build(ClaudeSetup setup, FuseCord? cord, Action<ClaudeSetupAction> choose)
+    {
+        var text = Sentence(setup);
+        var sentence = new TextBlock { Text = text, FontSize = 14, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 260 }.Id("SetupText");
+        AutomationProperties.SetLiveSetting(sentence, AutomationLiveSetting.Polite);
+        var (main, later) = Actions(setup.Stage);
+        var buttons = new WrapPanel { Margin = new(0, 12, 0, 0) };
+        PaperButton? first = null;
+        if (main is { } action)
+            buttons.Children.Add(first = new PaperButton(ButtonLook.Main, Words.Get("Setup" + action), () => choose(action)) { Margin = new(0, 0, 14, 0) }.Id("Setup" + action));
+        if (later)
+            buttons.Children.Add(new PaperButton(ButtonLook.Quiet, Words.Get("SetupLater"), () => choose(ClaudeSetupAction.Later)) { VerticalAlignment = VerticalAlignment.Center }.Id("SetupLater"));
+        if (cord is not null) cord.Margin = new(0, 10, 0, 0);
+        var content = Paper.Column(0, sentence, cord, buttons.Children.Count > 0 ? buttons : null);
+        // Esc is "Later" wherever Later is offered; elsewhere it only puts the panel away.
+        return new PanelView(PanelKind.Scrap, text, content, () => choose(ClaudeSetupAction.Later), showClose: false) { Cord = cord, FirstFocus = first };
+    }
+}

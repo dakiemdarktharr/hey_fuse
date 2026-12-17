@@ -97,7 +97,16 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     /// <summary>Tests give their own clipboard and folder for pasted pictures.</summary>
     internal Pasting Pasting { get; init; } = Pasting.FromClipboard();
     /// <summary>Tests replace this so they never touch the user's clipboard.</summary>
-    internal Action<System.Windows.Media.Imaging.BitmapSource> CopyPicture { get; init; } = Clipboard.SetImage;
+    /// <summary>Puts a picture and its brief on the clipboard as one copy, so a chat takes the picture and a terminal takes the words.</summary>
+    internal Action<System.Windows.Media.Imaging.BitmapSource, string> CopyForAi { get; init; } = (picture, brief) =>
+    {
+        var data = new DataObject();
+        data.SetImage(picture);
+        data.SetText(brief, TextDataFormat.UnicodeText);
+        Clipboard.SetDataObject(data, copy: true);
+    };
+    /// <summary>Where copied mockups are saved as files.</summary>
+    internal string ExportFolder { get; init; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Fuse", "export");
     internal MockupWindow? Mockup => _mockup;
     private MockupWindow? _mockup;
 
@@ -261,7 +270,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             Refresh();
             try
             {
-                _mockup = new MockupWindow(_stage, mockup, Pasting, revision => MockupRevisionRequested?.Invoke(revision), CopyPicture, CloseMockup, flaws);
+                _mockup = new MockupWindow(_stage, mockup, Pasting, revision => MockupRevisionRequested?.Invoke(revision), CopyForAi, ExportFolder, CloseMockup, flaws);
             }
             catch (Exception e) when (e is ArgumentException or NotSupportedException or System.IO.FileFormatException or COMException or OverflowException)
             {
@@ -305,14 +314,153 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _mockup = null;
     }
 
-    // Placeholders from the orchestrator's 0.5 contract; Design UI replaces them.
-    public void ShowClaudeSetup(ClaudeSetup? setup) => throw new NotImplementedException("ShowClaudeSetup is not built yet.");
-    public void ShowTutorial(TutorialStep? step) => throw new NotImplementedException("ShowTutorial is not built yet.");
-    public void ShowHello(string text) => throw new NotImplementedException("ShowHello is not built yet.");
-#pragma warning disable CS0067 // raised once the panels exist
+    // ---- Connecting Claude Code
+
+    private PanelView? _setup;
+    private DispatcherTimer? _setupClosing;
+    /// <summary>How long "connected" stays before the panel closes itself. Tests make it short.</summary>
+    internal TimeSpan SetupReadyStays { get; set; } = TimeSpan.FromSeconds(3);
+
+    public void ShowClaudeSetup(ClaudeSetup? setup)
+    {
+        if (setup is { Done: { } share } && (double.IsNaN(share) || share is < 0 or > 1)) throw new ArgumentOutOfRangeException(nameof(setup), share, "Done is a share from 0 to 1.");
+        Post(() =>
+        {
+            _setupClosing?.Stop();
+            if (setup is null)
+            {
+                CloseSetup();
+                return;
+            }
+            var before = _setup;
+            FuseCord? cord = null;
+            if (SetupPanel.Waits(setup.Stage))
+            {
+                // One cord across the stages that wait, so the spark does not start again at each.
+                cord = new FuseCord(_stage.MotionEnabled, after: before?.Cord);
+                if (setup.Done is { } done) cord.Measure(done, 0);
+            }
+            else if (before?.Cord is not null) _host.EndCord(setup.Stage == ClaudeSetupStage.Ready ? CordEnd.Pop : CordEnd.Fizzle);
+            _setup = SetupPanel.Build(setup, cord, action =>
+            {
+                if (action == ClaudeSetupAction.Later) CloseSetup();
+                Raise(() => ClaudeSetupChosen?.Invoke(action));
+            });
+            Refresh(takeFocus: SetupPanel.Actions(setup.Stage).Main is not null);
+            if (setup.Stage != ClaudeSetupStage.Ready) return;
+            // Connected: said for a moment, then out of the way.
+            var shown = _setup;
+            _setupClosing = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = SetupReadyStays };
+            _setupClosing.Tick += (_, _) =>
+            {
+                _setupClosing?.Stop();
+                if (_setup == shown) CloseSetup();
+            };
+            _setupClosing.Start();
+        });
+    }
+
+    private void CloseSetup()
+    {
+        if (_setup is null) return;
+        _setup = null;
+        Refresh();
+    }
+
     public event Action<ClaudeSetupAction>? ClaudeSetupChosen;
+
+    // ---- The first-launch practice
+
+    private (Tutorial.TutorialCard Card, ISurface Surface)? _tutorial;
+    internal Tutorial.TutorialCard? TutorialCard => _tutorial?.Card;
+
+    public void ShowTutorial(TutorialStep? step) => Post(() =>
+    {
+        if (step is not { } now)
+        {
+            CloseTutorial();
+            return;
+        }
+        if (_tutorial is null)
+        {
+            var card = new Tutorial.TutorialCard(() =>
+            {
+                CloseTutorial();
+                Raise(TutorialSkipped);
+            }, CloseTutorial);
+            var surface = _stage.Create(card, SurfaceLayer.Board);
+            // Clicks on Skip reach it while the user's own window stays in front.
+            surface.KeepsAppInFront = true;
+            _tutorial = (card, surface);
+        }
+        _tutorial.Value.Card.Show(now, _settings.Current.SummonKey);
+        PlaceTutorial();
+    });
+
+    /// <summary>On the monitor with the pointer, in its left part, so Tia and the review have the right part.</summary>
+    private void PlaceTutorial()
+    {
+        if (_tutorial is not { } t) return;
+        var monitor = Placement.MonitorAt(_stage.Monitors, _stage.Cursor ?? _stage.Monitors[0].Work.Center);
+        t.Card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        var size = t.Card.DesiredSize;
+        int width = (int)Math.Ceiling(size.Width * monitor.Scale), height = (int)Math.Ceiling(size.Height * monitor.Scale);
+        var work = monitor.Work;
+        var x = work.X + Math.Max(0, Math.Min(work.Width / 8, work.Width - width));
+        var y = work.Y + Math.Max(0, (work.Height - height) / 2);
+        t.Surface.Show(new(x, y, width, height));
+    }
+
+    private void CloseTutorial()
+    {
+        if (_tutorial is not { } t) return;
+        _tutorial = null;
+        t.Surface.Hide();
+        t.Surface.Dispose();
+    }
+
     public event Action? TutorialSkipped;
-#pragma warning restore CS0067
+
+    // ---- Hello
+
+    private PanelView? _hello;
+    private DispatcherTimer? _helloClosing;
+    /// <summary>How long the line stays. Tests make it short.</summary>
+    internal TimeSpan HelloStays { get; set; } = TimeSpan.FromSeconds(6);
+
+    /// <summary>Tia by the tray with one line, then back to rest. Never over something the user is doing: then it is only logged.</summary>
+    public void ShowHello(string text)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(text);
+        Post(() =>
+        {
+            if (_host.Current is not null && _host.Current != _hello)
+            {
+                Noted?.Invoke("A hello was not shown because a panel was open.");
+                return;
+            }
+            var monitor = _stage.Monitors.FirstOrDefault(m => m.Bounds.X == 0 && m.Bounds.Y == 0) ?? _stage.Monitors[0];
+            _layer.MoveTia(Placement.KeepTia(new(monitor.Work.X + monitor.Work.Width, monitor.Work.Y + monitor.Work.Height), monitor));
+            var line = new System.Windows.Controls.TextBlock { Text = text.Trim(), FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 300 }.Id("Hello");
+            var shown = _hello = new PanelView(PanelKind.Bubble, text.Trim(), line, CloseHello, showClose: false);
+            Refresh();
+            _helloClosing?.Stop();
+            _helloClosing = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = HelloStays };
+            _helloClosing.Tick += (_, _) =>
+            {
+                _helloClosing?.Stop();
+                if (_hello == shown) CloseHello();
+            };
+            _helloClosing.Start();
+        });
+    }
+
+    private void CloseHello()
+    {
+        if (_hello is null) return;
+        _hello = null;
+        Refresh();
+    }
 
     public void ShowProgress(string? message) => ShowProgress(message, null);
 
@@ -620,17 +768,22 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             answer(null);
             Raise(() => CommandChosen?.Invoke(id));
-        }, hint, Pasting);
+        }, hint, Pasting, _listAllCommands);
     }, null, ct, takeFocus: true);
 
     private static readonly string[] Hints = ["AskHint", "AskHintWords", "AskHintFiles", "AskHintKeys"];
 
-    public void SetCommands(IReadOnlyList<CommandEntry> commands)
+    public void SetCommands(IReadOnlyList<CommandEntry> commands) => SetCommands(commands, false);
+
+    /// <param name="listAll">For someone new: the empty box lists every command instead of the two most useful.</param>
+    public void SetCommands(IReadOnlyList<CommandEntry> commands, bool listAll)
     {
         ArgumentNullException.ThrowIfNull(commands);
         var copy = commands.ToArray();
-        Post(() => _commands = copy);
+        Post(() => (_commands, _listAllCommands) = (copy, listAll));
     }
+
+    private bool _listAllCommands;
 
     public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.Search(query, answer), SearchPermission.Deny, ct);
@@ -728,7 +881,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         if (_plan is null or { Stopped: true }) open.Closed?.Invoke();
     }
 
-    private void Refresh(bool takeFocus = false) => _host.Show(_question?.View ?? _progress ?? _result ?? _reply, takeFocus);
+    private void Refresh(bool takeFocus = false) => _host.Show(_question?.View ?? _setup ?? _progress ?? _result ?? _reply ?? _hello, takeFocus);
 
     /// <summary>The app gets control with the user's own window in front, so what it captures or edits is theirs.</summary>
     private void Raise(Action? handlers)
@@ -743,6 +896,9 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _question?.Dismiss();
         EndPlan();
         CloseMockup();
+        CloseTutorial();
+        _setupClosing?.Stop();
+        _helloClosing?.Stop();
         _host.Dispose();
         _layer.Dispose();
         (_stage as IDisposable)?.Dispose();

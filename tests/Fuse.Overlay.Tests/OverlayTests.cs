@@ -27,7 +27,7 @@ public partial class OverlayTests
         {
             Stage = new OffscreenStage(monitors);
             Settings = new(new(language));
-            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyPicture = picture => CopiedPicture = picture };
+            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyForAi = (picture, brief) => (CopiedPicture, CopiedBrief) = (picture, brief), ExportFolder = Path.Combine(PasteFolder, "export") };
             Overlay.MockupRevisionRequested += Revisions.Add;
             Overlay.CancelRequested += () => Log.Add("cancel");
             Overlay.UndoRequested += () => Log.Add("undo");
@@ -48,6 +48,7 @@ public partial class OverlayTests
         public List<string> Log { get; } = [];
         public string? Copied { get; private set; }
         public BitmapSource? CopiedPicture { get; private set; }
+        public string? CopiedBrief { get; private set; }
         public List<MockupRevision> Revisions { get; } = [];
         public PanelView? Panel => Overlay.Host.Current;
         public string Words => Panel is null ? "" : string.Join(" | ", Texts(Panel));
@@ -1961,9 +1962,9 @@ public partial class OverlayTests
             return content;
         }
         var checks = All<PaperCheck>(Content()).ToArray();
-        Assert.Equal(5, checks.Length);
+        Assert.Equal(6, checks.Length);
         foreach (var check in checks) check.IsChecked = !check.IsChecked;
-        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, false, true), settings.Current);
+        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, false, true, KeepBrand: false), settings.Current);
         Assert.DoesNotContain(All<PaperButton>(Content()), b => b.Text == "Delete");
         Assert.Contains(Texts(Content()), t => t == "Choose folder");
 
@@ -2025,7 +2026,7 @@ public partial class OverlayTests
         Assert.Equal(["/Vietnamese", "/English"], AutomationIds((DependencyObject)language.Content));
         language.Close();
         var settings = new SettingsWindow(new Samples.Settings(new(UiLanguage.English, SaveScreenshots: true))) { DeleteSkillLog = () => Task.CompletedTask };
-        Assert.Equal(["/LanguageVietnamese", "/LanguageEnglish", "/VoiceEnabled", "/MenuKeyEnabled", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/KeepSkillLog", "/DeleteSkillLog"], AutomationIds((DependencyObject)settings.Content));
+        Assert.Equal(["/LanguageVietnamese", "/LanguageEnglish", "/VoiceEnabled", "/MenuKeyEnabled", "/SummonKeyNone", "/SummonKeyCapsLock", "/SummonKeyRightCtrl", "/SummonKeyRightAlt", "/SummonKeyScrollLock", "/SummonKeyPause", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/KeepBrand", "/KeepSkillLog", "/DeleteSkillLog"], AutomationIds((DependencyObject)settings.Content));
         settings.Close();
     });
 

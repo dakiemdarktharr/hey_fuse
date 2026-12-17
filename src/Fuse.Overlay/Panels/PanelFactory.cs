@@ -62,7 +62,8 @@ internal static class PanelFactory
     /// <param name="run">A command was chosen, by its id. The typed text is let go.</param>
     /// <param name="hint">The faint line in the empty box.</param>
     /// <param name="pasting">Ctrl+V of a picture or of files adds them like a drop.</param>
-    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting)
+    /// <param name="listAll">The empty box lists every command instead of two.</param>
+    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting, bool listAll = false)
     {
         var files = draft.Files;
         var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text }.Id("AskText");
@@ -80,7 +81,9 @@ internal static class PanelFactory
         button = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false }.Id("Send");
 
         // An empty box offers one or two commands where Send would be; typing offers Send and at most the one command the words name.
-        var chips = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 10, 0, 0) };
+        var chips = new WrapPanel { Margin = new(0, 10, 0, 0) };
+        // A long list scrolls instead of pushing the box off the screen.
+        var chipArea = new ScrollViewer { Content = chips, MaxHeight = 128, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         CommandEntry? typed = null;
         void Run(CommandEntry command)
         {
@@ -91,10 +94,10 @@ internal static class PanelFactory
         {
             var isEmpty = string.IsNullOrWhiteSpace(box.Text);
             typed = isEmpty ? null : Commands.Match(box.Text, commands());
-            IReadOnlyList<CommandEntry> shown = isEmpty && files.Count == 0 ? Commands.ForEmptyBox(commands()) : typed is null ? [] : [typed];
+            IReadOnlyList<CommandEntry> shown = isEmpty && files.Count == 0 ? Commands.ForEmptyBox(commands(), listAll) : typed is null ? [] : [typed];
             chips.Children.Clear();
             foreach (var command in shown)
-                chips.Children.Add(new PaperButton(ButtonLook.Chip, command.Label, () => Run(command)) { Margin = new(0, 0, 10, 0) }.Id(Commands.AutomationId(command.Id)));
+                chips.Children.Add(new PaperButton(ButtonLook.Chip, command.Label, () => Run(command)) { Margin = new(0, 0, 10, 8) }.Id(Commands.AutomationId(command.Id)));
             chips.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             button.IsEnabled = Ready();
             button.Visibility = Ready() ? Visibility.Visible : Visibility.Collapsed;
@@ -161,7 +164,7 @@ internal static class PanelFactory
         Grid.SetColumn(button, 1);
         var line = new Grid { Margin = new(0, 0, 26, 0), Children = { input, button }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
         Paper.SetSlip(line, SlipKind.Wide);
-        var panel = new PanelView(PanelKind.Scrap, Words.Get("AskHint"), Paper.Column(0, line, list, chips), close)
+        var panel = new PanelView(PanelKind.Scrap, Words.Get("AskHint"), Paper.Column(0, line, list, chipArea), close)
         {
             FirstFocus = box,
             AllowDrop = true,

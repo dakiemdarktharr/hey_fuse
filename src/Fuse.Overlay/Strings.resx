@@ -12,8 +12,6 @@
   <data name="MockupNote" xml:space="preserve"><value>Tell Fuse…</value></data>
   <data name="MockupNotPicture" xml:space="preserve"><value>{0} is not a picture, so Fuse leaves it out. Paste or drop a PNG, JPG or WebP.</value></data>
   <data name="MockupBroken" xml:space="preserve"><value>Fuse rebuilt the screen but cannot draw it: {0} Try circling it again.</value></data>
-  <data name="CopyPicture" xml:space="preserve"><value>Copy picture</value></data>
-  <data name="PictureCopied" xml:space="preserve"><value>Picture copied; paste it anywhere.</value></data>
   <data name="Motion_None" xml:space="preserve"><value>Still</value></data>
   <data name="Motion_Fade" xml:space="preserve"><value>Fade in</value></data>
   <data name="Motion_SlideUp" xml:space="preserve"><value>Slide up</value></data>
@@ -22,6 +20,61 @@
   <data name="Motion_Pop" xml:space="preserve"><value>Pop</value></data>
   <data name="ReviewRebuild" xml:space="preserve"><value>Adjust in a rebuild</value></data>
   <data name="PinDone" xml:space="preserve"><value>Done</value></data>
+  <data name="SummonKey" xml:space="preserve"><value>Or hold one key to call Fuse</value></data>
+  <data name="SummonKey_None" xml:space="preserve"><value>None</value></data>
+  <data name="SummonKey_CapsLock" xml:space="preserve"><value>Caps Lock</value></data>
+  <data name="SummonKey_RightCtrl" xml:space="preserve"><value>Right Ctrl</value></data>
+  <data name="SummonKey_RightAlt" xml:space="preserve"><value>Right Alt</value></data>
+  <data name="SummonKey_ScrollLock" xml:space="preserve"><value>Scroll Lock</value></data>
+  <data name="SummonKey_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="KeepBrand" xml:space="preserve"><value>Remember each project's brand on this PC (colours, fonts, words; never pictures)</value></data>
+  <data name="SetupChecking" xml:space="preserve"><value>Looking for Claude Code on this PC…</value></data>
+  <data name="SetupNotInstalled" xml:space="preserve"><value>Fuse uses Claude Code to see and review, and this PC doesn't have it yet.</value></data>
+  <data name="SetupInstalling" xml:space="preserve"><value>Installing Claude Code, about a minute.</value></data>
+  <data name="SetupNotSignedIn" xml:space="preserve"><value>Claude Code is here. Sign in with your Claude account.</value></data>
+  <data name="SetupSigningIn" xml:space="preserve"><value>Waiting for you to sign in in the browser…</value></data>
+  <data name="SetupReady" xml:space="preserve"><value>Connected to Claude Code.</value></data>
+  <data name="SetupReadyVersion" xml:space="preserve"><value>Connected to Claude Code {0}.</value></data>
+  <data name="SetupFailed" xml:space="preserve"><value>Could not connect to Claude Code. Try again, or open Diagnostics to see why.</value></data>
+  <data name="SetupInstall" xml:space="preserve"><value>Install Claude Code</value></data>
+  <data name="SetupSignIn" xml:space="preserve"><value>Sign in to Claude</value></data>
+  <data name="SetupRetry" xml:space="preserve"><value>Try again</value></data>
+  <data name="SetupLater" xml:space="preserve"><value>Later</value></data>
+  <data name="TutorialHoldKeys" xml:space="preserve"><value>Hold Ctrl+Win+Alt</value></data>
+  <data name="TutorialHoldKeysOr" xml:space="preserve"><value>Hold Ctrl+Win+Alt (or {0})</value></data>
+  <data name="TutorialCircle" xml:space="preserve"><value>Keep holding, and circle the footer text</value></data>
+  <data name="TutorialReadReview" xml:space="preserve"><value>Read the review, and click a flaw to see why</value></data>
+  <data name="TutorialDone" xml:space="preserve"><value>Type in the box to find everything else: settings, rebuild, diagnostics.</value></data>
+  <data name="TutorialSkip" xml:space="preserve"><value>Skip</value></data>
+  <data name="TutorialFinish" xml:space="preserve"><value>Done</value></data>
+  <data name="TutorialPoster" xml:space="preserve"><value>A sample poster to practise circling</value></data>
+  <data name="CopyForAi" xml:space="preserve"><value>Copy for AI</value></data>
+  <data name="BriefCopied" xml:space="preserve"><value>Picture and brief copied. Paste them into your AI.</value></data>
+  <data name="BriefCopiedNoFile" xml:space="preserve"><value>Picture and brief copied, but the picture file was not saved: {0}</value></data>
+  <data name="BriefNotCopied" xml:space="preserve"><value>Not copied: another program is holding the clipboard ({0}). Try again in a moment.</value></data>
+  <data name="BriefAsk" xml:space="preserve"><value>Change my screen to match the attached picture ({0} x {1} px). Numbers below are pixels of that picture, 0, 0 at the top left.</value></data>
+  <data name="BriefPicture" xml:space="preserve"><value>Picture: {0}</value></data>
+  <data name="BriefChanged" xml:space="preserve"><value>What I changed from Fuse's rebuild:</value></data>
+  <data name="BriefUnchanged" xml:space="preserve"><value>I changed nothing from Fuse's rebuild.</value></data>
+  <data name="BriefMoved" xml:space="preserve"><value>moved from {0} to {1}</value></data>
+  <data name="BriefResized" xml:space="preserve"><value>resized from {0} to {1}</value></data>
+  <data name="BriefRetyped" xml:space="preserve"><value>text "{0}" now reads "{1}"</value></data>
+  <data name="BriefMotion" xml:space="preserve"><value>motion: {0}</value></data>
+  <data name="BriefAdded" xml:space="preserve"><value>added {0} at {1}</value></data>
+  <data name="BriefRemoved" xml:space="preserve"><value>removed {0}</value></data>
+  <data name="BriefFlaws" xml:space="preserve"><value>Flaws Fuse found ([x] means I fixed it in the picture):</value></data>
+  <data name="BriefFlaw" xml:space="preserve"><value>{0}. {1} ({2}, at {3})</value></data>
+  <data name="BriefFlawDone" xml:space="preserve"><value>: fixed in the picture.</value></data>
+  <data name="BriefFlawLeft" xml:space="preserve"><value>: still to fix. {0}</value></data>
+  <data name="BriefBrand" xml:space="preserve"><value>Keep the brand:</value></data>
+  <data name="Kind_Box" xml:space="preserve"><value>Box</value></data>
+  <data name="Kind_Title" xml:space="preserve"><value>Title</value></data>
+  <data name="Kind_Text" xml:space="preserve"><value>Text</value></data>
+  <data name="Kind_Button" xml:space="preserve"><value>Button</value></data>
+  <data name="Kind_Input" xml:space="preserve"><value>Input</value></data>
+  <data name="Kind_Image" xml:space="preserve"><value>Image</value></data>
+  <data name="Kind_Icon" xml:space="preserve"><value>Icon</value></data>
+  <data name="Kind_Line" xml:space="preserve"><value>Line</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>

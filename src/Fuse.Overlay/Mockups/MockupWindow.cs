@@ -1,3 +1,5 @@
+using System.IO;
+using System.Runtime.InteropServices;
 using System.Windows.Media.Imaging;
 using Fuse.Contracts;
 using Fuse.Overlay.Panels;
@@ -15,20 +17,24 @@ internal sealed class MockupWindow : IDisposable
     private readonly ISurface _surface;
     private readonly Pasting _pasting;
     private readonly Action<MockupRevision> _revise;
-    private readonly Action<BitmapSource> _copy;
+    private readonly Action<BitmapSource, string> _copy;
+    private readonly string _exportFolder;
     private MonitorArea _monitor;
+    /// <summary>Fuse's last version: what the brief says the user changed from.</summary>
+    private Mockup _rebuild;
 
     /// <param name="revise">Called with what Fuse should change; Fuse answers with <see cref="Update"/> or <see cref="Fail"/>.</param>
-    /// <param name="copy">Puts the picture of the mockup on the clipboard.</param>
+    /// <param name="copy">Puts the picture and the brief that goes with it on the clipboard, together.</param>
+    /// <param name="exportFolder">Where the copied picture is also saved, so an AI that reads files can open it.</param>
     /// <exception cref="ArgumentException">The mockup cannot be drawn: a colour that is not one, or a source picture that is not the size it says.</exception>
     /// <param name="flaws">A review's flaws to pin on the page, in the same image pixels as the mockup's source.</param>
-    public MockupWindow(IStage stage, Mockup mockup, Pasting pasting, Action<MockupRevision> revise, Action<BitmapSource> copy, Action close, IReadOnlyList<DesignFlaw>? flaws = null)
+    public MockupWindow(IStage stage, Mockup mockup, Pasting pasting, Action<MockupRevision> revise, Action<BitmapSource, string> copy, string exportFolder, Action close, IReadOnlyList<DesignFlaw>? flaws = null)
     {
         MockupArt.Check(mockup);
         var source = PanelFactory.ReadImage(mockup.Source.Png);
         if (source.PixelWidth != mockup.Source.Width || source.PixelHeight != mockup.Source.Height)
             throw new ArgumentException($"The mockup's source picture is {source.PixelWidth} x {source.PixelHeight} pixels but says it is {mockup.Source.Width} x {mockup.Source.Height}.", nameof(mockup));
-        (_stage, _pasting, _revise, _copy) = (stage, pasting, revise, copy);
+        (_stage, _pasting, _revise, _copy, _exportFolder, _rebuild) = (stage, pasting, revise, copy, exportFolder, mockup);
         Art = new MockupArt(source);
         Editor = new MockupEditor(mockup);
         _monitor = Placement.MonitorAt(stage.Monitors, mockup.Source.ScreenBounds.Center);
@@ -67,12 +73,41 @@ internal sealed class MockupWindow : IDisposable
     /// <summary>What the user sees at rest, the size of the source picture.</summary>
     public BitmapSource Picture() => Art.Picture(Editor.State, Editor.InDrawingOrder, Editor.Homes);
 
+    /// <summary>
+    /// The picture and a brief for the user's own AI, in one copy: the picture is also saved as a file and the brief names it.
+    /// When the file cannot be saved the copy still goes, and the line says why the path is missing.
+    /// </summary>
     private void Copy()
     {
         View.FinishRetyping();
-        _copy(Picture());
-        View.Tell(Words.Get("PictureCopied"));
+        var picture = Picture();
+        string? path = null, saveProblem = null;
+        try
+        {
+            Directory.CreateDirectory(_exportFolder);
+            path = Path.Combine(_exportFolder, $"fuse-{DateTime.Now:yyyyMMdd-HHmmss-fff}.png");
+            File.WriteAllBytes(path, MockupArt.Encode(picture));
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            (path, saveProblem) = (null, e.Message);
+        }
+        var brief = AiBrief.Write(_rebuild, Editor.State, [.. View.Pins.Select(p => new PinState(p.Number, p.Flaw, p.IsDone))], path);
+        try
+        {
+            _copy(picture, brief);
+        }
+        catch (ExternalException e)
+        {
+            // Another program holds the clipboard.
+            View.Tell(Words.Get("BriefNotCopied", e.Message));
+            return;
+        }
+        View.Tell(saveProblem is null ? Words.Get("BriefCopied") : Words.Get("BriefCopiedNoFile", saveProblem));
     }
+
+    /// <summary>The brief as it would be copied now, without saving or copying anything.</summary>
+    internal string Brief() => AiBrief.Write(_rebuild, Editor.State, [.. View.Pins.Select(p => new PinState(p.Number, p.Flaw, p.IsDone))], null);
 
     // ---- Telling Fuse
 
@@ -116,6 +151,7 @@ internal sealed class MockupWindow : IDisposable
         View.CloseNote();
         Editor.ForgetLoop();
         Editor.Replace(change.Result);
+        _rebuild = change.Result;
         View.Tell(string.IsNullOrWhiteSpace(change.Summary) ? null : change.Summary.Trim());
         if (_stage.MotionEnabled && change.Result.Elements.Any(e => e.Motion != MockupMotion.None)) View.Play();
         View.Focus();

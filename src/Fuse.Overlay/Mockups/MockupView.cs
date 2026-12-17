@@ -53,7 +53,7 @@ internal sealed class MockupView : Canvas
         _layers.Root.Transform = _toUnits;
         Children.Add(_layers);
 
-        var copyButton = new PaperButton(ButtonLook.Quiet, Words.Get("CopyPicture"), copy) { VerticalAlignment = VerticalAlignment.Center }.Id("CopyPicture");
+        var copyButton = new PaperButton(ButtonLook.Quiet, Words.Get("CopyForAi"), copy) { VerticalAlignment = VerticalAlignment.Center }.Id("CopyForAi");
         var closeButton = new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center, Margin = new(12, 0, 0, 0) }.Id("Close");
         _tell.Visibility = Visibility.Collapsed;
         _tell.Id("MockupTell");

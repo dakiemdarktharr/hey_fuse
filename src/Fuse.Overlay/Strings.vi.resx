@@ -12,8 +12,6 @@
   <data name="MockupNote" xml:space="preserve"><value>Dặn Fuse…</value></data>
   <data name="MockupNotPicture" xml:space="preserve"><value>{0} không phải ảnh nên Fuse bỏ qua. Dán hoặc thả ảnh PNG, JPG hay WebP.</value></data>
   <data name="MockupBroken" xml:space="preserve"><value>Fuse dựng lại màn hình nhưng không vẽ được: {0} Thử khoanh lại lần nữa.</value></data>
-  <data name="CopyPicture" xml:space="preserve"><value>Sao chép ảnh</value></data>
-  <data name="PictureCopied" xml:space="preserve"><value>Đã chép ảnh, dán vào đâu cũng được.</value></data>
   <data name="Motion_None" xml:space="preserve"><value>Đứng yên</value></data>
   <data name="Motion_Fade" xml:space="preserve"><value>Hiện dần</value></data>
   <data name="Motion_SlideUp" xml:space="preserve"><value>Trượt lên</value></data>
@@ -22,6 +20,61 @@
   <data name="Motion_Pop" xml:space="preserve"><value>Bật nảy</value></data>
   <data name="ReviewRebuild" xml:space="preserve"><value>Chỉnh trong bản dựng</value></data>
   <data name="PinDone" xml:space="preserve"><value>Đã sửa</value></data>
+  <data name="SummonKey" xml:space="preserve"><value>Hoặc giữ một phím để gọi Fuse</value></data>
+  <data name="SummonKey_None" xml:space="preserve"><value>Không</value></data>
+  <data name="SummonKey_CapsLock" xml:space="preserve"><value>Caps Lock</value></data>
+  <data name="SummonKey_RightCtrl" xml:space="preserve"><value>Ctrl phải</value></data>
+  <data name="SummonKey_RightAlt" xml:space="preserve"><value>Alt phải</value></data>
+  <data name="SummonKey_ScrollLock" xml:space="preserve"><value>Scroll Lock</value></data>
+  <data name="SummonKey_Pause" xml:space="preserve"><value>Pause</value></data>
+  <data name="KeepBrand" xml:space="preserve"><value>Nhớ thương hiệu của từng dự án trên máy này (màu, phông, chữ; không lưu ảnh)</value></data>
+  <data name="SetupChecking" xml:space="preserve"><value>Đang tìm Claude Code trên máy này…</value></data>
+  <data name="SetupNotInstalled" xml:space="preserve"><value>Fuse dùng Claude Code để xem và nhận xét, nhưng máy này chưa có.</value></data>
+  <data name="SetupInstalling" xml:space="preserve"><value>Đang cài Claude Code, khoảng một phút.</value></data>
+  <data name="SetupNotSignedIn" xml:space="preserve"><value>Claude Code đã có. Đăng nhập bằng tài khoản Claude của bạn.</value></data>
+  <data name="SetupSigningIn" xml:space="preserve"><value>Đang chờ bạn đăng nhập trong trình duyệt…</value></data>
+  <data name="SetupReady" xml:space="preserve"><value>Đã nối với Claude Code.</value></data>
+  <data name="SetupReadyVersion" xml:space="preserve"><value>Đã nối với Claude Code {0}.</value></data>
+  <data name="SetupFailed" xml:space="preserve"><value>Không nối được với Claude Code. Thử lại, hoặc mở Chẩn đoán để xem vì sao.</value></data>
+  <data name="SetupInstall" xml:space="preserve"><value>Cài Claude Code</value></data>
+  <data name="SetupSignIn" xml:space="preserve"><value>Đăng nhập Claude</value></data>
+  <data name="SetupRetry" xml:space="preserve"><value>Thử lại</value></data>
+  <data name="SetupLater" xml:space="preserve"><value>Để sau</value></data>
+  <data name="TutorialHoldKeys" xml:space="preserve"><value>Giữ Ctrl+Win+Alt</value></data>
+  <data name="TutorialHoldKeysOr" xml:space="preserve"><value>Giữ Ctrl+Win+Alt (hoặc {0})</value></data>
+  <data name="TutorialCircle" xml:space="preserve"><value>Vẫn giữ phím, khoanh chữ chân trang</value></data>
+  <data name="TutorialReadReview" xml:space="preserve"><value>Đọc nhận xét, bấm một lỗi để xem vì sao</value></data>
+  <data name="TutorialDone" xml:space="preserve"><value>Gõ chữ trong ô để tìm mọi thứ khác: cài đặt, dựng lại, chẩn đoán.</value></data>
+  <data name="TutorialSkip" xml:space="preserve"><value>Bỏ qua</value></data>
+  <data name="TutorialFinish" xml:space="preserve"><value>Xong</value></data>
+  <data name="TutorialPoster" xml:space="preserve"><value>Áp phích mẫu để tập khoanh</value></data>
+  <data name="CopyForAi" xml:space="preserve"><value>Sao chép cho AI</value></data>
+  <data name="BriefCopied" xml:space="preserve"><value>Đã chép ảnh và lời dặn. Dán vào AI của bạn.</value></data>
+  <data name="BriefCopiedNoFile" xml:space="preserve"><value>Đã chép ảnh và lời dặn, nhưng không lưu được file ảnh: {0}</value></data>
+  <data name="BriefNotCopied" xml:space="preserve"><value>Chưa chép được, một chương trình khác đang giữ bộ nhớ tạm: {0}. Bấm lại sau giây lát.</value></data>
+  <data name="BriefAsk" xml:space="preserve"><value>Sửa màn hình của tôi cho giống ảnh đính kèm ({0} x {1} px). Số đo dưới đây tính bằng pixel của ảnh, gốc 0, 0 ở góc trên trái.</value></data>
+  <data name="BriefPicture" xml:space="preserve"><value>Ảnh: {0}</value></data>
+  <data name="BriefChanged" xml:space="preserve"><value>Tôi đã chỉnh so với bản Fuse dựng lại:</value></data>
+  <data name="BriefUnchanged" xml:space="preserve"><value>Tôi chưa chỉnh gì so với bản Fuse dựng lại.</value></data>
+  <data name="BriefMoved" xml:space="preserve"><value>dời từ {0} đến {1}</value></data>
+  <data name="BriefResized" xml:space="preserve"><value>đổi cỡ từ {0} thành {1}</value></data>
+  <data name="BriefRetyped" xml:space="preserve"><value>đổi chữ "{0}" thành "{1}"</value></data>
+  <data name="BriefMotion" xml:space="preserve"><value>chuyển động: {0}</value></data>
+  <data name="BriefAdded" xml:space="preserve"><value>thêm {0} tại {1}</value></data>
+  <data name="BriefRemoved" xml:space="preserve"><value>bỏ {0}</value></data>
+  <data name="BriefFlaws" xml:space="preserve"><value>Lỗi Fuse tìm thấy ([x] là tôi đã sửa trong ảnh):</value></data>
+  <data name="BriefFlaw" xml:space="preserve"><value>{0}. {1} ({2}, tại {3})</value></data>
+  <data name="BriefFlawDone" xml:space="preserve"><value>: đã sửa trong ảnh.</value></data>
+  <data name="BriefFlawLeft" xml:space="preserve"><value>: cần sửa. {0}</value></data>
+  <data name="BriefBrand" xml:space="preserve"><value>Giữ thương hiệu:</value></data>
+  <data name="Kind_Box" xml:space="preserve"><value>Khối</value></data>
+  <data name="Kind_Title" xml:space="preserve"><value>Tiêu đề</value></data>
+  <data name="Kind_Text" xml:space="preserve"><value>Chữ</value></data>
+  <data name="Kind_Button" xml:space="preserve"><value>Nút</value></data>
+  <data name="Kind_Input" xml:space="preserve"><value>Ô nhập</value></data>
+  <data name="Kind_Image" xml:space="preserve"><value>Ảnh</value></data>
+  <data name="Kind_Icon" xml:space="preserve"><value>Biểu tượng</value></data>
+  <data name="Kind_Line" xml:space="preserve"><value>Đường kẻ</value></data>
   <data name="AskHint" xml:space="preserve"><value>Hỏi hoặc yêu cầu chỉnh sửa</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Gõ "hoàn tác", "cài đặt", "chẩn đoán"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Thả file vào đây…</value></data>

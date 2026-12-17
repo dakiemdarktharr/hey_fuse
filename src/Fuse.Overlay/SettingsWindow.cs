@@ -71,11 +71,27 @@ public sealed class SettingsWindow : Window
             Paper.Row(4, label, Language("Tiếng Việt", UiLanguage.Vietnamese), Language("English", UiLanguage.English)),
             Check("VoiceEnabled", now.VoiceEnabled, (s, on) => s with { VoiceEnabled = on }),
             Check("MenuKeyEnabled", now.MenuKeyEnabled, (s, on) => s with { MenuKeyEnabled = on }),
+            SummonKeys(now.SummonKey),
             Check("StartWithWindows", now.StartWithWindows, (s, on) => s with { StartWithWindows = on }),
             Check("SaveScreenshots", now.SaveScreenshots, (s, on) => s with { SaveScreenshots = on }, rebuild: true),
             folder,
+            Check("KeepBrand", now.KeepBrand, (s, on) => s with { KeepBrand = on }),
             Check("KeepSkillLog", now.KeepSkillLog, (s, on) => s with { KeepSkillLog = on }),
             SkillLogRow(), _error));
+    }
+
+    /// <summary>One key held alone instead of Ctrl+Win+Alt. Picking one is saved at once, like the rest.</summary>
+    private UIElement SummonKeys(SummonKey now)
+    {
+        var label = new TextBlock { Text = Words.Get("SummonKey"), FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 330, Margin = new(0, 0, 0, 2) };
+        var keys = new WrapPanel { MaxWidth = 340 };
+        foreach (var key in Enum.GetValues<SummonKey>())
+            keys.Children.Add(new PaperButton(ButtonLook.Tab, Words.Get("SummonKey_" + key), () => Save(s => s with { SummonKey = key }, rebuild: true)) { IsSelected = key == now, Margin = new(-10, 0, 12, 2) }.Id("SummonKey" + key));
+        var row = Paper.Column(0, label, keys);
+        // Under "call Fuse with the Menu key", lined up with its words: another way to call Fuse.
+        ((FrameworkElement)row).Margin = new(34, -4, 0, 0);
+        ((FrameworkElement)row).HorizontalAlignment = HorizontalAlignment.Left;
+        return row;
     }
 
     private UIElement? SkillLogRow()

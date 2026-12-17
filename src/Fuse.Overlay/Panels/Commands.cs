@@ -30,8 +30,12 @@ internal static class Commands
     }
 
     /// <summary>Offered in an empty box: lowest rank first.</summary>
-    public static IReadOnlyList<CommandEntry> ForEmptyBox(IReadOnlyList<CommandEntry> commands) =>
-        [.. commands.Where(c => c.EmptyBoxRank > 0).OrderBy(c => c.EmptyBoxRank).Take(MostOffered)];
+    /// <param name="all">For someone new to Fuse: every command, the ranked ones first, so the box shows what Fuse can do.</param>
+    public static IReadOnlyList<CommandEntry> ForEmptyBox(IReadOnlyList<CommandEntry> commands, bool all = false)
+    {
+        var ranked = commands.Where(c => c.EmptyBoxRank > 0).OrderBy(c => c.EmptyBoxRank);
+        return all ? [.. ranked, .. commands.Where(c => c.EmptyBoxRank <= 0)] : [.. ranked.Take(MostOffered)];
+    }
 
     /// <summary>Lower is better: from the first word of the command, then whole words, then a shorter command.</summary>
     private static int? Score(string[] typed, string[] phrase)

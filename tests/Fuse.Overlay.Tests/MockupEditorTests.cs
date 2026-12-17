@@ -212,7 +212,7 @@ public partial class OverlayTests
         Assert.True(page.Left >= 0 && page.Right <= view.Width && page.Bottom <= view.Height, $"The page is at {page} on a view of {view.Width} x {view.Height}.");
         Assert.Equal(new PixelPoint(144, 354), view.ToImage(view.ToUnits.Transform(new Point(144.5, 354.5))));
         var shown = All<PaperButton>(view).Where(b => b.Visibility == Visibility.Visible).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b)).ToArray();
-        Assert.Equal(["CopyPicture", "Close"], shown);
+        Assert.Equal(["CopyForAi", "Close"], shown);
         // Selecting shows the motion under it.
         window.Editor.Select("button");
         Assert.Contains("Motion", All<PaperButton>(view).Where(b => b.Visibility == Visibility.Visible).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b)));
@@ -248,14 +248,14 @@ public partial class OverlayTests
         // Moved away from where it was captured, the photo still shows what it showed.
         window.Editor.Select("photo");
         window.Editor.Nudge(-100, 0);
-        All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyPicture").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyForAi").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         var picture = desk.CopiedPicture!;
         Assert.Equal((800, 500), (picture.PixelWidth, picture.PixelHeight));
         Assert.Equal(Color.FromRgb(0xFF, 0x5C, 0x00), PixelAt(picture, 80, 340));
         var source = PanelFactory.ReadImage(Samples.Pricing().Source.Png);
         Color expected = PixelAt(source, 600, 250), drawn = PixelAt(picture, 500, 250);
         Assert.True(Math.Abs(expected.R - drawn.R) + Math.Abs(expected.G - drawn.G) + Math.Abs(expected.B - drawn.B) <= 6, $"Expected {expected} from the capture, drew {drawn}.");
-        Assert.Equal("Đã chép ảnh, dán vào đâu cũng được.", window.View.Told);
+        Assert.Equal("Đã chép ảnh và lời dặn. Dán vào AI của bạn.", window.View.Told);
     });
 
     [Fact]
@@ -418,13 +418,13 @@ public partial class OverlayTests
         await Ui.Settle();
         var view = Editor(desk).View;
         Click(view.Pins[0]);
-        Click(All<PaperButton>(view).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyPicture"));
+        Click(All<PaperButton>(view).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyForAi"));
         var withPins = Ui.Pixels(desk.CopiedPicture!);
 
         using var plain = new Desk();
         plain.Overlay.ShowMockup(Samples.Pricing());
         await Ui.Settle();
-        Click(All<PaperButton>(Editor(plain).View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyPicture"));
+        Click(All<PaperButton>(Editor(plain).View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyForAi"));
         Assert.Equal(Ui.Pixels(plain.CopiedPicture!), withPins);
     });
 

@@ -1,0 +1,311 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using Fuse.Contracts;
+using Fuse.Overlay.Mockups;
+using Fuse.Overlay.Offscreen;
+using Fuse.Overlay.Panels;
+using Fuse.Overlay.Tutorial;
+using Fuse.Overlay.Windows;
+
+namespace Fuse.Overlay.Tests;
+
+/// <summary>What a stranger meets first: connecting Claude Code, the practice, every command, the hello, and the copy for their own AI.</summary>
+public partial class OverlayTests
+{
+    private static string[] PanelActions(Desk desk) => desk.Panel is null ? [] : [.. All<PaperButton>(desk.Panel).Where(IsShown).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b))];
+
+    // ---- Connecting Claude Code
+
+    [Fact]
+    public Task Setup_shows_one_stage_at_a_time_with_at_most_one_action_and_Later() => OnUi(async desk =>
+    {
+        var chosen = new List<ClaudeSetupAction>();
+        desk.Overlay.ClaudeSetupChosen += chosen.Add;
+
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotInstalled));
+        await Ui.Settle();
+        Assert.Equal(["SetupInstall", "SetupLater"], PanelActions(desk));
+        Assert.Equal("Fuse dùng Claude Code để xem và nhận xét, nhưng máy này chưa có.", Assert.Single(Texts(desk.Panel!), t => t.StartsWith("Fuse dùng")));
+        desk.Press("Cài Claude Code");
+        await Ui.Settle();
+        Assert.Equal([ClaudeSetupAction.Install], chosen);
+        // The panel stays until the App moves it on.
+        Assert.NotNull(desk.Panel);
+
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Installing, Done: .4));
+        await Ui.Settle();
+        Assert.Empty(PanelActions(desk));
+        Assert.NotNull(desk.Panel!.Cord);
+
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn));
+        await Ui.Settle();
+        Assert.Equal(["SetupSignIn", "SetupLater"], PanelActions(desk));
+        Assert.Null(desk.Panel!.Cord);
+
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.SigningIn));
+        await Ui.Settle();
+        Assert.Equal(["SetupLater"], PanelActions(desk));
+        Assert.Contains("Đang chờ bạn đăng nhập trong trình duyệt…", Texts(desk.Panel!));
+        Assert.NotNull(desk.Panel!.Cord);
+
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: "Không tải được trình cài đặt: mạng bị ngắt. Nối mạng rồi thử lại."));
+        await Ui.Settle();
+        Assert.Equal(["SetupRetry", "SetupLater"], PanelActions(desk));
+        Assert.Contains("Không tải được trình cài đặt: mạng bị ngắt. Nối mạng rồi thử lại.", Texts(desk.Panel!));
+
+        desk.Press("Để sau");
+        await Ui.Settle();
+        Assert.Equal([ClaudeSetupAction.Install, ClaudeSetupAction.Later], chosen);
+        Assert.Null(desk.Panel);
+    });
+
+    [Fact]
+    public void No_setup_stage_offers_more_than_two_actions_and_each_says_something()
+    {
+        foreach (var stage in Enum.GetValues<ClaudeSetupStage>())
+        {
+            var (main, later) = SetupPanel.Actions(stage);
+            Assert.True((main is null ? 0 : 1) + (later ? 1 : 0) <= 2, stage.ToString());
+            Assert.False(string.IsNullOrWhiteSpace(SetupPanel.Sentence(new(stage))), stage.ToString());
+        }
+    }
+
+    [Fact]
+    public Task Connected_says_the_version_then_closes_itself() => OnUi(async desk =>
+    {
+        desk.Overlay.SetupReadyStays = TimeSpan.FromMilliseconds(60);
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Checking));
+        await Ui.Settle();
+        Assert.NotNull(desk.Panel!.Cord);
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Ready, Version: "2.1.3"));
+        await Ui.Settle();
+        Assert.Contains("Đã nối với Claude Code 2.1.3.", Texts(desk.Panel!));
+        Assert.Empty(PanelActions(desk));
+        await Task.Delay(250);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+    });
+
+    [Fact]
+    public Task Setup_refuses_a_share_outside_zero_to_one_and_null_closes_it() => OnUi(async desk =>
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Installing, Done: 1.5)));
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn));
+        await Ui.Settle();
+        Assert.NotNull(desk.Panel);
+        desk.Overlay.ShowClaudeSetup(null);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+    });
+
+    // ---- The practice
+
+    [Fact]
+    public Task The_practice_shows_the_sample_poster_and_one_step_and_Skip_leaves_it() => OnUi(async desk =>
+    {
+        var skipped = 0;
+        desk.Overlay.TutorialSkipped += () => skipped++;
+        desk.Overlay.ShowTutorial(TutorialStep.HoldKeys);
+        await Ui.Settle();
+        var surface = desk.Stage.Visible(SurfaceLayer.Board)!;
+        var card = desk.Overlay.TutorialCard!;
+        Assert.Equal("Giữ Ctrl+Win+Alt", card.StepText);
+        // Large enough to circle, and wholly on the screen.
+        Assert.True(surface.Bounds.Width >= TutorialCard.PosterWidth && surface.Bounds.Height >= TutorialCard.PosterHeight, surface.Bounds.ToString());
+        var work = desk.Stage.Monitors[0].Work;
+        Assert.True(surface.Bounds.X >= work.X && surface.Bounds.X + surface.Bounds.Width <= work.X + work.Width && surface.Bounds.Y >= work.Y && surface.Bounds.Y + surface.Bounds.Height <= work.Y + work.Height, surface.Bounds.ToString());
+        Assert.Equal(["TutorialSkip"], [.. All<PaperButton>(card).Where(IsShown).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b))]);
+
+        desk.Overlay.ShowTutorial(TutorialStep.Circle);
+        await Ui.Settle();
+        Assert.Equal("Vẫn giữ phím, khoanh chữ chân trang", card.StepText);
+        Assert.True(card.Poster.ShowsTarget);
+        desk.Overlay.ShowTutorial(TutorialStep.ReadReview);
+        await Ui.Settle();
+        Assert.Equal("Đọc nhận xét, bấm một lỗi để xem vì sao", card.StepText);
+        Assert.False(card.Poster.ShowsTarget);
+
+        All<PaperButton>(card).Single(b => b.Text == "Bỏ qua").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Ui.Settle();
+        Assert.Equal(1, skipped);
+        Assert.Null(desk.Overlay.TutorialCard);
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
+    });
+
+    [Fact]
+    public Task The_last_step_says_where_everything_else_is_and_closes_without_skipping() => OnUi(async desk =>
+    {
+        var skipped = 0;
+        desk.Overlay.TutorialSkipped += () => skipped++;
+        await desk.Settings.SaveAsync(desk.Settings.Current with { SummonKey = SummonKey.CapsLock });
+        desk.Overlay.ShowTutorial(TutorialStep.HoldKeys);
+        await Ui.Settle();
+        var card = desk.Overlay.TutorialCard!;
+        Assert.Equal("Giữ Ctrl+Win+Alt (hoặc Caps Lock)", card.StepText);
+        desk.Overlay.ShowTutorial(TutorialStep.Done);
+        await Ui.Settle();
+        Assert.Equal("Gõ chữ trong ô để tìm mọi thứ khác: cài đặt, dựng lại, chẩn đoán.", card.StepText);
+        var shown = All<PaperButton>(card).Where(IsShown).ToArray();
+        Assert.Equal("TutorialFinish", System.Windows.Automation.AutomationProperties.GetAutomationId(Assert.Single(shown)));
+        shown[0].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Ui.Settle();
+        Assert.Equal(0, skipped);
+        Assert.Null(desk.Overlay.TutorialCard);
+
+        desk.Overlay.ShowTutorial(TutorialStep.Circle);
+        await Ui.Settle();
+        desk.Overlay.ShowTutorial(null);
+        await Ui.Settle();
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
+        Assert.Equal(0, skipped);
+    });
+
+    // ---- Every command, for someone new
+
+    [Fact]
+    public Task Someone_new_sees_every_command_in_the_empty_box() => OnUi(async desk =>
+    {
+        desk.Overlay.SetCommands(SomeCommands, listAll: true);
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        Assert.Equal(["CommandReview", "CommandUndo", "CommandLastReview", "CommandSettings", "CommandFigma", "CommandDiagnose"], Offered(desk));
+        // Typing still narrows to Send and the one the words name.
+        Box(desk).Text = "hoan";
+        Assert.Equal(["Send", "CommandUndo"], Offered(desk));
+        Box(desk).Text = "";
+        Assert.Equal(6, Offered(desk).Length);
+        // A long list scrolls inside the box instead of pushing it off the screen.
+        Assert.Single(All<ScrollViewer>(desk.Panel!), s => s.MaxHeight <= 140);
+    });
+
+    // ---- Hello
+
+    [Fact]
+    public Task Hello_shows_one_line_by_the_tray_then_goes() => OnUi(async desk =>
+    {
+        desk.Overlay.HelloStays = TimeSpan.FromMilliseconds(60);
+        desk.Overlay.ShowHello("Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình.");
+        await Ui.Settle();
+        Assert.Equal(["Fuse 0.5 đã sẵn sàng. Giữ Ctrl+Win+Alt để gọi mình."], Texts(desk.Panel!));
+        Assert.Empty(PanelActions(desk));
+        var tia = desk.Stage.Visible(SurfaceLayer.Tia)!.Bounds;
+        var screen = desk.Stage.Monitors[0].Work;
+        Assert.True(tia.X > screen.Width / 2 && tia.Y > screen.Height / 2, $"Tia is at {tia}, not by the tray.");
+        await Task.Delay(250);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+    });
+
+    [Fact]
+    public Task Hello_never_covers_what_the_user_is_doing() => OnUi(async desk =>
+    {
+        var noted = new List<string>();
+        desk.Overlay.Noted += noted.Add;
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        var asking = desk.Panel;
+        desk.Overlay.ShowHello("Fuse đã cập nhật.");
+        await Ui.Settle();
+        Assert.Same(asking, desk.Panel);
+        Assert.Single(noted, n => n.Contains("hello", StringComparison.OrdinalIgnoreCase));
+        Assert.Throws<ArgumentException>(() => desk.Overlay.ShowHello(" "));
+    });
+
+    // ---- Settings
+
+    [Fact]
+    public void Settings_pick_one_summon_key_and_keep_the_brand() => Ui.Run(() =>
+    {
+        var settings = new Samples.Settings(new(UiLanguage.Vietnamese));
+        var window = new SettingsWindow(settings);
+        UIElement Content()
+        {
+            var content = (UIElement)window.Content;
+            content.Measure(new(500, 1200));
+            content.Arrange(new(content.DesiredSize));
+            return content;
+        }
+        var keys = All<PaperButton>(Content()).Where(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b).StartsWith("SummonKey")).ToArray();
+        Assert.Equal(Enum.GetValues<SummonKey>().Length, keys.Length);
+        Assert.True(keys.Single(k => k.Text == "Không").IsSelected);
+        keys.Single(k => k.Text == "Alt phải").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(SummonKey.RightAlt, settings.Current.SummonKey);
+        Assert.True(All<PaperButton>(Content()).Single(b => b.Text == "Alt phải").IsSelected);
+
+        Assert.True(settings.Current.KeepBrand);
+        All<PaperCheck>(Content()).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "KeepBrand").IsChecked = false;
+        Assert.False(settings.Current.KeepBrand);
+        window.Close();
+    });
+
+    // ---- Copy for AI
+
+    [Fact]
+    public Task Copy_for_AI_puts_the_picture_and_a_brief_of_the_changes_flaws_and_brand_on_the_clipboard() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
+        await Ui.Settle();
+        var window = Editor(desk);
+        window.Editor.Select("button");
+        window.Editor.Nudge(16, 20);
+        window.Editor.Retype("title", "Giá các gói");
+        window.Editor.SetMotion("card", MockupMotion.Fade);
+        Click(window.View.Pins[0]);
+        window.View.PinNote.Done.IsChecked = true;
+
+        Click(All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyForAi"));
+        var brief = desk.CopiedBrief!;
+        var file = Assert.Single(Directory.GetFiles(Path.Combine(desk.PasteFolder, "export"), "*.png"));
+        var saved = PanelFactory.ReadImage(File.ReadAllBytes(file));
+        Assert.Equal((800, 500), (saved.PixelWidth, saved.PixelHeight));
+        Assert.Equal(Ui.Pixels(desk.CopiedPicture!), Ui.Pixels(saved));
+        Assert.Equal("Đã chép ảnh và lời dặn. Dán vào AI của bạn.", window.View.Told);
+
+        string[] lines = [.. brief.Split(Environment.NewLine)];
+        Assert.StartsWith("Sửa màn hình của tôi cho giống ảnh đính kèm (800 x 500 px).", lines[0]);
+        Assert.Equal("Ảnh: " + file, lines[1]);
+        Assert.Contains("- Tiêu đề \"Giá các gói\": đổi chữ \"Bảng giá\" thành \"Giá các gói\"", lines);
+        Assert.Contains("- Nút \"Mua ngay\": dời từ 64, 330 đến 80, 350", lines);
+        Assert.Contains("- Khối \"card\": chuyển động: Hiện dần", lines);
+        Assert.Contains("- [x] 1. Nút mua quá nhỏ (Nghiêm trọng, tại 64, 330, 160 x 48): đã sửa trong ảnh.", lines);
+        Assert.Contains("- [ ] 2. Tiêu đề sát đường kẻ (Đáng kể, tại 40, 30, 400 x 48): cần sửa. Chừa 24 px dưới tiêu đề", lines);
+        Assert.Contains("- [ ] 3. Chữ mô tả hơi nhạt (Nhỏ, tại 64, 140, 300 x 60): cần sửa. Dùng màu than đậm hơn", lines);
+        Assert.Equal(["- #FF5C00", "- #252421", "- #F4F0E6"], lines[(Array.IndexOf(lines, "Giữ thương hiệu:") + 1)..].Where(l => l.Length > 0));
+        // Nothing the user left alone is listed.
+        Assert.DoesNotContain(lines, l => l.Contains("\"photo\"") || l.Contains("Ảnh đội ngũ"));
+    });
+
+    [Fact]
+    public Task The_brief_counts_from_Fuses_latest_version_not_the_first() => OnUi(async desk =>
+    {
+        var window = await OpenMockup(desk);
+        window.Editor.Select("button");
+        window.Editor.Nudge(10, 0);
+        Assert.Contains("dời từ 64, 330 đến 74, 330", window.Brief());
+        // Fuse answers with its own version: that is now what the user's changes are counted from.
+        var fuses = window.Editor.State;
+        window.Update(new(fuses, "Đã dời nút."));
+        Assert.Contains("Tôi chưa chỉnh gì so với bản Fuse dựng lại.", window.Brief());
+    });
+
+    [Fact]
+    public void The_brief_names_elements_that_came_or_went()
+    {
+        Words.Use(UiLanguage.English);
+        try
+        {
+            var before = Samples.Pricing();
+            var now = before with { Elements = [.. before.Elements.Where(e => e.Id != "line"), new("badge", MockupKind.Icon, new(700, 20, 40, 40))] };
+            Assert.Equal(["added Icon \"badge\" at 700, 20, 40 x 40", "removed Line \"line\""], AiBrief.Changes(before, now));
+            var brief = AiBrief.Write(before, before, [], null);
+            Assert.DoesNotContain("Picture:", brief);
+            Assert.Contains("I changed nothing from Fuse's rebuild.", brief);
+            Assert.DoesNotContain("Flaws Fuse found", brief);
+        }
+        finally
+        {
+            Words.Use(UiLanguage.Vietnamese);
+        }
+    }
+}
