@@ -164,11 +164,15 @@ public sealed class ClaudeBrain : IBrain
                 "Hãy nói bạn muốn làm gì để Fuse hướng dẫn từng bước.", "Say what you want to do so Fuse can guide you step by step."), "LiveGuidance without a goal");
         }
 
+        var actionGuide = _actionGuides.GetValueOrDefault(request.Screen?.App.App ?? DesignApp.Unknown);
+        // A change Fuse cannot make is guided by hand, one step at a time; "Bước tiếp" carries on from it as live guidance.
+        var isByHand = request.Kind == RequestKind.EditPlan && actionGuide is null;
+        var isStep = isByHand || request.Kind == RequestKind.LiveGuidance;
+
         await EnsureProcessAsync(request.Language);
         var knowsNothing = _contextTokens == 0;
         content.Add(Attachments.TextBlock(Prompts.Message(new Prompts.Context(
-            request, image, controls, visible.Count - controls.Count, fence, measured,
-            _actionGuides.GetValueOrDefault(request.Screen?.App.App ?? DesignApp.Unknown),
+            request, image, controls, visible.Count - controls.Count, fence, measured, actionGuide,
             _guidanceSteps, _guidanceGoal, knowsNothing ? _history : []))));
         if (image is not null)
         {
@@ -178,12 +182,15 @@ public sealed class ClaudeBrain : IBrain
 
         var reader = new ReplyReader(request, image, controls, _advisor, d => Diagnostic?.Invoke(d));
         var said = new StringBuilder();
+        // A step is held back until it is known to keep the rule, so a long one is never shown and then taken back.
+        var held = new List<BrainEvent>();
         void Emit(IEnumerable<BrainEvent> found)
         {
             foreach (var e in found)
             {
                 if (e is BrainEvent.TextDelta t) said.Append(t.Text);
-                events.TryWrite(e);
+                if (isStep) held.Add(e);
+                else events.TryWrite(e);
             }
         }
 
@@ -195,6 +202,22 @@ public sealed class ClaudeBrain : IBrain
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
             await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
             Emit(reader.Finish());
+            if (isStep && GuideStep.Problem(said.ToString(), held.OfType<BrainEvent.Point>().Count()) is { } problem)
+            {
+                Diagnostic?.Invoke($"Step too long ({problem}), asked again: {said.ToString().ReplaceLineEndings(" ").Trim()}");
+                (reader, held) = (new ReplyReader(request, image, controls, _advisor, d => Diagnostic?.Invoke(d)), []);
+                said.Clear();
+                await process.SendAsync(new { type = "user", message = new { role = "user", content = new[] { Attachments.TextBlock(
+                    $"That step broke the rule: {problem}. Write the same step again as one line of fewer than 7 words with exactly one [POINT] tag, and nothing else.") } } },
+                    _options.SilenceTimeout, ct);
+                await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
+                Emit(reader.Finish());
+                if (GuideStep.Problem(said.ToString(), held.OfType<BrainEvent.Point>().Count()) is { } again)
+                    throw new BrainException(Say.In(request.Language,
+                        "Fuse chưa viết được bước ngắn gọn. Bấm Bước tiếp để thử lại.", "Fuse couldn't write a short step. Press Next step to try again."),
+                        $"Step still breaks the rule after one retry ({again}): {said.ToString().ReplaceLineEndings(" ").Trim()}");
+            }
+            foreach (var e in held) events.TryWrite(e);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -217,7 +240,12 @@ public sealed class ClaudeBrain : IBrain
         var answer = said.ToString().Trim();
         _history.Add((request.Text, answer));
         if (_history.Count > RecapTurns) _history.RemoveAt(0);
-        if (request.Kind == RequestKind.LiveGuidance) _guidanceSteps.Add(answer);
+        if (isByHand)
+        {
+            _guidanceGoal = request.Text;
+            _guidanceSteps.Clear();
+        }
+        if (isStep) _guidanceSteps.Add(answer);
         if (_contextTokens > _options.ContextTokenLimit) await StopProcessAsync();
     }
 

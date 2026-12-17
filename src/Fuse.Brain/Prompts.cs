@@ -38,7 +38,7 @@ internal static class Prompts
         When the user wants something changed and the message lists editor actions, write one sentence on what will change, then:
         [PLAN]{"summary":"","steps":[{"description":"","action":"","arguments":{"name":"value"}}]}[/PLAN]
         When the open document is described, target its shapes and objects by the ids or names given there.
-        Use only listed actions and argument names. One visible change per step. description and summary are for the user, in their language. Fuse asks the user to approve the plan, so do not ask. Keep the original wording unless asked to change it. If no editor actions are listed, explain how to do it by hand and point at the first control.
+        Use only listed actions and argument names. One visible change per step. description and summary are for the user, in their language. Fuse asks the user to approve the plan, so do not ask. Keep the original wording unless asked to change it. If no editor actions are listed, guide the user by hand one step at a time, as the message says.
 
         GENERATED PICTURES
         Some requests need new or altered pixels: creating or finishing an illustration, character, texture, icon, poster picture or logo picture; removing, replacing or extending parts of a photo; retouching. For those, say in one sentence that this needs an AI-generated picture and any real limit, such as an identity, exact text or seamless edge that may not stay perfect, then:
@@ -110,7 +110,7 @@ internal static class Prompts
                 break;
             case RequestKind.EditPlan:
                 text.AppendLine(c.ActionGuide is null
-                    ? "The user wants a change, but Fuse cannot edit this app directly. Explain how to do it by hand and point at the first control."
+                    ? "The user wants a change, but Fuse cannot edit this app directly, so guide them by hand one step at a time. Give only the first step. " + StepRule
                     : "The user wants this change made. Answer with the [PLAN] block.");
                 break;
             case RequestKind.LiveGuidance:
@@ -122,13 +122,18 @@ internal static class Prompts
                     text.AppendLine($"</{c.Fence}>");
                 }
                 text.AppendLine("Look at the newest screenshot first and work out what is already done; the user may have done more than you asked. "
-                    + "Give only the next step that is still needed, in one sentence, with exactly one [POINT] tag. Never repeat a step the screen shows as done. "
+                    + "Give only the next step that is still needed. " + StepRule + " Never repeat a step the screen shows as done. "
                     + "If your last step is not done yet, explain it differently. If the goal is reached, say so and use no tags.");
                 break;
         }
         text.Append($"<user_request>\n{(request.Text.Length > 0 ? request.Text : DefaultText(request.Kind))}\n</user_request>");
         return text.ToString();
     }
+
+    /// <summary>The user's rule for a step, checked again in code by <see cref="GuideStep"/>.</summary>
+    private const string StepRule = "Write it as one line of fewer than 7 words, plain and easy, such as \"Bấm công cụ Text\", \"Bấm vào dòng chữ nhỏ\" or \"Chọn ô màu nâu\", "
+        + "with exactly one [POINT] tag on the one control to use. Numbers and hex values count as words: write them only when the user must type them, such as \"Gõ mã màu 5E4B34\". "
+        + "No numbering, no explanation, nothing after it: the user asks for the next step when ready.";
 
     private static string DefaultText(RequestKind kind) => kind switch
     {

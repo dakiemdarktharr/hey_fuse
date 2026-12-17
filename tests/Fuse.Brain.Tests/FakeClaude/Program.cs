@@ -55,7 +55,7 @@ if (args is ["--version"] or ["auth", "status", ..])
 }
 var pid = Environment.ProcessId;
 var turns = 0;
-string? waiting = null;
+string? waiting = null, again = null;
 
 void Write(object o) => Console.Out.WriteLine(JsonSerializer.Serialize(o));
 void Delta(string text) => Write(new { type = "stream_event", @event = new { type = "content_block_delta", delta = new { type = "text_delta", text } } });
@@ -93,13 +93,27 @@ while (Console.In.ReadLine() is { } line)
     turns++;
     var content = root.GetProperty("message").GetProperty("content");
     var prompt = content[content.GetArrayLength() - 1].GetProperty("text").GetString()!;
+    // A message without a request is Fuse asking again: "say first||second" answers the second part then.
+    if (!prompt.Contains("<user_request>", StringComparison.Ordinal))
+    {
+        Write(new { type = "system", subtype = "init", tools = new[] { "WebSearch" } });
+        Begin(); Delta(again ?? "ok"); End();
+        again = null;
+        continue;
+    }
     var request = prompt[(prompt.LastIndexOf("<user_request>\n", StringComparison.Ordinal) + 15)..].Replace("\n</user_request>", "");
+    if (request.StartsWith("say ", StringComparison.Ordinal) && request.Split("||") is [var first, var second])
+    {
+        again = second;
+        request = first;
+    }
     Write(new { type = "system", subtype = "init", tools = new[] { "WebSearch" } });
     switch (request.Split(' ')[0])
     {
         case "who": Begin(); Delta($"{pid}/{turns}"); End(); break;
         case "full": Begin(tokens: 1_000_000); Delta($"{pid}/{turns}"); End(); break;
         case "prompt": Begin(); Delta(prompt); End(); break;
+        case "promptfile": Begin(); File.WriteAllText(request.Split(' ')[1] + ".txt", prompt); Delta("[POINT:10,20:Lưu]Bấm nút Lưu"); End(); break;
         case "brandecho": // a mockup whose brand is the remembered brand it was given
             const string marker = "brand description\">\n";
             var from = prompt.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
