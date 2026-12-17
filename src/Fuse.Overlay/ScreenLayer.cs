@@ -26,6 +26,11 @@ internal sealed class ScreenLayer : IDisposable
     private (PixelRect Target, MonitorArea Monitor)? _painted;
     private MascotMood _mood = MascotMood.Hidden;
     private PixelPoint _at;
+    /// <summary>A guide step's target, which the island keeps off while it is painted.</summary>
+    private PixelRect? _clear;
+    /// <summary>The island sliding along the top edge: from and to its left edge, in screen pixels.</summary>
+    private (int From, int To, TimeSpan Time)? _slide;
+    private readonly System.Diagnostics.Stopwatch _slideClock = new();
     private CanvasView? _trail;
     private bool _placed, _glow, _ticking, _hasPanel;
 
@@ -37,7 +42,10 @@ internal sealed class ScreenLayer : IDisposable
         Island.Clicked += () => TiaClicked?.Invoke();
         Island.RoomChanged += () =>
         {
-            if (_placed) PlaceIsland(_at);
+            if (!_placed) return;
+            PlaceIsland(_at);
+            // A step's line can make the island wider over its target: it steps further aside.
+            if (_clear is not null) StepAside();
         };
         _tiaSurface = stage.Create(Island, SurfaceLayer.Tia);
         // The island lives on the screen the pointer is on, while nothing is open on it.
@@ -311,6 +319,7 @@ internal sealed class ScreenLayer : IDisposable
             if (painted.TrySetCanceled(ct)) EndPointing();
         }));
         _painted = (target, monitor);
+        _clear = target;
         _paint = (target, monitor, () =>
         {
             cancel.Dispose();
@@ -318,6 +327,7 @@ internal sealed class ScreenLayer : IDisposable
             if (painted.TrySetResult()) _pointing = true;
         });
         ShowTia();
+        StepAside();
         // Without motion the stroke is simply there.
         if (!_stage.MotionEnabled) StepPaint(1);
         else
@@ -337,6 +347,11 @@ internal sealed class ScreenLayer : IDisposable
             _paint = null;
             paint.Done();
         }
+        if (_clear is not null)
+        {
+            _clear = null;
+            StepAside();
+        }
         if (!_pointing && _painted is null) return;
         (_pointing, _painted) = (false, null);
         foreach (var (view, _) in _canvases) view.ShowBrush(null, default, 0);
@@ -355,7 +370,8 @@ internal sealed class ScreenLayer : IDisposable
     {
         if (_glow) Follow();
         StepPaint(_paintClock.Elapsed / PaintTime);
-        if (_glow || _paint is not null) return;
+        if (_slide is { } slide) Slide(slide, _slideClock.Elapsed / slide.Time);
+        if (_glow || _paint is not null || _slide is not null) return;
         CompositionTarget.Rendering -= OnFrame;
         _ticking = false;
     }
@@ -372,6 +388,69 @@ internal sealed class ScreenLayer : IDisposable
         ShowTia();
     }
 
+    /// <summary>The island's rect at home on this monitor, in the shape it now has, in screen pixels.</summary>
+    internal PixelRect IslandAtHome
+    {
+        get
+        {
+            var monitor = Monitor;
+            var home = IslandSpot(monitor);
+            int width = Placement.Px(Island.Shape.Width, monitor), middle = home.X + Placement.Px(IslandView.IdleSize.Width, monitor) / 2;
+            return new(middle - width / 2, home.Y, width, Placement.Px(Island.Shape.Height, monitor));
+        }
+    }
+
+    /// <summary>
+    /// Where along the top edge the island goes, as a shift from home in screen pixels: 0 unless a step's target, with 12 px to spare, meets it.
+    /// Then the nearer side that leaves the whole island on the screen; 0 when neither does.
+    /// </summary>
+    internal static int Aside(PixelRect island, PixelRect target, MonitorArea monitor)
+    {
+        var spare = Placement.Px(12, monitor);
+        var near = new PixelRect(target.X - spare, target.Y - spare, target.Width + 2 * spare, target.Height + 2 * spare);
+        if (!Placement.Overlap(island, near)) return 0;
+        int edge = Placement.Px(IslandView.Top, monitor), left = near.X - (island.X + island.Width), right = near.X + near.Width - island.X;
+        var fits = new[] { left, right }.Where(dx => island.X + dx >= monitor.Bounds.X + edge && island.X + island.Width + dx <= monitor.Bounds.X + monitor.Bounds.Width - edge);
+        return fits.Any() ? fits.MinBy(Math.Abs) : 0;
+    }
+
+    /// <summary>Off the step's target, or home when there is none, in three phases.</summary>
+    private void StepAside()
+    {
+        if (!_placed) return;
+        var monitor = Monitor;
+        var to = IslandSpot(monitor).X + (_clear is { } target ? Aside(IslandAtHome, target, monitor) : 0);
+        if (to == (_slide?.To ?? _at.X)) return;
+        if (!_stage.MotionEnabled)
+        {
+            _slide = null;
+            PlaceIsland(_at with { X = to });
+            return;
+        }
+        // As long as the island's own morph for the same distance.
+        var units = Math.Abs(to - _at.X) / monitor.Scale;
+        _slide = (_at.X, to, TimeSpan.FromMilliseconds(Math.Min(720, 480 + units * .25)));
+        _slideClock.Restart();
+        Tick();
+    }
+
+    private void Slide((int From, int To, TimeSpan Time) slide, double progress)
+    {
+        PlaceIsland(_at with { X = slide.From + (int)Math.Round((slide.To - slide.From) * Along(progress)) });
+        if (progress >= 1) _slide = null;
+    }
+
+    /// <summary>
+    /// How far along a slide is, 0 to 1, at a point of its time: a small pull back (to -4% by a fifth of the time),
+    /// a strong move past the end (103.5% by 62%), and a relaxed settle.
+    /// </summary>
+    internal static double Along(double time) => Math.Clamp(time, 0, 1) switch
+    {
+        < .2 and var t => -.04 * IslandView.In.GetSplineProgress(t / .2),
+        < .62 and var t => -.04 + 1.075 * IslandView.Hit.GetSplineProgress((t - .2) / .42),
+        var t => 1.035 - .035 * IslandView.Rest.GetSplineProgress((t - .62) / .38),
+    };
+
     private void OnDisplayChanged()
     {
         // The old places mean nothing on the new arrangement; marks are redrawn, pointing is not.
@@ -379,6 +458,7 @@ internal sealed class ScreenLayer : IDisposable
         foreach (var (_, surface) in _canvases) surface.Dispose();
         _canvases.Clear();
         _trail = null;
+        _slide = null;
         ShowMarks(_marks);
         if (_placed) PlaceIsland(IslandSpot(Monitor));
     }

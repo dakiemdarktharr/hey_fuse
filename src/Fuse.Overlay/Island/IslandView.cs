@@ -40,7 +40,14 @@ internal sealed class IslandView : Grid
     public static double Radius(Size shape) => Math.Min(shape.Height / 2, 30);
 
     // The prototype's three easings: wind-up, hit, rest (CSS cubic-bezier control points).
-    internal static readonly KeySpline In = new(.5, 0, .8, .35), Hit = new(.12, .9, .22, 1), Rest = new(.4, 0, .3, 1);
+    // Frozen, so any thread may read them.
+    internal static readonly KeySpline In = Frozen(new(.5, 0, .8, .35)), Hit = Frozen(new(.12, .9, .22, 1)), Rest = Frozen(new(.4, 0, .3, 1));
+
+    private static KeySpline Frozen(KeySpline spline)
+    {
+        spline.Freeze();
+        return spline;
+    }
 
     private readonly Border _pill;
     private readonly Canvas _inside = new() { ClipToBounds = false };
