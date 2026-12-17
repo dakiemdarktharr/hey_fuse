@@ -138,6 +138,7 @@ internal sealed class PanelHost : IDisposable
         if (Current is not { } panel) return;
         var monitor = _layer.Monitor;
         panel.MaxHeight = double.PositiveInfinity;
+        panel.MinHeight = 0;
         panel.Margin = default;
         panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = new Size(panel.DesiredSize.Width, Math.Max(panel.DesiredSize.Height, panel.ExpectedHeight));
@@ -148,6 +149,8 @@ internal sealed class PanelHost : IDisposable
         var top = side == PanelSide.Above ? bounds.Y + bounds.Height - room : bounds.Y;
         panel.SetSide(side, tiaOnLeft);
         panel.MaxHeight = Math.Max(1, room / monitor.Scale);
+        // Hung from Tia, a paper that shrinks would drop its top, and the tab the pointer was going to with it.
+        if (panel.KeepsTop && side == PanelSide.Above) panel.MinHeight = panel.MaxHeight = Math.Max(1, bounds.Height / monitor.Scale);
         panel.VerticalAlignment = side == PanelSide.Above ? VerticalAlignment.Bottom : VerticalAlignment.Top;
         panel.HorizontalAlignment = tiaOnLeft == (side != PanelSide.Beside) || side == PanelSide.Beside && tiaOnLeft ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         panel.Margin = new(Margin);

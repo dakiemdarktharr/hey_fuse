@@ -90,6 +90,9 @@ internal sealed class PanelView : Grid
     /// <summary>Text still to come; room is kept for it so the panel does not change sides while it grows.</summary>
     public double ExpectedHeight { get; init; }
 
+    /// <summary>Its top stays where it opened while its content changes, as tabs do: above Tia the paper keeps its height and scrolls.</summary>
+    public bool KeepsTop { get; init; }
+
     public IReadOnlyList<Slip> Slips { get; private set; } = [];
     private Dictionary<FrameworkElement, Slip> _placed = [], _kept = [];
 

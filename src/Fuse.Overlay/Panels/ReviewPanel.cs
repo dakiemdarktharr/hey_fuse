@@ -96,7 +96,7 @@ internal sealed class ReviewPanel
             ShowBoxes();
         };
         var top = new Grid { Margin = new(-6, 0, 20, 10), Children = { _bar, _eyes } };
-        Panel = new(PanelKind.Notebook, Words.Get("Review"), Paper.Column(0, top, _body, _error), close) { ExpectedHeight = 340 }; // the layouts, which come last
+        Panel = new(PanelKind.Notebook, Words.Get("Review"), Paper.Column(0, top, _body, _error), close) { ExpectedHeight = 340, KeepsTop = true }; // the layouts, which come last
         Fill(review);
         // Nothing to fix: start with what there is.
         Select(review.Flaws.Count > 0 ? _flaws : IsThere(_layouts) ? _layouts : IsThere(_colors) ? _colors : _flaws);

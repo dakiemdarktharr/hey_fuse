@@ -150,7 +150,7 @@ internal sealed class CanvasView : FrameworkElement
             foreach (var mark in marks) DrawShape(dc, mark);
             // Labels last, so no outline runs through a word.
             foreach (var mark in marks)
-                if (!string.IsNullOrWhiteSpace(mark.Text)) labels.Add(DrawLabel(dc, mark, labels));
+                if (!string.IsNullOrWhiteSpace(mark.Text)) labels.Add(DrawLabel(dc, mark, labels, [.. marks.Where(m => m != mark).Select(m => m.Target)]));
         }
         Labels = labels;
     }
@@ -200,7 +200,7 @@ internal sealed class CanvasView : FrameworkElement
         }
     }
 
-    private PixelRect DrawLabel(DrawingContext dc, CanvasMark mark, List<PixelRect> taken)
+    private PixelRect DrawLabel(DrawingContext dc, CanvasMark mark, List<PixelRect> taken, IReadOnlyList<PixelRect> others)
     {
         var bounds = Local(mark.Target);
         var isNote = mark.Kind == MarkKind.Note;
@@ -212,13 +212,13 @@ internal sealed class CanvasView : FrameworkElement
             MarkKind.Highlight or MarkKind.Note => bounds,
             _ => Inflate(bounds, Px(7)),
         };
-        return DrawTag(dc, Format(mark.Text!, 12.5, isNote ? Ink.Iron : Ink.Paper), Outer(anchor), taken, isNote ? Ink.Paper : Ink.Iron);
+        return DrawTag(dc, Format(mark.Text!, 12.5, isNote ? Ink.Iron : Ink.Paper), Outer(anchor), taken, isNote ? Ink.Paper : Ink.Iron, others);
     }
 
-    private PixelRect DrawTag(DrawingContext dc, FormattedText text, PixelRect anchor, IReadOnlyList<PixelRect> taken, Brush fill)
+    private PixelRect DrawTag(DrawingContext dc, FormattedText text, PixelRect anchor, IReadOnlyList<PixelRect> taken, Brush fill, IReadOnlyList<PixelRect>? others = null)
     {
         double padX = Px(9), padY = Px(4), edge = fill == Ink.Paper ? Px(5) : 0;
-        var place = Placement.Label(anchor, (int)Math.Ceiling(text.Width + padX * 2 + edge), (int)Math.Ceiling(text.Height + padY * 2), Monitor, taken);
+        var place = Placement.Label(anchor, (int)Math.Ceiling(text.Width + padX * 2 + edge), (int)Math.Ceiling(text.Height + padY * 2), Monitor, taken, others);
         var box = Local(place);
         if (fill == Ink.Paper)
         {

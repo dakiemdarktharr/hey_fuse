@@ -135,9 +135,17 @@ internal sealed class ScreenLayer : IDisposable
         if (!_hasPanel && _flight is null) MoveTia(Placement.BesideCursor(cursor, monitor));
     }
 
+    private PixelRect? _trailBounds;
+
+    /// <summary>Where the last trail was drawn, until it is taken: the area the answer is about, for the wait not to cover it.</summary>
+    public PixelRect? LastLoop { get; set; }
+
     public void AddTrail(IReadOnlyList<PixelPoint> points)
     {
         if (points.Count == 0) return;
+        int left = points.Min(p => p.X), top = points.Min(p => p.Y), right = points.Max(p => p.X) + 1, bottom = points.Max(p => p.Y) + 1;
+        if (_trailBounds is { } b) (left, top, right, bottom) = (Math.Min(left, b.X), Math.Min(top, b.Y), Math.Max(right, b.X + b.Width), Math.Max(bottom, b.Y + b.Height));
+        _trailBounds = new(left, top, right - left, bottom - top);
         // A loop belongs to the monitor it started on.
         _trail ??= Canvas(Placement.MonitorAt(_stage.Monitors, points[0]));
         _trail.AddTrail(points);
@@ -149,6 +157,7 @@ internal sealed class ScreenLayer : IDisposable
     {
         _trail?.MissTrail(hint, [TiaBody]);
         _trail = null;
+        (_trailBounds, LastLoop) = (null, null);
         Refresh();
     }
 
@@ -156,6 +165,8 @@ internal sealed class ScreenLayer : IDisposable
     {
         _trail?.ClearTrail();
         _trail = null;
+        LastLoop = _trailBounds ?? LastLoop;
+        _trailBounds = null;
         Refresh();
     }
 

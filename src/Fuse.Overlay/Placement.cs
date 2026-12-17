@@ -128,7 +128,8 @@ internal static class Placement
     }
 
     /// <summary>A label next to its target: above, below, right, left; always on the monitor, off the target and off other labels when possible.</summary>
-    public static PixelRect Label(PixelRect target, int width, int height, MonitorArea monitor, IReadOnlyList<PixelRect> taken)
+    /// <param name="others">What other marks point at: kept clear when there is room, so a label never hides the thing another mark is about.</param>
+    public static PixelRect Label(PixelRect target, int width, int height, MonitorArea monitor, IReadOnlyList<PixelRect> taken, IReadOnlyList<PixelRect>? others = null)
     {
         var gap = Px(6, monitor);
         var area = monitor.Bounds;
@@ -141,12 +142,14 @@ internal static class Placement
             new(target.X, over - height - gap, width, height), new(target.X, under + height + gap, width, height),
         ];
         PixelRect Keep(PixelRect r) => r with { X = Fit(r.X, area.X, area.X + area.Width - width), Y = Fit(r.Y, area.Y, area.Y + area.Height - height) };
-        foreach (var spot in spots)
-        {
-            var kept = Keep(spot);
-            if (!Overlap(kept, target) && !taken.Any(t => Overlap(t, kept))) return kept;
-        }
-        return Keep(spots[0]);
+        foreach (var avoidOthers in new[] { true, false })
+            foreach (var spot in spots)
+            {
+                var kept = Keep(spot);
+                if (!Overlap(kept, target) && !taken.Any(t => Overlap(t, kept)) && !(avoidOthers && others is not null && others.Any(o => Overlap(o, kept)))) return kept;
+            }
+        // Crowded: still never on its own target, if any spot allows it.
+        return spots.Select(Keep).FirstOrDefault(s => !Overlap(s, target), Keep(spots[0]));
     }
 
     /// <summary>Image pixels of a capture to screen pixels, right and bottom edges included.</summary>

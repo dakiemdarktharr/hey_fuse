@@ -137,7 +137,13 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public void SetCursorGlow(bool on) => Post(() =>
     {
         // The keys are held: the welcome has done its job.
-        if (on) CloseWelcome();
+        if (on)
+        {
+            CloseWelcome();
+            // Called again: what was marked for the last answer may be long gone, and a new question gets new marks.
+            if (_result is null) _layer.ShowMarks([]);
+            _layer.LastLoop = null;
+        }
         _layer.SetGlow(on);
     });
 
@@ -209,6 +215,13 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         // A plan that is still running keeps its panel and its stop button.
         if (_plan is null or { Stopped: true }) _result = null;
         _reply = PanelFactory.Bubble(Words.Get("Thinking"), new FuseCord(_stage.MotionEnabled), (Words.Get("Stop"), "Stop"), CloseReply, CloseReply, false);
+        // The wait and the answer go beside what was just circled, never over it.
+        if (_layer.LastLoop is { } loop)
+        {
+            _layer.LastLoop = null;
+            _layer.MoveTia(Placement.BesideRegion(loop, new Size(300, 320), new(_layer.TiaBody.X, _layer.TiaBody.Y), Placement.MonitorAt(_stage.Monitors, loop.Center)));
+            _host.KeepClear = loop;
+        }
         Refresh();
     });
 
@@ -239,6 +252,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _setReplyText = null;
         _nextStep = null;
         _layer.EndPointing();
+        // Its marks go with it: left behind, they float over whatever comes there next.
+        _layer.ShowMarks([]);
         _host.KeepClear = null;
         Refresh();
         Raise(CancelRequested);
