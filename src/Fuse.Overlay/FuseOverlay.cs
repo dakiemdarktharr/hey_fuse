@@ -8,6 +8,7 @@ using System.Windows.Threading;
 using Fuse.Contracts;
 using Fuse.Overlay.Board;
 using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Mockups;
 using Fuse.Overlay.Panels;
 using Fuse.Overlay.Windows;
 
@@ -95,6 +96,10 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     internal Action<string> Copy { get; init; } = Clipboard.SetText;
     /// <summary>Tests give their own clipboard and folder for pasted pictures.</summary>
     internal Pasting Pasting { get; init; } = Pasting.FromClipboard();
+    /// <summary>Tests replace this so they never touch the user's clipboard.</summary>
+    internal Action<System.Windows.Media.Imaging.BitmapSource> CopyPicture { get; init; } = Clipboard.SetImage;
+    internal MockupWindow? Mockup => _mockup;
+    private MockupWindow? _mockup;
 
     public event Action<LayoutIdea>? IdeaChosen;
     /// <summary>Tia has no menu any more; what it offered are commands in the text box.</summary>
@@ -235,13 +240,63 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public event Action? CopyReportRequested;
     public event Action? OpenLogRequested;
 
-    // Placeholders from the orchestrator's contract change for the rebuild editor; Design UI replaces them.
-    public void ShowMockup(Mockup mockup) => throw new NotImplementedException("ShowMockup is not built yet.");
-    public void UpdateMockup(MockupChange change) => throw new NotImplementedException("UpdateMockup is not built yet.");
-    public void ShowMockupProblem(string userMessage) => throw new NotImplementedException("ShowMockupProblem is not built yet.");
-#pragma warning disable CS0067 // raised once the editor exists
+    // ---- The rebuilt screen
+
+    /// <summary>Opens the editor in a window of its own, replacing one already open.</summary>
+    /// <exception cref="ArgumentException">Thrown here, before anything shows, when a colour or a size in the mockup is not one.</exception>
+    public void ShowMockup(Mockup mockup)
+    {
+        MockupArt.Check(mockup);
+        Post(() =>
+        {
+            CloseMockup();
+            _progress = null;
+            Refresh();
+            try
+            {
+                _mockup = new MockupWindow(_stage, mockup, Pasting, revision => MockupRevisionRequested?.Invoke(revision), CopyPicture, CloseMockup);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or System.IO.FileFormatException or COMException or OverflowException)
+            {
+                // The picture Fuse made cannot be read: say so instead of showing half a page.
+                _result = PanelFactory.Error(Words.Get("MockupBroken", e.Message), null, CloseResult);
+                Refresh();
+                return;
+            }
+            _mockup.Show();
+        });
+    }
+
+    /// <summary>Fuse's answer to the last revision. Ignored when the user closed the editor in the meantime.</summary>
+    public void UpdateMockup(MockupChange change)
+    {
+        ArgumentNullException.ThrowIfNull(change);
+        MockupArt.Check(change.Result);
+        Post(() =>
+        {
+            if (_mockup is null)
+            {
+                Noted?.Invoke("A mockup change arrived after the editor was closed; it was dropped.");
+                return;
+            }
+            _mockup.Update(change);
+        });
+    }
+
+    public void ShowMockupProblem(string userMessage) => Post(() =>
+    {
+        if (_mockup is { } mockup) mockup.Fail(userMessage);
+        else ShowError(userMessage);
+    });
+
+    /// <summary>Raised on the UI thread; the editor stays in front while Fuse works.</summary>
     public event Action<MockupRevision>? MockupRevisionRequested;
-#pragma warning restore CS0067
+
+    private void CloseMockup()
+    {
+        _mockup?.Dispose();
+        _mockup = null;
+    }
 
     public void ShowProgress(string? message) => ShowProgress(message, null);
 
@@ -667,6 +722,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _settings.Changed -= OnSettingsChanged;
         _question?.Dismiss();
         EndPlan();
+        CloseMockup();
         _host.Dispose();
         _layer.Dispose();
         (_stage as IDisposable)?.Dispose();

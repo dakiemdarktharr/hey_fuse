@@ -8,6 +8,18 @@
   <data name="OpenLog" xml:space="preserve"><value>Open log</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>Diagnostics</value></data>
   <data name="PasteFailed" xml:space="preserve"><value>Could not save the pasted picture in {0}: {1} Save it as a file and drop it here instead.</value></data>
+  <data name="Mockup" xml:space="preserve"><value>The rebuilt screen. Drag to move, drag a corner to resize, double-click to change words, circle a spot to tell Fuse (right button, or hold Alt, to circle on top of a box). Enter for a note about the whole page, Space to play the motion.</value></data>
+  <data name="MockupNote" xml:space="preserve"><value>Tell Fuse…</value></data>
+  <data name="MockupNotPicture" xml:space="preserve"><value>{0} is not a picture, so Fuse leaves it out. Paste or drop a PNG, JPG or WebP.</value></data>
+  <data name="MockupBroken" xml:space="preserve"><value>Fuse rebuilt the screen but cannot draw it: {0} Try circling it again.</value></data>
+  <data name="CopyPicture" xml:space="preserve"><value>Copy picture</value></data>
+  <data name="PictureCopied" xml:space="preserve"><value>Picture copied; paste it anywhere.</value></data>
+  <data name="Motion_None" xml:space="preserve"><value>Still</value></data>
+  <data name="Motion_Fade" xml:space="preserve"><value>Fade in</value></data>
+  <data name="Motion_SlideUp" xml:space="preserve"><value>Slide up</value></data>
+  <data name="Motion_SlideLeft" xml:space="preserve"><value>Slide in from right</value></data>
+  <data name="Motion_Scale" xml:space="preserve"><value>Grow</value></data>
+  <data name="Motion_Pop" xml:space="preserve"><value>Pop</value></data>
   <data name="AskHint" xml:space="preserve"><value>Ask or request an edit</value></data>
   <data name="AskHintWords" xml:space="preserve"><value>Type "undo", "settings", "diagnose"…</value></data>
   <data name="AskHintFiles" xml:space="preserve"><value>Drop files here…</value></data>

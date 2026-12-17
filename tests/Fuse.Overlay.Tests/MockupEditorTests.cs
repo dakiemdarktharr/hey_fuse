@@ -1,0 +1,374 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Fuse.Contracts;
+using Fuse.Overlay.Mockups;
+using Fuse.Overlay.Offscreen;
+using Fuse.Overlay.Panels;
+using Fuse.Overlay.Windows;
+
+namespace Fuse.Overlay.Tests;
+
+/// <summary>The editor alone: every point here is an image pixel of the 800 x 500 sample.</summary>
+public class MockupEditorTests
+{
+    private static MockupEditor Editor(double unit = 1) => new(Samples.Pricing()) { Unit = unit };
+    private static PixelRect Bounds(MockupEditor editor, string id) => editor.Find(id)!.Bounds;
+
+    private static void DragFrom(MockupEditor editor, PixelPoint from, int dx, int dy)
+    {
+        editor.Press(from);
+        editor.Drag(new(from.X + dx / 2, from.Y + dy / 2));
+        editor.Drag(new(from.X + dx, from.Y + dy));
+        editor.Release();
+    }
+
+    private static void Loop(MockupEditor editor, params PixelPoint[] points) => LoopFrom(editor, false, points);
+
+    private static void LoopFrom(MockupEditor editor, bool asked, params PixelPoint[] points)
+    {
+        editor.Press(points[0], asked);
+        foreach (var p in points.Skip(1)) editor.Drag(p);
+        editor.Release();
+    }
+
+    [Fact]
+    public void A_drag_moves_by_the_image_pixels_it_covers_and_undo_puts_it_back()
+    {
+        var editor = Editor();
+        DragFrom(editor, new(144, 354), 30, 10);
+        Assert.Equal(new PixelRect(94, 340, 160, 48), Bounds(editor, "button"));
+        Assert.Equal("button", editor.Selected);
+        editor.Undo();
+        Assert.Equal(new PixelRect(64, 330, 160, 48), Bounds(editor, "button"));
+        editor.Redo();
+        Assert.Equal(new PixelRect(94, 340, 160, 48), Bounds(editor, "button"));
+    }
+
+    [Fact]
+    public void A_short_wobble_is_a_click_not_a_move()
+    {
+        var editor = Editor();
+        DragFrom(editor, new(144, 354), 1, 1);
+        Assert.Equal(new PixelRect(64, 330, 160, 48), Bounds(editor, "button"));
+        Assert.False(editor.CanUndo);
+    }
+
+    [Fact]
+    public void An_edge_near_another_elements_edge_snaps_to_it_and_shows_the_line()
+    {
+        var editor = Editor();
+        editor.Press(new(144, 354));
+        editor.Drag(new(144 - 22, 354));
+        Assert.Equal(40, Bounds(editor, "button").X);
+        Assert.Contains(new Guide(true, 40), editor.Guides);
+        editor.Release();
+        Assert.Empty(editor.Guides);
+        Assert.Equal(new PixelRect(40, 330, 160, 48), Bounds(editor, "button"));
+    }
+
+    [Fact]
+    public void Handles_resize_in_image_pixels_whatever_the_zoom_and_never_below_the_smallest()
+    {
+        // Zoomed out to half: a unit on screen is two image pixels, so the handle is easier to reach.
+        var editor = Editor(unit: 2);
+        editor.Select("button");
+        Assert.Equal(Edges.Right | Edges.Bottom, editor.HandleAt(new(224 + 9, 378 - 9)));
+        DragFrom(editor, new(224, 378), 40, 12);
+        Assert.Equal(new PixelRect(64, 330, 200, 60), Bounds(editor, "button"));
+        DragFrom(editor, new(64, 360), 400, 0);
+        Assert.Equal(new PixelRect(264 - MockupEditor.Smallest, 330, MockupEditor.Smallest, 60), Bounds(editor, "button"));
+        editor.Undo();
+        editor.Undo();
+        Assert.Equal(new PixelRect(64, 330, 160, 48), Bounds(editor, "button"));
+    }
+
+    [Fact]
+    public void The_background_lets_a_loop_start_and_a_click_on_it_only_puts_the_selection_down()
+    {
+        var editor = Editor();
+        editor.Select("title");
+        var circled = 0;
+        editor.Circled += () => circled++;
+        DragFrom(editor, new(600, 460), 2, 1);
+        Assert.Null(editor.Selected);
+        Assert.Null(editor.Loop);
+        Assert.Equal(0, circled);
+        Assert.Equal(Bounds(Editor(), "bg"), Bounds(editor, "bg"));
+    }
+
+    [Fact]
+    public void A_loop_names_what_is_inside_or_touched_and_never_crops()
+    {
+        var editor = Editor();
+        var circled = 0;
+        editor.Circled += () => circled++;
+        Loop(editor, new(30, 20), new(460, 20), new(460, 120), new(30, 120), new(32, 24));
+        Assert.Equal(1, circled);
+        Assert.Equal(new PixelRect(30, 20, 430, 100), editor.Focus);
+        // Corners inside: the line and the title, the top of the card and of the photo. The page itself holds the loop.
+        Assert.Equal(["line", "title", "card", "photo"], editor.FocusIds());
+        // Drawing a loop changes nothing on the page.
+        Assert.False(editor.CanUndo);
+    }
+
+    [Fact]
+    public void A_tight_loop_names_only_what_it_goes_round_and_can_start_on_an_element()
+    {
+        var editor = Editor();
+        // It starts on the card, so it is asked for with the right button or Alt; a plain press there would move the card.
+        LoopFrom(editor, true, new(60, 325), new(230, 325), new(230, 382), new(60, 382));
+        Assert.Equal(["button"], editor.FocusIds());
+        Assert.Equal(Bounds(Editor(), "card"), Bounds(editor, "card"));
+        editor.ForgetLoop();
+        Assert.Empty(editor.FocusIds());
+    }
+
+    [Fact]
+    public void Words_and_motion_are_changes_that_undo_one_at_a_time()
+    {
+        var editor = Editor();
+        editor.Retype("button", "Đăng ký");
+        editor.SetMotion("button", MockupMotion.Pop);
+        Assert.Equal(("Đăng ký", MockupMotion.Pop), (editor.Find("button")!.Text, editor.Find("button")!.Motion));
+        editor.Undo();
+        Assert.Equal(("Đăng ký", MockupMotion.None), (editor.Find("button")!.Text, editor.Find("button")!.Motion));
+        editor.Undo();
+        Assert.Equal("Mua ngay", editor.Find("button")!.Text);
+        Assert.False(editor.CanUndo);
+    }
+
+    [Fact]
+    public void Holding_an_arrow_is_one_step()
+    {
+        var editor = Editor();
+        editor.Select("title");
+        for (var i = 0; i < 5; i++) editor.Nudge(1, 0);
+        Assert.Equal(45, Bounds(editor, "title").X);
+        editor.Undo();
+        Assert.Equal(40, Bounds(editor, "title").X);
+        Assert.False(editor.CanUndo);
+    }
+
+    [Fact]
+    public void Fuses_change_is_one_step_and_a_moved_photo_still_shows_itself()
+    {
+        var editor = Editor();
+        DragFrom(editor, new(144, 354), 30, 10);
+        var fuses = editor.State with { Elements = [.. editor.State.Elements.Select(e => e.Id == "photo" ? e with { Bounds = e.Bounds with { X = 300 } } : e)] };
+        editor.Replace(fuses);
+        Assert.Equal(300, Bounds(editor, "photo").X);
+        Assert.Equal(new PixelRect(420, 110, 340, 300), editor.Homes["photo"]);
+        editor.Undo();
+        Assert.Equal(new PixelRect(94, 340, 160, 48), Bounds(editor, "button"));
+        Assert.Equal(420, Bounds(editor, "photo").X);
+        editor.Redo();
+        Assert.Equal(300, Bounds(editor, "photo").X);
+    }
+
+    [Fact]
+    public void Colours_that_are_not_colours_are_refused_with_the_element_named()
+    {
+        var broken = Samples.Pricing() with { Elements = [.. Samples.Pricing().Elements.Select(e => e.Id == "button" ? e with { FillHex = "orange" } : e)] };
+        var error = Assert.Throws<ArgumentException>(() => MockupArt.Check(broken));
+        Assert.Contains("button", error.Message);
+        Assert.Contains("orange", error.Message);
+    }
+}
+
+public partial class OverlayTests
+{
+    private static MockupWindow Editor(Desk desk) => desk.Overlay.Mockup!;
+
+    private static async Task<MockupWindow> OpenMockup(Desk desk, Mockup? mockup = null)
+    {
+        desk.Overlay.ShowMockup(mockup ?? Samples.Pricing());
+        await Ui.Settle();
+        return Editor(desk);
+    }
+
+    private static void Enter(UIElement on) => on.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, System.Windows.Input.Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+    private static Color PixelAt(BitmapSource picture, int x, int y)
+    {
+        var pixel = new byte[4];
+        new FormatConvertedBitmap(picture, PixelFormats.Bgra32, null, 0).CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+        return Color.FromArgb(pixel[3], pixel[2], pixel[1], pixel[0]);
+    }
+
+    [Fact]
+    public Task The_mockup_opens_in_its_own_window_fitted_to_the_screen_with_two_buttons() => OnUi(async desk =>
+    {
+        var window = await OpenMockup(desk);
+        Assert.NotNull(desk.Stage.Visible(SurfaceLayer.Board));
+        var view = window.View;
+        // 1920 x 1200 leaves room for the 800 x 500 page at its own size, and no more than twice it.
+        var scale = view.ToUnits.M11;
+        Assert.InRange(scale, 1, 2);
+        var page = Rect.Transform(new Rect(0, 0, 800, 500), view.ToUnits);
+        Assert.True(page.Left >= 0 && page.Right <= view.Width && page.Bottom <= view.Height, $"The page is at {page} on a view of {view.Width} x {view.Height}.");
+        Assert.Equal(new PixelPoint(144, 354), view.ToImage(view.ToUnits.Transform(new Point(144.5, 354.5))));
+        var shown = All<PaperButton>(view).Where(b => b.Visibility == Visibility.Visible).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b)).ToArray();
+        Assert.Equal(["CopyPicture", "Close"], shown);
+        // Selecting shows the motion under it.
+        window.Editor.Select("button");
+        Assert.Contains("Motion", All<PaperButton>(view).Where(b => b.Visibility == Visibility.Visible).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b)));
+        All<PaperButton>(view).Single(b => b.Text == "Close" || System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Close").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Null(desk.Overlay.Mockup);
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
+    });
+
+    [Fact]
+    public Task The_motion_chip_steps_through_the_presets_and_plays_each() => OnUi(async desk =>
+    {
+        var window = await OpenMockup(desk);
+        window.Editor.Select("button");
+        var chip = All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Motion");
+        Assert.Equal("Đứng yên", chip.Text);
+        chip.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal(MockupMotion.Fade, window.Editor.Find("button")!.Motion);
+        Assert.Equal("Hiện dần", chip.Text);
+        Assert.True(window.View.IsPlaying);
+        // Halfway through a fade the button is half there; at the end it is whole.
+        var e = window.Editor.Find("button")!;
+        Assert.InRange(MockupArt.Motion(e, MockupArt.MotionLength / 2).Opacity, .5, .95);
+        Assert.Equal(1, MockupArt.Motion(e, MockupArt.MotionLength).Opacity);
+        Assert.Equal(1, MockupArt.Motion(e with { Motion = MockupMotion.None }, TimeSpan.Zero).Opacity);
+        window.Editor.Undo();
+        Assert.Equal(MockupMotion.None, window.Editor.Find("button")!.Motion);
+    });
+
+    [Fact]
+    public Task The_picture_is_the_page_at_its_source_size_with_the_photo_from_the_capture() => OnUi(async desk =>
+    {
+        var window = await OpenMockup(desk);
+        // Moved away from where it was captured, the photo still shows what it showed.
+        window.Editor.Select("photo");
+        window.Editor.Nudge(-100, 0);
+        All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyPicture").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var picture = desk.CopiedPicture!;
+        Assert.Equal((800, 500), (picture.PixelWidth, picture.PixelHeight));
+        Assert.Equal(Color.FromRgb(0xFF, 0x5C, 0x00), PixelAt(picture, 80, 340));
+        var source = PanelFactory.ReadImage(Samples.Pricing().Source.Png);
+        Color expected = PixelAt(source, 600, 250), drawn = PixelAt(picture, 500, 250);
+        Assert.True(Math.Abs(expected.R - drawn.R) + Math.Abs(expected.G - drawn.G) + Math.Abs(expected.B - drawn.B) <= 6, $"Expected {expected} from the capture, drew {drawn}.");
+        Assert.Equal("Đã chép ảnh, dán vào đâu cũng được.", window.View.Told);
+    });
+
+    [Fact]
+    public Task A_loop_opens_the_note_and_Enter_sends_what_Fuse_needs() => OnUi(async desk =>
+    {
+        desk.Stage.MotionEnabled = true;
+        var window = await OpenMockup(desk);
+        window.Editor.Select("button");
+        window.Editor.Nudge(10, 0);
+        window.Editor.Press(new(60, 325), loop: true);
+        foreach (var p in new PixelPoint[] { new(240, 325), new(240, 382), new(60, 382) }) window.Editor.Drag(p);
+        window.Editor.Release();
+        var note = window.View.Note!;
+        Assert.NotNull(note);
+        Assert.Equal("", note.Box.Text);
+        Assert.Contains("Dặn Fuse…", Texts(note));
+        // A picture to take ideas from, pasted; a file that is not a picture is left out, and said so.
+        desk.Clip = new(PanelFactory.ReadImage(Samples.Picture(64, 48)), []);
+        ApplicationCommands.Paste.Execute(null, note.Box);
+        var notes = Path.Combine(desk.PasteFolder, "notes.txt");
+        Directory.CreateDirectory(desk.PasteFolder);
+        File.WriteAllText(notes, "notes");
+        desk.Clip = new(null, [notes]);
+        ApplicationCommands.Paste.Execute(null, note.Box);
+        Assert.Contains(Texts(note), t => t.StartsWith("notes.txt không phải ảnh", StringComparison.Ordinal));
+        Assert.Single(note.References);
+        Assert.Single(All<Image>(note));
+        note.Box.Text = "Nút này to hơn, giống ảnh mẫu";
+        Enter(note.Box);
+        var revision = Assert.Single(desk.Revisions);
+        Assert.Equal("Nút này to hơn, giống ảnh mẫu", revision.Note);
+        Assert.Equal(new PixelRect(60, 325, 180, 57), revision.Focus);
+        Assert.Equal(["button"], revision.FocusIds);
+        Assert.Equal(note.References, revision.References);
+        Assert.Equal(UiLanguage.Vietnamese, revision.Language);
+        Assert.Equal(74, revision.Current.Elements.Single(e => e.Id == "button").Bounds.X);
+        var sent = PanelFactory.ReadImage(revision.CurrentPng);
+        Assert.Equal((800, 500), (sent.PixelWidth, sent.PixelHeight));
+        // Waiting: the cord burns, and a second Enter sends nothing.
+        Assert.True(window.IsWaiting);
+        Assert.NotNull(note.Cord);
+        Enter(note.Box);
+        Assert.Single(desk.Revisions);
+
+        var fuses = revision.Current with { Elements = [.. revision.Current.Elements.Select(e => e.Id == "button" ? e with { Bounds = e.Bounds with { Width = 240, Height = 60 } } : e)] };
+        desk.Overlay.UpdateMockup(new(fuses, "Nút to hơn và cùng màu cam với thương hiệu."));
+        await Ui.Settle();
+        Assert.NotNull(window.View.Ending);
+        Assert.Null(window.View.Note);
+        Assert.Null(window.Editor.Loop);
+        Assert.Equal("Nút to hơn và cùng màu cam với thương hiệu.", window.View.Told);
+        Assert.Equal(240, window.Editor.Find("button")!.Bounds.Width);
+        // Undo gives back what the user had before Fuse changed it.
+        window.Editor.Undo();
+        Assert.Equal(new PixelRect(74, 330, 160, 48), window.Editor.Find("button")!.Bounds);
+    }, UiLanguage.Vietnamese);
+
+    [Fact]
+    public Task A_failed_revision_keeps_the_words_and_says_why() => OnUi(async desk =>
+    {
+        desk.Stage.MotionEnabled = true;
+        var window = await OpenMockup(desk);
+        window.View.OnKey(System.Windows.Input.Key.Enter, ModifierKeys.None);
+        var note = window.View.Note!;
+        note.Box.Text = "Đổi cả trang sang tối";
+        Enter(note.Box);
+        var revision = Assert.Single(desk.Revisions);
+        // Enter on the page: a note about the whole page.
+        Assert.Null(revision.Focus);
+        Assert.Empty(revision.FocusIds);
+        desk.Overlay.ShowMockupProblem("Fuse hết thời gian chờ. Gửi lại sau một phút.");
+        await Ui.Settle();
+        Assert.Equal(CordEnd.Fizzle, window.View.Ending!.End);
+        Assert.False(window.IsWaiting);
+        Assert.Same(note, window.View.Note);
+        Assert.Equal("Đổi cả trang sang tối", note.Box.Text);
+        Assert.Contains("Fuse hết thời gian chờ. Gửi lại sau một phút.", Texts(note));
+        Enter(note.Box);
+        Assert.Equal(2, desk.Revisions.Count);
+    });
+
+    [Fact]
+    public Task Double_click_words_retype_them_in_place() => OnUi(async desk =>
+    {
+        var window = await OpenMockup(desk);
+        window.View.StartRetyping(window.Editor.Find("title")!);
+        var box = window.View.Retyping!;
+        Assert.Equal("Bảng giá", box.Text);
+        box.Text = "Giá cho nhóm";
+        Enter(box);
+        Assert.Null(window.View.Retyping);
+        Assert.Equal("Giá cho nhóm", window.Editor.Find("title")!.Text);
+        Assert.True(window.View.OnKey(System.Windows.Input.Key.Z, ModifierKeys.Control));
+        Assert.Equal("Bảng giá", window.Editor.Find("title")!.Text);
+        Assert.True(window.View.OnKey(System.Windows.Input.Key.Y, ModifierKeys.Control));
+        Assert.Equal("Giá cho nhóm", window.Editor.Find("title")!.Text);
+    });
+
+    [Fact]
+    public Task A_mockup_that_cannot_be_drawn_is_refused_or_said_so() => OnUi(async desk =>
+    {
+        var broken = Samples.Pricing() with { BackgroundHex = "paper" };
+        Assert.Throws<ArgumentException>(() => desk.Overlay.ShowMockup(broken));
+        // The picture is not the size the mockup says: nothing half drawn, a plain message instead.
+        var wrongSize = Samples.Pricing() with { Source = Samples.Pricing().Source with { Width = 900 } };
+        desk.Overlay.ShowMockup(wrongSize);
+        await Ui.Settle();
+        Assert.Null(desk.Overlay.Mockup);
+        Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
+        Assert.Contains("không vẽ được", desk.Words);
+        // An answer after the editor was closed is dropped.
+        desk.Overlay.UpdateMockup(new(Samples.Pricing(), "Xong"));
+        await Ui.Settle();
+        Assert.Null(desk.Overlay.Mockup);
+    });
+}

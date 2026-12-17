@@ -19,7 +19,7 @@ using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Tests;
 
-public class OverlayTests
+public partial class OverlayTests
 {
     private sealed class Desk : IDisposable
     {
@@ -27,7 +27,8 @@ public class OverlayTests
         {
             Stage = new OffscreenStage(monitors);
             Settings = new(new(language));
-            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder) };
+            Overlay = new(Settings, null, Stage) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyPicture = picture => CopiedPicture = picture };
+            Overlay.MockupRevisionRequested += Revisions.Add;
             Overlay.CancelRequested += () => Log.Add("cancel");
             Overlay.UndoRequested += () => Log.Add("undo");
             Overlay.NextStepRequested += () => Log.Add("next");
@@ -46,6 +47,8 @@ public class OverlayTests
         public FuseOverlay Overlay { get; }
         public List<string> Log { get; } = [];
         public string? Copied { get; private set; }
+        public BitmapSource? CopiedPicture { get; private set; }
+        public List<MockupRevision> Revisions { get; } = [];
         public PanelView? Panel => Overlay.Host.Current;
         public string Words => Panel is null ? "" : string.Join(" | ", Texts(Panel));
 

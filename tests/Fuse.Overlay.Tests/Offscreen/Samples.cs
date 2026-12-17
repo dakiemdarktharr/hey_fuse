@@ -83,6 +83,18 @@ internal static class Samples
         return new(stream.ToArray(), width, height, new(80, 80, width, height));
     }
 
+    /// <summary>A pricing page rebuilt from an 800 x 500 capture: a card with words and a button, and a photo kept from the capture.</summary>
+    public static Mockup Pricing(int width = 800, int height = 500) => new(new(Picture(width, height), width, height, new(100, 100, width, height)), "#F4F0E6",
+    [
+        new("bg", MockupKind.Box, new(0, 0, width, height), null, "#F4F0E6"),
+        new("line", MockupKind.Line, new(40, 90, 720, 2), null, "#252421"),
+        new("title", MockupKind.Title, new(40, 30, 400, 48), "Bảng giá", null, "#252421", 36, Bold: true),
+        new("card", MockupKind.Box, new(40, 110, 340, 300), null, "#FFFFFF", CornerRadius: 16),
+        new("text", MockupKind.Text, new(64, 140, 300, 60), "Gói cơ bản cho nhóm nhỏ, đủ cho năm người.", null, "#252421", 18),
+        new("button", MockupKind.Button, new(64, 330, 160, 48), "Mua ngay", "#FF5C00", "#FFFFFF", 18, 10),
+        new("photo", MockupKind.Image, new(420, 110, 340, 300), "Ảnh đội ngũ", CornerRadius: 16, UsesSourcePixels: true),
+    ], ["#FF5C00", "#252421", "#F4F0E6"]);
+
     public static byte[] Picture(int width = 320, int height = 200)
     {
         var visual = new DrawingVisual();
