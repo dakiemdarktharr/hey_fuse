@@ -75,6 +75,43 @@ public class WindowCaptureTests
     }
 
     [Fact]
+    public async Task A_window_not_on_the_screen_is_rendered_on_its_own_even_when_uncovered()
+    {
+        using var desktop = new HiddenDesktop();
+        var target = desktop.Window(Visible, Red);
+        await desktop.Ready();
+
+        Assert.False(WindowCapture.IsCovered(target, Visible, NotFuse));
+        // A screen copy would show the user's desktop in its place.
+        Assert.False(WindowCapture.OnInputDesktop(target));
+        Assert.False(WindowCapture.ScreenShowsOnlyIt(target, Visible, NotFuse));
+        var shot = await new ScreenCapture(new TestSettings()) { OwnProcess = NotFuse }.CaptureWindowAsync(target);
+        Assert.Equal(Visible.Width * Visible.Height, Count(shot.Png).Red);
+    }
+
+    /// <summary>Reads only the desktop's name, never what is on it.</summary>
+    [Fact]
+    public void A_window_on_the_users_screen_is_on_the_input_desktop()
+    {
+        var taskbar = FindWindowW("Shell_TrayWnd", null);
+        Assert.NotEqual(0, taskbar);
+        Assert.True(WindowCapture.OnInputDesktop(taskbar));
+    }
+
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint FindWindowW(string type, string? title);
+
+    [Fact]
+    public async Task A_layered_window_counts_as_showing_what_is_behind_it()
+    {
+        using var desktop = new HiddenDesktop();
+        var plain = desktop.Window(Visible, Red);
+        var layered = desktop.Window(new(600, 100, 100, 100), Red, exStyle: 0x80000);
+        await desktop.Ready();
+        Assert.False(WindowCapture.ShowsThrough(plain));
+        Assert.True(WindowCapture.ShowsThrough(layered));
+    }
+
+    [Fact]
     public async Task Only_the_windows_own_dialogs_over_it_leave_it_uncovered()
     {
         using var desktop = new HiddenDesktop();
@@ -145,12 +182,12 @@ public class WindowCaptureTests
             _started.Task.Wait();
         }
 
-        public nint Window(PixelRect at, uint color, nint owner = 0) => _work.Call(() =>
+        public nint Window(PixelRect at, uint color, nint owner = 0, uint exStyle = 0) => _work.Call(() =>
         {
             var name = "FuseTest" + Guid.NewGuid().ToString("N");
             var type = new WndClass { Size = Marshal.SizeOf<WndClass>(), Proc = Marshal.GetFunctionPointerForDelegate(_proc), Background = CreateSolidBrush(color), Name = name };
             if (RegisterClassExW(ref type) == 0) throw new Win32Exception();
-            var hwnd = CreateWindowExW(0, name, "", WsPopup | WsVisible, at.X, at.Y, at.Width, at.Height, owner, 0, 0, 0);
+            var hwnd = CreateWindowExW(exStyle, name, "", WsPopup | WsVisible, at.X, at.Y, at.Width, at.Height, owner, 0, 0, 0);
             if (hwnd == 0) throw new Win32Exception();
             // Each new window goes on top of the ones before it.
             if (!SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)) throw new Win32Exception();

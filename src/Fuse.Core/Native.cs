@@ -70,6 +70,11 @@ internal static class Native
     [DllImport("user32")] public static extern bool EnumWindows(EnumWindowsProc proc, nint lParam);
     [DllImport("user32")] public static extern bool EnumDesktopWindows(nint desktop, EnumWindowsProc proc, nint lParam);
     [DllImport("user32")] public static extern nint GetThreadDesktop(uint thread);
+    [DllImport("user32")] public static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32")] public static extern bool CloseDesktop(nint desktop);
+    [DllImport("user32", CharSet = CharSet.Unicode, EntryPoint = "GetUserObjectInformationW")]
+    public static extern bool GetUserObjectInformation(nint handle, int index, char[] info, int length, out int needed);
+    [DllImport("user32", EntryPoint = "GetWindowLongPtrW")] public static extern nint GetWindowLongPtr(nint hwnd, int index);
     [DllImport("user32")] public static extern nint GetWindow(nint hwnd, uint command);
     [DllImport("user32")] public static extern bool IsWindow(nint hwnd);
     [DllImport("user32")] public static extern bool IsIconic(nint hwnd);

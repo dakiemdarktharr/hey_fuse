@@ -16,7 +16,7 @@ internal readonly record struct WindowAbove(nint Handle, PixelRect Bounds, bool 
 /// </summary>
 internal static class WindowCapture
 {
-    private const int ExtendedFrameBounds = 9, Cloaked = 14;
+    private const int ExtendedFrameBounds = 9, Cloaked = 14, SystemBackdropType = 38, TransientBackdrop = 3, ExStyle = -20, Layered = 0x80000;
     private const uint Owner = 4, NearestMonitor = 2, RenderFullContent = 2;
 
     /// <summary>The part of the window's frame that is on its monitor, in screen pixels. Null when it is gone or minimized.</summary>
@@ -54,6 +54,43 @@ internal static class WindowCapture
     /// <param name="ownProcess">Fuse's process, whose windows captures leave out.</param>
     public static bool IsCovered(nint window, PixelRect visible, int ownProcess) => IsCovered(visible, Above(window, ownProcess));
 
+    /// <summary>
+    /// Whether a screen copy of the visible part would show this window and nothing else. Not when anything lies over it,
+    /// nor when what is behind it can show through (a layered window, or an acrylic backdrop), nor when it is hidden, cloaked
+    /// or on another desktop than the one on screen, since the screen would then show something else in its place.
+    /// </summary>
+    public static bool ScreenShowsOnlyIt(nint window, PixelRect visible, int ownProcess) =>
+        Native.IsWindowVisible(window) && !IsCloaked(window) && !ShowsThrough(window) && OnInputDesktop(window)
+        && !IsCovered(window, visible, ownProcess);
+
+    private static bool IsCloaked(nint window) => Native.DwmGetWindowAttribute(window, Cloaked, out int how, sizeof(int)) == 0 && how != 0;
+
+    internal static bool ShowsThrough(nint window) =>
+        (Native.GetWindowLongPtr(window, ExStyle) & Layered) != 0
+        || Native.DwmGetWindowAttribute(window, SystemBackdropType, out int backdrop, sizeof(int)) == 0 && backdrop == TransientBackdrop;
+
+    /// <summary>False also when the input desktop can't be opened, such as while a UAC prompt is up.</summary>
+    internal static bool OnInputDesktop(nint window)
+    {
+        var input = Native.OpenInputDesktop(0, false, 0x0001);
+        if (input == 0) return false;
+        try
+        {
+            return Name(input) is { } name && name == Name(Native.GetThreadDesktop(Native.GetWindowThreadProcessId(window, out _)));
+        }
+        finally
+        {
+            Native.CloseDesktop(input);
+        }
+
+        static string? Name(nint desktop)
+        {
+            var text = new char[256];
+            return desktop != 0 && Native.GetUserObjectInformation(desktop, 2, text, text.Length * 2, out var bytes)
+                ? new string(text, 0, Math.Max(0, bytes / 2 - 1)) : null;
+        }
+    }
+
     /// <summary>The top-level windows over the target on its own desktop, topmost first.</summary>
     internal static List<WindowAbove> Above(nint target, int ownProcess)
     {
@@ -68,8 +105,7 @@ internal static class WindowCapture
                 return false;
             }
             Native.GetWindowThreadProcessId(hwnd, out var process);
-            var cloaked = Native.DwmGetWindowAttribute(hwnd, Cloaked, out int how, sizeof(int)) == 0 && how != 0;
-            above.Add(new(hwnd, Bounds(hwnd) ?? default, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), cloaked,
+            above.Add(new(hwnd, Bounds(hwnd) ?? default, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), IsCloaked(hwnd),
                 process == ownProcess, IsOwnedBy(hwnd, target)));
             return true;
         };

@@ -31,8 +31,8 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
     /// <summary>
     /// Captures one window and nothing else: the part of its frame on its monitor, which <see cref="Screenshot.ScreenBounds"/>
     /// gives, so points map to the screen as for any capture. When no other window lies over it this is a screen copy, exactly
-    /// what the user sees. When another window covers any of it, the window's own pixels are rendered instead, so the other
-    /// window never ends up in the image. Fuse's own windows are left out either way.
+    /// what the user sees. When another window covers any of it, or what is behind it could show through, the window's own
+    /// pixels are rendered instead, so another window never ends up in the image. Fuse's own windows are left out either way.
     /// </summary>
     /// <exception cref="WindowCaptureException">The window is gone, or is covered and could not be rendered on its own. Never
     /// replaced by a screen copy. The message is fit for the user.</exception>
@@ -43,7 +43,10 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
                 "The window closed or was minimized before Fuse could capture it. Open it again and try again."));
         try
         {
-            return WindowCapture.IsCovered(window, visible, OwnProcess) ? (visible, WindowCapture.OwnPixels(window, visible)) : Screen(visible);
+            if (!WindowCapture.ScreenShowsOnlyIt(window, visible, OwnProcess)) return (visible, WindowCapture.OwnPixels(window, visible));
+            var copy = Screen(visible);
+            // Something may have come over it while copying, such as a notification.
+            return WindowCapture.ScreenShowsOnlyIt(window, visible, OwnProcess) ? copy : (visible, WindowCapture.OwnPixels(window, visible));
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or ArgumentException)
         {
