@@ -5,6 +5,7 @@ using System.Windows.Media;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Panels;
+using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Board;
 
@@ -239,7 +240,7 @@ internal sealed class BoardView : Canvas
         SetTop(paper, Math.Clamp(place.Y, 0, Math.Max(0, height - 60)));
         box.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift)) FinishWriting();
+            if (e.Key == Key.Enter && !HeldKeys.Shift) FinishWriting();
             else if (e.Key == Key.Escape) StopWriting();
             else return;
             e.Handled = true;
@@ -295,14 +296,14 @@ internal sealed class BoardView : Canvas
     {
         base.OnPreviewKeyDown(e);
         if (e.Handled || _writing is not null || _fillButton is { IsKeyboardFocused: true }) return;
-        var step = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift) ? 10 : 2;
+        var step = HeldKeys.Shift ? 10 : 2;
         (int X, int Y)? move = e.Key switch { Key.Left => (-step, 0), Key.Right => (step, 0), Key.Up => (0, -step), Key.Down => (0, step), _ => null };
         if (move is { } m)
         {
             _editor.Nudge(m.X, m.Y);
             e.Handled = true;
         }
-        else e.Handled = OnSharedKey(e.Key, Keyboard.Modifiers);
+        else e.Handled = OnSharedKey(e.Key, HeldKeys.Now);
     }
 
     /// <summary>Three drawings on top of each other, so a drag does not redraw the screenshot.</summary>

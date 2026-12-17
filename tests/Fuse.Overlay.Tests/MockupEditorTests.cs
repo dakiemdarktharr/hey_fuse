@@ -338,6 +338,19 @@ public partial class OverlayTests
     });
 
     [Fact]
+    public Task Shift_Enter_in_the_note_is_a_new_line_not_a_send() => OnUi(async desk =>
+    {
+        var window = await OpenMockup(desk);
+        window.View.OnKey(System.Windows.Input.Key.Enter, ModifierKeys.None);
+        var note = window.View.Note!;
+        note.Box.Text = "Dòng một";
+        using (Ui.Hold(ModifierKeys.Shift)) Enter(note.Box);
+        Assert.Empty(desk.Revisions);
+        Enter(note.Box);
+        Assert.Single(desk.Revisions);
+    });
+
+    [Fact]
     public Task Double_click_words_retype_them_in_place() => OnUi(async desk =>
     {
         var window = await OpenMockup(desk);

@@ -1,3 +1,5 @@
+using System.Runtime.CompilerServices;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -22,6 +24,22 @@ internal static class Ui
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
         return ready.Task.Result;
+    }
+
+    /// <summary>No test reads the keys the person at this machine is holding: none are held unless a test says so.</summary>
+    [ModuleInitializer]
+    internal static void LetGoOfKeys() => Fuse.Overlay.Windows.HeldKeys.Read = () => ModifierKeys.None;
+
+    /// <summary>Holds keys until disposed. Tests run one at a time, so this touches no other test.</summary>
+    public static IDisposable Hold(ModifierKeys keys)
+    {
+        Fuse.Overlay.Windows.HeldKeys.Read = () => keys;
+        return new Release();
+    }
+
+    private sealed class Release : IDisposable
+    {
+        public void Dispose() => LetGoOfKeys();
     }
 
     public static void Run(Action test) => Thread.Invoke(test);

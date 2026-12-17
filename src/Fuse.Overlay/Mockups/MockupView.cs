@@ -7,6 +7,7 @@ using System.Windows.Threading;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Panels;
+using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Mockups;
 
@@ -233,7 +234,7 @@ internal sealed class MockupView : Canvas
             return;
         }
         CaptureMouse();
-        _editor.Press(at, loop: Keyboard.Modifiers.HasFlag(ModifierKeys.Alt));
+        _editor.Press(at, loop: HeldKeys.Alt);
     }
 
     /// <summary>The right button always draws a loop, even starting on an element.</summary>
@@ -342,7 +343,7 @@ internal sealed class MockupView : Canvas
         }.Id("MockupRetype");
         box.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && !(box.AcceptsReturn && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))) FinishRetyping();
+            if (e.Key == Key.Enter && !(box.AcceptsReturn && HeldKeys.Shift)) FinishRetyping();
             else if (e.Key == Key.Escape) StopRetyping();
             else return;
             e.Handled = true;
@@ -380,7 +381,7 @@ internal sealed class MockupView : Canvas
         base.OnPreviewKeyDown(e);
         // Typing in the note or over an element is not a key on the page.
         if (e.Handled || _retyping is not null || e.OriginalSource is TextBox) return;
-        e.Handled = OnKey(e.Key, Keyboard.Modifiers);
+        e.Handled = OnKey(e.Key, HeldKeys.Now);
     }
 
     /// <summary>Keys on the page: undo and redo, arrows to nudge, Space to play, Enter for a note about the whole page, Esc to put things down.</summary>

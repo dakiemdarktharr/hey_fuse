@@ -531,6 +531,13 @@ public partial class OverlayTests
         Assert.Null(await answer);
         Assert.Equal(["command diagnose"], desk.Log);
 
+        // Shift+Enter is a new line, even on a command.
+        answer = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        using (Ui.Hold(ModifierKeys.Shift)) Type(desk, "/chan", Key.Enter);
+        Assert.False(answer.IsCompleted);
+        Assert.Equal(["command diagnose"], desk.Log);
+
         // A slash that names nothing is just a question.
         answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();

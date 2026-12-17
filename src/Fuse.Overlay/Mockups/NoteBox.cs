@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Panels;
+using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Mockups;
 
@@ -43,7 +44,7 @@ internal sealed class NoteBox : Border
         _box.TextChanged += (_, _) => Refresh();
         _box.PreviewKeyDown += (_, e) =>
         {
-            if (e.Key == Key.Enter && !Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            if (e.Key == Key.Enter && !HeldKeys.Shift)
             {
                 e.Handled = true;
                 Send();

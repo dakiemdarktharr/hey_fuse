@@ -13,6 +13,7 @@ using System.Windows.Shapes;
 using Fuse.Contracts;
 using Fuse.Overlay.Board;
 using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Windows;
 
 namespace Fuse.Overlay.Panels;
 
@@ -105,7 +106,7 @@ internal static class PanelFactory
         };
         box.PreviewKeyDown += (_, e) =>
         {
-            var shift = Keyboard.Modifiers.HasFlag(ModifierKeys.Shift);
+            var shift = HeldKeys.Shift;
             switch (e.Key)
             {
                 // Enter asks, so a question that happens to start like a command is never taken for one; a slash asks for the command.

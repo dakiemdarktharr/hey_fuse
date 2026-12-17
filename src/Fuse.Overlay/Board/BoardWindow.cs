@@ -54,7 +54,7 @@ internal sealed class BoardWindow : IDisposable
         Eyes.Changed += View.ShowFreshView;
         View.FreshViewEnded += () => Eyes.View = FreshView.Normal;
         Editor.Changed += () => _undo.Visibility = Editor.CanUndo ? Visibility.Visible : Visibility.Hidden;
-        Panel.PreviewKeyDown += (_, e) => e.Handled = e.Handled || View.OnSharedKey(e.Key, Keyboard.Modifiers);
+        Panel.PreviewKeyDown += (_, e) => e.Handled = e.Handled || View.OnSharedKey(e.Key, HeldKeys.Now);
         View.KeyDown += (_, e) =>
         {
             if (e.Key != Key.Escape) return;
