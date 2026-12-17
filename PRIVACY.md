@@ -11,7 +11,7 @@
 - **Voice recognition and speech run on your PC.** Turning voice on downloads the speech models once from Hugging Face (about 890 MB), and checks their SHA-256.
 - **Claude Code installation** (only if you press Install): Fuse runs Anthropic's official installer, `irm https://claude.ai/install.ps1`.
 - **Updates** come from GitHub Releases of `dakiemdarktharr/hey_fuse`. Fuse checks when it starts and every 6 hours.
-- **No telemetry and no crash reports** are sent. Nothing like that has been built.
+- **Anonymous usage stats (Beta, on by default).** To find where people get stuck, Fuse sends PostHog (EU servers) small events: which feature was used, how long it took, whether it worked, where the practice or Claude setup stopped, plus the app version, Windows build, screen count, scale and language. Each PC gets a random id that names no one. Fuse never sends pictures, screen text, your questions or notes, file, window or document names. Values that are not plain numbers, yes/no or short codes are dropped before anything is queued (`src/Fuse.App/Usage.cs`). Unsent events wait in `%LOCALAPPDATA%\Fuse\usage-pending.json`. Turn it off in Settings ("Send anonymous usage stats"); delete `usage-id.txt` and `usage-pending.json` in that folder to forget the id. No crash reports are sent.
 
 ## What is kept on this PC
 
@@ -54,7 +54,7 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 - **Nhận dạng và đọc giọng nói chạy trên máy bạn.** Khi bật giọng nói, Fuse tải model một lần từ Hugging Face (khoảng 890 MB) và kiểm tra SHA-256.
 - **Cài Claude Code** (chỉ khi bạn bấm Cài): Fuse chạy trình cài đặt chính thức của Anthropic, `irm https://claude.ai/install.ps1`.
 - **Cập nhật** lấy từ GitHub Releases của `dakiemdarktharr/hey_fuse`. Fuse kiểm tra khi mở và mỗi 6 giờ.
-- **Không gửi telemetry, không gửi báo lỗi tự động.** Chưa có tính năng nào như vậy.
+- **Thống kê dùng ẩn danh (bản Beta, bật sẵn).** Để biết người dùng vướng ở đâu, Fuse gửi về PostHog (máy chủ ở EU) các sự kiện nhỏ: dùng tính năng nào, mất bao lâu, có thành công không, bài tập hay bước kết nối Claude dừng ở đâu, kèm phiên bản Fuse, bản Windows, số màn hình, tỉ lệ phóng và ngôn ngữ. Mỗi máy có một mã ngẫu nhiên không gắn với ai. Fuse không bao giờ gửi ảnh, chữ trên màn hình, câu hỏi hay lời dặn, tên file, cửa sổ hay tài liệu. Giá trị nào không phải số, có/không hay mã ngắn đều bị bỏ trước khi xếp hàng (`src/Fuse.App/Usage.cs`). Sự kiện chưa gửi được nằm trong `%LOCALAPPDATA%\Fuse\usage-pending.json`. Tắt trong Cài đặt ("Gửi thống kê dùng ẩn danh"); xóa `usage-id.txt` và `usage-pending.json` trong thư mục đó để quên mã máy. Không gửi báo lỗi tự động.
 
 ## Dữ liệu lưu trên máy
 

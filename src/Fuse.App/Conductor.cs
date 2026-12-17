@@ -32,6 +32,8 @@ internal sealed record Parts(
     public BrandMemory? Brand { get; init; }
     /// <summary>The foreground window's process and title, to know which project a rebuild is about.</summary>
     public Func<(string Process, string Title)?> ActiveTitle { get; init; } = () => null;
+    /// <summary>Anonymous usage events: a name and plain values only (see <see cref="Usage"/>).</summary>
+    public Action<string, IReadOnlyDictionary<string, object?>?> Track { get; init; } = (_, _) => { };
 }
 
 /// <summary>
@@ -78,6 +80,7 @@ internal sealed partial class Conductor : IDisposable
     private readonly Ears _ears;
     /// <summary>The first-launch practice's step, or null when it isn't running. Advanced by the activation events above.</summary>
     private TutorialStep? _tutorial;
+    private long _heldSince;
 
     public Conductor(Parts parts)
     {
@@ -136,6 +139,8 @@ internal sealed partial class Conductor : IDisposable
     {
         lock (_lock) _isIgnoringHold = _isEditing;
         if (_isIgnoringHold) return;
+        _heldSince = Environment.TickCount64;
+        _parts.Track("summoned", null);
         if (_tutorial == TutorialStep.HoldKeys) ShowTutorial(TutorialStep.Circle);
         else if (_tutorial == TutorialStep.ReadReview) ShowTutorial(TutorialStep.Done);
         (_startedAt, _loop, _hasDrawn) = (at, null, false);
@@ -177,6 +182,11 @@ internal sealed partial class Conductor : IDisposable
         if (_isIgnoringHold) return;
         _parts.Overlay.SetCursorGlow(false);
         var (at, loop) = (_startedAt, _loop);
+        _parts.Track("hold_ended", new Dictionary<string, object?>
+        {
+            ["outcome"] = end == ActivationEnd.Cancelled ? (_hasDrawn && loop is null ? "missed_loop" : "cancelled") : loop is null ? "no_loop" : loop.IsLarge ? "large_loop" : "loop",
+            ["hold_ms"] = Environment.TickCount64 - _heldSince,
+        });
         // An open stroke ends the hold as cancelled; saying so beats silently doing nothing.
         if (end == ActivationEnd.Cancelled && _hasDrawn && loop is null) _parts.Overlay.ShowMissedLoop();
         else _parts.Overlay.ClearTrail();
@@ -322,6 +332,7 @@ internal sealed partial class Conductor : IDisposable
     {
         if (SaysItIsASample()) return;
         if (_last is not { } last || flaws.Count == 0) return;
+        _parts.Track("fix_pressed", new Dictionary<string, object?> { ["flaws"] = flaws.Count });
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
         var text = T("Sửa các lỗi này, không đổi gì khác:\n", "Fix these problems and change nothing else:\n") + list;
         var reviewed = _reviewed;
@@ -332,6 +343,7 @@ internal sealed partial class Conductor : IDisposable
     {
         if (SaysItIsASample()) return;
         if (_last is not { } last) return;
+        _parts.Track("idea_chosen", null);
         var text = T($"Xếp lại theo phương án này: {idea.Title}. {idea.Why}\nBản phác:\n", $"Rearrange it like this option: {idea.Title}. {idea.Why}\nSketch:\n") + idea.PreviewSvg;
         Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region), ct));
     }
@@ -352,6 +364,7 @@ internal sealed partial class Conductor : IDisposable
     {
         _tutorial = step;
         _parts.Overlay.ShowTutorial(step);
+        _parts.Track("tutorial", new Dictionary<string, object?> { ["step"] = step });
         if (step == TutorialStep.Done) EndTutorial();
     }
 
@@ -359,6 +372,7 @@ internal sealed partial class Conductor : IDisposable
     private void EndTutorial()
     {
         if (_tutorial is null) return;
+        if (_tutorial != TutorialStep.Done) _parts.Track("tutorial_skipped", new Dictionary<string, object?> { ["at"] = _tutorial });
         _tutorial = null;
         if (_parts.Settings.Current.TutorialDone) return;
         _ = SaveAsync(_parts.Settings.Current with { TutorialDone = true });
@@ -389,6 +403,7 @@ internal sealed partial class Conductor : IDisposable
 
     private void OnUndo() => Start(async ct =>
     {
+        _parts.Track("undo", null);
         if (_lastEditor is not { } editor) return;
         SetEditing(true);
         try
@@ -467,6 +482,7 @@ internal sealed partial class Conductor : IDisposable
             catch (Exception e) when (e is not OperationCanceledException || !stop.IsCancellationRequested)
             {
                 _parts.Log(e.ToString());
+                _parts.Track("error_shown", new Dictionary<string, object?> { ["type"] = Usage.Name(e.GetType().Name) });
                 _parts.Overlay.ShowError(MessageFor(e));
                 _parts.Overlay.SetMood(MascotMood.Confused);
                 return false;
@@ -558,6 +574,8 @@ internal sealed partial class Conductor : IDisposable
     {
         _parts.Overlay.SetMood(MascotMood.Thinking);
         _parts.Overlay.ShowProgress(T("Đang dựng lại để bạn chỉnh…", "Rebuilding it so you can adjust it…"));
+        var started = Environment.TickCount64;
+        var outcome = "ok";
         try
         {
             var mockup = await _parts.Mockups!.RebuildAsync(source, null, note, references, KnownBrand(project), Language, ct);
@@ -569,6 +587,7 @@ internal sealed partial class Conductor : IDisposable
         }
         catch (ArgumentException x)
         {
+            outcome = "editor_refused";
             // The editor refused what the brain made: a bad colour, a zero size or repeated ids.
             _parts.Log(x.ToString());
             _parts.Overlay.ShowProgress(null);
@@ -576,15 +595,31 @@ internal sealed partial class Conductor : IDisposable
         }
         catch (MockupException x)
         {
+            outcome = "mockup_failed";
             _parts.Log(x.ToString());
             _parts.Overlay.ShowProgress(null);
             _parts.Overlay.ShowError(x.UserMessage);
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "cancelled";
+            throw;
+        }
+        finally
+        {
+            _parts.Track("rebuild", new Dictionary<string, object?>
+            {
+                ["from_review"] = flaws.Count > 0, ["references"] = references.Count, ["has_note"] = note.Length > 0,
+                ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome,
+            });
         }
     }
 
     /// <summary>A note from the editor. It runs beside other jobs: the editor is its own window and waits on its own cord.</summary>
     private async void OnRevision(MockupRevision revision)
     {
+        var started = Environment.TickCount64;
+        var outcome = "ok";
         try
         {
             var mockups = _parts.Mockups!;
@@ -596,15 +631,26 @@ internal sealed partial class Conductor : IDisposable
         {
             _parts.Log(x.ToString());
             _parts.Overlay.ShowMockupProblem(T("Fuse sửa chưa đúng khổ của bản chỉnh nên chưa áp dụng. Hãy dặn lại.", "Fuse's change didn't fit the page, so it wasn't applied. Try the note again."));
+            outcome = "editor_refused";
         }
         catch (MockupException x)
         {
             _parts.Log(x.ToString());
             _parts.Overlay.ShowMockupProblem(x.UserMessage);
+            outcome = "mockup_failed";
         }
         catch (OperationCanceledException)
         {
             _parts.Overlay.ShowMockupProblem(T("Đã dừng.", "Stopped."));
+            outcome = "cancelled";
+        }
+        finally
+        {
+            _parts.Track("revision", new Dictionary<string, object?>
+            {
+                ["focused"] = revision.Focus is not null || revision.FocusIds.Count > 0, ["references"] = revision.References.Count,
+                ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome,
+            });
         }
     }
 
@@ -629,6 +675,34 @@ internal sealed partial class Conductor : IDisposable
     }
 
     private async Task AnswerAsync(Ask ask, CancellationToken ct)
+    {
+        var started = Environment.TickCount64;
+        var outcome = "ok";
+        try
+        {
+            await AnswerCoreAsync(ask, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "cancelled";
+            throw;
+        }
+        catch (Exception e)
+        {
+            outcome = Usage.Name(e.GetType().Name);
+            throw;
+        }
+        finally
+        {
+            _parts.Track("request", new Dictionary<string, object?>
+            {
+                ["kind"] = ask.Kind, ["has_region"] = ask.Region is not null, ["has_text"] = ask.Text.Length > 0,
+                ["files"] = ask.Files?.Count ?? 0, ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome,
+            });
+        }
+    }
+
+    private async Task AnswerCoreAsync(Ask ask, CancellationToken ct)
     {
         _isDemo = false;
         _last = ask;
@@ -659,6 +733,7 @@ internal sealed partial class Conductor : IDisposable
         {
             // Nothing changed on screen since the last review, so it is shown again at once. What a fix compares against stays as it was.
             overlay.ShowReview(kept.Review, kept.Seen);
+            _parts.Track("review_shown", new Dictionary<string, object?> { ["flaws"] = kept.Review.Flaws.Count, ["cached"] = true });
             return;
         }
         if (isReview) _reviewed = editor is null ? Task.FromResult<string?>(null) : DescribeReviewedAsync(editor, ct);
@@ -690,6 +765,10 @@ internal sealed partial class Conductor : IDisposable
                 case BrainEvent.Suggestions found:
                     review = found.Review;
                     overlay.ShowReview(WithRepeats(found.Review, skills), seen);
+                    _parts.Track("review_shown", new Dictionary<string, object?>
+                    {
+                        ["flaws"] = found.Review.Flaws.Count, ["ideas"] = found.Review.Ideas.Count, ["cached"] = false,
+                    });
                     break;
                 case BrainEvent.Plan found:
                     plan = found.Value;

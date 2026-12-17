@@ -112,6 +112,12 @@ public partial class App : Application
         ForgetPastedPictures();
         Compose();
         var problems = (IReadOnlyList<string>)[.. StartProblems(), .. _startMessages];
+        Track("app_started", new Dictionary<string, object?>
+        {
+            ["first_launch"] = isFirstLaunch, ["voice"] = _settings.Current.VoiceEnabled, ["summon_key"] = _settings.Current.SummonKey,
+            ["menu_key"] = _settings.Current.MenuKeyEnabled, ["start_with_windows"] = _settings.Current.StartWithWindows,
+            ["keep_brand"] = _settings.Current.KeepBrand, ["tutorial_done"] = _settings.Current.TutorialDone, ["problems"] = problems.Count,
+        });
         if (problems.Count > 0) _overlay!.ShowError(string.Join("\n\n", problems));
         if (isFirstLaunch)
         {
@@ -182,8 +188,22 @@ public partial class App : Application
         return problems;
     }
 
+    private Usage? _usage;
+
+    private void Track(string name, IReadOnlyDictionary<string, object?>? properties) => _usage?.Track(name, properties);
+
     private void Compose()
     {
+        // First in, so it is disposed last and the exit event goes out with everything else.
+        _usage = new Usage(Usage.DefaultFolder, () => _settings.Current.ShareUsage, Usage.KeyFromBuild(), new Dictionary<string, object>
+        {
+            ["app_version"] = Version,
+            ["os_build"] = Environment.OSVersion.Version.Build,
+            ["language"] = Language,
+            ["screens"] = System.Windows.Forms.Screen.AllScreens.Length,
+            ["scale_percent"] = (int)Math.Round(System.Windows.Forms.Screen.PrimaryScreen is { } screen ? 100.0 * screen.Bounds.Width / System.Windows.SystemParameters.PrimaryScreenWidth : 100),
+        }, _log.Write);
+        _owned.Add(_usage);
         _setup = new AppSetup(() => Language);
         var pictures = new PictureShelf();
         var figma = new FigmaEditor(() => Language, pictures);
@@ -233,10 +253,11 @@ public partial class App : Application
         var commands = _commands = new CommandBoard(overlay, () => Language, _log.Write)
         {
             ListAll = () => !_settings.Current.TutorialDone || ++_boxOpenings <= 20,
+            Track = Track,
         };
         var claudeSetup = new ClaudeCodeSetup(() => Language);
         claudeSetup.Output += line => _log.Write($"claude setup: {line}");
-        var connection = _connection = new ClaudeConnection(overlay, new OfficialClaudeSetup(claudeSetup), () => Language, _log.Write);
+        var connection = _connection = new ClaudeConnection(overlay, new OfficialClaudeSetup(claudeSetup), () => Language, _log.Write) { Track = Track };
         connection.Ready += status => _claude = status;
         _owned.Add(connection);
         overlay.DiagnosticAction += OnDiagnosticAction;
@@ -246,7 +267,7 @@ public partial class App : Application
         var conductor = new Conductor(new(
             _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle });
+            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track });
         _owned.Add(conductor);
         _conductor = conductor;
         voice.Failed += conductor.OnVoiceFailed;

@@ -41,10 +41,13 @@ internal sealed class CommandBoard
 
     private IEnumerable<Command> Available() => All.Where(c => c.IsAvailable?.Invoke() ?? true);
 
-    /// <summary>Hands the overlay what can be done right now, in the user's language. Call before the text box opens.</summary>
     /// <summary>Whether an empty box lists every command, for someone new to Fuse.</summary>
     public Func<bool> ListAll { get; init; } = () => false;
 
+    /// <summary>Anonymous usage events: which command ran and how it was asked for.</summary>
+    public Action<string, IReadOnlyDictionary<string, object?>?> Track { get; init; } = (_, _) => { };
+
+    /// <summary>Hands the overlay what can be done right now, in the user's language. Call before the text box opens.</summary>
     public void Publish()
     {
         var vietnamese = language() == UiLanguage.Vietnamese;
@@ -59,6 +62,7 @@ internal sealed class CommandBoard
             log($"Command {id} is not available.");
             return false;
         }
+        Track("command", new Dictionary<string, object?> { ["id"] = Usage.Name(command.Id), ["via"] = "box" });
         command.Run();
         return true;
     }
@@ -70,6 +74,7 @@ internal sealed class CommandBoard
         if (heard.Length == 0) return false;
         var match = Available().FirstOrDefault(c => c.Words.Any(w => Normalize(w) == heard));
         if (match is null) return false;
+        Track("command", new Dictionary<string, object?> { ["id"] = Usage.Name(match.Id), ["via"] = "voice" });
         match.Run();
         return true;
     }

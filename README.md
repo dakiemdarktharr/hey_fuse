@@ -41,7 +41,7 @@ tools\release.ps1 0.1.0
 
 ## Privacy
 
-Fuse looks at your screen only when you call it, and keeps no screenshots unless you turn that on. What it captures is sent to Claude Code. Pictures are made through Codex. Voice recognition and speech run on your PC. [PRIVACY.md](PRIVACY.md) lists exactly what leaves your PC, what stays, and how to delete it. Fuse sends no telemetry or crash reports.
+Fuse looks at your screen only when you call it, and keeps no screenshots unless you turn that on. What it captures is sent to Claude Code. Pictures are made through Codex. Voice recognition and speech run on your PC. [PRIVACY.md](PRIVACY.md) lists exactly what leaves your PC, what stays, and how to delete it. During the Beta, Fuse sends anonymous usage stats (never pictures, screen text or questions); turn them off in Settings.
 
 ## Credits
 

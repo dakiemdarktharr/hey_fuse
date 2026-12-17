@@ -31,6 +31,7 @@ public class ConductorTests
     private PixelRect? _window = new(0, 0, 400, 300);
     private int _forgotten;
     private readonly string _skillFile = Path.Combine(Path.GetTempPath(), $"fuse-skills-{Guid.NewGuid():N}.json");
+    private readonly List<string> _tracked = [];
     private readonly string _brandFile = Path.Combine(Path.GetTempPath(), $"fuse-brand-{Guid.NewGuid():N}.json");
 
     public ConductorTests()
@@ -40,7 +41,7 @@ public class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint") });
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name) });
     }
 
     private async Task OpenTheBoxAndClose()
@@ -662,6 +663,8 @@ public class ConductorTests
         _keys.Start(new(10, 10));
         Assert.Equal(TutorialStep.Done, _overlay.Tutorial);
         Assert.True(_settings.Current.TutorialDone);
+        Assert.Contains("hold_ended", _tracked);
+        Assert.Contains("tutorial", _tracked);
         _keys.End(ActivationEnd.Cancelled);
     }
 

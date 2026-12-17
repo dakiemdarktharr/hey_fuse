@@ -47,6 +47,9 @@ internal sealed class ClaudeConnection : IDisposable
     /// <summary>Raised when the panel is done with: Claude Code is ready, or the user chose Later.</summary>
     public event Action? Finished;
 
+    /// <summary>Anonymous usage events: which stage was reached and which button was pressed.</summary>
+    public Action<string, IReadOnlyDictionary<string, object?>?> Track { get; init; } = (_, _) => { };
+
     /// <summary>For tests: the newest step. Never faults.</summary>
     internal Task Job { get { lock (_lock) return _job; } }
 
@@ -60,6 +63,7 @@ internal sealed class ClaudeConnection : IDisposable
 
     private void OnChosen(ClaudeSetupAction action)
     {
+        Track("claude_setup_action", new Dictionary<string, object?> { ["action"] = action });
         switch (action)
         {
             case ClaudeSetupAction.Install:
@@ -91,6 +95,10 @@ internal sealed class ClaudeConnection : IDisposable
     private void Show(ClaudeCodeStatus status, bool quietIfReady)
     {
         Status = status;
+        Track("claude_setup", new Dictionary<string, object?>
+        {
+            ["stage"] = !status.Found ? "not_installed" : status.SignedIn != true ? "not_signed_in" : "ready", ["quiet"] = quietIfReady,
+        });
         if (!status.Found) _overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotInstalled));
         else if (status.SignedIn != true) _overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn, Version: status.Version));
         else
@@ -127,6 +135,7 @@ internal sealed class ClaudeConnection : IDisposable
         catch (BrainException x)
         {
             _log($"Connecting Claude Code failed: {x.Message}");
+            Track("claude_setup", new Dictionary<string, object?> { ["stage"] = "failed" });
             _overlay.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: x.UserMessage));
         }
         catch (Exception x)
