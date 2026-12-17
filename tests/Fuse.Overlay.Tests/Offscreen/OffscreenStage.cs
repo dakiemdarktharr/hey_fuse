@@ -48,8 +48,12 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
         return surface;
     }
 
-    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed)
+    /// <summary>The modifier keys each borrowed key was last also borrowed with.</summary>
+    public Dictionary<Key, ModifierKeys> HeldWith { get; } = [];
+
+    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed, ModifierKeys alsoHeld = ModifierKeys.None)
     {
+        foreach (var key in keys) HeldWith[key] = alsoHeld;
         // As in Windows, a key belongs to whoever took it first.
         var watch = ((IReadOnlyList<Key>)[.. keys.Where(k => Borrowed(k) is null)], pressed);
         _keys.Add(watch);

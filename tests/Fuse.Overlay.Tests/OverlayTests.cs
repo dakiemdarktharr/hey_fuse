@@ -784,6 +784,31 @@ public partial class OverlayTests
         desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
         Assert.Equal(IslandState.Idle, island.State);
+        Assert.Null(desk.Stage.Borrowed(Key.D1));
+
+        // Its keys answer with Ctrl+Win+Alt still down, and Esc is left to Windows; the menu stays until they let go.
+        desk.Overlay.SetCursorGlow(true);
+        await Ui.Settle();
+        Assert.Equal(ModifierKeys.Control | ModifierKeys.Windows | ModifierKeys.Alt, desk.Stage.HeldWith[Key.D2]);
+        Assert.Null(desk.Stage.Borrowed(Key.Escape));
+        desk.Stage.Borrowed(Key.D2)!();
+        await Ui.Settle();
+        Assert.Equal("menu Review", desk.Log.Last());
+        Assert.Equal(IslandState.Menu, island.State);
+        desk.Overlay.SetCursorGlow(false);
+        await Ui.Settle();
+        Assert.Equal(IslandState.Idle, island.State);
+
+        // One key held alone: Right Alt comes with 1, 2 and C, CapsLock with nothing; the menu still goes when it is let go.
+        Assert.Equal(ModifierKeys.Alt, FuseOverlay.Summoned(SummonKey.RightAlt));
+        Assert.Equal(ModifierKeys.Control, FuseOverlay.Summoned(SummonKey.RightCtrl));
+        await desk.Settings.SaveAsync(desk.Settings.Current with { SummonKey = SummonKey.CapsLock });
+        desk.Overlay.SetCursorGlow(true);
+        await Ui.Settle();
+        Assert.Equal(ModifierKeys.None, desk.Stage.HeldWith[Key.C]);
+        desk.Overlay.SetCursorGlow(false);
+        await Ui.Settle();
+        Assert.Null(desk.Stage.Borrowed(Key.C));
     });
 
     // ---- Review

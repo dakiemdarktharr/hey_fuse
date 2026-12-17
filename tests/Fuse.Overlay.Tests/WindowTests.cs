@@ -97,6 +97,13 @@ public class WindowTests
         first.Dispose();
         Assert.True(Native.RegisterHotKey(0, 1, 0, 0x87));
         Native.UnregisterHotKey(0, 1);
+        // With keys held to call Fuse: borrowed alone and with them, and both given back.
+        var held = stage.WatchKeys([System.Windows.Input.Key.F24], _ => { }, System.Windows.Input.ModifierKeys.Control | System.Windows.Input.ModifierKeys.Alt);
+        Assert.False(Native.RegisterHotKey(0, 1, 0, 0x87));
+        Assert.False(Native.RegisterHotKey(0, 1, 3, 0x87));
+        held.Dispose();
+        Assert.True(Native.RegisterHotKey(0, 1, 3, 0x87));
+        Native.UnregisterHotKey(0, 1);
         stage.WatchClicksElsewhere(() => { }).Dispose();
     });
 

@@ -176,7 +176,19 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             _layer.LastLoop = null;
         }
         _layer.SetGlow(on);
+        // The menu that opens while the keys are held answers 1, 2 and C with them still down. Letting go puts it away.
+        if (on && _layer.Island.State == IslandState.Menu) WatchMenuKeys(held: true, Summoned(_settings.Current.SummonKey));
+        else if (!on && _isMenuHeld) CloseMenu();
     });
+
+    /// <summary>The modifier keys held to call Fuse, which the menu keys come with.</summary>
+    internal static ModifierKeys Summoned(SummonKey key) => key switch
+    {
+        SummonKey.None => ModifierKeys.Control | ModifierKeys.Windows | ModifierKeys.Alt,
+        SummonKey.RightCtrl => ModifierKeys.Control,
+        SummonKey.RightAlt => ModifierKeys.Alt,
+        _ => ModifierKeys.None,
+    };
 
     public void AddTrailPoint(PixelPoint point)
     {
@@ -946,14 +958,27 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     private IDisposable? _menuKeys, _menuClicks;
+    private bool _isMenuHeld;
 
     /// <summary>The three keycaps, answered by a click or by their keys 1, 2 and C; Esc or a click elsewhere puts them away.</summary>
     private void OpenMenu()
     {
         CloseWelcome();
         _layer.Island.Show(IslandState.Menu);
+        WatchMenuKeys(held: false, ModifierKeys.None);
+        _menuClicks?.Dispose();
+        _menuClicks = _stage.WatchClicksElsewhere(CloseMenu);
+    }
+
+    /// <param name="held">The keys that called Fuse are still down, and letting go puts the menu away.</param>
+    /// <param name="with">The modifier keys among them, which 1, 2 and C come with.</param>
+    private void WatchMenuKeys(bool held, ModifierKeys with)
+    {
         _menuKeys?.Dispose();
-        _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C, Key.Escape], key =>
+        _isMenuHeld = held;
+        // Esc only when nothing is held: Ctrl+Esc and its kin belong to Windows.
+        Key[] keys = [Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C];
+        _menuKeys = _stage.WatchKeys(_isMenuHeld ? keys : [.. keys, Key.Escape], key =>
         {
             if (key == Key.Escape) CloseMenu();
             else
@@ -961,16 +986,14 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 _sounds.Play(UiMoment.ButtonPressed);
                 Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
             }
-        });
-        _menuClicks?.Dispose();
-        _menuClicks = _stage.WatchClicksElsewhere(CloseMenu);
+        }, with);
     }
 
     private void CloseMenu()
     {
         _menuKeys?.Dispose();
         _menuClicks?.Dispose();
-        (_menuKeys, _menuClicks) = (null, null);
+        (_menuKeys, _menuClicks, _isMenuHeld) = (null, null, false);
         if (!_layer.IsGlowing) _layer.Island.Show(IslandState.Idle);
     }
 

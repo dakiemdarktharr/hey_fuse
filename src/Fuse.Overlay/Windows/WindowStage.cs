@@ -57,8 +57,10 @@ internal sealed class WindowStage : IStage, IDisposable
         return surface;
     }
 
-    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed)
+    public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed, ModifierKeys alsoHeld = ModifierKeys.None)
     {
+        // RegisterHotKey's MOD_ALT, MOD_CONTROL, MOD_SHIFT and MOD_WIN have the same values as ModifierKeys.
+        uint[] modifiers = alsoHeld == ModifierKeys.None ? [0] : [0, (uint)alsoHeld];
         const int alreadyRegistered = 1409;
         var ids = new List<int>();
         var release = new Release(() =>
@@ -70,10 +72,11 @@ internal sealed class WindowStage : IStage, IDisposable
             }
         });
         foreach (var key in keys)
+        foreach (var held in modifiers)
         {
             // Ids for an app's own hot keys end at 0xBFFF.
             var id = _lastKey = _lastKey % 0xBFFF + 1;
-            if (!Native.RegisterHotKey(_messages.Handle, id, 0, (uint)KeyInterop.VirtualKeyFromKey(key)))
+            if (!Native.RegisterHotKey(_messages.Handle, id, held, (uint)KeyInterop.VirtualKeyFromKey(key)))
             {
                 var error = Marshal.GetLastPInvokeError();
                 if (error == alreadyRegistered) continue;
