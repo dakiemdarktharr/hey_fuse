@@ -139,6 +139,7 @@ public sealed class ClaudeBrain : IBrain
     private async Task AnswerAsync(BrainRequest request, ChannelWriter<BrainEvent> events, CancellationToken ct)
     {
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
+        if (request.Brand is { Count: > 0 } brand) request = request with { Brand = BrandLines.Plain(brand, d => Diagnostic?.Invoke(d)) };
         var content = await Attachments.ReadAsync(request.Attachments, fence, request.Language, ct);
 
         var image = request.Screen?.Screenshot;

@@ -51,7 +51,7 @@ internal readonly record struct Frame(int SourceWidth, int SourceHeight, int Wid
 internal static partial class MockupFormat
 {
     public const int MaxElements = 80;
-    private const int MaxJson = 300_000, MaxText = 1000, MaxBrandLines = 6;
+    private const int MaxJson = 300_000, MaxText = 1000;
 
     public const string System = """
         You rebuild screenshots as editable mockups for Fuse, a design assistant on Windows. A designer moves, resizes and retypes the elements in an editor, then asks you for changes, often to send the picture to whoever builds the real thing.
@@ -69,7 +69,7 @@ internal static partial class MockupFormat
         - motion is fade, slideUp, slideLeft, scale or pop, only when the user asks for motion.
         - id is short and unique, such as "title", "cta" or "nav-3".
         - At most 80 elements. Keep every visible element; if there are too many, group small repeated details, such as table rows, into one box with their text.
-        - brand: one to five short lines in the user's language naming what makes the design theirs and must survive changes: logo, brand colours as hex, typeface style, recognisable shapes or graphics.
+        - brand: one to five short plain lines, at most 120 characters each, in the user's language, naming what makes the design theirs and must survive changes: logo, brand colours as hex, typeface style, recognisable shapes or graphics.
         - summary: one or two sentences in the user's language saying what changed and what was kept for the brand. Leave it out for a first rebuild.
 
         CHANGES
@@ -106,8 +106,8 @@ internal static partial class MockupFormat
             var background = Hex(root, "background", "The mockup") ?? throw new FormatException("The mockup has no background.");
 
             if (!root.TryGetValue("brand", out var brandList) || brandList.ValueKind != JsonValueKind.Array) throw new FormatException("The mockup has no brand list.");
-            var brand = brandList.EnumerateArray().Select(line => line.ValueKind == JsonValueKind.String ? line.GetString()!.Trim() : throw new FormatException("A brand line is not text.")).ToList();
-            if (brand.Count is 0 or > MaxBrandLines || brand.Any(line => line.Length is 0 or > 200)) throw new FormatException($"The brand needs 1 to {MaxBrandLines} short lines; it has {brand.Count}.");
+            // Lines that are not short and plain are dropped, never fatal: they are replayed into later prompts.
+            var brand = BrandLines.Plain(brandList.EnumerateArray().Select(line => line.ValueKind == JsonValueKind.String ? line.GetString() : $"[{line.ValueKind}]"), report);
 
             var summary = Text(root, "summary", "The mockup")?.Trim() ?? "";
             if (summary.Length > 600) throw new FormatException("The summary is too long.");
@@ -189,7 +189,7 @@ internal static partial class MockupFormat
             if (e.Motion != MockupMotion.None) o["motion"] = Camel(e.Motion.ToString());
             return o;
         });
-        return JsonSerializer.Serialize(new { brand = mockup.Brand, background = mockup.BackgroundHex, elements },
+        return JsonSerializer.Serialize(new { brand = BrandLines.Plain(mockup.Brand, _ => { }), background = mockup.BackgroundHex, elements },
             new JsonSerializerOptions { Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping });
         static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
     }

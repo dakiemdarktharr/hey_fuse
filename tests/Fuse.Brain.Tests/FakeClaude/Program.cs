@@ -101,8 +101,9 @@ while (Console.In.ReadLine() is { } line)
         case "full": Begin(tokens: 1_000_000); Delta($"{pid}/{turns}"); End(); break;
         case "prompt": Begin(); Delta(prompt); End(); break;
         case "brandecho": // a mockup whose brand is the remembered brand it was given
-            var from = prompt.IndexOf("earlier work\">", StringComparison.Ordinal) + 15;
-            var lines = from < 15 ? [] : prompt[from..prompt.IndexOf("\n</", from, StringComparison.Ordinal)].Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            const string marker = "brand description\">\n";
+            var from = prompt.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
+            var lines = from < marker.Length ? [] : prompt[from..prompt.IndexOf("\n</", from, StringComparison.Ordinal)].Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Begin();
             Delta("[MOCKUP]" + JsonSerializer.Serialize(new { brand = lines.Append("Mới thấy: nút bo 8 px"), background = "#FFFFFF", elements = new[] { new { id = "a", kind = "box", box = new[] { 0, 0, 9, 9 } } } }) + "[/MOCKUP]");
             End();

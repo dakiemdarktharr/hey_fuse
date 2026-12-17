@@ -46,11 +46,10 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
         if (pasted > 0) text.AppendLine($"Image{(pasted > 1 ? $"s 2 to {pasted + 1} are references" : " 2 is a reference")} the user pasted. "
             + "Follow them in this rebuild while keeping the brand of image 1. Elements with pixels stay exactly where they are in image 1.");
         if (focus is { } circled) text.AppendLine($"The user circled {Box(frame, circled, source, language)} in image 1: rebuild everything, but take most care there.");
-        if (knownBrand.Count > 0)
+        if (BrandLines.Plain(knownBrand, d => Diagnostic?.Invoke(d)) is { Count: > 0 } brand)
         {
             var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
-            text.AppendLine($"<{fence} kind=\"this project's brand, remembered from earlier work\">\n{string.Join('\n', knownBrand.Select(line => line.ReplaceLineEndings(" ").Trim()))}\n</{fence}>\n"
-                + "Keep these values. Start the brand list from these lines; change a line only where image 1 clearly shows otherwise, and add what is new.");
+            text.AppendLine(BrandLines.Block(fence, brand) + "\nKeep these values. Start the brand list from these lines; change a line only where image 1 clearly shows otherwise, and add what is new.");
         }
         Request(content, text, note.Trim() is { Length: > 0 } n ? n : "Rebuild this screen.");
 
