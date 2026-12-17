@@ -1,0 +1,149 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using Fuse.Contracts;
+
+namespace Fuse.Core;
+
+/// <summary>A window could not be captured on its own. The message is fit for the user.</summary>
+public sealed class WindowCaptureException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>Another top-level window above the target, as Windows stacks them.</summary>
+internal readonly record struct WindowAbove(nint Handle, PixelRect Bounds, bool Visible, bool Minimized, bool Cloaked, bool IsFuse, bool OwnedByTarget);
+
+/// <summary>
+/// Captures one window without whatever lies on top of it. A screen copy of the window's rectangle would also take any other
+/// window over it, such as a private chat, and send it on; so when anything covers the window, its own pixels are used.
+/// </summary>
+internal static class WindowCapture
+{
+    private const int ExtendedFrameBounds = 9, Cloaked = 14;
+    private const uint Owner = 4, NearestMonitor = 2, RenderFullContent = 2;
+
+    /// <summary>The part of the window's frame that is on its monitor, in screen pixels. Null when it is gone or minimized.</summary>
+    public static PixelRect? VisibleBounds(nint window)
+    {
+        if (!Native.IsWindow(window) || Native.IsIconic(window) || Bounds(window) is not { } frame) return null;
+        var info = new Native.MonitorInfo { Size = Marshal.SizeOf<Native.MonitorInfo>() };
+        if (!Native.GetMonitorInfo(Native.MonitorFromWindow(window, NearestMonitor), ref info)) return null;
+        var m = info.Monitor;
+        return Intersect(frame, new(m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top));
+    }
+
+    /// <summary>The frame Windows draws; the window rectangle would add the invisible resize border.</summary>
+    private static PixelRect? Bounds(nint window)
+    {
+        if (Native.DwmGetWindowAttribute(window, ExtendedFrameBounds, out Native.Rect r, Marshal.SizeOf<Native.Rect>()) != 0
+            && !Native.GetWindowRect(window, out r)) return null;
+        return r.Right > r.Left && r.Bottom > r.Top ? new(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top) : null;
+    }
+
+    internal static PixelRect? Intersect(PixelRect a, PixelRect b)
+    {
+        int left = Math.Max(a.X, b.X), top = Math.Max(a.Y, b.Y);
+        int right = Math.Min(a.X + a.Width, b.X + b.Width), bottom = Math.Min(a.Y + a.Height, b.Y + b.Height);
+        return right > left && bottom > top ? new(left, top, right - left, bottom - top) : null;
+    }
+
+    /// <summary>
+    /// Whether anything that would show in a screen copy lies over the visible part. Fuse's own windows do not count, since
+    /// captures leave them out, and neither do the window's own dialogs and menus. Anything unsure counts as covering.
+    /// </summary>
+    internal static bool IsCovered(PixelRect visible, IEnumerable<WindowAbove> above) => above.Any(w =>
+        w.Visible && !w.Minimized && !w.Cloaked && !w.IsFuse && !w.OwnedByTarget && Intersect(w.Bounds, visible) is not null);
+
+    /// <param name="ownProcess">Fuse's process, whose windows captures leave out.</param>
+    public static bool IsCovered(nint window, PixelRect visible, int ownProcess) => IsCovered(visible, Above(window, ownProcess));
+
+    /// <summary>The top-level windows over the target on its own desktop, topmost first.</summary>
+    internal static List<WindowAbove> Above(nint target, int ownProcess)
+    {
+        var desktop = Native.GetThreadDesktop(Native.GetWindowThreadProcessId(target, out _));
+        var above = new List<WindowAbove>();
+        var found = false;
+        Native.EnumWindowsProc each = (hwnd, _) =>
+        {
+            if (hwnd == target)
+            {
+                found = true;
+                return false;
+            }
+            Native.GetWindowThreadProcessId(hwnd, out var process);
+            var cloaked = Native.DwmGetWindowAttribute(hwnd, Cloaked, out int how, sizeof(int)) == 0 && how != 0;
+            above.Add(new(hwnd, Bounds(hwnd) ?? default, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), cloaked,
+                process == ownProcess, IsOwnedBy(hwnd, target)));
+            return true;
+        };
+        if (!(desktop != 0 ? Native.EnumDesktopWindows(desktop, each, 0) : Native.EnumWindows(each, 0)) && !found)
+            throw new Win32Exception();
+        GC.KeepAlive(each);
+        return found ? above : throw new InvalidOperationException("The window is not among the windows on its desktop.");
+    }
+
+    private static bool IsOwnedBy(nint hwnd, nint target)
+    {
+        for (var owner = Native.GetWindow(hwnd, Owner); owner != 0; owner = Native.GetWindow(owner, Owner))
+            if (owner == target) return true;
+        return false;
+    }
+
+    /// <summary>
+    /// The window's own pixels inside <paramref name="visible"/>, as the window draws them, whatever covers it.
+    /// Needs <see cref="Native.UsePhysicalPixels"/>.
+    /// </summary>
+    /// <exception cref="Win32Exception">Windows could not render the window.</exception>
+    /// <exception cref="InvalidOperationException">The window is not answering, or came out empty.</exception>
+    public static byte[] OwnPixels(nint window, PixelRect visible)
+    {
+        // PrintWindow waits on the window's thread; a hung window would hang the capture.
+        if (Native.IsHungAppWindow(window)) throw new InvalidOperationException("The window is not responding.");
+        if (!Native.GetWindowRect(window, out var r)) throw new Win32Exception();
+        var whole = new PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+        var pixels = Render(window, whole);
+        var cut = Crop(pixels, whole, visible);
+        return IsBlank(cut) ? throw new InvalidOperationException("The window rendered nothing.") : cut;
+    }
+
+    private static byte[] Render(nint window, PixelRect whole)
+    {
+        nint screen = Native.GetDC(0), memory = 0, bitmap = 0, old = 0;
+        try
+        {
+            memory = Native.CreateCompatibleDC(screen);
+            if (memory == 0) throw new Win32Exception();
+            var info = new Native.BitmapInfo { Size = 40, Width = whole.Width, Height = -whole.Height, Planes = 1, BitCount = 32 };
+            bitmap = Native.CreateDIBSection(memory, info, 0, out var bits, 0, 0);
+            if (bitmap == 0) throw new Win32Exception();
+            old = Native.SelectObject(memory, bitmap);
+            // Full content takes DirectX and browser windows from the compositor, not only what GDI draws.
+            if (!Native.PrintWindow(window, memory, RenderFullContent)) throw new Win32Exception();
+            var pixels = new byte[whole.Width * whole.Height * 4];
+            Marshal.Copy(bits, pixels, 0, pixels.Length);
+            return pixels;
+        }
+        finally
+        {
+            if (old != 0) Native.SelectObject(memory, old);
+            if (bitmap != 0) Native.DeleteObject(bitmap);
+            if (memory != 0) Native.DeleteDC(memory);
+            if (screen != 0) Native.ReleaseDC(0, screen);
+        }
+    }
+
+    /// <summary>Cuts <paramref name="part"/> (screen pixels) out of 32-bit pixels covering <paramref name="whole"/>.</summary>
+    internal static byte[] Crop(byte[] pixels, PixelRect whole, PixelRect part)
+    {
+        if (Intersect(whole, part) != part) throw new ArgumentOutOfRangeException(nameof(part), part, $"Not inside {whole}.");
+        var cut = new byte[part.Width * part.Height * 4];
+        for (var row = 0; row < part.Height; row++)
+            Buffer.BlockCopy(pixels, ((part.Y - whole.Y + row) * whole.Width + part.X - whole.X) * 4, cut, row * part.Width * 4, part.Width * 4);
+        return cut;
+    }
+
+    /// <summary>A window that cannot be rendered comes out all black; a real window has at least a frame or a title.</summary>
+    internal static bool IsBlank(byte[] pixels)
+    {
+        for (var i = 0; i < pixels.Length; i += 4)
+            if ((pixels[i] | pixels[i + 1] | pixels[i + 2]) != 0) return false;
+        return true;
+    }
+}

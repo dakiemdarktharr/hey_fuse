@@ -17,13 +17,45 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
     /// </summary>
     public event Action<string, Exception>? SaveFailed;
 
+    /// <summary>The process whose windows never count as covering a window. Tests that own the windows they capture change it.</summary>
+    internal int OwnProcess { get; init; } = Environment.ProcessId;
+
     /// <summary>Where copies go when the user has not chosen a folder.</summary>
     public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Fuse");
 
-    public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default) => CaptureAsync(() => Native.MonitorAt(at), ct);
+    public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default) => CaptureAsync(() => Screen(Native.MonitorAt(at)), ct);
 
     /// <summary>Parts of the region outside every monitor are left out; <see cref="Screenshot.ScreenBounds"/> says what was captured.</summary>
-    public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => CaptureAsync(() => Clip(region, Native.Desktop()), ct);
+    public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => CaptureAsync(() => Screen(Clip(region, Native.Desktop())), ct);
+
+    /// <summary>
+    /// Captures one window and nothing else: the part of its frame on its monitor, which <see cref="Screenshot.ScreenBounds"/>
+    /// gives, so points map to the screen as for any capture. When no other window lies over it this is a screen copy, exactly
+    /// what the user sees. When another window covers any of it, the window's own pixels are rendered instead, so the other
+    /// window never ends up in the image. Fuse's own windows are left out either way.
+    /// </summary>
+    /// <exception cref="WindowCaptureException">The window is gone, or is covered and could not be rendered on its own. Never
+    /// replaced by a screen copy. The message is fit for the user.</exception>
+    public Task<Screenshot> CaptureWindowAsync(nint window, CancellationToken ct = default) => CaptureAsync(() =>
+    {
+        if (WindowCapture.VisibleBounds(window) is not { } visible)
+            throw new WindowCaptureException(Say("Cửa sổ đã đóng hoặc thu nhỏ trước khi Fuse kịp chụp. Mở lại cửa sổ rồi thử lại.",
+                "The window closed or was minimized before Fuse could capture it. Open it again and try again."));
+        try
+        {
+            return WindowCapture.IsCovered(window, visible, OwnProcess) ? (visible, WindowCapture.OwnPixels(window, visible)) : Screen(visible);
+        }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException or ArgumentException)
+        {
+            throw new WindowCaptureException(Say(
+                "Có cửa sổ khác đang đè lên cửa sổ này và Fuse không chụp riêng được nó, nên chưa gửi gì đi. Thu nhỏ hoặc kéo cửa sổ kia ra chỗ khác rồi thử lại.",
+                "Another window is over this one and Fuse couldn't capture it on its own, so nothing was sent. Minimize or move the other window, then try again."), e);
+        }
+    }, ct);
+
+    private string Say(string vietnamese, string english) => settings.Current.Language == UiLanguage.English ? english : vietnamese;
+
+    private static (PixelRect, byte[]) Screen(PixelRect area) => (area, CopyWithoutFuse(area));
 
     internal static PixelRect Clip(PixelRect region, PixelRect desktop)
     {
@@ -34,12 +66,12 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
             : throw new ArgumentOutOfRangeException(nameof(region), region, "The region is not on any monitor.");
     }
 
-    private async Task<Screenshot> CaptureAsync(Func<PixelRect> getArea, CancellationToken ct)
+    private async Task<Screenshot> CaptureAsync(Func<(PixelRect Area, byte[] Pixels)> take, CancellationToken ct)
     {
         await _capturing.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return await Task.Run(() => Capture(getArea, ct), ct).ConfigureAwait(false);
+            return await Task.Run(() => Capture(take, ct), ct).ConfigureAwait(false);
         }
         finally
         {
@@ -47,15 +79,14 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
         }
     }
 
-    private Screenshot Capture(Func<PixelRect> getArea, CancellationToken ct)
+    private Screenshot Capture(Func<(PixelRect Area, byte[] Pixels)> take, CancellationToken ct)
     {
         PixelRect area;
         byte[] pixels;
         var previousDpi = Native.UsePhysicalPixels();
         try
         {
-            area = getArea();
-            pixels = CopyWithoutFuse(area);
+            (area, pixels) = take();
         }
         finally
         {

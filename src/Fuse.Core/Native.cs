@@ -68,6 +68,17 @@ internal static class Native
     [DllImport("user32", EntryPoint = "GetMonitorInfoW")] public static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32")] public static extern bool EnumWindows(EnumWindowsProc proc, nint lParam);
+    [DllImport("user32")] public static extern bool EnumDesktopWindows(nint desktop, EnumWindowsProc proc, nint lParam);
+    [DllImport("user32")] public static extern nint GetThreadDesktop(uint thread);
+    [DllImport("user32")] public static extern nint GetWindow(nint hwnd, uint command);
+    [DllImport("user32")] public static extern bool IsWindow(nint hwnd);
+    [DllImport("user32")] public static extern bool IsIconic(nint hwnd);
+    [DllImport("user32")] public static extern bool IsHungAppWindow(nint hwnd);
+    [DllImport("user32")] public static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32")] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
+    [DllImport("user32", SetLastError = true)] public static extern bool PrintWindow(nint hwnd, nint dc, uint flags);
+    [DllImport("dwmapi")] public static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out Rect value, int size);
+    [DllImport("dwmapi")] public static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
     [DllImport("user32")] public static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(nint hwnd, out int process);
     [DllImport("user32", SetLastError = true)] public static extern bool GetWindowDisplayAffinity(nint hwnd, out uint affinity);
