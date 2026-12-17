@@ -111,7 +111,7 @@
   <data name="Thinking" xml:space="preserve"><value>Đang phân tích</value></data>
   <data name="Reply" xml:space="preserve"><value>Trả lời</value></data>
   <data name="NewConversation" xml:space="preserve"><value>Cuộc trò chuyện mới</value></data>
-  <data name="NextStep" xml:space="preserve"><value>Bước tiếp</value></data>
+  <data name="NextStep" xml:space="preserve"><value>Tiếp</value></data>
   <data name="Review" xml:space="preserve"><value>Nhận xét thiết kế</value></data>
   <data name="TabFlaws" xml:space="preserve"><value>Lỗi</value></data>
   <data name="TabLayouts" xml:space="preserve"><value>Bố cục</value></data>

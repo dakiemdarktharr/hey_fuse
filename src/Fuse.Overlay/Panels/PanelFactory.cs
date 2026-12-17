@@ -206,19 +206,31 @@ internal static class PanelFactory
     }
 
     /// <returns>The panel, a way to show more text, and the button that only makes sense while Fuse points at something.</returns>
-    public static (PanelView Panel, Action<string> SetText, PaperButton Next) Reply(Action next, Action newConversation, Action close)
+    /// <returns><c>Step</c> turns it into one step of a guide: its number beside the line, and nothing else to choose but the next one. Null turns it back.</returns>
+    public static (PanelView Panel, Action<string> SetText, PaperButton Next, Action<int?> Step) Reply(Action next, Action newConversation, Action close)
     {
         var text = Paper.Text("");
         text.Margin = new(0, 0, 10, 0);
+        text.VerticalAlignment = VerticalAlignment.Center;
+        var number = new Border { Visibility = Visibility.Collapsed, VerticalAlignment = VerticalAlignment.Center };
+        var line = new Grid { ColumnDefinitions = { new() { Width = GridLength.Auto }, new() }, Children = { number, text } };
+        Grid.SetColumn(text, 1);
         var nextButton = new PaperButton(ButtonLook.Main, Words.Get("NextStep"), next) { Visibility = Visibility.Collapsed, Margin = new(0, 0, 12, 0) }.Id("NextStep");
-        var buttons = new WrapPanel { Margin = new(0, 12, 0, 0), Children = { nextButton, new PaperButton(ButtonLook.Quiet, Words.Get("NewConversation"), newConversation).Id("NewConversation") } };
-        var panel = new PanelView(PanelKind.Sheet, Words.Get("Reply"), Paper.Column(0, text, buttons), close) { ExpectedHeight = 220 };
+        var fresh = new PaperButton(ButtonLook.Quiet, Words.Get("NewConversation"), newConversation).Id("NewConversation");
+        var buttons = new WrapPanel { Margin = new(0, 12, 0, 0), Children = { nextButton, fresh } };
+        var panel = new PanelView(PanelKind.Sheet, Words.Get("Reply"), Paper.Column(0, line, buttons), close) { ExpectedHeight = 220 };
         AutomationProperties.SetLiveSetting(text, AutomationLiveSetting.Polite);
         return (panel, value =>
         {
             Paper.SetText(text, value);
             panel.ScrollToEnd();
-        }, nextButton);
+        }, nextButton, step =>
+        {
+            number.Child = step is { } n ? new Dab(n).Id("GuideStep") : null;
+            number.Visibility = step is null ? Visibility.Collapsed : Visibility.Visible;
+            fresh.Visibility = step is null ? Visibility.Visible : Visibility.Collapsed;
+            text.Margin = new(step is null ? 0 : 12, 0, 10, 0);
+        });
     }
 
     /// <param name="finished">Null while asking for approval, otherwise how many steps are done.</param>

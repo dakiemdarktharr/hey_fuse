@@ -136,19 +136,40 @@ internal sealed class MockupArt(BitmapSource source)
     /// <summary>Dark words on light paper and light words on dark.</summary>
     private static Color Readable(Color? under) => under is { } c && .2126 * c.R + .7152 * c.G + .0722 * c.B < 140 ? Colors.White : DefaultInk;
 
-    public static FormattedText Text(MockupElement e, string text, double width, double size, Color ink) =>
-        new(text, Words.Culture, FlowDirection.LeftToRight, new Typeface(Ink.Body, FontStyles.Normal, e.Bold || e.Kind is MockupKind.Title or MockupKind.Button ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal),
-            size > 0 ? size : Math.Max(10, e.Bounds.Height * .5), Brush(ink), 1)
-        { MaxTextWidth = Math.Max(1, width), Trimming = TextTrimming.None };
+    /// <summary>The smallest a word is shrunk to so that it fits its box, as a share of the size asked for.</summary>
+    internal const double SmallestShare = .55, SmallestSize = 8;
+
+    /// <summary>
+    /// The text in its box, never split inside a word: a word wider than the box makes the whole text smaller, down to
+    /// <see cref="SmallestShare"/> of its size, and past that it runs over the box rather than breaking.
+    /// </summary>
+    public static FormattedText Text(MockupElement e, string text, double width, double size, Color ink)
+    {
+        var typeface = new Typeface(Ink.Body, FontStyles.Normal, e.Bold || e.Kind is MockupKind.Title or MockupKind.Button ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
+        var asked = size > 0 ? size : Math.Max(10, e.Bounds.Height * .5);
+        var smallest = Math.Min(asked, Math.Max(SmallestSize, asked * SmallestShare));
+        var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        double Widest(double at) => words.Length == 0 ? 0 : words.Max(w => new FormattedText(w, Words.Culture, FlowDirection.LeftToRight, typeface, at, Brushes.Black, 1).WidthIncludingTrailingWhitespace);
+        var fits = asked;
+        while (fits > smallest && Widest(fits) > width) fits = Math.Max(smallest, fits * .94);
+        return new(text, Words.Culture, FlowDirection.LeftToRight, typeface, fits, Brush(ink), 1)
+        {
+            MaxTextWidth = Math.Max(1, Math.Max(width, Math.Ceiling(Widest(fits)))),
+            Trimming = TextTrimming.None,
+        };
+    }
 
     private static void Write(DrawingContext dc, MockupElement e, Rect r, string text, bool center, double size, Color ink, bool middle = false)
     {
         var formatted = Text(e, text, r.Width, size, ink);
         if (center) formatted.TextAlignment = TextAlignment.Center;
         var y = middle || center ? r.Top + (r.Height - formatted.Height) / 2 : r.Top;
+        // A word still too wide runs over both sides of a centred box, and over the right of the rest.
+        var over = formatted.MaxTextWidth - r.Width;
+        var x = center ? r.Left - over / 2 : r.Left;
         // Words that do not fit a title or a paragraph show it, instead of being cut where nobody notices.
-        if (middle) dc.PushClip(new RectangleGeometry(Rect.Inflate(r, 2, 2)));
-        dc.DrawText(formatted, new Point(r.Left, y));
+        if (middle) dc.PushClip(new RectangleGeometry(Rect.Inflate(new Rect(x, r.Top, r.Width + over, r.Height), 2, 2)));
+        dc.DrawText(formatted, new Point(x, y));
         if (middle) dc.Pop();
     }
 

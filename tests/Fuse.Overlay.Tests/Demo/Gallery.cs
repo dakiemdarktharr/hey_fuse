@@ -20,6 +20,7 @@ internal static class Gallery
         Moods(Path.Combine(folder, "moods.png"));
         Marks(Path.Combine(folder, "marks.png"));
         Pointing(Path.Combine(folder, "pointing.png"));
+        Brush(Path.Combine(folder, "brush.png"));
         foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
         Review(Path.Combine(folder, "review.png"));
         Flaws(Path.Combine(folder, "flaws.png"));
@@ -558,6 +559,43 @@ internal static class Gallery
         }
         OffscreenStage.Save(stage.Picture(monitor, Page), path);
         layer.SetGlow(false);
+    }
+
+    /// <summary>One guide step as it plays: the brush on its way, halfway through the stroke, and the stroke down. At 138 %.</summary>
+    private static void Brush(string path)
+    {
+        var monitor = OffscreenStage.Screen(1380, 860, 1.38);
+        var all = new DrawingVisual();
+        PixelRect tool = new(260, 70, 48, 48);
+        using (var dc = all.RenderOpen())
+        {
+            var frames = new[] { .3, .72, 1 };
+            for (var i = 0; i < frames.Length; i++)
+            {
+                var stage = new OffscreenStage(monitor) { MotionEnabled = true };
+                using var layer = new ScreenLayer(stage);
+                layer.SetMood(MascotMood.Talking);
+                layer.MoveTia(new(560, 330));
+                _ = layer.PointAtAsync(tool, "Bấm công cụ Text", default);
+                layer.StepPaint(frames[i]);
+                var picture = stage.Picture(monitor, (d, area) =>
+                {
+                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xF3, 0xF3, 0xF3)), null, area);
+                    d.DrawRectangle(Brushes.White, new Pen(new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD)), 1), new Rect(0, 50, area.Width, 90));
+                    for (var x = 120; x < 700; x += 70)
+                        d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55)), null, new Rect(x + 12, 82, 24, 24));
+                    d.DrawText(new FormattedText("A", CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface("Segoe UI"), 30, Brushes.Black, 1), new Point(tool.X + 14, tool.Y + 4));
+                    d.DrawRectangle(Brushes.White, null, new Rect(200, 220, 520, 600));
+                });
+                // The top left of the screen at full size, where the brush works.
+                dc.PushClip(new RectangleGeometry(new Rect(i * 600, 0, 600, 470)));
+                dc.DrawImage(picture, new Rect(i * 600 - 120, -20, 1380, 860));
+                dc.Pop();
+            }
+        }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(1800, 470, 96, 96, PixelFormats.Pbgra32);
+        image.Render(all);
+        OffscreenStage.Save(image, path);
     }
 
     private static void Pointing(string path)

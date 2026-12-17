@@ -87,6 +87,26 @@ public class MockupEditorTests
     }
 
     [Fact]
+    public void A_word_wider_than_its_box_is_made_smaller_and_never_split() => Ui.Run(() =>
+    {
+        var title = new MockupElement("title", MockupKind.Title, new(0, 0, 120, 120), "Adventure", FontSize: 44);
+        double Line(double size) => MockupArt.Text(title, "A", 10000, size, Colors.Black).Height;
+        // Shrunk until the word fits, on one line.
+        var fitted = MockupArt.Text(title, "Adventure", 160, 44, Colors.Black);
+        Assert.True(fitted.Height < Line(44), $"{fitted.Height}");
+        Assert.True(fitted.Height < Line(44) * MockupArt.SmallestShare * 1.6);
+        Assert.True(fitted.WidthIncludingTrailingWhitespace <= 160);
+        // Too narrow even at the smallest: one line that runs over the box.
+        var over = MockupArt.Text(title, "Adventure", 40, 44, Colors.Black);
+        Assert.True(over.Height < Line(44) * MockupArt.SmallestShare * 1.6, $"{over.Height}");
+        Assert.True(over.MaxTextWidth > 40);
+        // Words that fit wrap between words at the size asked for.
+        var lines = MockupArt.Text(title, "Great Wall of China", 120, 20, Colors.Black);
+        Assert.True(lines.Height > Line(20) * 1.5);
+        Assert.Equal(120, lines.MaxTextWidth);
+    });
+
+    [Fact]
     public void Only_the_users_own_changes_are_counted_each_once()
     {
         var editor = Editor();

@@ -93,6 +93,58 @@ public partial class OverlayTests
         Assert.Equal(new PixelPoint(100, 100), new PixelPoint(desk.Overlay.Layer.TiaBody.X, desk.Overlay.Layer.TiaBody.Y));
     });
 
+    // ---- A guide, one step at a time
+
+    private static int? GuideStep(Desk desk) => All<Dab>(desk.Panel!).SingleOrDefault(d => System.Windows.Automation.AutomationProperties.GetAutomationId(d) == "GuideStep")?.Number;
+
+    private static async Task Step(Desk desk, string line, PixelRect target)
+    {
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply(line);
+        await desk.Overlay.PointAtAsync(target, line);
+        await Ui.Settle();
+    }
+
+    [Fact]
+    public Task A_guide_step_is_one_line_its_number_and_Next_with_the_target_painted() => OnUi(async desk =>
+    {
+        desk.Overlay.SetMood(MascotMood.Talking);
+        PixelRect text = new(400, 80, 36, 36), color = new(900, 80, 36, 36);
+        await Step(desk, "Bấm công cụ Text", text);
+        Assert.Equal(1, GuideStep(desk));
+        Assert.Equal(["Bấm công cụ Text", "Tiếp"], desk.Words.Split(" | ").Where(w => w.Length > 1 && w != "Đóng"));
+        Assert.Equal(["NextStep"], PanelActions(desk).Where(id => id != "Close"));
+        var canvas = Assert.Single(desk.Overlay.Layer.Canvases, c => !c.IsEmpty);
+        Assert.Equal(1, canvas.Painted);
+        Assert.True(canvas.Stroke!.Value.X < text.X && canvas.Stroke.Value.X + canvas.Stroke.Value.Width > text.X + text.Width);
+        // Nothing but the stroke: no label beside it.
+        Assert.Empty(canvas.Labels);
+
+        desk.Press("Tiếp");
+        await Step(desk, "Chọn ô màu nâu", color);
+        Assert.Equal(2, GuideStep(desk));
+        Assert.True(Placement.Overlap(canvas.Stroke!.Value, color));
+        Assert.False(Placement.Overlap(canvas.Stroke!.Value, text));
+
+        // Closing the guide takes the stroke away; a new question starts again from one.
+        All<PaperButton>(desk.Panel!).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Close").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Ui.Settle();
+        Assert.False(desk.Overlay.Layer.IsPointing);
+        Assert.All(desk.Overlay.Layer.Canvases, c => Assert.True(c.IsEmpty));
+        await Step(desk, "Bấm công cụ Text", text);
+        Assert.Equal(1, GuideStep(desk));
+    });
+
+    [Fact]
+    public Task An_answer_that_points_at_nothing_keeps_its_usual_buttons() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Màu cam hợp với thương hiệu.");
+        await Ui.Settle();
+        Assert.Null(GuideStep(desk));
+        Assert.Contains("NewConversation", PanelActions(desk));
+    });
+
     [Fact]
     public Task The_review_keeps_its_top_when_tabs_change() => OnUi(async desk =>
     {

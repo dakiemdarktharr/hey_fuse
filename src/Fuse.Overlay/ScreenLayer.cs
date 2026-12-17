@@ -11,18 +11,20 @@ namespace Fuse.Overlay;
 /// <summary>Everything drawn straight on the screen: cursor glow, trail, marks and Tia. Use on the UI thread.</summary>
 internal sealed class ScreenLayer : IDisposable
 {
-    private static readonly TimeSpan FlightTime = TimeSpan.FromMilliseconds(420);
+    /// <summary>The brush's way out to the target and the stroke over it, half each.</summary>
+    internal static readonly TimeSpan PaintTime = TimeSpan.FromMilliseconds(1300);
 
     private readonly IStage _stage;
     private readonly List<(CanvasView View, ISurface Surface)> _canvases = [];
     private readonly ISurface _tiaSurface, _glowSurface;
-    private readonly Stopwatch _flightClock = new();
+    private readonly Stopwatch _paintClock = new();
     private IReadOnlyList<CanvasMark> _marks = [];
     private bool _pointing;
-    private (PixelPoint From, PixelPoint To, Action Arrived)? _flight;
+    /// <summary>The brush on its way or painting; <see cref="_painted"/> is what it is about, kept until pointing ends.</summary>
+    private (PixelRect Target, MonitorArea Monitor, Action Done)? _paint;
+    private (PixelRect Target, MonitorArea Monitor)? _painted;
     private (PixelPoint Cursor, PixelPoint Tia, bool Moved)? _drag;
     private MascotMood _mood = MascotMood.Hidden;
-    private PointDirection _direction;
     private PixelPoint _at;
     private CanvasView? _trail;
     private bool _placed, _glow, _ticking, _hasPanel;
@@ -51,8 +53,8 @@ internal sealed class ScreenLayer : IDisposable
 
     public TiaView Tia { get; }
     public bool IsPointing => _pointing;
-    /// <summary>Flying or being dragged.</summary>
-    public bool IsTravelling => _flight is not null || _drag is { Moved: true };
+    /// <summary>Being dragged.</summary>
+    public bool IsTravelling => _drag is { Moved: true };
     public IReadOnlyList<CanvasMark> Marks => _marks;
     public IEnumerable<CanvasView> Canvases => _canvases.Select(c => c.View);
 
@@ -132,7 +134,7 @@ internal sealed class ScreenLayer : IDisposable
         var monitor = Placement.MonitorAt(_stage.Monitors, cursor);
         var size = Placement.Px(GlowView.Diameter, monitor);
         _glowSurface.Show(new(cursor.X - size / 2, cursor.Y - size / 2, size, size));
-        if (!_hasPanel && _flight is null) MoveTia(Placement.BesideCursor(cursor, monitor));
+        if (!_hasPanel && _painted is null) MoveTia(Placement.BesideCursor(cursor, monitor));
     }
 
     private PixelRect? _trailBounds;
@@ -222,9 +224,8 @@ internal sealed class ScreenLayer : IDisposable
     private void ShowTia()
     {
         // At rest she is away: Idle shows her only while a panel hangs on her, and a panel always brings her.
-        var mood = _pointing || _flight is not null ? MascotMood.Pointing
-            : _mood is MascotMood.Hidden or MascotMood.Idle ? _hasPanel ? MascotMood.Idle : MascotMood.Hidden
-            : _mood;
+        // While the brush is out she stays in sight, holding its cord.
+        var mood = _mood is MascotMood.Hidden or MascotMood.Idle ? _hasPanel || _painted is not null ? MascotMood.Idle : MascotMood.Hidden : _mood;
         if (mood == MascotMood.Hidden)
         {
             Tia.Show(mood);
@@ -232,7 +233,7 @@ internal sealed class ScreenLayer : IDisposable
             return;
         }
         EnsurePlaced();
-        Tia.Show(mood, mood == MascotMood.Pointing ? _direction : PointDirection.UpRight);
+        Tia.Show(mood);
         MoveTia(_at);
     }
 
@@ -254,63 +255,66 @@ internal sealed class ScreenLayer : IDisposable
             int left = Placement.Px(TiaView.Room.Left, monitor), top = Placement.Px(TiaView.Room.Top, monitor);
             _tiaSurface.Show(new(to.X - left, to.Y - top, Placement.Px(TiaView.ViewSize.Width, monitor), Placement.Px(TiaView.ViewSize.Height, monitor)));
         }
+        // The cord comes out of her, wherever she goes.
+        if (moved && _paint is null && _painted is { } painted) Canvas(painted.Monitor).ShowBrush(painted.Target, CordStart(), 1);
         if (moved) TiaMoved?.Invoke();
     }
 
-    /// <summary>Completes when Tia has arrived and the label is up.</summary>
+    /// <summary>The end of her cord, where the brush's cord carries on from.</summary>
+    private PixelPoint CordStart()
+    {
+        var body = TiaBody;
+        var tip = TiaView.CordEnd(Tia.Mood);
+        return new(body.X + Placement.Px(tip.X, Monitor), body.Y + Placement.Px(tip.Y, Monitor));
+    }
+
+    /// <summary>
+    /// Tia stays where she is; her cord carries a brush out to the target and paints over it. Completes when the stroke is down.
+    /// The label is not drawn: the step's one line is in her bubble.
+    /// </summary>
     public Task PointAtAsync(PixelRect target, string label, CancellationToken ct)
     {
         if (ct.IsCancellationRequested) return Task.FromCanceled(ct);
         EndPointing();
+        EnsurePlaced();
         var monitor = Placement.MonitorAt(_stage.Monitors, target.Center);
-        (var to, _direction) = Placement.Pointing(target, monitor);
-        var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var painted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var cancel = ct.Register(() => Tia.Dispatcher.BeginInvoke(() =>
         {
-            if (arrived.TrySetCanceled(ct)) EndPointing();
+            if (painted.TrySetCanceled(ct)) EndPointing();
         }));
-        Fly(to, () =>
+        _painted = (target, monitor);
+        _paint = (target, monitor, () =>
         {
             cancel.Dispose();
-            if (ct.IsCancellationRequested) arrived.TrySetCanceled(ct);
-            if (!arrived.TrySetResult()) return;
-            _pointing = true;
-            Canvas(monitor).ShowTarget(target, label, Placement.TiaBody(to, monitor));
-            Refresh();
-            ShowTia();
+            if (ct.IsCancellationRequested) painted.TrySetCanceled(ct);
+            if (painted.TrySetResult()) _pointing = true;
         });
-        return arrived.Task;
+        ShowTia();
+        // Without motion the stroke is simply there.
+        if (!_stage.MotionEnabled) StepPaint(1);
+        else
+        {
+            _paintClock.Restart();
+            StepPaint(0);
+            Tick();
+        }
+        return painted.Task;
     }
 
     public void EndPointing()
     {
-        if (_flight is { } flight)
+        if (_paint is { } paint)
         {
-            _flight = null;
-            MoveTia(flight.To);
-            flight.Arrived();
-            TiaMoved?.Invoke();
+            // Replaced or put away before the stroke was down: whoever waits for it is not left hanging.
+            _paint = null;
+            paint.Done();
         }
-        if (!_pointing) return;
-        _pointing = false;
-        foreach (var (view, _) in _canvases) view.ShowTarget(null, null, default);
+        if (!_pointing && _painted is null) return;
+        (_pointing, _painted) = (false, null);
+        foreach (var (view, _) in _canvases) view.ShowBrush(null, default, 0);
         Refresh();
         ShowTia();
-    }
-
-    private void Fly(PixelPoint to, Action arrived)
-    {
-        EnsurePlaced();
-        if (!_stage.MotionEnabled || Tia.Mood == MascotMood.Hidden)
-        {
-            MoveTia(to);
-            arrived();
-            return;
-        }
-        _flight = (_at, to, arrived);
-        _flightClock.Restart();
-        ShowTia();
-        Tick();
     }
 
     private void Tick()
@@ -323,27 +327,22 @@ internal sealed class ScreenLayer : IDisposable
     private void OnFrame(object? sender, EventArgs e)
     {
         if (_glow) Follow();
-        StepFlight(_flightClock.Elapsed / FlightTime);
-        if (_glow || _flight is not null) return;
+        StepPaint(_paintClock.Elapsed / PaintTime);
+        if (_glow || _paint is not null) return;
         CompositionTarget.Rendering -= OnFrame;
         _ticking = false;
     }
 
-    internal void StepFlight(double progress)
+    /// <param name="progress">From 0, the brush leaving her, to 1, the stroke down.</param>
+    internal void StepPaint(double progress)
     {
-        if (_flight is not { } f) return;
-        if (progress >= 1)
-        {
-            _flight = null;
-            MoveTia(f.To);
-            f.Arrived();
-            TiaMoved?.Invoke();
-            return;
-        }
-        var t = Rig.EaseInOut(progress);
-        double dx = f.To.X - f.From.X, dy = f.To.Y - f.From.Y;
-        var arc = Math.Min(60 * Monitor.Scale, Math.Sqrt(dx * dx + dy * dy) * .12) * 4 * t * (1 - t);
-        MoveTia(new((int)Math.Round(f.From.X + dx * t), (int)Math.Round(f.From.Y + dy * t - arc)));
+        if (_paint is not { } p) return;
+        Canvas(p.Monitor).ShowBrush(p.Target, CordStart(), progress);
+        Refresh();
+        if (progress < 1) return;
+        _paint = null;
+        p.Done();
+        ShowTia();
     }
 
     // ---- Dragging
@@ -362,7 +361,6 @@ internal sealed class ScreenLayer : IDisposable
         if (!drag.Moved)
         {
             if (Math.Sqrt((double)dx * dx + (double)dy * dy) <= 5 * scale) return;
-            EndPointing();
             _drag = drag with { Moved = true };
         }
         Tia.Lean(dx / scale);

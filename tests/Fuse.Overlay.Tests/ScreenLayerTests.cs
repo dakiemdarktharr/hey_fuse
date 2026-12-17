@@ -58,32 +58,47 @@ public class ScreenLayerTests
     });
 
     [Fact]
-    public async Task Pointing_flies_labels_and_completes_on_arrival() => await Ui.RunAsync(async () =>
+    public async Task Pointing_sends_the_brush_out_on_the_cord_and_paints_the_target_left_to_right() => await Ui.RunAsync(async () =>
     {
         var monitor = OffscreenStage.Screen(1920, 1080, 1.25, -1920, 0);
         var stage = new OffscreenStage(monitor, OffscreenStage.Screen()) { MotionEnabled = true };
         using var layer = new ScreenLayer(stage);
         layer.SetMood(MascotMood.Talking);
+        layer.MoveTia(new(400, 700));
         var target = new PixelRect(-600, 300, 110, 36);
 
         var pointing = layer.PointAtAsync(target, "Căn giữa", default);
-        Assert.False(pointing.IsCompleted);
-        layer.StepFlight(.5);
-        Assert.False(pointing.IsCompleted);
-        layer.StepFlight(1);
-        await pointing;
-
-        Assert.Equal(MascotMood.Pointing, layer.Tia.Mood);
         var canvas = Assert.Single(layer.Canvases, c => !c.IsEmpty);
         Assert.Same(monitor, canvas.Monitor);
-        Assert.False(Placement.Overlap(canvas.TargetLabel!.Value, target));
-        Assert.False(Placement.Overlap(canvas.TargetLabel!.Value, layer.TiaBody));
-
-        // More text arriving keeps her pointing.
-        layer.SetMood(MascotMood.Talking);
-        Assert.Equal(MascotMood.Pointing, layer.Tia.Mood);
-        layer.EndPointing();
+        // Tia stays where she is; only the brush travels.
+        Assert.Equal(new PixelPoint(400, 700), new PixelPoint(layer.TiaBody.X, layer.TiaBody.Y));
+        var pad = (int)Math.Round(CanvasView.StrokePad * 1.25);
+        Assert.Equal(new PixelRect(-600 - pad, 300 - pad, 110 + pad * 2, 36 + pad * 2), canvas.Stroke);
+        layer.StepPaint(.25);
+        Assert.Equal(0, canvas.Painted);
+        Assert.True(canvas.BrushTip!.Value.X > -600 - pad, $"{canvas.BrushTip}");
+        layer.StepPaint(.75);
+        Assert.Equal(.5, canvas.Painted, 3);
+        Assert.InRange(canvas.BrushTip!.Value.X, -600, -600 + 110);
+        Assert.False(pointing.IsCompleted);
+        layer.StepPaint(1);
+        await pointing;
+        Assert.Equal(1, canvas.Painted);
+        Assert.Equal(new PixelPoint(400, 700), new PixelPoint(layer.TiaBody.X, layer.TiaBody.Y));
+        // She holds the cord as she is, talking on.
         Assert.Equal(MascotMood.Talking, layer.Tia.Mood);
+
+        // Dragged elsewhere, she keeps the stroke and the cord follows her.
+        layer.MoveTia(new(500, 600));
+        Assert.True(layer.IsPointing);
+        Assert.Equal(1, canvas.Painted);
+
+        // Put to rest, she stays in sight while the brush is out.
+        layer.SetMood(MascotMood.Idle);
+        Assert.Equal(MascotMood.Idle, layer.Tia.Mood);
+        Assert.True(layer.IsPointing);
+        layer.EndPointing();
+        Assert.Equal(MascotMood.Hidden, layer.Tia.Mood);
         Assert.Null(stage.Visible(SurfaceLayer.Canvas));
     });
 
@@ -104,7 +119,7 @@ public class ScreenLayerTests
         var third = layer.PointAtAsync(new(1500, 900, 50, 20), "c", default);
         await second;
         Assert.False(third.IsCompleted);
-        layer.StepFlight(1);
+        layer.StepPaint(1);
         await third;
         Assert.True(layer.IsPointing);
     });

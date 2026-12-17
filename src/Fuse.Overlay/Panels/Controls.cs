@@ -264,6 +264,8 @@ internal sealed class PaperCheck : CheckBox
 /// <summary>An orange dab of paint with a number, or a tick when the step is done. Without paint, just the number.</summary>
 internal sealed class Dab(int number, bool painted = true, bool ticked = false) : FrameworkElement
 {
+    public int Number => number;
+
     protected override Size MeasureOverride(Size availableSize) => new(30, 30);
 
     protected override void OnRender(DrawingContext dc)

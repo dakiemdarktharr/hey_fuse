@@ -164,6 +164,24 @@ internal sealed class TiaView : FrameworkElement
         return m;
     }
 
+    private static readonly Dictionary<MascotMood, Point> CordEnds = [];
+
+    /// <summary>The loose end of her cord in this mood, measured from the body's top left corner: where the guide's brush cord comes out.</summary>
+    public static Point CordEnd(MascotMood mood)
+    {
+        if (mood == MascotMood.Hidden) mood = MascotMood.Idle;
+        if (CordEnds.TryGetValue(mood, out var known)) return known;
+        var cord = (GeometryDrawing)((DrawingGroup)TiaArt.Load(mood).Tail.Children[^1]).Children[0];
+        var figure = cord.Geometry.GetFlattenedPathGeometry().Figures[^1];
+        var end = figure.Segments[^1] switch
+        {
+            PolyLineSegment line => line.Points[^1],
+            LineSegment line => line.Point,
+            _ => figure.StartPoint,
+        };
+        return CordEnds[mood] = new(ArtX + end.X * ArtSize / TiaArt.Box, ArtY + end.Y * ArtSize / TiaArt.Box);
+    }
+
     /// <summary>Where the pointing tip lands, measured from the body's top left corner.</summary>
     public static Point TipOffset(PointDirection direction)
     {

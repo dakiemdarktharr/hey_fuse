@@ -36,6 +36,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private readonly StringBuilder _replyText = new();
     private Action<string>? _setReplyText;
     private PaperButton? _nextStep;
+    private Action<int?>? _setStep;
+    /// <summary>The guide step being shown, counted from 1 while the user keeps pressing Next; null outside a guide.</summary>
+    private int? _guideStep;
+    private int _guideSteps;
+    private bool _nextAsked;
     private bool _ignoreReply;
     private RunningPlan? _plan;
     // The bubble that offers to undo the last plan, with its sentence, so it can be made again when a comparison arrives for it.
@@ -177,6 +182,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         _nextStep?.Visibility = Visibility.Collapsed;
         _host.KeepClear = target;
+        _guideStep = ++_guideSteps;
+        _setStep?.Invoke(_guideStep);
         await _layer.PointAtAsync(target, label, ct);
         if (_layer.IsPointing) _nextStep?.Visibility = Visibility.Visible;
         return true;
@@ -210,7 +217,10 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _layer.ShowView(default, null);
         _replyText.Clear();
         _setReplyText = null;
-        _nextStep = null;
+        (_nextStep, _setStep, _guideStep) = (null, null, null);
+        // Next keeps counting; any other question starts a guide from 1.
+        if (!_nextAsked) _guideSteps = 0;
+        _nextAsked = false;
         _layer.EndPointing();
         // A plan that is still running keeps its panel and its stop button.
         if (_plan is null or { Stopped: true }) _result = null;
@@ -231,12 +241,17 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _replyText.Append(text);
         if (_setReplyText is null)
         {
-            (_reply, _setReplyText, _nextStep) = PanelFactory.Reply(() => Raise(NextStepRequested), () =>
+            (_reply, _setReplyText, _nextStep, _setStep) = PanelFactory.Reply(() =>
+            {
+                _nextAsked = true;
+                Raise(NextStepRequested);
+            }, () =>
             {
                 CloseReply();
                 Raise(NewConversationRequested);
             }, CloseReply);
             if (_layer.IsPointing) _nextStep.Visibility = Visibility.Visible;
+            if (_guideStep is not null) _setStep(_guideStep);
             // The answer has come: the wait goes off over it.
             _host.EndCord(CordEnd.Pop);
         }
@@ -250,7 +265,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _ignoreReply = true;
         _reply = null;
         _setReplyText = null;
-        _nextStep = null;
+        (_nextStep, _setStep, _guideStep, _guideSteps, _nextAsked) = (null, null, null, 0, false);
         _layer.EndPointing();
         // Its marks go with it: left behind, they float over whatever comes there next.
         _layer.ShowMarks([]);
@@ -523,7 +538,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }
         // Text that arrives from now on waits behind the review.
         if (_setReplyText is null) _reply = null;
-        else (_reply, _setReplyText, _nextStep) = (null, null, null);
+        else (_reply, _setReplyText, _nextStep, _setStep) = (null, null, null, null);
         _replyText.Clear();
 
         ReviewPanel? opened = null;

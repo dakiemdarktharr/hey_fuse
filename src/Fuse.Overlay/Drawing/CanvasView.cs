@@ -20,7 +20,7 @@ internal sealed class CanvasView : FrameworkElement
 
     /// <summary>How long a missed loop stays: the stroke goes first, its hint after it has been read.</summary>
     internal static readonly TimeSpan StrokeFade = TimeSpan.FromSeconds(.9), HintStays = TimeSpan.FromSeconds(2.4), HintFade = TimeSpan.FromSeconds(.5);
-    private readonly DrawingVisual _view = new(), _marks = new(), _target = new();
+    private readonly DrawingVisual _view = new(), _marks = new(), _stroke = new(), _brush = new();
     private readonly List<Point> _chunk = [];
     private (DrawingVisual Border, DrawingVisual Ink)? _open;
     private bool _hasMarks, _hasTarget, _hasView;
@@ -30,7 +30,9 @@ internal sealed class CanvasView : FrameworkElement
         Monitor = monitor;
         // Drawn in physical pixels from the monitor's corner; WPF units come in only here.
         _root.Transform = new ScaleTransform(1 / monitor.Scale, 1 / monitor.Scale);
-        foreach (var visual in new Visual[] { _view, _marks, _target, _border, _ink, _missed }) _root.Children.Add(visual);
+        foreach (var visual in new Visual[] { _view, _marks, _stroke, _brush, _border, _ink, _missed }) _root.Children.Add(visual);
+        // Paint soaks in: its edges are soft, not cut.
+        _stroke.Effect = new System.Windows.Media.Effects.BlurEffect { Radius = Px(1.8) };
         RenderOptions.SetBitmapScalingMode(_view, BitmapScalingMode.HighQuality);
         AddVisualChild(_root);
         IsHitTestVisible = false;
@@ -90,7 +92,13 @@ internal sealed class CanvasView : FrameworkElement
     }
     /// <summary>Where the labels ended up, in screen pixels.</summary>
     public IReadOnlyList<PixelRect> Labels { get; private set; } = [];
-    public PixelRect? TargetLabel { get; private set; }
+
+    /// <summary>The whole stroke the brush lays over its target, in screen pixels, while one is shown.</summary>
+    public PixelRect? Stroke { get; private set; }
+    /// <summary>Where the brush's bristles touch, in screen pixels.</summary>
+    public PixelPoint? BrushTip { get; private set; }
+    /// <summary>How much of the stroke is painted, from 0 to 1.</summary>
+    public double Painted { get; private set; }
 
     protected override int VisualChildrenCount => 1;
     protected override Visual GetVisualChild(int index) => _root;
@@ -155,16 +163,108 @@ internal sealed class CanvasView : FrameworkElement
         Labels = labels;
     }
 
-    /// <param name="avoid">Tia herself, so the label never lands on her.</param>
-    public void ShowTarget(PixelRect? target, string? label, PixelRect avoid)
+    /// <summary>Padding the stroke leaves around what it is about, in WPF units.</summary>
+    public const double StrokePad = 7;
+
+    /// <summary>
+    /// The end of Tia's cord holds a brush. The first half of <paramref name="progress"/> carries it from <paramref name="cordStart"/> to the target;
+    /// the second paints an orange stroke over it, left to right. No ring, no arrow, no words. Null takes it all away.
+    /// </summary>
+    public void ShowBrush(PixelRect? target, PixelPoint cordStart, double progress)
     {
         _hasTarget = target is not null;
-        TargetLabel = null;
-        using var dc = _target.RenderOpen();
-        if (target is not { } t) return;
-        var ring = Inflate(Local(t), Px(4));
-        Cased(dc, new RectangleGeometry(ring, Px(6), Px(6)), Ink.Orange, 2.5);
-        if (!string.IsNullOrWhiteSpace(label)) TargetLabel = DrawTag(dc, Format(label, 13, Ink.Paper), Outer(ring), [avoid], Ink.Iron);
+        using var stroke = _stroke.RenderOpen();
+        using var brush = _brush.RenderOpen();
+        if (target is not { } t)
+        {
+            (Stroke, BrushTip, Painted) = (null, null, 0);
+            return;
+        }
+        var k = Math.Clamp(progress, 0, 1);
+        var area = Inflate(Local(t), Px(StrokePad));
+        Stroke = Outer(area);
+        var from = new Point(cordStart.X - Monitor.Bounds.X, cordStart.Y - Monitor.Bounds.Y);
+        double left = area.Left, right = area.Right, middle = area.Top + area.Height / 2;
+        Point tip;
+        double tilt;
+        if (k < .5)
+        {
+            // Out along a little arc, slowing as it arrives.
+            var q = 1 - Math.Pow(1 - k / .5, 3);
+            tip = new(from.X + (left - from.X) * q, from.Y + (middle - from.Y) * q - Math.Sin(q * Math.PI) * Px(40));
+            (tilt, Painted) = (-10, 0);
+        }
+        else
+        {
+            var q = (k - .5) / .5;
+            tip = new(left + (right - left) * q, middle + Math.Sin(q * Math.PI * 3) * Px(3) * (1 - q));
+            (tilt, Painted) = (Math.Sin(k * 30) * 6 * (1 - q), q);
+        }
+        BrushTip = new((int)Math.Round(tip.X) + Monitor.Bounds.X, (int)Math.Round(tip.Y) + Monitor.Bounds.Y);
+        if (Painted > 0)
+        {
+            stroke.PushClip(new RectangleGeometry(new Rect(left - Px(12), area.Top - Px(12), Math.Max(0, tip.X - left + Px(12)), area.Height + Px(24))));
+            Paint(stroke, area, t);
+            stroke.Pop();
+        }
+        DrawBrush(brush, from, tip, tilt);
+    }
+
+    /// <summary>A loose, slightly uneven band of see-through orange, with a few darker drags of the bristles along it.</summary>
+    private void Paint(DrawingContext dc, Rect area, PixelRect seedFrom)
+    {
+        var random = new Random(HashCode.Combine(seedFrom.X, seedFrom.Y, seedFrom.Width, seedFrom.Height));
+        double Wobble(double by) => (random.NextDouble() * 2 - 1) * by;
+        var rise = Math.Min(area.Height * .45, Px(14));
+        int steps = Math.Max(3, (int)(area.Width / Px(18)));
+        var outline = new List<Point> { new(area.Left - Px(2) + Wobble(Px(1.5)), area.Top + area.Height / 2 + Wobble(Px(2))) };
+        for (var i = 0; i <= steps; i++) outline.Add(new(area.Left + rise * .6 + (area.Width - rise * 1.2) * i / steps, area.Top + Wobble(Px(2.2))));
+        outline.Add(new(area.Right + Px(3) + Wobble(Px(2)), area.Top + area.Height / 2 + Wobble(Px(3))));
+        for (var i = steps; i >= 0; i--) outline.Add(new(area.Left + rise * .6 + (area.Width - rise * 1.2) * i / steps, area.Bottom + Wobble(Px(2.2))));
+        var band = new StreamGeometry();
+        using (var g = band.Open())
+        {
+            // Through the middles, with the points as handles: a soft shape with no corners.
+            Point Mid(int i) => new((outline[i % outline.Count].X + outline[(i + 1) % outline.Count].X) / 2, (outline[i % outline.Count].Y + outline[(i + 1) % outline.Count].Y) / 2);
+            g.BeginFigure(Mid(0), true, true);
+            for (var i = 1; i <= outline.Count; i++) g.QuadraticBezierTo(outline[i % outline.Count], Mid(i), true, true);
+        }
+        band.Freeze();
+        dc.PushOpacity(.5);
+        dc.DrawGeometry(Ink.Orange, null, band);
+        dc.Pop();
+        var drag = Ink.Pen(Ink.Solid(Color.FromRgb(0xE0, 0x46, 0x00)), Math.Max(Px(1.5), area.Height * .09));
+        dc.PushOpacity(.22);
+        foreach (var at in new[] { .28, .52, .76 })
+        {
+            var y = area.Top + area.Height * at + Wobble(Px(1.5));
+            dc.DrawLine(drag, new(area.Left + rise * (.3 + random.NextDouble() * .4), y), new(area.Right - rise * (.2 + random.NextDouble() * .5), y + Wobble(Px(1.5))));
+        }
+        dc.Pop();
+    }
+
+    /// <summary>Tia's striped cord, ending in a small brush with orange bristles, its tip at <paramref name="tip"/>.</summary>
+    private void DrawBrush(DrawingContext dc, Point from, Point tip, double tilt)
+    {
+        var turn = new RotateTransform(tilt, tip.X, tip.Y);
+        Point At(double x, double y) => turn.Transform(new Point(tip.X + Px(x), tip.Y + Px(y)));
+        var end = At(44, -44);
+        var cord = new PathGeometry([new PathFigure(from, [new BezierSegment(new(from.X, from.Y + Px(70)), new(end.X + Px(60), end.Y - Px(60)), end, true)], false)]);
+        cord.Freeze();
+        dc.DrawGeometry(null, Ink.Pen(Ink.Iron, Px(5.5)), cord);
+        dc.DrawGeometry(null, Ink.Pen(Ink.Paper, Px(3.5)), cord);
+        dc.DrawGeometry(null, Ink.Pen(Ink.Solid(Color.FromRgb(0xB4, 0x55, 0x2A)), Px(3.5), PenLineCap.Flat, new DashStyle([5 / 3.5, 7 / 3.5], 0)), cord);
+        dc.PushTransform(turn);
+        dc.PushTransform(new TranslateTransform(tip.X, tip.Y));
+        dc.PushTransform(new ScaleTransform(Px(1), Px(1)));
+        dc.DrawLine(Ink.Pen(Ink.Iron, 6), new(23, -23), new(44, -44));
+        dc.DrawLine(Ink.Pen(Ink.Solid(Color.FromRgb(0x9A, 0x94, 0x8A)), 8, PenLineCap.Flat), new(15, -15), new(24, -24));
+        var bristles = Geometry.Parse("M0,0 C2,-7 7,-13 12,-19 L19,-12 C13,-7 7,-2 0,0 Z");
+        bristles.Freeze();
+        dc.DrawGeometry(Ink.Orange, Ink.Pen(Ink.Iron, 1.8), bristles);
+        dc.Pop();
+        dc.Pop();
+        dc.Pop();
     }
 
     private void DrawShape(DrawingContext dc, CanvasMark mark)

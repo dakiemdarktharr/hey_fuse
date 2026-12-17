@@ -264,12 +264,12 @@ public partial class OverlayTests
         desk.Overlay.BeginReply();
         desk.Overlay.AppendReply("Bấm Align.");
         await Ui.Settle();
-        Assert.DoesNotContain("Bước tiếp", desk.Words);
+        Assert.DoesNotContain("Tiếp", desk.Words.Split(" | "));
         var target = new PixelRect(700, 500, 90, 30);
         await desk.Overlay.PointAtAsync(target, "Align");
-        Assert.Contains("Bước tiếp", desk.Words);
+        Assert.Contains("Tiếp", desk.Words.Split(" | "));
         Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, target));
-        desk.Press("Bước tiếp");
+        desk.Press("Tiếp");
         Assert.Equal(["next"], desk.Log);
         desk.Overlay.BeginReply();
         await Ui.Settle();
