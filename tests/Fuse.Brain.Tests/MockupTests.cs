@@ -223,6 +223,14 @@ public class MockupTests
         Assert.DoesNotContain("brand, remembered", (await asker.AllAsync(TestData.Ask("prompt", RequestKind.Question, TestData.Screen()))).TextOf());
     }
 
+    [Fact]
+    public void A_slanted_line_stays_a_picture_instead_of_a_solid_block()
+    {
+        const string Lines = """[MOCKUP]{"brand":[],"background":"#FFFFFF","elements":[{"id":"slant","kind":"line","box":[40,40,200,75],"fill":"#000000"},{"id":"rule","kind":"line","box":[40,150,200,2],"fill":"#000000"},{"id":"side","kind":"line","box":[300,20,2,180],"fill":"#000000"}]}[/MOCKUP]""";
+        var elements = MockupFormat.Read(Lines, Same, null, _ => { }).Elements;
+        Assert.Equal([(MockupKind.Image, true), (MockupKind.Line, false), (MockupKind.Line, false)], elements.Select(e => (e.Kind, e.UsesSourcePixels)));
+    }
+
     // A Canva flyer as Claude should answer it: the display headline and the script word laid over it keep their pixels.
     private const string Flyer = """{"brand":["Đỏ #C8102E cho tiêu đề"],"background":"#F4E9D8","elements":[{"id":"logo","kind":"image","box":[10,10,20,20],"pixels":true},{"id":"headline","kind":"title","box":[40,40,300,90],"text":"GREAT WALL OF CHINA","pixels":true,"z":2},{"id":"script","kind":"text","box":[120,100,160,50],"text":"Adventure","pixels":true,"z":3},{"id":"photo","kind":"image","box":[0,120,400,100],"pixels":true},{"id":"date","kind":"text","box":[40,230,200,20],"text":"12 đến 20/5","size":14},{"id":"price","kind":"text","box":[40,240,200,20],"text":"Từ 9.900.000 đ","size":14}]}""";
 

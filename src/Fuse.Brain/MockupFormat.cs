@@ -66,6 +66,7 @@ internal static partial class MockupFormat
         - fill is the background colour. color is the text colour. size is the text height in pixels. radius is the corner radius in pixels. Colours are #RRGGBB.
         - z is the drawing order, higher on top. Containers such as cards and panels sit below what is inside them.
         - pixels true means the editor shows image 1's own pixels inside box, so logos, photos, illustrations and icons stay exact.
+        - line is only for straight horizontal or vertical rules. Slanted or curved strokes, arrows and drawings are one image with pixels true.
         - Display lettering keeps its pixels too: script or handwritten words, very heavy or condensed headlines, outlined, textured, shadowed, curved or stacked titles. The editor cannot draw those typefaces. Give such a headline one element of kind title with pixels true and its words in text, one box around all of its lines and words, never one box per line or word. Plain text in ordinary fonts is retyped, without pixels.
         - motion is fade, slideUp, slideLeft, scale or pop, only when the user asks for motion.
         - id is short and unique, such as "title", "cta" or "nav-3".
@@ -130,6 +131,9 @@ internal static partial class MockupFormat
         }
     }
 
+    /// <summary>In image pixels. A thicker real rule loses nothing by staying a picture.</summary>
+    private const int ThickestRule = 8;
+
     private static MockupElement Element(JsonElement item, string what, Frame frame, IReadOnlyDictionary<string, MockupElement>? current, Action<string> report)
     {
         var f = Fields(item, what);
@@ -158,6 +162,12 @@ internal static partial class MockupFormat
         if (text?.Length > MaxText) throw new FormatException($"{what} has too much text.");
         var size = Number(f, "size", what, 0, frame.Height);
         var pixels = Flag(f, "pixels", what);
+        // The editor draws a line as its filled box, so a slanted one would be a solid block. As a picture it stays as it was.
+        if (current is null && kind == MockupKind.Line && !pixels && Math.Min(bounds.Width, bounds.Height) > ThickestRule)
+        {
+            (kind, pixels) = (MockupKind.Image, true);
+            report($"{what} is a line too thick for a rule; its pixels are kept.");
+        }
         // Lettering kept as pixels is shown as the picture, so it needs no size.
         if (kind is MockupKind.Title or MockupKind.Text or MockupKind.Button or MockupKind.Input && !string.IsNullOrWhiteSpace(text) && size == 0 && !pixels)
             throw new FormatException($"{what} has text but no size.");
