@@ -616,6 +616,27 @@ public class ConductorTests
         Assert.DoesNotContain("board", _overlay.Calls);
     }
 
+    [Fact]
+    public async Task A_cancelled_hold_ends_at_rest_only_when_nothing_is_running()
+    {
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.Cancelled);
+        Assert.Equal(MascotMood.Idle, _overlay.Mood);
+
+        var shown = new TaskCompletionSource<bool>();
+        _overlay.PlanAnswer = shown.Task;
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _overlay.Typed = new("sửa tiêu đề", []);
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.Cancelled);
+        Assert.Equal(MascotMood.Thinking, _overlay.Mood);
+        shown.SetResult(false);
+        await _conductor.Job;
+        Assert.Equal(MascotMood.Idle, _overlay.Mood);
+    }
+
     [Theory]
     [InlineData("lastReview")]
     [InlineData("demo")]
@@ -1264,6 +1285,7 @@ public class ConductorTests
         public List<string> Calls { get; } = [];
         public TypedRequest? Typed;
         public bool ApprovesPlans = true;
+        public Task<bool>? PlanAnswer;
         public int PlansConfirmed;
         public PixelRect? ReviewArea;
         public SearchPermission Search = SearchPermission.Deny;
@@ -1277,7 +1299,8 @@ public class ConductorTests
         public void SetCursorGlow(bool on) => Add(on ? "glow on" : "glow off");
         public void AddTrailPoint(PixelPoint point) => Add("trail");
         public void ClearTrail() { }
-        public void SetMood(MascotMood mood) { }
+        public MascotMood Mood;
+        public void SetMood(MascotMood mood) => Mood = mood;
         public Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default) => Task.CompletedTask;
         public void ShowMarks(Screenshot source, IReadOnlyList<ScreenMark> marks) { }
         public void ClearMarks() { }
@@ -1288,7 +1311,7 @@ public class ConductorTests
         public Screenshot? Reviewed;
         public void ShowReview(DesignReview review, Screenshot region) { (Review, ReviewArea, Reviewed) = (review, region.ScreenBounds, region); Add("review"); }
         public Task<TypedRequest?> AskForTextAsync(PixelPoint near, CancellationToken ct = default) => Task.FromResult(Typed);
-        public Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default) { PlansConfirmed++; return Task.FromResult(ApprovesPlans); }
+        public Task<bool> ConfirmPlanAsync(EditPlan plan, CancellationToken ct = default) { PlansConfirmed++; return PlanAnswer ?? Task.FromResult(ApprovesPlans); }
         public void ShowPlanProgress(EditPlan plan, int finishedSteps) => Add($"progress {finishedSteps}");
         public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) => Task.FromResult((SearchShown = query) is null ? default : Search);
         public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) => Task.FromResult(ImageChoices.Dequeue());

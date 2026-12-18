@@ -268,6 +268,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _layer.SetMood(mood);
         // Every job ends at rest or confused, also one that was cancelled and says nothing else.
         if (mood is MascotMood.Idle or MascotMood.Confused or MascotMood.Thinking) _review?.Working(mood == MascotMood.Thinking);
+        // A wait whose job ended without a word, such as one another command took the place of, would stay for good.
+        if (mood is MascotMood.Idle or MascotMood.Confused && _reply is not null && _setReplyText is null)
+        {
+            _reply = null;
+            Refresh();
+        }
     });
 
     public Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default) => Call(async () =>

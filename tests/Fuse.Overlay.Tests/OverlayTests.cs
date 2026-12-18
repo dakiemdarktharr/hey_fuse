@@ -716,6 +716,25 @@ public partial class OverlayTests
         }
     });
 
+    [Theory, InlineData(MascotMood.Idle), InlineData(MascotMood.Confused)]
+    public Task A_wait_whose_job_ended_without_a_word_goes_away(MascotMood end) => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        desk.Overlay.SetMood(MascotMood.Thinking);
+        await Ui.Settle();
+        Assert.NotNull(desk.Panel);
+        desk.Overlay.SetMood(end);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+
+        // An answer that came stays to be read.
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Bấm nút Fill");
+        desk.Overlay.SetMood(end);
+        await Ui.Settle();
+        Assert.Contains("Bấm nút Fill", desk.Words);
+    });
+
     // ---- Diagnostics
 
     private static readonly DiagnosticRow[] SomeChecks =

@@ -228,7 +228,8 @@ internal sealed partial class Conductor : IDisposable
         if (end is ActivationEnd.Cancelled or ActivationEnd.MissedLoop)
         {
             _ = DiscardAsync(_listening);
-            _parts.Overlay.SetMood(MascotMood.Idle);
+            // Work from before the hold goes on, and so does its wait on screen.
+            _parts.Overlay.SetMood(Job.IsCompleted ? MascotMood.Idle : MascotMood.Thinking);
             return;
         }
         if (_tutorial == TutorialStep.Circle && loop is not null)

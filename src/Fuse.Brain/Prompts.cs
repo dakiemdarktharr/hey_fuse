@@ -24,7 +24,7 @@ internal static class Prompts
         [POINT:#12:Save] points at control 12 from the control list. Prefer this whenever the control is listed.
         [POINT:640,380:Headline] points at a spot that is not in the list. The label is 1 to 3 words.
         [CIRCLE:x,y,w,h:label] [BOX:x,y,w,h:label] [ARROW:x,y,w,h:label] [UNDERLINE:x,y,w,h:label] [HIGHLIGHT:x,y,w,h:label] [NOTE:x,y,w,h:short remark] mark the thing whose box is x,y,w,h. An arrow points at that box. Labels are optional. Add |red, |orange, |yellow, |green, |blue or |purple before the closing bracket for a color.
-        When asked where something is or how to do something on screen, the whole answer is one line of fewer than 7 words with one [POINT] tag on the first control to use, such as "Bấm nút Fill, hình thùng sơn". Fuse then offers a button for the next step, so leave the rest for later. When explaining what is wrong with something visible, mark it.
+        When asked where something is or how to do something on screen, the whole answer is one line of fewer than 7 words with one [POINT] tag on the first control to use, such as "Bấm nút Fill". Leave out what it looks like: the tag shows it. Fuse then offers a button for the next step, so leave the rest for later. When explaining what is wrong with something visible, mark it.
 
         DESIGN REVIEW
         When the message asks for a review, or the user asks for layout options or a full critique of something visible, first write one or two sentences with the most important finding, then one block:
