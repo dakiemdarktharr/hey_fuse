@@ -608,11 +608,11 @@ public partial class OverlayTests
         Box(desk).Text = "một câu hỏi";
         await Ui.Settle();
         Assert.Equal(desk.Panel!.ActualHeight, island.Shape.Height, 1);
-        // Only what sits on the fan's lower half can be clicked; what has turned up past the hinge is gone.
+        // Only what is in reach of the pick row shows; the rest of the list is gone.
         Box(desk).Text = "";
         await Ui.Settle();
         var laid = fan.Layout();
-        Assert.All(laid, p => Assert.True(Math.Abs(fan.AngleOf(p.Index)) < 96));
+        Assert.True(laid.Count < SomeCommands.Length);
         for (var i = 0; i < SomeCommands.Length; i++)
             Assert.Equal(laid.Any(p => p.Index == i), All<PaperButton>(fan).ElementAt(i).Visibility == Visibility.Visible);
     });

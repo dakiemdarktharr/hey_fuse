@@ -88,41 +88,66 @@ public partial class OverlayTests
     });
 
     [Fact]
-    public Task The_commands_lie_in_a_band_on_the_disc_never_over_each_other_however_far_it_has_turned() => OnUi(async desk =>
+    public Task The_commands_move_straight_up_and_down_a_row_apart_never_over_each_other() => OnUi(async desk =>
     {
         var fan = await FanFor(desk);
-        var rings = new HashSet<int>();
+        var paths = new Dictionary<int, HashSet<double>>();
+        var offsets = new HashSet<double>();
         for (var turn = 0.0; turn < SomeCommands.Length; turn += .05)
         {
             fan.TurnTo(turn);
             var laid = fan.Layout();
             foreach (var (index, place, _) in laid)
             {
-                Assert.True(AskFan.OnDisc(place), $"{SomeCommands[index].Id} off the disc at {turn}: {place}");
-                var centre = new Point(place.X + place.Width / 2, place.Y + place.Height / 2);
-                var distance = Math.Sqrt(Math.Pow(centre.X - AskFan.Radius, 2) + centre.Y * centre.Y);
-                Assert.InRange(distance, AskFan.Inner - .01, AskFan.Radius);
-                rings.Add((int)Math.Round(distance / 10));
+                // Each on its own straight vertical path, a little off the middle.
+                (paths.TryGetValue(index, out var xs) ? xs : paths[index] = []).Add(Math.Round(place.X + place.Width / 2, 3));
+                offsets.Add(Math.Round(place.X + place.Width / 2 - AskFan.Radius));
                 foreach (var (other, there, _) in laid)
                     if (other != index) Assert.False(place.IntersectsWith(there), $"{SomeCommands[index].Id} over {SomeCommands[other].Id} at {turn}");
             }
-            // The one at the bottom always has its place, and it is the orange one.
+            // The one on the pick row always shows, and it is the orange one.
             var nearest = (int)Math.Round(turn) % SomeCommands.Length;
-            Assert.Contains(laid, p => p.Index == nearest);
+            Assert.Contains(laid, p => p.Index == nearest && p.Seen == 1);
             Assert.True(All<PaperButton>(fan).ElementAt(nearest).IsSelected);
-            // More room: at a whole turn, at least five can be seen.
-            if (Math.Abs(turn - Math.Round(turn)) < .01) Assert.True(laid.Count(p => p.Seen > .5) >= 5, $"{laid.Count} at {turn}: " + string.Join("; ", laid.Select(p => $"{p.Index} {fan.AngleOf(p.Index):0} {p.Place} {p.Seen:0.00}")) + " sizes " + string.Join(",", All<PaperButton>(fan).Select(b => b.DesiredSize.ToString())));
+            if (Math.Abs(turn - Math.Round(turn)) > .01) continue;
+            // At a whole turn five show, the chosen one in the middle of them. It and its neighbours are whole on the disc; the outer two
+            // may be cut by its outline, as a list is by the edge of its window, but most of each shows.
+            var shown = laid.Where(p => p.Seen > .5).OrderBy(p => p.Place.Y).ToList();
+            Assert.True(shown.Count >= 5, $"{shown.Count} at {turn}");
+            Assert.Equal(nearest, shown[shown.Count / 2].Index);
+            var window = fan.Window();
+            foreach (var (index, place, _) in shown)
+            {
+                var near = Math.Abs(shown.FindIndex(p => p.Index == index) - shown.Count / 2) <= 1;
+                if (near) Assert.True(fan.OnDisc(place), $"{SomeCommands[index].Id} cut off at {turn}: {place}");
+                else Assert.True(window.FillContains(new Point(place.X + place.Width / 2, place.Y + place.Height / 2)), $"{SomeCommands[index].Id} mostly gone at {turn}: {place}");
+            }
         }
-        // Not one fixed distance: the cluster spreads across the band.
-        Assert.True(rings.Max() - rings.Min() >= 4);
+        Assert.All(paths.Values, xs => Assert.Single(xs));
+        Assert.All(offsets, x => Assert.InRange(x, -AskFan.Wobble, AskFan.Wobble));
+        Assert.True(offsets.Count >= 3);
     });
 
     [Fact]
-    public void Each_command_keeps_its_own_place_in_the_cluster_every_time()
+    public Task Down_the_wheel_moves_the_list_up_and_brings_the_next_command_onto_the_pick_row() => OnUi(async desk =>
+    {
+        var fan = await FanFor(desk, motion: false);
+        double Y(string id) => fan.Layout().Single(p => SomeCommands[p.Index].Id == id).Place.Y;
+        var (review, undo) = (Y("review"), Y("undo"));
+        Assert.True(undo > review);
+        fan.Wheel(-120);
+        fan.UpdateLayout();
+        Assert.Equal("undo", fan.Current!.Id);
+        Assert.InRange(Y("undo") - review, -2, 2);
+        Assert.True(Y("review") < review);
+    });
+
+    [Fact]
+    public void Each_command_keeps_its_own_place_off_the_line_every_time()
     {
         Assert.Equal(AskFan.Nudge(3), AskFan.Nudge(3));
-        Assert.Equal(3, Enumerable.Range(0, 6).Select(i => AskFan.Nudge(i).Ring > 148 ? 2 : AskFan.Nudge(i).Ring > 125 ? 1 : 0).Distinct().Count());
-        Assert.True(Enumerable.Range(0, 6).Select(i => AskFan.Nudge(i).Degrees).Distinct().Count() > 3);
+        Assert.True(Enumerable.Range(0, 6).Select(i => AskFan.Nudge(i).X).Distinct().Count() > 3);
+        Assert.All(Enumerable.Range(0, 20), i => Assert.InRange(AskFan.Nudge(i).X, -AskFan.Wobble, AskFan.Wobble));
     }
 
     [Theory]

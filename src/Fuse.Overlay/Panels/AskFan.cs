@@ -10,24 +10,25 @@ using Fuse.Overlay.Island;
 namespace Fuse.Overlay.Panels;
 
 /// <summary>
-/// Half a disc hanging from the Ask island, its commands upright in a band across it, loosely in three rings as if laid by hand.
-/// The one nearest the bottom is chosen; the wheel and the arrows turn the whole cluster around the hinge, so the next commands come
-/// in at one end and the last ones leave at the other, round and round. The wheel is followed smoothly; an arrow is one wound-up step.
+/// Half a disc hanging from the Ask island, its commands a short list down it, each a little off the straight line as if laid by hand.
+/// The one on the pick row is chosen; the wheel and the arrows move the list straight up and down, round and round, and the disc's
+/// outline cuts off what has gone past it. The wheel is followed smoothly; an arrow is one wound-up step.
 /// </summary>
 internal sealed class AskFan : Canvas
 {
-    /// <summary>The disc's radius, and the band the commands lie in, in WPF units; how far apart they are round the arc, in degrees.</summary>
-    /// The disc is narrower than the Ask island above it by more than the island's round ends, so it hangs from the island's straight
-    /// bottom edge.
-    public const double Radius = 184, Inner = 94, Step = 36;
-    /// <summary>The three rings a command's centre sits on before its own small offset.</summary>
-    private static readonly double[] Rings = [113, 137, 159];
+    /// <summary>
+    /// The disc's radius in WPF units. The disc is narrower than the Ask island above it by more than the island's round ends, so it
+    /// hangs from the island's straight bottom edge.
+    /// </summary>
+    public const double Radius = 184;
     /// <summary>The small concave curve each end of the flat top flares out in, into the island's bottom edge.</summary>
     public const double Shoulder = 8;
-    /// <summary>How far round a command may go before it has faded out: past the fan's flat top it is gone.</summary>
-    private const double Fades = 96, FadeWidth = 22;
-    /// <summary>Kept this far inside the rim and below the hinge.</summary>
-    private const double Inset = 8;
+    /// <summary>The least distance from one command's row to the next; taller chips spread the rows to keep this much between them.</summary>
+    private const double Pitch = 32, Between = 5;
+    /// <summary>How many rows above and below the pick row show before they have faded out.</summary>
+    private const double Showing = 2.4;
+    /// <summary>How far a command's own offset takes it off the straight line, either way.</summary>
+    internal const double Wobble = 12;
 
     /// <summary>
     /// The wheel: one notch is one command, and the fan never travels faster than one command per <see cref="Fastest"/>. A flick queues
@@ -103,8 +104,6 @@ internal sealed class AskFan : Canvas
     /// <summary>The commands as the fan turns them past the bottom, from the one there now.</summary>
     public IReadOnlyList<string> Order => [.. Enumerable.Range(0, _commands.Count).Select(k => _commands[Wrap((int)Math.Round(_goal) + k)].Id)];
 
-    /// <summary>Where each command is now, in degrees from straight down, clockwise; past <see cref="Fades"/> it is not seen.</summary>
-    internal double AngleOf(int index) => Spread * (Step * Slots(index) + Nudge(index).Degrees);
 
     /// <summary>Puts the fan at any turn at once, between commands too: for tests and pictures.</summary>
     internal void TurnTo(double turn)
@@ -118,7 +117,7 @@ internal sealed class AskFan : Canvas
     /// <summary>Frames are stepped by the screen's own refresh; tests step them by hand.</summary>
     internal bool Driven { get; set; } = true;
 
-    /// <summary>A wheel's turn, as WPF gives it: negative is down, which brings the next commands to the bottom.</summary>
+    /// <summary>A wheel's turn, as WPF gives it: negative is down, which moves the list up and the next command onto the pick row.</summary>
     public void Wheel(int delta)
     {
         if (delta == 0 || _commands.Count < 2) return;
@@ -181,7 +180,7 @@ internal sealed class AskFan : Canvas
         System.Windows.Media.CompositionTarget.Rendering -= OnFrame;
     }
 
-    /// <summary>Turns by whole commands, one wound-up step: a positive count brings the next ones to the bottom.</summary>
+    /// <summary>Moves by whole commands, one wound-up step: a positive count brings the next ones onto the pick row.</summary>
     public void Rotate(int by)
     {
         if (by == 0 || _commands.Count < 2) return;
@@ -233,7 +232,7 @@ internal sealed class AskFan : Canvas
 
     private int Wrap(int index) => ((index % _commands.Count) + _commands.Count) % _commands.Count;
 
-    /// <summary>How many places from the bottom a command is, the short way round.</summary>
+    /// <summary>How many rows below the pick row a command is, the short way round; negative is above.</summary>
     private double Slots(int index)
     {
         var n = _commands.Count;
@@ -243,7 +242,7 @@ internal sealed class AskFan : Canvas
         return d;
     }
 
-    /// <summary>Orange on the command nearest the bottom as the fan turns, or on where a step is going.</summary>
+    /// <summary>Orange on the command nearest the pick row as the list moves, or on where a step is going.</summary>
     private void Mark(double? at = null)
     {
         var chosen = _commands.Count == 0 ? -1 : Wrap((int)Math.Round(at ?? Turn));
@@ -251,53 +250,61 @@ internal sealed class AskFan : Canvas
     }
 
     /// <summary>
-    /// Each command's own small offset from its ring and its place round the arc, the same every time: the cluster looks laid by hand
-    /// and keeps its shape as it turns.
+    /// Each command's own small offset from the straight line down the middle, and a hair up or down from its row, the same every time:
+    /// the list looks laid by hand and keeps its shape as it moves.
     /// </summary>
-    internal static (double Ring, double Degrees) Nudge(int index) =>
-        (Rings[(index * 2 + 1) % 3] + ((index * 53 + 17) % 11 - 5) * 1.2, ((index * 37 + 5) % 9 - 4) * .9);
+    internal static (double X, double Y) Nudge(int index) =>
+        (((index * 37 + 5) % 9 - 4) / 4.0 * Wobble, ((index * 53 + 17) % 5 - 2) * .8);
 
-    /// <summary>Where each command lies this frame: on the disc, upright, never over another; one with no room left is not shown.</summary>
+    /// <summary>The distance between rows, and the pick row's centre below the flat top, for the chips as they measure.</summary>
+    private (double Pitch, double Pick) Rows()
+    {
+        var tallest = _buttons.Count == 0 ? 0 : _buttons.Max(b => b.DesiredSize.Height);
+        var pitch = Math.Max(Pitch, tallest + Between);
+        // Two rows above it, the first just under the island's edge.
+        return (pitch, Seam + 4 + tallest / 2 + 2 * pitch);
+    }
+
+    /// <summary>
+    /// Where each command lies this frame: on its own straight path down the disc, upright, a row apart. Those far from the pick row
+    /// fade, and the disc's outline cuts off whatever reaches past it.
+    /// </summary>
     internal IReadOnlyList<(int Index, Rect Place, double Seen)> Layout()
     {
         var n = _commands.Count;
+        var (pitch, pick) = Rows();
+        var open = Math.Clamp(Spread, 0, 1);
         var placed = new List<(int, Rect, double)>();
-        // The nearest the bottom first: when two would meet, the one further round gives way.
-        foreach (var i in Enumerable.Range(0, n).OrderBy(i => Math.Abs(Slots(i))))
+        for (var i = 0; i < n; i++)
         {
-            var angle = AngleOf(i);
-            var seen = Math.Clamp((Fades - Math.Abs(angle)) / FadeWidth, 0, 1) * Math.Clamp((n / 2.0 - Math.Abs(Slots(i))) * 2, 0, 1) * Math.Clamp(Spread, 0, 1);
+            var slot = Slots(i);
+            // Faded as it nears the ends of the list's reach, and where the list wraps round.
+            var seen = Math.Clamp((Showing - Math.Abs(slot)) / .6, 0, 1) * Math.Clamp((n / 2.0 - Math.Abs(slot)) * 2, 0, 1) * open;
             if (seen <= 0) continue;
             var size = _buttons[i].DesiredSize;
-            Rect? spot = null;
-            // From its own ring inwards, then outwards, in small steps; then a little further round each way: the first place on the disc
-            // clear of the others.
-            var ring = Nudge(i).Ring;
-            var radii = Enumerable.Range(0, 40).Select(k => k % 2 == 0 ? ring - k / 2 * 4 : ring + (k + 1) / 2 * 4).Where(r => r >= Inner && r <= Radius).ToArray();
-            foreach (var aside in new[] { 0.0, 6, -6, 12, -12, 18, -18 })
-            {
-                var radians = (angle + Math.Sign(angle == 0 ? 1 : angle) * aside) * Math.PI / 180;
-                foreach (var r in radii)
-                {
-                    var (x, y) = (Radius - r * Math.Sin(radians), r * Math.Cos(radians) * Spread);
-                    var rect = new Rect(x - size.Width / 2, y - size.Height / 2, size.Width, size.Height);
-                    if (!OnDisc(rect) || placed.Any(p => Inflated(p.Item2).IntersectsWith(rect))) continue;
-                    spot = rect;
-                    break;
-                }
-                if (spot is not null) break;
-            }
-            if (spot is { } found) placed.Add((i, found, seen));
+            var nudge = Nudge(i);
+            // Opening, the rows come down out of the island.
+            var y = Seam + (pick + slot * pitch + nudge.Y - Seam) * open;
+            var x = Radius + nudge.X;
+            placed.Add((i, new Rect(x - size.Width / 2, y - size.Height / 2, size.Width, size.Height), seen));
         }
         return placed;
     }
 
-    private static Rect Inflated(Rect r) => new(r.X - 3, r.Y - 2, r.Width + 6, r.Height + 4);
-
-    /// <summary>All four corners inside the rim and below the hinge.</summary>
-    internal static bool OnDisc(Rect r)
+    /// <summary>What of the fan shows: the disc below the island's edge.</summary>
+    internal Geometry Window()
     {
-        static bool In(double x, double y) => y >= Inset && Math.Pow(x - Radius, 2) + y * y <= Math.Pow(Radius - Inset, 2);
+        var disc = new EllipseGeometry(new Point(Radius, 0), Radius - 2, Radius - 2);
+        var below = new RectangleGeometry(new Rect(0, Seam + 1, 2 * Radius, Radius));
+        var window = new CombinedGeometry(GeometryCombineMode.Intersect, disc, below);
+        window.Freeze();
+        return window;
+    }
+
+    /// <summary>All four corners inside the window, a hair in from its outline.</summary>
+    internal bool OnDisc(Rect r)
+    {
+        bool In(double x, double y) => y >= Seam + 1 && Math.Pow(x - Radius, 2) + y * y <= Math.Pow(Radius - 2, 2);
         return In(r.Left, r.Top) && In(r.Right, r.Top) && In(r.Left, r.Bottom) && In(r.Right, r.Bottom);
     }
 
@@ -311,7 +318,9 @@ internal sealed class AskFan : Canvas
             {
                 button.Arrange(spot.Place);
                 button.Opacity = spot.Seen;
-                button.IsHitTestVisible = spot.Seen > .5;
+                // Clicked only where it is plainly shown: mostly faded or mostly cut off by the outline, it is out of reach.
+                button.IsHitTestVisible = spot.Seen > .5 && Window().FillContains(new Point(spot.Place.X + spot.Place.Width / 2, spot.Place.Y + spot.Place.Height / 2));
+                button.Clip = OnDisc(spot.Place) ? null : Cut(spot.Place);
                 button.Visibility = Visibility.Visible;
             }
             else
@@ -321,6 +330,15 @@ internal sealed class AskFan : Canvas
             }
         }
         return arrangeSize;
+    }
+
+    /// <summary>The window, as a chip at this place sees it.</summary>
+    private Geometry Cut(Rect place)
+    {
+        var cut = Window().Clone();
+        cut.Transform = new TranslateTransform(-place.X, -place.Y);
+        cut.Freeze();
+        return cut;
     }
 
     protected override Size MeasureOverride(Size constraint)
@@ -354,16 +372,13 @@ internal sealed class AskFan : Canvas
         rim.Freeze();
         dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), rim);
         if (open >= 89) Shoulders(dc);
-        // A faint arc at the band's inner edge, the hub the commands turn round.
-        var track = new StreamGeometry();
-        using (var g = track.Open())
-        {
-            var r = Inner - 8;
-            g.BeginFigure(At(-open * .9, r), false, false);
-            g.ArcTo(At(open * .9, r), new Size(r, r), 0, false, SweepDirection.Clockwise, true, true);
-        }
-        track.Freeze();
-        dc.DrawGeometry(null, Ink.Pen(Ink.Seam, 1), track);
+        // Two small ticks at the pick row's ends, where the chosen command sits.
+        var (_, pick) = Rows();
+        var row = Seam + (pick - Seam) * Math.Clamp(Spread, 0, 1);
+        var half = Math.Sqrt(Math.Max(0, Math.Pow(Radius - 14, 2) - row * row));
+        var pen = Ink.Pen(Ink.Seam, 1.5);
+        dc.DrawLine(pen, new Point(Radius - half, row), new Point(Radius - half + 7, row));
+        dc.DrawLine(pen, new Point(Radius + half - 7, row), new Point(Radius + half, row));
     }
 
     /// <summary>
