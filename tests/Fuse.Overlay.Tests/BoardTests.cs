@@ -614,7 +614,7 @@ public class BoardTests
     {
         var chosen = new List<BoardTool>();
         var (panel, _, _, _) = PanelFactory.Board(chosen.Add, () => { }, () => { }, () => { }, () => { });
-        panel.Measure(new(400, 600));
+        panel.Measure(new(500, 600));
         panel.Arrange(new(panel.DesiredSize));
         var keys = OverlayTests.All<Keycap>(panel).ToArray();
         Assert.Equal(4, keys.Length);
@@ -625,5 +625,30 @@ public class BoardTests
         Assert.Equal([BoardTool.Arrow], chosen);
         Assert.Equal([false, false, true, false], keys.Select(k => k.IsChecked == true));
         Assert.Equal([false, false, true, false], keys.Select(k => k.IsTabStop));
+    });
+
+    [Theory]
+    [InlineData(UiLanguage.Vietnamese)]
+    [InlineData(UiLanguage.English)]
+    public void Every_tool_word_has_room_on_its_key(UiLanguage language) => Ui.Run(() =>
+    {
+        Words.Use(language);
+        try
+        {
+            var (panel, _, _, _) = PanelFactory.Board(_ => { }, () => { }, () => { }, () => { }, () => { });
+            panel.Measure(new(1000, 600));
+            panel.Arrange(new(panel.DesiredSize));
+            foreach (var key in OverlayTests.All<Keycap>(panel))
+            {
+                var name = System.Windows.Automation.AutomationProperties.GetName(key);
+                var word = Paper.Format(key, name, 11.5, Ink.Iron, FontWeights.Bold).Width;
+                // The top face runs 9 in from each side; the word keeps at least 6 clear of its edges.
+                Assert.True(word + 2 * 9 + 12 <= key.ActualWidth, $"{name}: {word:0.#} on {key.ActualWidth:0.#}");
+            }
+        }
+        finally
+        {
+            Words.Use(null);
+        }
     });
 }

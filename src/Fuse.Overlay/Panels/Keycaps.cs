@@ -28,6 +28,9 @@ internal sealed class Keycap : RadioButton
         Checked += (_, _) => choose();
     }
 
+    /// <summary>Wide enough for its word with room on both sides inside the top face; the grid gives every key the widest one's width.</summary>
+    protected override Size MeasureOverride(Size constraint) => new(Math.Max(52, Paper.Format(this, _text, 11.5, Ink.Iron, FontWeights.Bold).Width + 2 * 9 + 16), Height);
+
     protected override void OnRender(DrawingContext dc)
     {
         double w = ActualWidth, h = ActualHeight, right = w - 9, bottom = h - 12;

@@ -451,7 +451,7 @@ internal static class PanelFactory
             Grid.SetColumn(eyes, 1);
             toolRow = new Grid { ColumnDefinitions = { new(), new() { Width = GridLength.Auto } }, Children = { tools, eyes } };
         }
-        var panel = new PanelView(PanelKind.Island, Words.Get("BoardTools"), Paper.Column(0, hint, toolRow, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 330 };
+        var panel = new PanelView(PanelKind.Island, Words.Get("BoardTools"), Paper.Column(0, hint, toolRow, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 430 };
         return (panel, useButton, undoButton, text =>
         {
             message.Inlines.Clear();
