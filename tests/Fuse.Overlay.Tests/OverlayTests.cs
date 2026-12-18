@@ -606,7 +606,7 @@ public partial class OverlayTests
         var top = fan.TranslatePoint(new Point(0, 0), desk.Panel!).Y;
         // The island ends just under the fan's flat top: the fan is not inside it, and nothing shows between them.
         Assert.InRange(island.Shape.Height, top, top + 6);
-        Assert.True(desk.Panel!.ActualHeight > island.Shape.Height + AskFan.Radius - 10);
+        Assert.True(desk.Panel!.ActualHeight > island.Shape.Height + AskFan.Tall - 10);
         // Typing folds the fan, and the island takes the whole box again.
         Box(desk).Text = "một câu hỏi";
         await Ui.Settle();

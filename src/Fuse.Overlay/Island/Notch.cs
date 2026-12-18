@@ -57,7 +57,7 @@ internal sealed class Notch : Decorator
     }
 
     /// <summary>The rim: the shape's sides and bottom, without its top along the edge.</summary>
-    private static Geometry Rim(double width, double height)
+    internal static Geometry Rim(double width, double height)
     {
         var geometry = new StreamGeometry();
         var s = ShoulderFor(height);

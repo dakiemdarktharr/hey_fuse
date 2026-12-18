@@ -101,7 +101,7 @@ public partial class OverlayTests
             {
                 // Each on its own straight vertical path, a little off the middle.
                 (paths.TryGetValue(index, out var xs) ? xs : paths[index] = []).Add(Math.Round(place.X + place.Width / 2, 3));
-                offsets.Add(Math.Round(place.X + place.Width / 2 - AskFan.Radius));
+                offsets.Add(Math.Round(place.X + place.Width / 2 - AskFan.Wide / 2));
                 foreach (var (other, there, _) in laid)
                     if (other != index) Assert.False(place.IntersectsWith(there), $"{SomeCommands[index].Id} over {SomeCommands[other].Id} at {turn}");
             }
@@ -110,8 +110,8 @@ public partial class OverlayTests
             Assert.Contains(laid, p => p.Index == nearest && p.Seen == 1);
             Assert.True(All<PaperButton>(fan).ElementAt(nearest).IsSelected);
             if (Math.Abs(turn - Math.Round(turn)) > .01) continue;
-            // At a whole turn five show, the chosen one in the middle of them. It and its neighbours are whole on the disc; the outer two
-            // may be cut by its outline, as a list is by the edge of its window, but most of each shows.
+            // At a whole turn five show, the chosen one in the middle of them. It and its neighbours are whole on the slab; the outer two
+            // may be cut by its edge, as a list is by the edge of its window, but most of each shows.
             var shown = laid.Where(p => p.Seen > .5).OrderBy(p => p.Place.Y).ToList();
             Assert.True(shown.Count >= 5, $"{shown.Count} at {turn}");
             Assert.Equal(nearest, shown[shown.Count / 2].Index);
@@ -119,7 +119,7 @@ public partial class OverlayTests
             foreach (var (index, place, _) in shown)
             {
                 var near = Math.Abs(shown.FindIndex(p => p.Index == index) - shown.Count / 2) <= 1;
-                if (near) Assert.True(fan.OnDisc(place), $"{SomeCommands[index].Id} cut off at {turn}: {place}");
+                if (near) Assert.True(fan.Inside(place), $"{SomeCommands[index].Id} cut off at {turn}: {place}");
                 else Assert.True(window.FillContains(new Point(place.X + place.Width / 2, place.Y + place.Height / 2)), $"{SomeCommands[index].Id} mostly gone at {turn}: {place}");
             }
         }
@@ -155,7 +155,7 @@ public partial class OverlayTests
     [InlineData(1.25)]
     [InlineData(1.5)]
     [InlineData(1.75)]
-    public Task The_fan_hangs_inside_the_Ask_island_clear_of_its_round_ends_at_any_scale(double scale) => OnUi(async desk =>
+    public Task The_list_hangs_inside_the_Ask_island_clear_of_its_round_ends_at_any_scale(double scale) => OnUi(async desk =>
     {
         var fan = await FanFor(desk, motion: false);
         await Ui.Settle();
@@ -174,4 +174,49 @@ public partial class OverlayTests
         var top = fan.TranslatePoint(new Point(0, 0), panel).Y;
         Assert.InRange(island.Height - top, 0, 4);
     }, monitors: OffscreenStage.Screen(1920, 1200, scale));
+
+    [Fact]
+    public Task The_list_is_a_small_slab_with_the_islands_corners() => OnUi(async desk =>
+    {
+        var fan = await FanFor(desk, motion: false);
+        var outline = fan.Outline();
+        var bounds = outline.Bounds;
+        // Square to the island: flat top on its edge, straight sides, a flat bottom, as tall as about five rows.
+        Assert.Equal(-AskFan.Shoulder, bounds.Left, 1);
+        Assert.Equal(AskFan.Wide + AskFan.Shoulder, bounds.Right, 1);
+        Assert.Equal(AskFan.Tall, bounds.Bottom, 1);
+        Assert.True(outline.FillContains(new Point(1, AskFan.Tall / 2)) && outline.FillContains(new Point(AskFan.Wide - 1, AskFan.Tall / 2)));
+        Assert.True(outline.FillContains(new Point(AskFan.Wide / 2, AskFan.Tall - 1)));
+        // The bottom corners are round like the opened island's, and the shoulders are concave where it meets the island.
+        var r = Fuse.Overlay.Island.Notch.CardRadius;
+        Assert.False(outline.FillContains(new Point(1, AskFan.Tall - 1)));
+        Assert.False(outline.FillContains(new Point(AskFan.Wide - 1, AskFan.Tall - 1)));
+        Assert.True(outline.FillContains(new Point(r, AskFan.Tall - 1)));
+        Assert.True(outline.FillContains(new Point(-1, fan.Seam + 1)));
+        Assert.False(outline.FillContains(new Point(-AskFan.Shoulder + 1, fan.Seam + AskFan.Shoulder - 1)));
+        // No disc: what shows of the list is the slab, straight down its sides.
+        var window = fan.Window();
+        Assert.True(window.FillContains(new Point(3, AskFan.Tall / 2)));
+        Assert.True(window.FillContains(new Point(AskFan.Wide - 3, fan.Seam + 3)));
+        Assert.False(window.FillContains(new Point(AskFan.Wide / 2, fan.Seam)));
+    });
+
+    [Fact]
+    public Task Only_a_command_whose_middle_shows_can_be_clicked() => OnUi(async desk =>
+    {
+        var fan = await FanFor(desk);
+        var buttons = All<PaperButton>(fan).ToArray();
+        var window = fan.Window();
+        for (var turn = 0.0; turn < SomeCommands.Length; turn += .1)
+        {
+            fan.TurnTo(turn);
+            foreach (var (index, place, seen) in fan.Layout())
+            {
+                var middle = window.FillContains(new Point(place.X + place.Width / 2, place.Y + place.Height / 2));
+                Assert.Equal(seen > .5 && middle, buttons[index].IsHitTestVisible);
+                // Cut where it reaches past the slab's edge, whole where it does not.
+                Assert.Equal(fan.Inside(place), buttons[index].Clip is null);
+            }
+        }
+    });
 }

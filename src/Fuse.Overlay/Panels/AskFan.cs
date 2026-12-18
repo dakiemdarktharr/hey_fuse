@@ -10,19 +10,19 @@ using Fuse.Overlay.Island;
 namespace Fuse.Overlay.Panels;
 
 /// <summary>
-/// Half a disc hanging from the Ask island, its commands a short list down it, each a little off the straight line as if laid by hand.
-/// The one on the pick row is chosen; the wheel and the arrows move the list straight up and down, round and round, and the disc's
-/// outline cuts off what has gone past it. The wheel is followed smoothly; an arrow is one wound-up step.
+/// A small black slab hanging from the Ask island, its commands a short list down it, each a little off the straight line as if laid
+/// by hand. The one on the pick row is chosen; the wheel and the arrows move the list straight up and down, round and round, and the
+/// slab's edge cuts off what has gone past it. The wheel is followed smoothly; an arrow is one wound-up step.
 /// </summary>
 internal sealed class AskFan : Canvas
 {
     /// <summary>
-    /// The disc's radius in WPF units. The disc is narrower than the Ask island above it by more than the island's round ends, so it
-    /// hangs from the island's straight bottom edge.
+    /// The slab's size in WPF units, its flat top included. It is narrower than the Ask island above it by more than the island's round
+    /// ends, so it hangs from the island's straight bottom edge and its shoulders show; it is tall enough for about five rows.
     /// </summary>
-    public const double Radius = 184;
-    /// <summary>The small concave curve each end of the flat top flares out in, into the island's bottom edge.</summary>
-    public const double Shoulder = 8;
+    public const double Wide = 300, Tall = 160;
+    /// <summary>The small concave curve each side flares out in at the top, into the island's bottom edge, as the island does at the screen's.</summary>
+    public const double Shoulder = Fuse.Overlay.Island.Notch.Shoulder;
     /// <summary>The least distance from one command's row to the next; taller chips spread the rows to keep this much between them.</summary>
     private const double Pitch = 32, Between = 5;
     /// <summary>How many rows above and below the pick row show before they have faded out.</summary>
@@ -56,8 +56,8 @@ internal sealed class AskFan : Canvas
     public AskFan(IReadOnlyList<CommandEntry> commands, Action<CommandEntry> run)
     {
         _commands = commands;
-        Width = Radius * 2;
-        Height = Radius + 2;
+        Width = Wide;
+        Height = Tall;
         ClipToBounds = false;
         System.Windows.Documents.TextElement.SetForeground(this, Ink.Paper);
         AutomationProperties.SetAutomationId(this, "AskFan");
@@ -261,13 +261,13 @@ internal sealed class AskFan : Canvas
     {
         var tallest = _buttons.Count == 0 ? 0 : _buttons.Max(b => b.DesiredSize.Height);
         var pitch = Math.Max(Pitch, tallest + Between);
-        // Two rows above it, the first just under the island's edge.
-        return (pitch, Seam + 4 + tallest / 2 + 2 * pitch);
+        // In the middle of what shows below the island, two rows above it and two below.
+        return (pitch, Seam + (Tall - Seam) / 2);
     }
 
     /// <summary>
-    /// Where each command lies this frame: on its own straight path down the disc, upright, a row apart. Those far from the pick row
-    /// fade, and the disc's outline cuts off whatever reaches past it.
+    /// Where each command lies this frame: on its own straight path down the slab, upright, a row apart. Those far from the pick row
+    /// fade, and the slab's edge cuts off whatever reaches past it.
     /// </summary>
     internal IReadOnlyList<(int Index, Rect Place, double Seen)> Layout()
     {
@@ -285,32 +285,44 @@ internal sealed class AskFan : Canvas
             var nudge = Nudge(i);
             // Opening, the rows come down out of the island.
             var y = Seam + (pick + slot * pitch + nudge.Y - Seam) * open;
-            var x = Radius + nudge.X;
+            var x = Wide / 2 + nudge.X;
             placed.Add((i, new Rect(x - size.Width / 2, y - size.Height / 2, size.Width, size.Height), seen));
         }
         return placed;
     }
 
-    /// <summary>What of the fan shows: the disc below the island's edge.</summary>
+    /// <summary>How far down the slab reaches this frame: opening, it comes down out of the island, a little past and back.</summary>
+    internal double Drawn => Seam + (Tall - Seam) * Math.Clamp(Spread, 0, 1.1);
+
+    /// <summary>The slab's black below the island's edge, its shoulders included, in the fan's own units.</summary>
+    internal Geometry Outline()
+    {
+        var outline = Fuse.Overlay.Island.Notch.Outline(Wide, Math.Max(1, Drawn - Seam)).Clone();
+        outline.Transform = new TranslateTransform(0, Seam);
+        outline.Freeze();
+        return outline;
+    }
+
+    /// <summary>What of the list shows: the slab below the island's edge, a hair in from its sides and bottom.</summary>
     internal Geometry Window()
     {
-        var disc = new EllipseGeometry(new Point(Radius, 0), Radius - 2, Radius - 2);
-        var below = new RectangleGeometry(new Rect(0, Seam + 1, 2 * Radius, Radius));
-        var window = new CombinedGeometry(GeometryCombineMode.Intersect, disc, below);
+        var inside = new RectangleGeometry(new Rect(1, Seam + 1, Wide - 2, Math.Max(0, Math.Min(Drawn, Tall) - Seam - 2)));
+        var window = new CombinedGeometry(GeometryCombineMode.Intersect, Outline(), inside);
         window.Freeze();
         return window;
     }
 
-    /// <summary>All four corners inside the window, a hair in from its outline.</summary>
-    internal bool OnDisc(Rect r)
+    /// <summary>All four corners inside the window.</summary>
+    internal bool Inside(Rect r)
     {
-        bool In(double x, double y) => y >= Seam + 1 && Math.Pow(x - Radius, 2) + y * y <= Math.Pow(Radius - 2, 2);
-        return In(r.Left, r.Top) && In(r.Right, r.Top) && In(r.Left, r.Bottom) && In(r.Right, r.Bottom);
+        var window = Window();
+        return new[] { r.TopLeft, r.TopRight, r.BottomLeft, r.BottomRight }.All(window.FillContains);
     }
 
     protected override Size ArrangeOverride(Size arrangeSize)
     {
         var laid = Layout().ToDictionary(p => p.Index);
+        var window = Window();
         for (var i = 0; i < _buttons.Count; i++)
         {
             var button = _buttons[i];
@@ -319,13 +331,13 @@ internal sealed class AskFan : Canvas
                 button.Arrange(spot.Place);
                 button.Opacity = spot.Seen;
                 // Clicked only where it is plainly shown: mostly faded or mostly cut off by the outline, it is out of reach.
-                button.IsHitTestVisible = spot.Seen > .5 && Window().FillContains(new Point(spot.Place.X + spot.Place.Width / 2, spot.Place.Y + spot.Place.Height / 2));
-                button.Clip = OnDisc(spot.Place) ? null : Cut(spot.Place);
+                button.IsHitTestVisible = spot.Seen > .5 && window.FillContains(new Point(spot.Place.X + spot.Place.Width / 2, spot.Place.Y + spot.Place.Height / 2));
+                button.Clip = Inside(spot.Place) ? null : Cut(window, spot.Place);
                 button.Visibility = Visibility.Visible;
             }
             else
             {
-                button.Arrange(new Rect(new Point(Radius, 0), button.DesiredSize));
+                button.Arrange(new Rect(new Point(Wide / 2, 0), button.DesiredSize));
                 button.Visibility = Visibility.Hidden;
             }
         }
@@ -333,9 +345,9 @@ internal sealed class AskFan : Canvas
     }
 
     /// <summary>The window, as a chip at this place sees it.</summary>
-    private Geometry Cut(Rect place)
+    private static Geometry Cut(Geometry window, Rect place)
     {
-        var cut = Window().Clone();
+        var cut = window.Clone();
         cut.Transform = new TranslateTransform(-place.X, -place.Y);
         cut.Freeze();
         return cut;
@@ -349,71 +361,22 @@ internal sealed class AskFan : Canvas
 
     protected override void OnRender(DrawingContext dc)
     {
-        var open = Math.Clamp(Spread, 0, 1.1) * 90;
-        if (open <= 0) return;
-        var hinge = new Point(Radius, 0);
-        Point At(double degrees, double r) => new(Radius - r * Math.Sin(degrees * Math.PI / 180), r * Math.Cos(degrees * Math.PI / 180));
-        var sector = new StreamGeometry();
-        using (var g = sector.Open())
-        {
-            g.BeginFigure(hinge, true, true);
-            g.LineTo(At(-open, Radius), true, true);
-            g.ArcTo(At(open, Radius), new Size(Radius, Radius), 0, open > 90, SweepDirection.Clockwise, true, true);
-        }
-        sector.Freeze();
-        dc.DrawGeometry(Ink.Iron, null, sector);
-        // The rim on the curve only: the flat top lies under the island.
-        var rim = new StreamGeometry();
-        using (var g = rim.Open())
-        {
-            g.BeginFigure(At(-open, Radius - .5), false, false);
-            g.ArcTo(At(open, Radius - .5), new Size(Radius - .5, Radius - .5), 0, open > 90, SweepDirection.Clockwise, true, true);
-        }
-        rim.Freeze();
-        dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), rim);
-        if (open >= 89) Shoulders(dc);
+        if (Spread <= 0) return;
+        // The flat top lies under the island; below its edge the slab and its shoulders are one outline with it.
+        dc.DrawRectangle(Ink.Iron, null, new Rect(0, 0, Wide, Seam + .5));
+        dc.DrawGeometry(Ink.Iron, null, Outline());
+        // The rim on the sides and bottom only, as the island's.
+        dc.PushTransform(new TranslateTransform(0, Seam));
+        dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), Fuse.Overlay.Island.Notch.Rim(Wide, Math.Max(1, Drawn - Seam)));
+        dc.Pop();
         // Two small ticks at the pick row's ends, where the chosen command sits.
         var (_, pick) = Rows();
         var row = Seam + (pick - Seam) * Math.Clamp(Spread, 0, 1);
-        var half = Math.Sqrt(Math.Max(0, Math.Pow(Radius - 14, 2) - row * row));
         var pen = Ink.Pen(Ink.Seam, 1.5);
-        dc.DrawLine(pen, new Point(Radius - half, row), new Point(Radius - half + 7, row));
-        dc.DrawLine(pen, new Point(Radius + half - 7, row), new Point(Radius + half, row));
-    }
-
-    /// <summary>
-    /// Where the open disc meets the island's bottom edge, each end flares out in a small concave curve, as the island does where it
-    /// meets the top of the screen, so the island and the fan are one outline.
-    /// </summary>
-    private void Shoulders(DrawingContext dc)
-    {
-        var (seam, s) = (Seam, Shoulder);
-        double XOn(double y) => Radius - Math.Sqrt(Radius * Radius - y * y);
-        foreach (var side in new[] { -1, 1 })
-        {
-            Point P(double x, double y) => new(side < 0 ? x : 2 * Radius - x, y);
-            var (meet, low) = (XOn(seam), XOn(seam + s));
-            var fill = new StreamGeometry();
-            var edge = new StreamGeometry();
-            using (var g = fill.Open())
-            {
-                g.BeginFigure(P(-s, 0), true, true);
-                g.LineTo(P(-s, seam), true, true);
-                g.QuadraticBezierTo(P(meet, seam), P(low, seam + s), true, true);
-                g.LineTo(P(meet + 2, 0), true, true);
-            }
-            using (var g = edge.Open())
-            {
-                g.BeginFigure(P(-s, seam - .5), false, false);
-                g.QuadraticBezierTo(P(meet - .5, seam - .5), P(low - .5, seam + s), true, true);
-            }
-            fill.Freeze();
-            edge.Freeze();
-            dc.DrawGeometry(Ink.Iron, null, fill);
-            dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), edge);
-        }
+        dc.DrawLine(pen, new Point(8, row), new Point(15, row));
+        dc.DrawLine(pen, new Point(Wide - 15, row), new Point(Wide - 8, row));
     }
 
     /// <summary>The widest the fan's black reaches, shoulders included, in its own units.</summary>
-    internal static double Reach => 2 * (Radius + Shoulder);
+    internal static double Reach => Wide + 2 * Shoulder;
 }
