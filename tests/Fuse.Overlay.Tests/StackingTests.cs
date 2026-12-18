@@ -23,7 +23,7 @@ public class StackingTests
         public IReadOnlyList<MonitorArea> Monitors { get; } = [monitor];
         public PixelPoint? Cursor => monitor.Bounds.Center;
         public bool MotionEnabled => motion;
-        public ISurface Create(FrameworkElement content, SurfaceLayer layer) => real.Create(content, layer);
+        public ISurface Create(FrameworkElement content, SurfaceLayer layer) => new Quiet(real.Create(content, layer), content);
         public IDisposable WatchKeys(IReadOnlyList<Key> keys, Action<Key> pressed, ModifierKeys alsoHeld = ModifierKeys.None, Action<Key, ModifierKeys>? taken = null) => new Nothing();
         public IDisposable WatchClicksElsewhere(Action clicked) => new Nothing();
         public bool IsExplorerInFront => false;
@@ -34,6 +34,25 @@ public class StackingTests
         public event Action<string>? Noted { add { } remove { } }
         public void Dispose() => real.Dispose();
         private sealed class Nothing : IDisposable { public void Dispose() { } }
+
+        /// <summary>Becomes active inside the test's own thread only, so the keyboard stays with whoever is using this PC.</summary>
+        private sealed class Quiet(ISurface real, FrameworkElement content) : ISurface
+        {
+            public bool IsVisible => real.IsVisible;
+            public PixelRect Bounds => real.Bounds;
+            public bool IsActive => real.IsActive;
+            public bool KeepsAppInFront { get => real.KeepsAppInFront; set => real.KeepsAppInFront = value; }
+            public event Action? Deactivated { add => real.Deactivated += value; remove => real.Deactivated -= value; }
+            public void Show(PixelRect bounds) => real.Show(bounds);
+            public void Hide() => real.Hide();
+            public void ReleaseFocus() => real.ReleaseFocus();
+            public void Dispose() => real.Dispose();
+            public bool Activate()
+            {
+                SetActiveWindow(WindowTests.Handle(content));
+                return true;
+            }
+        }
     }
 
     private static void OnScreen(Action<FuseOverlay> test, bool motion = false) => WindowTests.OnOwnThread(real =>
@@ -113,6 +132,9 @@ public class StackingTests
         Panels.Single(p => p.Name == name).Show(overlay);
         Draw();
         Assert.Equal(PanelKind.Island, overlay.Host.Current!.Kind);
+        // On a busy PC the first picture of a window can take longer. One that never comes still fails below.
+        var place = overlay.Host.Placed.Bounds;
+        for (var i = 0; i < 20 && Native.WindowFromPoint(new() { X = place.Center.X, Y = place.Y + 10 }) != Panel(overlay); i++) Draw();
         var missed = new List<string>();
         var bounds = overlay.Host.Placed.Bounds;
         var scale = overlay.Layer.Monitor.Scale;
@@ -131,7 +153,7 @@ public class StackingTests
                 var isBlack = Deep(black, new((x - bounds.X) / scale, (y - bounds.Y) / scale)) || hanging is not null && Deep(hanging, fan!.PointFromScreen(new(x, y)));
                 if (!isBlack) continue;
                 blacks++;
-                if (window != Panel(overlay)) missed.Add($"{x - bounds.X},{y - bounds.Y}");
+                if (window != Panel(overlay)) missed.Add($"{x - bounds.X},{y - bounds.Y} ({(window == Island(overlay) ? "island" : Native.ClassName(window))})");
             }
         Assert.True(blacks > 500, $"{blacks}");
         Assert.True(missed.Count == 0, $"{missed.Count} of {blacks} points miss, such as {string.Join("; ", missed.Take(5))} in {bounds}, island {shape}");
@@ -191,6 +213,90 @@ public class StackingTests
         Draw();
         Assert.True(Native.IsInFront(panel, island));
     });
+
+    /// <summary>The visible windows of these elements, from the front, as Windows has them now.</summary>
+    private static void AssertOrder(params FrameworkElement[] frontToBack)
+    {
+        var handles = frontToBack.Select(e => WindowTests.Handle(e)).ToArray();
+        for (var i = 1; i < handles.Length; i++) Assert.True(Native.IsInFront(handles[i - 1], handles[i]), $"{frontToBack[i].GetType().Name} is in front of {frontToBack[i - 1].GetType().Name}");
+    }
+
+    /// <summary>Each window made active in turn, the back one last and twice, as clicks and Alt+Tab do; the order is read before anything else may run, and after.</summary>
+    private static void ActivateEach(params FrameworkElement[] frontToBack)
+    {
+        Draw();
+        AssertOrder(frontToBack);
+        foreach (var element in frontToBack.Append(frontToBack[0]).Append(frontToBack[^1]))
+        {
+            var window = WindowTests.Handle(element);
+            SetActiveWindow(window);
+            Assert.Equal(window, GetActiveWindow());
+            AssertOrder(frontToBack);
+            Draw();
+            AssertOrder(frontToBack);
+        }
+    }
+
+    [Fact]
+    public void Activating_the_island_leaves_its_panel_in_front() => OnScreen(overlay =>
+    {
+        overlay.ShowReview(Samples.Review, Samples.Region);
+        ActivateEach((FrameworkElement)overlay.Host.Root, overlay.Layer.Island);
+    });
+
+    private static readonly PixelRect Shown = new(-19800, -19800, 800, 600);
+
+    [Fact]
+    public void Activating_the_board_leaves_its_tools_in_front_and_they_take_the_click() => OnScreen(overlay =>
+    {
+        var shot = new Screenshot(Samples.Picture(), 0, 0, Shown);
+        var size = PanelFactory.ReadImage(shot.Png);
+        shot = shot with { Width = size.PixelWidth, Height = size.PixelHeight };
+        // Nearly the whole window circled, as on the real screen.
+        _ = overlay.OpenBoardAsync(new(shot, new(0, "", "", DesignApp.Unknown, null), []), new(Shown.X + 10, Shown.Y + 10, Shown.Width - 20, Shown.Height - 20));
+        Draw();
+        var board = PresentationSource.CurrentSources.Cast<PresentationSource>().Where(s => s.RootVisual is not null).SelectMany(s => OverlayTests.All<Fuse.Overlay.Board.BoardView>(s.RootVisual)).Single();
+        ActivateEach((FrameworkElement)overlay.Host.Root, overlay.Layer.Island, board);
+        foreach (var key in OverlayTests.All<System.Windows.Controls.Primitives.ButtonBase>(overlay.Host.Current!).Where(b => b.IsVisible)) Assert.Empty(Missed(overlay, key));
+    });
+
+    [Fact]
+    public void Activating_the_mockup_leaves_the_island_and_a_panel_in_front() => OnScreen(overlay =>
+    {
+        overlay.ShowMockup(Samples.Pricing());
+        Draw();
+        overlay.ShowError("Không đọc được ảnh.");
+        ActivateEach((FrameworkElement)overlay.Host.Root, overlay.Layer.Island, overlay.Mockup!.View);
+    });
+
+    /// <summary>Two windows of one layer, of which the hindmost counts, and every layer there is.</summary>
+    [Fact]
+    public void Every_layer_stays_in_its_place_whichever_is_activated() => WindowTests.OnOwnThread(stage =>
+    {
+        var layers = Enum.GetValues<SurfaceLayer>();
+        var all = layers.Concat(layers).Select(l => (Layer: l, Content: new System.Windows.Controls.Border())).ToArray();
+        var surfaces = all.Select(a => stage.Create(a.Content, a.Layer)).ToArray();
+        foreach (var surface in surfaces) surface.Show(new(-20000, -20000, 60, 60));
+        Draw();
+        Check();
+        foreach (var (_, content) in all)
+        {
+            SetActiveWindow(WindowTests.Handle(content));
+            Check();
+            Draw();
+            Check();
+        }
+
+        void Check()
+        {
+            foreach (var front in all)
+                foreach (var back in all.Where(b => b.Layer < front.Layer))
+                    Assert.True(Native.IsInFront(WindowTests.Handle(front.Content), WindowTests.Handle(back.Content)), $"{back.Layer} is in front of {front.Layer}");
+        }
+    });
+
+    [DllImport("user32")] private static extern nint SetActiveWindow(nint hwnd);
+    [DllImport("user32")] private static extern nint GetActiveWindow();
 
     private const uint NoSize = 1, NoMove = 2, NoSendChanging = 0x400;
 

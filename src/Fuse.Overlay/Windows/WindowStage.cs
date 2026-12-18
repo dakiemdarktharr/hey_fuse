@@ -319,10 +319,17 @@ internal sealed class WindowStage : IStage, IDisposable
             _stage.Noted?.Invoke($"Windows did not put Fuse's {_layer} window at {Bounds}: {(error != 0 ? new Win32Exception(error).Message : $"it is at {ended}")}. Trying again every second.");
         }
 
-        /// <summary>Directly behind the lowest visible surface that belongs in front, otherwise on top of everything.</summary>
+        /// <summary>Directly behind every visible surface that belongs in front, otherwise on top of everything.</summary>
         private nint Above() => InFront() ?? Native.Topmost;
 
-        private nint? InFront() => _stage._surfaces.Where(s => s != this && s._layer > _layer && s._window.IsVisible).MinBy(s => s._layer)?._hwnd;
+        /// <summary>Of the surfaces that belong in front, the one furthest back, whichever layer it is: behind that one is behind them all.</summary>
+        private nint? InFront()
+        {
+            nint? last = null;
+            foreach (var s in _stage._surfaces)
+                if (s != this && s._layer > _layer && s._window.IsVisible && (last is not { } found || Native.IsInFront(found, s._hwnd))) last = s._hwnd;
+            return last;
+        }
 
         /// <summary>Goes back behind the surfaces that belong in front, if it is before one of them.</summary>
         public void StayBehind()
