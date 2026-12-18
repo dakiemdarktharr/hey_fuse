@@ -124,3 +124,77 @@ public partial class OverlayTests
         Assert.InRange(ScreenLayer.Along(.8), 1, 1.035);
     }
 }
+
+public partial class OverlayTests
+{
+    /// <summary>Calls the island's pointer check the way the pill's enter, leave and its timer do, for a while, counting each change of the peek.</summary>
+    private static async Task<int> Toggles(IslandView island, int forMs)
+    {
+        var (changes, was) = (0, island.IsHovered);
+        for (var waited = 0; waited < forMs; waited += 10)
+        {
+            island.Sense();
+            await Task.Delay(10);
+            if (island.IsHovered == was) continue;
+            changes++;
+            was = island.IsHovered;
+        }
+        return changes;
+    }
+
+    [Fact]
+    public Task A_pointer_resting_at_the_pills_edge_opens_the_peek_once_and_it_stays() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        await Ui.Settle();
+        var island = desk.Overlay.Layer.Island;
+        island.MotionEnabled = true;
+        // Just inside the resting pill's right end: the wind-up shrinks the pill past this point before it grows.
+        var right = (IslandView.SurfaceWidth + IslandView.IdleSize.Width) / 2;
+        var at = new System.Windows.Point(right - 2, IslandView.Top + IslandView.IdleSize.Height / 2);
+        island.Pointer = () => at;
+        Assert.Equal(1, await Toggles(island, 1500));
+        Assert.True(island.IsHovered);
+
+        // Off the peek's end but inside the margin: it stays open.
+        at = new((IslandView.SurfaceWidth + IslandView.HoverSize.Width) / 2 + IslandView.LeaveMargin - 2, at.Y);
+        Assert.Equal(0, await Toggles(island, 400));
+
+        // A moment outside, shorter than the wait, and back: still open.
+        at = new(at.X + 60, at.Y);
+        island.Sense();
+        await Task.Delay(40);
+        at = new(right - 2, at.Y);
+        Assert.Equal(0, await Toggles(island, 300));
+
+        // Gone for good: it closes once, and does not open again while the pointer stays away.
+        at = new(at.X + 200, at.Y);
+        Assert.Equal(1, await Toggles(island, 1200));
+        Assert.False(island.IsHovered);
+    });
+
+    [Fact]
+    public Task Over_the_peek_but_beside_the_resting_pill_the_pointer_does_not_open_it() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        await Ui.Settle();
+        var island = desk.Overlay.Layer.Island;
+        var right = (IslandView.SurfaceWidth + IslandView.IdleSize.Width) / 2;
+        island.Pointer = () => new System.Windows.Point(right + 20, IslandView.Top + 10);
+        Assert.Equal(0, await Toggles(island, 200));
+        Assert.False(island.IsHovered);
+    });
+
+    [Fact]
+    public Task The_island_reads_the_pointer_in_its_own_units() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        await Ui.Settle();
+        desk.Overlay.Layer.FollowPointer();
+        var body = desk.Overlay.Layer.TiaBody;
+        desk.Stage.Cursor = new(body.Center.X, body.Center.Y);
+        var at = desk.Overlay.Layer.Island.Pointer()!.Value;
+        Assert.Equal(IslandView.SurfaceWidth / 2, at.X, 1);
+        Assert.Equal(IslandView.Top + IslandView.IdleSize.Height / 2, at.Y, 1);
+    });
+}

@@ -142,8 +142,10 @@ internal sealed class IslandView : Grid
         AutomationProperties.SetName(_pill, "Fuse");
         Children.Add(_pill);
         _pill.SizeChanged += (_, _) => Lay();
-        _pill.MouseEnter += (_, _) => Hover(true);
-        _pill.MouseLeave += (_, _) => Hover(false);
+        _pill.MouseEnter += (_, _) => Sense();
+        _pill.MouseLeave += (_, _) => Sense();
+        _watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        _watch.Tick += (_, _) => Sense();
         _pill.MouseLeftButtonUp += (_, e) => e.Handled = Click();
         Seat(_idleTia, IdleTia);
 
@@ -155,6 +157,16 @@ internal sealed class IslandView : Grid
 
     public IslandState State { get; private set; }
     public bool IsHovered { get; private set; }
+
+    /// <summary>Where the pointer is, in this view's WPF units, or null when Windows will not say.</summary>
+    public Func<Point?> Pointer { get; set; } = () => null;
+
+    /// <summary>How far past the peek shape the pointer may stray, in WPF units, and for how long it must stay out, before the peek closes.</summary>
+    internal const double LeaveMargin = 8;
+    internal static readonly TimeSpan LeaveAfter = TimeSpan.FromMilliseconds(120);
+    private readonly DispatcherTimer _watch;
+    private readonly System.Diagnostics.Stopwatch _clockwork = System.Diagnostics.Stopwatch.StartNew();
+    private TimeSpan _morphEnds, _outSince = TimeSpan.MinValue;
     public bool MotionEnabled { get; set; } = true;
     private Func<DateTime> _now;
 
@@ -244,6 +256,43 @@ internal sealed class IslandView : Grid
         return true;
     }
 
+    /// <summary>
+    /// The pill grows and shrinks under the pointer, so its own enter and leave cannot decide the peek: it opens only over the resting pill,
+    /// closes only once the pointer has been clear of the peek shape for a moment, and nothing is decided while the shape is still moving.
+    /// </summary>
+    internal void Sense()
+    {
+        if (State != IslandState.Idle)
+        {
+            _watch.Stop();
+            return;
+        }
+        if (!_watch.IsEnabled) _watch.Start();
+        var now = _clockwork.Elapsed;
+        if (now < _morphEnds) return;
+        var at = Pointer();
+        if (!IsHovered)
+        {
+            _outSince = TimeSpan.MinValue;
+            if (at is { } p && Centred(IdleSize, 0).Contains(p)) Hover(true);
+            else _watch.Stop();
+            return;
+        }
+        if (at is { } inside && Centred(HoverSize, LeaveMargin).Contains(inside))
+        {
+            _outSince = TimeSpan.MinValue;
+            return;
+        }
+        if (_outSince == TimeSpan.MinValue) _outSince = now;
+        if (now - _outSince < LeaveAfter) return;
+        _outSince = TimeSpan.MinValue;
+        Hover(false);
+    }
+
+    /// <summary>A shape the pill takes, where it sits in this view, grown by a margin on every side.</summary>
+    private static Rect Centred(Size shape, double margin) =>
+        new((SurfaceWidth - shape.Width) / 2 - margin, Top - margin, shape.Width + 2 * margin, shape.Height + 2 * margin);
+
     internal void Hover(bool on)
     {
         if (State != IslandState.Idle || on == IsHovered) return;
@@ -304,6 +353,7 @@ internal sealed class IslandView : Grid
         var (now, nowHeight) = (_pill.ActualWidth > 0 ? _pill.ActualWidth : from.Width, _pill.ActualHeight > 0 ? _pill.ActualHeight : from.Height);
         var grows = to.Width * to.Height >= from.Width * from.Height;
         var duration = MorphTime(from, to);
+        _morphEnds = _clockwork.Elapsed + duration;
         _pill.BeginAnimation(WidthProperty, Phases(now, now * (grows ? .94 : 1.035), to.Width * (grows ? 1.035 : .97), to.Width, duration));
         _pill.BeginAnimation(HeightProperty, Phases(nowHeight, nowHeight * (grows ? .9 : 1.06), to.Height * (grows ? 1.05 : .95), to.Height, duration));
     }
@@ -444,6 +494,7 @@ internal sealed class IslandView : Grid
     public void Stop()
     {
         _tick.Stop();
+        _watch.Stop();
         _settle?.Stop();
         _strike?.Stop();
     }

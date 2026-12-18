@@ -48,6 +48,13 @@ internal sealed class ScreenLayer : IDisposable
             if (_clear is not null) StepAside();
         };
         _tiaSurface = stage.Create(Island, SurfaceLayer.Tia);
+        Island.Pointer = () =>
+        {
+            if (_stage.Cursor is not { } cursor) return null;
+            var surface = _tiaSurface.Bounds;
+            var scale = Monitor.Scale;
+            return new System.Windows.Point((cursor.X - surface.X) / scale, (cursor.Y - surface.Y) / scale);
+        };
         // The island lives on the screen the pointer is on, while nothing is open on it.
         _follow = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _follow.Tick += (_, _) => FollowPointer();
