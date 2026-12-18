@@ -1404,6 +1404,58 @@ public partial class OverlayTests
 
     // ---- Plans and errors
 
+    /// <summary>A wait that says Esc is stopped by a real Esc, pressed in whatever app the user is in, and gives the key back.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_wait_that_says_Esc_stops_with_Esc_from_any_app(bool progress) => OnUi(async desk =>
+    {
+        Assert.Null(desk.Stage.Escape);
+        if (progress) desk.Overlay.ShowProgress("Đang tạo ảnh");
+        else desk.Overlay.BeginReply();
+        await Ui.Settle();
+        Assert.Contains("Esc", desk.Words);
+        Assert.False(desk.Stage.Visible(SurfaceLayer.Panel)!.IsActive);
+        desk.Stage.Escape!();
+        await Ui.Settle();
+        Assert.Equal(["cancel"], desk.Log);
+        Assert.Null(desk.Panel);
+        Assert.Null(desk.Stage.Escape);
+    });
+
+    [Fact]
+    public Task Esc_goes_back_to_the_users_app_once_the_answer_is_there_or_a_question_is_asked() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        Assert.NotNull(desk.Stage.Escape);
+        var search = desk.Overlay.ConfirmSearchAsync("q");
+        await Ui.Settle();
+        Assert.Null(desk.Stage.Escape);
+        desk.Press("Đóng");
+        Assert.Equal(SearchPermission.Deny, await search);
+        await Ui.Settle();
+        Assert.NotNull(desk.Stage.Escape);
+        desk.Overlay.AppendReply("Xong.");
+        await Ui.Settle();
+        Assert.Null(desk.Stage.Escape);
+        Assert.Empty(desk.Log);
+    });
+
+    [Fact]
+    public Task Esc_still_stops_a_plan_that_starts_while_a_wait_has_the_key() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Ui.Settle();
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        await Ui.Settle();
+        desk.Stage.Escape!();
+        await Ui.Settle();
+        Assert.Equal(["cancel"], desk.Log);
+        Assert.Contains("Đã dừng, xong 0/2", desk.Words);
+        Assert.Null(desk.Stage.Escape);
+    });
+
     [Fact]
     public Task A_plan_runs_stops_with_Esc_and_can_be_undone() => OnUi(async desk =>
     {

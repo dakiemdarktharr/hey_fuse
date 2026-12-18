@@ -76,7 +76,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private readonly Lock _trailLock = new();
     private List<PixelPoint>? _trail;
 
-    private sealed record RunningPlan(EditPlan Plan, int Finished, bool Stopped, IDisposable? Escape);
+    private sealed record RunningPlan(EditPlan Plan, int Finished, bool Stopped);
 
     /// <param name="images">Lets the board fill holes with a generated picture. Without it that button is not offered.</param>
     public FuseOverlay(ISettingsStore settings, IImageGenerator? images = null) : this(settings, images, new WindowStage(), new WavPlayer())
@@ -810,9 +810,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             EndPlan();
             _comparison = null;
         }
-        // Esc belongs to whichever app the user is in, so it is borrowed only while Fuse is changing their work.
-        var escape = isSameRun ? _plan!.Escape : _stage.WatchKeys([Key.Escape], _ => StopPlan());
-        _plan = new(plan, finishedSteps, stopped, escape);
+        _plan = new(plan, finishedSteps, stopped);
         if (finishedSteps >= plan.Steps.Count)
         {
             EndPlan();
@@ -827,8 +825,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private void StopPlan()
     {
         if (_plan is null or { Stopped: true }) return;
-        _plan.Escape?.Dispose();
-        _plan = _plan with { Stopped = true, Escape = null };
+        _plan = _plan with { Stopped = true };
         ShowStopped();
         Refresh();
         Raise(CancelRequested);
@@ -836,17 +833,13 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     private void ShowStopped()
     {
-        var (plan, finished, _, _) = _plan!;
+        var (plan, finished, _) = _plan!;
         var text = Words.Get("PlanStopped", finished, plan.Steps.Count);
         if (finished > 0) ShowUndoBubble(text);
         else _result = PanelFactory.Bubble(text, null, (Words.Get("Close"), "Close"), CloseResult, CloseResult, false);
     }
 
-    private void EndPlan()
-    {
-        _plan?.Escape?.Dispose();
-        _plan = null;
-    }
+    private void EndPlan() => _plan = null;
 
     // ---- Diagnostics
 
@@ -1080,7 +1073,31 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         Raise(() => MenuChosen?.Invoke(choice));
     }
 
-    private void Refresh(bool takeFocus = false) => _host.Show(_question?.View ?? _setup ?? _progress ?? _result ?? _reply ?? _hello, takeFocus);
+    private void Refresh(bool takeFocus = false)
+    {
+        _host.Show(_question?.View ?? _setup ?? _progress ?? _result ?? _reply ?? _hello, takeFocus);
+        WatchEscape();
+    }
+
+    private IDisposable? _escape;
+    private bool _isDisposed;
+
+    /// <summary>
+    /// Esc belongs to whichever app the user is in, so it is borrowed only while it stops something: Fuse changing their work, or a wait
+    /// on the screen that says Esc. One watch for both, because Windows gives a key to the first who asks and refuses the second.
+    /// </summary>
+    private void WatchEscape()
+    {
+        // A question let go as Fuse quits still refreshes once.
+        var wanted = !_isDisposed && (_plan is { Stopped: false } || _host.Current is { StopsOnEscape: true });
+        if (wanted == _escape is not null) return;
+        _escape?.Dispose();
+        _escape = !wanted ? null : _stage.WatchKeys([Key.Escape], _ =>
+        {
+            if (_plan is { Stopped: false }) StopPlan();
+            else if (_host.Current is { StopsOnEscape: true } waiting) waiting.Closed?.Invoke();
+        }, taken: (_, _) => Noted?.Invoke("Esc is registered by another app, so it cannot stop Fuse from there; the Stop button can."));
+    }
 
     /// <summary>The app gets control with the user's own window in front, so what it captures or edits is theirs.</summary>
     private void Raise(Action? handlers)
@@ -1091,10 +1108,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     public void Dispose()
     {
+        _isDisposed = true;
         _settings.Changed -= OnSettingsChanged;
         _menuKeys?.Dispose();
         _menuClicks?.Dispose();
         _question?.Dismiss();
+        _escape?.Dispose();
         EndPlan();
         CloseMockup();
         CloseTutorial();

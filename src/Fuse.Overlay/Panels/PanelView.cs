@@ -85,6 +85,8 @@ internal sealed class PanelView : Grid
     public UIElement? FirstFocus { get; init; }
     /// <summary>Opening it and clicking in it leave the user's app in front. Its keys are borrowed while it is open.</summary>
     public IReadOnlyDictionary<Key, Action>? BorrowedKeys { get; init; }
+    /// <summary>It says Esc stops the wait, so while it is on the screen Esc does that from any app, as its Stop button does.</summary>
+    public bool StopsOnEscape { get; init; }
     /// <summary>Clicking anywhere else closes it.</summary>
     public bool ClosesOnOutsideClick { get; init; }
     /// <summary>The wait burning on this panel, if it shows one.</summary>

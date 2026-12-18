@@ -58,7 +58,7 @@ internal static class PanelFactory
         // A wait says it can be stopped with Esc too.
         var esc = cord is null ? null : new TextBlock { Text = "Esc", FontSize = 10, FontWeight = FontWeights.Bold, FontFamily = new("Consolas"), Opacity = .6, VerticalAlignment = VerticalAlignment.Center };
         var row = Paper.Row(14, sentence, second is { } s ? new PaperButton(ButtonLook.Quiet, s.Text, s.Act).Id(s.Id) : null, new PaperButton(ButtonLook.Quiet, action.Text, act).Id(action.Id), esc, showClose ? new PaperButton(ButtonLook.Close, Words.Get("Close"), close) { VerticalAlignment = VerticalAlignment.Center }.Id("Close") : null);
-        var panel = new PanelView(PanelKind.Island, text, row, close, showClose: false) { Cord = cord, MinWidth = cord is null ? 250 : 330, MinHeight = cord is null ? 44 : 46 };
+        var panel = new PanelView(PanelKind.Island, text, row, close, showClose: false) { Cord = cord, StopsOnEscape = cord is not null, MinWidth = cord is null ? 250 : 330, MinHeight = cord is null ? 44 : 46 };
         // The wait burns along the bottom edge.
         if (cord is not null) panel.Children.Add(new EdgeFuse(cord, cord.Moves));
         return panel;
