@@ -379,7 +379,7 @@ public class BoardTests
     {
         _ = await desk.OpenAsync();
         var eyes = OverlayTests.All<FreshEyesButton>(desk.Panel).Single();
-        Assert.Equal(["ToolSelect", "ToolPen", "ToolArrow", "ToolText", "FreshEyes", "BoardUse", "BoardUndo", "Close"], OverlayTests.All<FrameworkElement>(desk.Panel).Where(e => e is System.Windows.Controls.Primitives.ButtonBase).Select(System.Windows.Automation.AutomationProperties.GetAutomationId));
+        Assert.Equal(["ToolSelect", "ToolPen", "ToolArrow", "ToolText", "BoardUse", "BoardUndo", "FreshEyes", "Close"], OverlayTests.All<FrameworkElement>(desk.Panel).Where(e => e is System.Windows.Controls.Primitives.ButtonBase).Select(System.Windows.Automation.AutomationProperties.GetAutomationId));
         Color At() => Ui.At(desk.Stage.Picture(Desk.Left), 220, 460);
         Assert.Equal(CardColor, At());
         eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
@@ -635,15 +635,28 @@ public class BoardTests
         Words.Use(language);
         try
         {
-            var (panel, _, _, _) = PanelFactory.Board(_ => { }, () => { }, () => { }, () => { }, () => { });
-            panel.Measure(new(1000, 600));
-            panel.Arrange(new(panel.DesiredSize));
-            foreach (var key in OverlayTests.All<Keycap>(panel))
+            // As the board shows it, with the eye, whichever way it looks and whatever it says beside it.
+            var eyes = new FreshEyesButton();
+            var (panel, use, undo, _) = PanelFactory.Board(_ => { }, () => { }, () => { }, () => { }, () => { }, eyes);
+            foreach (var view in Enum.GetValues<FreshView>())
             {
-                var name = System.Windows.Automation.AutomationProperties.GetName(key);
-                var word = Paper.Format(key, name, 11.5, Ink.Iron, FontWeights.Bold).Width;
-                // The top face runs 9 in from each side; the word keeps at least 6 clear of its edges.
-                Assert.True(word + 2 * 9 + 12 <= key.ActualWidth, $"{name}: {word:0.#} on {key.ActualWidth:0.#}");
+                eyes.View = view;
+                panel.Measure(new(1000, 600));
+                panel.Arrange(new(panel.DesiredSize));
+                panel.UpdateLayout();
+                foreach (var key in OverlayTests.All<Keycap>(panel))
+                {
+                    var name = System.Windows.Automation.AutomationProperties.GetName(key);
+                    var word = Paper.Format(key, name, 11.5, Ink.Iron, FontWeights.Bold).Width;
+                    // The top face runs 9 in from each side; the word keeps at least 6 clear of its edges.
+                    Assert.True(word + 2 * 9 + 12 <= key.ActualWidth, $"{view} {name}: {word:0.#} on {key.ActualWidth:0.#}");
+                    // Wide enough a key may still be cut by a cell too narrow for it.
+                    Assert.Null(System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(key));
+                }
+                // The row below holds all three side by side.
+                double Y(UIElement e) => e.TranslatePoint(new(0, e.RenderSize.Height / 2), panel).Y;
+                Assert.InRange(Math.Abs(Y(use) - Y(undo)), 0, 8);
+                Assert.InRange(Math.Abs(Y(use) - Y(eyes)), 0, 8);
             }
         }
         finally

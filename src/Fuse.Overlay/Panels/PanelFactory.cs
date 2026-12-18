@@ -431,7 +431,7 @@ internal static class PanelFactory
     }
 
     /// <returns>The panel, the undo button that shows only when there is something to undo, and a place for a message.</returns>
-    /// <param name="eyes">Shown beside the tools, when given.</param>
+    /// <param name="eyes">Shown at the end of the row below the tools, when given: beside them, its words would take the keys' room.</param>
     public static (PanelView Panel, PaperButton Use, PaperButton Undo, Action<string?> Tell) Board(Action<BoardTool> choose, Action use, Action undo, Action escape, Action close, FreshEyesButton? eyes = null)
     {
         var hint = Paper.Text(Words.Get("BoardHint"));
@@ -444,14 +444,13 @@ internal static class PanelFactory
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Polite);
         var useButton = new PaperButton(ButtonLook.Main, Words.Get("BoardUse"), use) { Margin = new(0, 0, 12, 0) }.Id("BoardUse");
         var undoButton = new PaperButton(ButtonLook.Quiet, Words.Get("Undo"), undo) { Visibility = Visibility.Hidden }.Id("BoardUndo");
-        UIElement toolRow = tools;
+        var actions = new Grid { Margin = new(0, 14, 0, 0), ColumnDefinitions = { new(), new() { Width = GridLength.Auto } }, Children = { new WrapPanel { Children = { useButton, undoButton } } } };
         if (eyes is not null)
         {
-            eyes.Margin = new(8, 12, 0, 0);
             Grid.SetColumn(eyes, 1);
-            toolRow = new Grid { ColumnDefinitions = { new(), new() { Width = GridLength.Auto } }, Children = { tools, eyes } };
+            actions.Children.Add(eyes);
         }
-        var panel = new PanelView(PanelKind.Island, Words.Get("BoardTools"), Paper.Column(0, hint, toolRow, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 430 };
+        var panel = new PanelView(PanelKind.Island, Words.Get("BoardTools"), Paper.Column(0, hint, tools, message, actions), close) { Escaped = escape, Width = 430 };
         return (panel, useButton, undoButton, text =>
         {
             message.Inlines.Clear();
