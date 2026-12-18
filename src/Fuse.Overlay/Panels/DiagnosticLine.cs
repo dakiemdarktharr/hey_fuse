@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using Fuse.Contracts;
@@ -13,7 +13,7 @@ namespace Fuse.Overlay.Panels;
 /// One check in the diagnostics panel: a dot and a plain line. A problem gets an orange dot and bold words.
 /// A line that can do something is a button with no chrome, underlined while pointed at; the others are only text.
 /// </summary>
-internal sealed class DiagnosticLine : ButtonBase
+internal sealed class DiagnosticLine : Button
 {
     private readonly TextBlock _text;
 
@@ -47,6 +47,9 @@ internal sealed class DiagnosticLine : ButtonBase
 
     public DiagnosticRow Row { get; }
     public bool IsActionable { get; }
+
+    /// <summary>A line that acts is a button to a screen reader too, which can press it. One that only informs is its text.</summary>
+    protected override AutomationPeer? OnCreateAutomationPeer() => IsActionable ? base.OnCreateAutomationPeer() : null;
 
     private void Underline()
     {

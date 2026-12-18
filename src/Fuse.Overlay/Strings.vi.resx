@@ -12,6 +12,8 @@
   <data name="MockupNote" xml:space="preserve"><value>Dặn Fuse…</value></data>
   <data name="MockupNotPicture" xml:space="preserve"><value>{0} không phải ảnh nên Fuse bỏ qua. Dán hoặc thả ảnh PNG, JPG hay WebP.</value></data>
   <data name="MockupBroken" xml:space="preserve"><value>Fuse dựng lại màn hình nhưng không vẽ được: {0} Thử khoanh lại lần nữa.</value></data>
+  <data name="MockupWrongSize" xml:space="preserve"><value>Fuse sửa chưa đúng khổ của bản chỉnh nên chưa áp dụng. Hãy dặn lại.</value></data>
+  <data name="BoardUseFailed" xml:space="preserve"><value>Chưa đóng gói được bảng: {0} Bảng vẫn còn nguyên, hãy thử lại.</value></data>
   <data name="Motion_None" xml:space="preserve"><value>Đứng yên</value></data>
   <data name="Motion_Fade" xml:space="preserve"><value>Hiện dần</value></data>
   <data name="Motion_SlideUp" xml:space="preserve"><value>Trượt lên</value></data>

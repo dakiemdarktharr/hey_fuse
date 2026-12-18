@@ -375,6 +375,31 @@ public class BoardTests
     });
 
     [Fact]
+    public Task A_board_that_cannot_be_packed_says_so_and_can_be_used_again() => OnUi(async desk =>
+    {
+        ReferenceBoardResult? used = null;
+        var fails = true;
+        using var board = new BoardWindow(desk.Stage, desk.Context, desk.Region, null, result => used = result)
+        {
+            Encode = picture => fails ? throw new OutOfMemoryException("Hết bộ nhớ.") : BoardArt.Encode(picture),
+        };
+        board.Panel.Measure(new(450, 900));
+        board.Panel.Arrange(new(board.Panel.DesiredSize));
+        Drag(board.Editor, new(250, 200), new(250, 260));
+        var use = OverlayTests.All<PaperButton>(board.Panel).Single(b => b.Text == "Dùng bản này");
+        use.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        for (var i = 0; i < 100 && !use.IsEnabled; i++) await Task.Delay(20);
+        Assert.True(use.IsEnabled);
+        Assert.Null(used);
+        Assert.Contains(OverlayTests.Texts(board.Panel), t => t.Contains("Hết bộ nhớ."));
+        fails = false;
+        use.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        for (var i = 0; i < 100 && used is null; i++) await Task.Delay(20);
+        Assert.NotEmpty(used!.Changes);
+        Assert.DoesNotContain(OverlayTests.Texts(board.Panel), t => t.Contains("Hết bộ nhớ."));
+    });
+
+    [Fact]
     public Task Fresh_eyes_cover_the_area_until_the_board_is_pressed() => OnUi(async desk =>
     {
         _ = await desk.OpenAsync();

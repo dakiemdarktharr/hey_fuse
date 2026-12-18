@@ -111,16 +111,29 @@ internal sealed class BoardWindow : IDisposable
     {
         View.FinishWriting();
         _use.IsEnabled = false;
-        var shot = _context.Screenshot;
-        var changes = Editor.Describe();
-        if (changes.Count > 0)
+        _tell(null);
+        try
         {
-            var picture = Editor.Art.Flatten(Editor.State);
-            // Packing a 4K picture takes a moment; the board stays smooth meanwhile.
-            shot = shot with { Png = await Task.Run(() => BoardArt.Encode(picture)) };
+            var shot = _context.Screenshot;
+            var changes = Editor.Describe();
+            if (changes.Count > 0)
+            {
+                var picture = Editor.Art.Flatten(Editor.State);
+                // Packing a 4K picture takes a moment; the board stays smooth meanwhile.
+                shot = shot with { Png = await Task.Run(() => Encode(picture)) };
+            }
+            _answer(new(shot, changes));
         }
-        _answer(new(shot, changes));
+        catch (Exception e)
+        {
+            // A large picture can fail in many ways, most of them for want of memory. The work is kept, and Use can be pressed again.
+            _use.IsEnabled = true;
+            _tell(Words.Get("BoardUseFailed", e.Message));
+        }
     }
+
+    /// <summary>Tests make it fail.</summary>
+    internal Func<BitmapSource, byte[]> Encode { get; set; } = BoardArt.Encode;
 
     // ---- Generated filling
 

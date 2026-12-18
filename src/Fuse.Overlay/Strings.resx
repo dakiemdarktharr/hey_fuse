@@ -12,6 +12,8 @@
   <data name="MockupNote" xml:space="preserve"><value>Tell Fuse…</value></data>
   <data name="MockupNotPicture" xml:space="preserve"><value>{0} is not a picture, so Fuse leaves it out. Paste or drop a PNG, JPG or WebP.</value></data>
   <data name="MockupBroken" xml:space="preserve"><value>Fuse rebuilt the screen but cannot draw it: {0} Try circling it again.</value></data>
+  <data name="MockupWrongSize" xml:space="preserve"><value>Fuse's change didn't fit the page, so it wasn't applied. Try the note again.</value></data>
+  <data name="BoardUseFailed" xml:space="preserve"><value>Could not pack the board: {0} It is all still here; try again.</value></data>
   <data name="Motion_None" xml:space="preserve"><value>Still</value></data>
   <data name="Motion_Fade" xml:space="preserve"><value>Fade in</value></data>
   <data name="Motion_SlideUp" xml:space="preserve"><value>Slide up</value></data>
