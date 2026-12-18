@@ -149,7 +149,7 @@ public sealed class CodexImageGenerator(Func<UiLanguage> language, CodexOptions?
 
     private static BrainException Failure(string? failure, string? reply, int exit, UiLanguage lang)
     {
-        var detail = $"exit {exit}; error: {failure ?? "none"}; reply: {reply ?? "none"}";
+        var detail = $"exit {exit}; error: {failure ?? "none"}; reply: {reply?.Length ?? 0} characters";
         bool Says(params string[] words) => words.Any(w => $"{failure} {reply}".Contains(w, StringComparison.OrdinalIgnoreCase));
         if (Says("401 Unauthorized", "log in again", "sign in again")) return SignedOut(lang, detail);
         if (Says("usage limit", "rate limit", "usage_limit", "rate_limit", "429 Too Many", "quota")) return new(Say.In(lang,
@@ -228,7 +228,8 @@ public sealed class CodexImageGenerator(Func<UiLanguage> language, CodexOptions?
 
     /// <summary>API keys and other endpoints, which would bill the API, and ties to a Codex session Fuse was launched from.</summary>
     private static bool IsRemoved(string name) =>
-        name.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase);
+        name.StartsWith("OPENAI_", StringComparison.OrdinalIgnoreCase) || name.StartsWith("CODEX_", StringComparison.OrdinalIgnoreCase)
+        || name.Equals("NODE_OPTIONS", StringComparison.OrdinalIgnoreCase); // can make a Node program load other code
 
     private string Home => _options.CodexHome ?? (Environment.GetEnvironmentVariable("CODEX_HOME") is { Length: > 0 } home
         ? home : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".codex"));
@@ -240,9 +241,7 @@ public sealed class CodexImageGenerator(Func<UiLanguage> language, CodexOptions?
         var bin = new DirectoryInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "OpenAI", "Codex", "bin"));
         var installed = bin.Exists
             ? bin.EnumerateDirectories().Select(d => new FileInfo(Path.Combine(d.FullName, "codex.exe"))).Where(f => f.Exists).MaxBy(f => f.LastWriteTimeUtc) : null;
-        return installed?.FullName ?? (Environment.GetEnvironmentVariable("PATH") ?? "")
-            .Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-            .Select(f => Path.Combine(f, "codex.exe")).FirstOrDefault(File.Exists);
+        return installed?.FullName ?? ClaudeProcess.OnPath("codex.exe", Environment.GetEnvironmentVariable("PATH"));
     }
 
     private static void Delete(string folder)

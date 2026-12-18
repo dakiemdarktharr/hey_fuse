@@ -32,7 +32,7 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
                 case ReplyPart.Tag tag:
                     // A bad pointer is dropped rather than drawn in the wrong place; the sentence next to it still stands.
                     if (ReadTag(tag) is { } e) yield return e;
-                    else report($"Unusable tag [{tag.Name}:{tag.Body}]");
+                    else report($"Unusable {tag.Name} tag of {tag.Body.Length} characters.");
                     break;
             }
         }
@@ -141,7 +141,16 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
             using var json = JsonDocument.Parse(block.Body);
             return block.Name == "PLAN" ? ReadPlan(json.RootElement) : ReadImage(json.RootElement);
         }
-        catch (Exception e) when (e is FormatException or JsonException or KeyNotFoundException or InvalidOperationException)
+        catch (JsonException e)
+        {
+            // Its message quotes field names, which Claude wrote.
+            throw Unusable($"[{block.Name}] {Say.Where(e)}");
+        }
+        catch (ArgumentException)
+        {
+            throw Unusable($"[{block.Name}] An argument is given twice.");
+        }
+        catch (Exception e) when (e is FormatException or KeyNotFoundException or InvalidOperationException)
         {
             throw Unusable($"[{block.Name}] {e.Message}", e);
         }

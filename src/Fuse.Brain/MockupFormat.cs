@@ -70,7 +70,7 @@ internal static partial class MockupFormat
         - motion is fade, slideUp, slideLeft, scale or pop, only when the user asks for motion.
         - id is short and unique, such as "title", "cta" or "nav-3".
         - At most 80 elements. Keep every visible element; if there are too many, group small repeated details, such as table rows, into one box with their text.
-        - brand: one to five short plain lines, at most 120 characters each, in the user's language, naming what makes the design theirs and must survive changes: logo, brand colours as hex, typeface style, recognisable shapes or graphics.
+        - brand: one to six lines in the user's language, only for the brand colours, the typefaces and the logo. Besides colour codes a line has at most 8 words. A colour has its hex, such as "Xanh #1D4ED8 là màu chính". A typeface starts with the word for it, such as "Chữ Inter đậm" or "Font: Inter bold". A logo line starts with "Logo". No other facts and no sentences.
         - summary: one or two sentences in the user's language saying what changed and what was kept for the brand. Leave it out for a first rebuild.
 
         CHANGES
@@ -100,7 +100,7 @@ internal static partial class MockupFormat
 
         JsonDocument document;
         try { document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
-        catch (JsonException e) { throw new FormatException($"The mockup is not valid JSON: {e.Message}", e); }
+        catch (JsonException e) { throw new FormatException($"The mockup: {Say.Where(e)}"); }
         using (document)
         {
             var root = Fields(document.RootElement, "The mockup");
@@ -122,7 +122,7 @@ internal static partial class MockupFormat
             foreach (var (i, item) in list.EnumerateArray().Index())
             {
                 var element = Element(item, $"Element {i + 1}", frame, current, report);
-                if (!ids.Add(element.Id)) throw new FormatException($"Two elements have the id \"{element.Id}\".");
+                if (!ids.Add(element.Id)) throw new FormatException($"Element {i + 1} has the id of an earlier one.");
                 elements.Add(element);
             }
             // In a first rebuild nothing has an id the editor follows yet, so a headline cut into overlapping pieces can still become one.
@@ -135,14 +135,13 @@ internal static partial class MockupFormat
         var f = Fields(item, what);
         var id = Text(f, "id", what)?.Trim() ?? "";
         if (id.Length is 0 or > 40) throw new FormatException($"{what} needs a short id.");
-        what = $"Element \"{id}\"";
 
         var kindName = Text(f, "kind", what) ?? throw new FormatException($"{what} has no kind.");
         if (kindName.Length == 0 || !char.IsLetter(kindName[0]) || !Enum.TryParse<MockupKind>(kindName, ignoreCase: true, out var kind))
-            throw new FormatException($"{what} has the unknown kind \"{kindName}\".");
+            throw new FormatException($"{what} has an unknown kind.");
         var motionName = Text(f, "motion", what) ?? "none";
         if (motionName.Length == 0 || !char.IsLetter(motionName[0]) || !Enum.TryParse<MockupMotion>(motionName, ignoreCase: true, out var motion))
-            throw new FormatException($"{what} has the unknown motion \"{motionName}\".");
+            throw new FormatException($"{what} has an unknown motion.");
 
         if (!f.TryGetValue("box", out var box) || box.ValueKind != JsonValueKind.Array || box.GetArrayLength() != 4 || box.EnumerateArray().Any(n => n.ValueKind != JsonValueKind.Number))
             throw new FormatException($"{what} needs a box of four numbers.");
@@ -203,7 +202,7 @@ internal static partial class MockupFormat
                         Z = Math.Max(a.Z, b.Z),
                     };
                     merged.RemoveAt(j);
-                    report($"Lettering \"{b.Id}\" overlapped \"{a.Id}\" and became part of it.");
+                    report("Two overlapping pieces of lettering became one element.");
                     changed = true;
                 }
         }
@@ -239,7 +238,7 @@ internal static partial class MockupFormat
         if (o.ValueKind != JsonValueKind.Object) throw new FormatException($"{what} is not an object.");
         var fields = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         foreach (var p in o.EnumerateObject())
-            if (!fields.TryAdd(p.Name, p.Value)) throw new FormatException($"{what} has \"{p.Name}\" twice.");
+            if (!fields.TryAdd(p.Name, p.Value)) throw new FormatException($"{what} has a field twice.");
         return fields;
     }
 

@@ -46,11 +46,13 @@ public sealed class CodexImageGeneratorTests : IDisposable
     {
         Environment.SetEnvironmentVariable("OPENAI_API_KEY", "test-key");
         Environment.SetEnvironmentVariable("CODEX_API_KEY", "test-key");
+        Environment.SetEnvironmentVariable("NODE_OPTIONS", "--no-warnings");
         try { await Generator().GenerateAsync(Request("picture")); }
         finally
         {
             Environment.SetEnvironmentVariable("OPENAI_API_KEY", null);
             Environment.SetEnvironmentVariable("CODEX_API_KEY", null);
+            Environment.SetEnvironmentVariable("NODE_OPTIONS", null);
         }
         var args = Seen().GetProperty("args").EnumerateArray().Select(a => a.GetString()).ToList();
         Assert.Empty(Seen().GetProperty("leaked").EnumerateArray());

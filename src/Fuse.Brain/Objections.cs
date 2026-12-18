@@ -53,7 +53,7 @@ internal static partial class Objections
         if (!match.Success) throw new FormatException("The reply has no [OBJECTION] block.");
         JsonElement root;
         try { root = JsonDocument.Parse(match.Groups[1].Value).RootElement.Clone(); }
-        catch (JsonException e) { throw new FormatException($"The objection reply is not JSON: {e.Message}"); }
+        catch (JsonException e) { throw new FormatException($"The objection reply: {Say.Where(e)}"); }
         if (root.ValueKind != JsonValueKind.Object) throw new FormatException("The objection reply is not an object.");
 
         var text = root.TryGetProperty("text", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()!.Trim() : "";

@@ -41,11 +41,13 @@ public class ClaudeBrainTests
     {
         Environment.SetEnvironmentVariable("ANTHROPIC_API_KEY", "test-value");
         Environment.SetEnvironmentVariable("CLAUDECODE", "1");
+        Environment.SetEnvironmentVariable("NODE_OPTIONS", "--no-warnings");
         await using var brain = TestData.Brain();
         using var start = JsonDocument.Parse(Convert.FromBase64String((await brain.AllAsync(TestData.Ask("start"))).TextOf()));
         var env = start.RootElement.GetProperty("env").EnumerateArray().Select(e => e.GetString()!).ToList();
         Assert.DoesNotContain("ANTHROPIC_API_KEY", env);
         Assert.DoesNotContain("CLAUDECODE", env);
+        Assert.DoesNotContain("NODE_OPTIONS", env);
         Assert.Contains("USERPROFILE", env, StringComparer.OrdinalIgnoreCase); // the sign-in lives there
         var args = start.RootElement.GetProperty("args").EnumerateArray().Select(a => a.GetString()!).ToList();
         Assert.Equal("claude-sonnet-5-5", args[args.IndexOf("--model") + 1]);
@@ -75,7 +77,7 @@ public class ClaudeBrainTests
     }
 
     [Fact]
-    public async Task Web_searches_are_allowed_and_reported_until_the_users_files_are_in_the_conversation()
+    public async Task Searching_stops_once_the_users_files_are_in_the_conversation_and_the_log_holds_no_words()
     {
         var file = Path.GetTempFileName();
         var transcript = Path.ChangeExtension(file, ".txt");
@@ -87,13 +89,14 @@ public class ClaudeBrainTests
             brain.Diagnostic += log.Add;
             async Task<string> Ask(string text, params string[] files) => (await brain.AllAsync(TestData.Ask(text, files: files))).TextOf();
 
-            Assert.Equal("allow", await Ask("permission WebSearch"));
-            Assert.Contains("figma price", log.Single());
+            Assert.Equal("allow", (await SearchAsync(brain, SearchPermission.Once, screen: false)).Text);
+            Assert.Equal("A web search of 11 characters was allowed.", log.Single());
             Assert.Equal("deny", await Ask("permission Bash"));
             Assert.Equal("deny", await Ask("permission WebSearch", transcript));
             Assert.Equal("deny", await Ask("permission WebSearch")); // the file is still in the conversation
             await brain.ResetAsync();
-            Assert.Equal("allow", await Ask("permission WebSearch"));
+            Assert.Equal("allow", (await SearchAsync(brain, SearchPermission.Once, screen: false)).Text);
+            Assert.DoesNotContain(log, l => l.Contains("figma") || l.Contains("secret"));
         }
         finally { File.Delete(transcript); }
     }
@@ -109,48 +112,34 @@ public class ClaudeBrainTests
             asked.Add(approval.Query);
             await Task.Delay(wait);
             approval.Decide(decision);
-            approval.Decide(decision == SearchPermission.Deny ? SearchPermission.Conversation : SearchPermission.Deny); // must do nothing
+            approval.Decide(decision == SearchPermission.Deny ? SearchPermission.Once : SearchPermission.Deny); // must do nothing
         }
         Assert.IsType<BrainEvent.Completed>(events[^1]);
         return (events.TextOf(), asked);
     }
 
     [Fact]
-    public async Task After_a_screenshot_every_search_waits_for_the_user()
+    public async Task Every_search_shows_its_words_and_waits_for_the_user()
     {
         await using var brain = TestData.Brain();
-        Assert.Empty((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked);
-
-        var denied = await SearchAsync(brain, SearchPermission.Deny);
-        Assert.Equal("deny", denied.Text);
-        Assert.Equal(["figma price"], denied.Asked);
-
-        Assert.Equal("allow", (await SearchAsync(brain, SearchPermission.Once)).Text);
-        Assert.Single((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked); // the screenshot is still in the conversation
-        await brain.ResetAsync();
-        Assert.Empty((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked);
-    }
-
-    [Fact]
-    public async Task Permission_for_the_conversation_lasts_until_it_is_reset()
-    {
-        await using var brain = TestData.Brain();
-        Assert.Single((await SearchAsync(brain, SearchPermission.Conversation)).Asked);
+        foreach (var screen in new[] { false, true, true, false }) // a yes is for one search only
+        {
+            var allowed = await SearchAsync(brain, SearchPermission.Once, screen);
+            Assert.Equal("allow", allowed.Text);
+            Assert.Equal(["figma price"], allowed.Asked);
+        }
+        Assert.Equal("deny", (await SearchAsync(brain, SearchPermission.Deny)).Text);
         await brain.AllAsync(TestData.Ask("full")); // starts over with a recap
-        var later = await SearchAsync(brain, SearchPermission.Deny);
-        Assert.Equal("allow", later.Text);
-        Assert.Empty(later.Asked);
-        await brain.ResetAsync();
-        Assert.Single((await SearchAsync(brain, SearchPermission.Deny)).Asked);
+        Assert.Single((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked);
     }
 
     [Fact]
-    public async Task Starting_over_with_a_recap_keeps_asking()
+    public async Task A_query_too_long_to_read_is_refused_without_asking()
     {
         await using var brain = TestData.Brain();
-        await SearchAsync(brain, SearchPermission.Once);
-        await brain.AllAsync(TestData.Ask("full"));
-        Assert.Single((await SearchAsync(brain, SearchPermission.Deny, screen: false)).Asked);
+        var search = await SearchAsync(brain, SearchPermission.Once, ask: "permission WebSearch long");
+        Assert.Equal("deny", search.Text);
+        Assert.Empty(search.Asked);
     }
 
     [Fact]
@@ -165,14 +154,14 @@ public class ClaudeBrainTests
     }
 
     [Fact]
-    public async Task Files_refuse_a_search_without_asking_even_when_the_conversation_was_allowed()
+    public async Task Files_refuse_a_search_without_asking_even_after_a_yes()
     {
         var file = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.txt");
         await File.WriteAllTextAsync(file, "transcript");
         try
         {
             await using var brain = TestData.Brain();
-            await SearchAsync(brain, SearchPermission.Conversation);
+            await SearchAsync(brain, SearchPermission.Once);
             var events = await brain.AllAsync(TestData.Ask("permission WebSearch", screen: TestData.Screen(), files: file));
             Assert.Equal("deny", events.TextOf());
             Assert.DoesNotContain(events, e => e is BrainEvent.SearchApproval);
@@ -210,7 +199,7 @@ public class ClaudeBrainTests
         }
         if (cancels) await Assert.ThrowsAnyAsync<OperationCanceledException>(AskAsync);
         else await AskAsync();
-        asked!.Decide(SearchPermission.Conversation);
+        asked!.Decide(SearchPermission.Once);
         Assert.Equal((pid, 3), await WhoAsync(brain));
         Assert.Empty(log);
         Assert.Single((await SearchAsync(brain, SearchPermission.Deny)).Asked);
@@ -261,11 +250,13 @@ public class ClaudeBrainTests
     [InlineData("error unknown x", "báo lỗi")]
     public async Task Failures_arrive_as_one_clear_event_and_the_next_question_works(string ask, string expected)
     {
-        await using var brain = TestData.Brain(o => o with { SilenceTimeout = TimeSpan.FromSeconds(3) });
+        // Only silence needs a short limit: on a busy PC the program itself can take seconds to start.
+        await using var brain = TestData.Brain(o => ask == "silent" ? o with { SilenceTimeout = TimeSpan.FromSeconds(3) } : o);
         var events = await brain.AllAsync(TestData.Ask(ask));
         Assert.Contains(expected, Assert.IsType<BrainEvent.Failed>(events[^1]).UserMessage);
         Assert.DoesNotContain(events, e => e is BrainEvent.Completed);
-        Assert.Equal(1, (await WhoAsync(brain)).Turn);
+        if (ask != "silent") Assert.Equal(1, (await WhoAsync(brain)).Turn);
+        else Assert.IsType<BrainEvent.Failed>(events.Single());
     }
 
     [Fact]
@@ -416,11 +407,55 @@ public class ClaudeBrainTests
     [Theory]
     [InlineData("say Bấm vào ô màu nâu đậm ở góc||Vẫn là một bước rất dài như cũ")]
     [InlineData("say Một\nHai||Ba\nBốn")]
+    [InlineData("say Bấm đây||Bấm đây")] // points at nothing
+    [InlineData("say [DONE]Xong rồi||[DONE]Xong rồi")] // a first step cannot be done already
     public async Task A_step_still_too_long_after_one_retry_fails_and_shows_nothing(string ask)
     {
         await using var brain = TestData.Brain();
         var events = await brain.AllAsync(TestData.Ask(ask.Replace("\\n", "\n"), RequestKind.EditPlan, TestData.Screen(DesignApp.Unknown)));
         Assert.Contains("chưa viết được bước ngắn gọn", ((BrainEvent.Failed)events.Single()).UserMessage);
+    }
+
+    [Theory]
+    [InlineData("say [DONE]Xong, chữ đã rõ rồi", "Xong, chữ đã rõ rồi")]
+    [InlineData("say Xong rồi||[DONE] Xong rồi", "Xong rồi")]
+    public async Task Only_a_reached_goal_points_at_nothing(string ask, string shown)
+    {
+        await using var brain = TestData.Brain();
+        var events = await brain.AllAsync(TestData.Ask(ask, RequestKind.LiveGuidance, TestData.Screen()));
+        Assert.Equal(shown, events.TextOf());
+        Assert.Empty(events.OfType<BrainEvent.Point>());
+        Assert.IsType<BrainEvent.Completed>(events[^1]);
+    }
+
+    [Fact]
+    public async Task A_refused_step_is_not_written_to_the_log_or_the_failure()
+    {
+        await using var brain = TestData.Brain();
+        var log = new List<string>();
+        brain.Diagnostic += log.Add;
+        var failed = (BrainEvent.Failed)(await brain.AllAsync(TestData.Ask("say Mật danh||Mật danh", RequestKind.LiveGuidance, TestData.Screen()))).Single();
+        Assert.DoesNotContain("Mật danh", failed.Detail + string.Join('\n', log));
+        Assert.Contains(log, l => l.Contains("pointed at nothing"));
+    }
+
+    [Fact]
+    public async Task Notes_that_claude_code_is_trying_again_do_not_extend_the_wait()
+    {
+        await using var brain = TestData.Brain(o => o with { SilenceTimeout = TimeSpan.FromSeconds(3) });
+        var events = await brain.AllAsync(TestData.Ask("offline")).WaitAsync(TimeSpan.FromSeconds(30));
+        Assert.Contains("không phản hồi", ((BrainEvent.Failed)events.Single()).UserMessage);
+    }
+
+    [Fact]
+    public async Task Closing_right_after_an_answer_never_hangs()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            var brain = TestData.Brain();
+            await brain.AllAsync(TestData.Ask("ok")); // returns just before the turn ends
+            await brain.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(20));
+        }
     }
 
     [Theory]

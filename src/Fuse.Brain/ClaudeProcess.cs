@@ -73,12 +73,13 @@ internal sealed class ClaudeProcess : IAsyncDisposable
         }
     }
 
-    /// <summary>Anything that would bill an API key, change the endpoint, or tie the child to a Claude session Fuse was launched from.</summary>
+    /// <summary>Anything that would bill an API key, change the endpoint, load other code, or tie the child to a Claude session Fuse was launched from.</summary>
     internal static bool IsRemoved(string name) =>
         !name.Equals("CLAUDE_CODE_OAUTH_TOKEN", StringComparison.OrdinalIgnoreCase) // a subscription sign-in made with `claude setup-token`
         && (name.StartsWith("ANTHROPIC_", StringComparison.OrdinalIgnoreCase)
             || name.StartsWith("CLAUDE_CODE_", StringComparison.OrdinalIgnoreCase)
             || name.Equals("CLAUDECODE", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("NODE_OPTIONS", StringComparison.OrdinalIgnoreCase)
             || name.Equals("OPENAI_API_KEY", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
@@ -135,9 +136,11 @@ internal sealed class ClaudeProcess : IAsyncDisposable
             await process.WaitForExitAsync(limit.Token);
             return (process.ExitCode, await output);
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        catch (OperationCanceledException)
         {
+            // Whether it took too long or nobody waits for it any more, it must not stay behind.
             try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            ct.ThrowIfCancellationRequested();
             return (null, "");
         }
     }
@@ -148,10 +151,14 @@ internal sealed class ClaudeProcess : IAsyncDisposable
     /// </summary>
     internal static string? Find(string? home = null, bool searchPath = true)
     {
-        var folders = new List<string> { InstallFolder(home) };
-        if (searchPath) folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
-        return folders.Select(f => Path.Combine(f, "claude.exe")).FirstOrDefault(File.Exists);
+        var installed = Path.Combine(InstallFolder(home), "claude.exe");
+        return File.Exists(installed) ? installed : searchPath ? OnPath("claude.exe", Environment.GetEnvironmentVariable("PATH")) : null;
     }
+
+    /// <summary>The first folder of PATH that holds the program. Entries such as "." or "bin" mean another folder wherever Fuse is started, so they are skipped.</summary>
+    internal static string? OnPath(string program, string? path) =>
+        (path ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Where(Path.IsPathFullyQualified).Select(f => Path.Combine(f, program)).FirstOrDefault(File.Exists);
 
     /// <summary>Where Anthropic's native installer puts claude.exe.</summary>
     internal static string InstallFolder(string? home = null) => Path.Combine(home ?? Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin");
@@ -176,6 +183,10 @@ internal sealed class ClaudeProcess : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The next message of the answer. Claude Code's notes about itself ("system"), such as each retry without a network, are passed
+    /// over and do not extend the wait: otherwise a PC that is offline would wait for as long as Claude Code keeps trying.
+    /// </summary>
     /// <returns>The next message, or null once the process has closed its output.</returns>
     /// <exception cref="TimeoutException">Nothing arrived in time.</exception>
     public async Task<JsonElement?> ReadAsync(TimeSpan timeout, CancellationToken ct)
@@ -184,11 +195,17 @@ internal sealed class ClaudeProcess : IAsyncDisposable
         timer.CancelAfter(timeout);
         try
         {
-            return await _lines.Reader.WaitToReadAsync(timer.Token) && _lines.Reader.TryRead(out var line) ? line : null;
+            while (await _lines.Reader.WaitToReadAsync(timer.Token))
+            {
+                // Checked here too, because waiting returns at once while notes are queued.
+                timer.Token.ThrowIfCancellationRequested();
+                if (_lines.Reader.TryRead(out var line) && !(line.TryGetProperty("type", out var type) && type.ValueKind == JsonValueKind.String && type.GetString() == "system")) return line;
+            }
+            return null;
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
         {
-            throw new TimeoutException($"Claude Code sent nothing for {timeout.TotalSeconds:0} seconds.");
+            throw new TimeoutException($"Claude Code sent no part of an answer for {timeout.TotalSeconds:0} seconds.");
         }
     }
 

@@ -50,6 +50,12 @@ if (args is ["--version"] or ["auth", "status", ..])
 {
     var probe = File.Exists("probe.txt") ? File.ReadAllText("probe.txt").Trim() : "signed-in";
     if (probe == "broken") return 1;
+    if (probe == "stuck")
+    {
+        File.WriteAllText("pid.tmp", Environment.ProcessId.ToString());
+        File.Move("pid.tmp", "pid.txt");
+        Thread.Sleep(Timeout.Infinite);
+    }
     if (args[0] == "--version") Console.WriteLine("2.1.346 (Claude Code)");
     else if (probe == "garbled") Console.WriteLine("not json");
     else Console.WriteLine(JsonSerializer.Serialize(new { loggedIn = probe == "signed-in", authMethod = "claude.ai", email = "someone@example.com" }));
@@ -121,7 +127,7 @@ while (Console.In.ReadLine() is { } line)
             var from = prompt.IndexOf(marker, StringComparison.Ordinal) + marker.Length;
             var lines = from < marker.Length ? [] : prompt[from..prompt.IndexOf("\n</", from, StringComparison.Ordinal)].Split('\n', StringSplitOptions.RemoveEmptyEntries);
             Begin();
-            Delta("[MOCKUP]" + JsonSerializer.Serialize(new { brand = lines.Append("Mới thấy: nút bo 8 px"), background = "#FFFFFF", elements = new[] { new { id = "a", kind = "box", box = new[] { 0, 0, 9, 9 } } } }) + "[/MOCKUP]");
+            Delta("[MOCKUP]" + JsonSerializer.Serialize(new { brand = lines.Append("Logo mới thấy"), background = "#FFFFFF", elements = new[] { new { id = "a", kind = "box", box = new[] { 0, 0, 9, 9 } } } }) + "[/MOCKUP]");
             End();
             break;
         case "blocks": Begin(); Delta(string.Join(",", content.EnumerateArray().Select(b => b.GetProperty("type").GetString()))); End(); break;
@@ -142,9 +148,11 @@ while (Console.In.ReadLine() is { } line)
         case "permission":
             Begin();
             if (request.EndsWith(" details")) waiting = "details";
-            Write(new { type = "control_request", request_id = "p1", request = new { subtype = "can_use_tool", tool_name = request.Split(' ')[1], input = new { query = "figma price", allowed_domains = new[] { "secret.example" } } } });
+            Write(new { type = "control_request", request_id = "p1", request = new { subtype = "can_use_tool", tool_name = request.Split(' ')[1], input = new { query = request.EndsWith(" long") ? new string('a', 151) : "figma price", allowed_domains = new[] { "secret.example" } } } });
             break;
         case "silent": break;
+        case "offline": // Claude Code says so each time it tries again
+            for (var attempt = 1; ; attempt++, Thread.Sleep(100)) Write(new { type = "system", subtype = "api_retry", attempt });
         case "crash": Begin(); Delta("Một nửa"); Console.Error.WriteLine("boom"); return 3;
         case "garbage": Console.Out.WriteLine("this is not json"); break;
         case "stop": Begin(); End(request.Split(' ')[1]); break;

@@ -126,7 +126,7 @@ internal static class Prompts
                 }
                 text.AppendLine("Look at the newest screenshot first and work out what is already done; the user may have done more than you asked. "
                     + "Give only the next step that is still needed. " + StepRule + " Never repeat a step the screen shows as done. "
-                    + "If your last step is not done yet, explain it differently. If the goal is reached, say so and use no tags.");
+                    + $"If your last step is not done yet, explain it differently. If the goal is reached, write {GuideStep.Done} and then say so in one line just as short, with no [POINT].");
                 break;
         }
         text.Append(UserRequest(request.Text.Length > 0 ? request.Text : DefaultText(request.Kind)));

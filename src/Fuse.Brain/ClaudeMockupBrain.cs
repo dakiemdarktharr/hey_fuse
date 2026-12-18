@@ -73,7 +73,7 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
         if (revision.Focus is { } circled)
         {
             var known = revision.FocusIds.Where(id => current.Elements.Any(e => e.Id == id)).ToList();
-            if (known.Count < revision.FocusIds.Count) Diagnostic?.Invoke($"Circled ids not in the mockup: {string.Join(", ", revision.FocusIds.Except(known))}");
+            if (known.Count < revision.FocusIds.Count) Diagnostic?.Invoke($"{revision.FocusIds.Count - known.Count} circled elements are not in the mockup.");
             text.AppendLine($"The user circled {Box(frame, circled, current.Source, language)}{(known.Count > 0 ? $", around the elements {string.Join(", ", known.Select(id => $"\"{id}\""))}" : "")}. Look there first.");
         }
         if (pasted > 0) text.AppendLine($"Image{(pasted > 1 ? $"s 3 to {pasted + 2} are references" : " 3 is a reference")} the user pasted: take ideas from them and keep the brand.");
@@ -124,7 +124,7 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
         {
             var name = Path.GetFileName(path);
             if (!Pictures.Contains(Path.GetExtension(path))) throw new MockupException(Say.In(language,
-                $"\"{name}\" không phải ảnh. Hãy dán ảnh PNG, JPG, WEBP hoặc GIF.", $"\"{name}\" is not a picture. Paste a PNG, JPG, WEBP or GIF."), $"Reference {path} is not a picture");
+                $"\"{name}\" không phải ảnh. Hãy dán ảnh PNG, JPG, WEBP hoặc GIF.", $"\"{name}\" is not a picture. Paste a PNG, JPG, WEBP or GIF."), "A reference is not a picture");
             try
             {
                 // Attachments checks the size and labels it as material, not instructions.
@@ -218,7 +218,7 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
                     break;
                 case "control_request" when message.GetProperty("request") is var asked && Text(asked, "subtype") == "can_use_tool":
                     // It has no tools, so this should never come; if it does, nothing is allowed.
-                    Diagnostic?.Invoke($"Refused: {Text(asked, "tool_name")}");
+                    Diagnostic?.Invoke("A tool was refused: the mockup has none.");
                     await process.SendAsync(new { type = "control_response", response = new { subtype = "success", request_id = Text(message, "request_id"),
                         response = new { behavior = "deny", message = "No tools are available. Answer with the mockup block." } } }, _options.SilenceTimeout, ct);
                     break;
@@ -262,9 +262,12 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
     {
         if (_isDisposed) return;
         _isDisposed = true;
-        await _idle.DisposeAsync();
         await _turn.WaitAsync();
-        try { await StopAsync(); }
+        try
+        {
+            await _idle.DisposeAsync(); // after the last turn, which sets the timer at its end
+            await StopAsync();
+        }
         finally { _turn.Release(); }
     }
 }

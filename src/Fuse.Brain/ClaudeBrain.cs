@@ -10,7 +10,7 @@ namespace Fuse.Brain;
 /// <summary>Answers through the user's own Claude Code sign-in. Questions run one at a time and share one conversation.</summary>
 public sealed class ClaudeBrain : IBrain
 {
-    private const int MaxControls = 250, RecapTurns = 6;
+    private const int MaxControls = 250, RecapTurns = 6, MaxQuery = 150;
 
     private readonly BrainOptions _options;
     private readonly IDesignAdvisor _advisor;
@@ -27,8 +27,8 @@ public sealed class ClaudeBrain : IBrain
     private (string Text, string? Findings) _asked;
     private ClaudeProcess? _process;
     private int _contextTokens;
-    // Cleared only by ResetAsync: a recap still carries what was said about the files and the screen.
-    private bool _hasUserFiles, _hasScreen, _searchAllowed, _textOnly;
+    // Cleared only by ResetAsync: a recap still carries what was said about the files.
+    private bool _hasUserFiles, _textOnly;
 
     /// <param name="designGuide">Design criteria and review format for the system prompt.</param>
     /// <param name="actionGuides">For each app Fuse can edit: the editor's actions and arguments, written for the model.</param>
@@ -56,7 +56,7 @@ public sealed class ClaudeBrain : IBrain
         _idle = new Timer(_ => _ = CloseIdleAsync());
     }
 
-    /// <summary>Web searches, and problems that did not stop an answer, such as a pointer outside the screenshot. For logs.</summary>
+    /// <summary>That a web search was allowed or refused, and problems that did not stop an answer. For logs: never what Claude, the user or the screen said.</summary>
     public event Action<string>? Diagnostic;
 
     /// <summary>Starts Claude Code ahead of the question. Call when activation starts; it hides the process start from the first answer.</summary>
@@ -82,7 +82,7 @@ public sealed class ClaudeBrain : IBrain
             _guidanceSteps.Clear();
             _guidanceGoal = _guidanceFindings = null;
             _asked = default;
-            _hasUserFiles = _hasScreen = _searchAllowed = false;
+            _hasUserFiles = false;
             await StopProcessAsync();
         }
         finally { _turn.Release(); }
@@ -200,6 +200,7 @@ public sealed class ClaudeBrain : IBrain
         var said = new StringBuilder();
         // A step is held back until it is known to keep the rule, so a long one is never shown and then taken back.
         var held = new List<BrainEvent>();
+        string? Problem() => GuideStep.Problem(said.ToString(), held.OfType<BrainEvent.Point>().Count(), needsPoint: image is not null, mayBeDone: !isByHand);
         void Emit(IEnumerable<BrainEvent> found)
         {
             foreach (var e in found)
@@ -212,26 +213,31 @@ public sealed class ClaudeBrain : IBrain
 
         var process = _process!;
         _hasUserFiles |= request.Attachments.Count > 0;
-        _hasScreen |= request.Screen is not null || request.Document is not null || request.Findings is not null;
         try
         {
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
             await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
             Emit(reader.Finish());
-            if (isStep && GuideStep.Problem(said.ToString(), held.OfType<BrainEvent.Point>().Count()) is { } problem)
+            if (isStep && Problem() is { } problem)
             {
-                Diagnostic?.Invoke($"Step too long ({problem}), asked again: {said.ToString().ReplaceLineEndings(" ").Trim()}");
+                Diagnostic?.Invoke($"A step broke the rule ({problem}) and was asked for again.");
                 (reader, held) = (new ReplyReader(request, image, controls, _advisor, d => Diagnostic?.Invoke(d)), []);
                 said.Clear();
                 await process.SendAsync(new { type = "user", message = new { role = "user", content = new[] { Attachments.TextBlock(
-                    $"That step broke the rule: {problem}. Write the same step again as one line of fewer than 7 words with exactly one [POINT] tag, and nothing else.") } } },
+                    $"That step broke the rule: {problem}. Write the same step again as one line of fewer than 7 words with exactly one [POINT] tag, and nothing else.{(isByHand ? "" : $" If the goal is already reached, answer {GuideStep.Done} and a line that short.")}") } } },
                     _options.SilenceTimeout, ct);
                 await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
                 Emit(reader.Finish());
-                if (GuideStep.Problem(said.ToString(), held.OfType<BrainEvent.Point>().Count()) is { } again)
+                if (Problem() is { } again)
                     throw new BrainException(Say.In(request.Language,
                         "Fuse chưa viết được bước ngắn gọn. Bấm Bước tiếp để thử lại.", "Fuse couldn't write a short step. Press Next step to try again."),
-                        $"Step still breaks the rule after one retry ({again}): {said.ToString().ReplaceLineEndings(" ").Trim()}");
+                        $"A step still breaks the rule after one retry ({again}).");
+            }
+            if (isStep && GuideStep.IsDone(said.ToString()))
+            {
+                // The mark is for Fuse; the user sees only the words.
+                said.Replace(GuideStep.Done, "");
+                held = [new BrainEvent.TextDelta(said.ToString().Trim())];
             }
             foreach (var e in held) events.TryWrite(e);
         }
@@ -278,8 +284,7 @@ public sealed class ClaudeBrain : IBrain
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
         var message = Objections.Message(request, fence);
         string? problem = null;
-        // The review came from the user's screen, and this path has no one to approve a search: every tool is refused at once.
-        _hasScreen = true;
+        // This path has no one to approve a search: every tool is refused at once.
         _textOnly = true;
         try
         {
@@ -298,7 +303,7 @@ public sealed class ClaudeBrain : IBrain
                 }
                 catch (FormatException e)
                 {
-                    problem = $"{e.Message} Reply: {said.ToString().ReplaceLineEndings(" ").Trim()}";
+                    problem = $"{e.Message} The reply has {said.Length} characters.";
                     Diagnostic?.Invoke($"Objection reply unreadable, attempt {attempt + 1}: {problem}");
                     message = Objections.Again;
                 }
@@ -375,7 +380,7 @@ public sealed class ClaudeBrain : IBrain
 
     /// <summary>
     /// Text hidden in a file or on the screen could ask Claude to search for private content, which would send it out.
-    /// So searching stops once the user's files are part of the conversation, the user decides once a screenshot is, and every query is reported.
+    /// So the user sees the exact words of every search and decides each time, and searching stops once their files are part of the conversation.
     /// </summary>
     private async Task AnswerPermissionAsync(ClaudeProcess process, string id, JsonElement asked, Action<BrainEvent> onApproval, CancellationToken ct)
     {
@@ -385,21 +390,21 @@ public sealed class ClaudeBrain : IBrain
         if (_textOnly) refusal = "Do not use tools for this answer. Answer from the review alone.";
         else if (Text(asked, "tool_name") != "WebSearch" || query is null) refusal = "This is not available in Fuse. Answer from what you know.";
         else if (_hasUserFiles) refusal = "Fuse does not search the web while the user's files are in the conversation, to keep them private. Say so briefly and answer from what you know.";
-        else if (_hasScreen && !_searchAllowed)
+        else if (query.Length > MaxQuery || query.Any(char.IsControl)) refusal = $"A search may hold one line of at most {MaxQuery} characters. Search with a few keywords, or answer from what you know.";
+        else
         {
             // The wait has no time limit. Cancelling ends it without an answer, so nothing is searched.
             var decision = new TaskCompletionSource<SearchPermission>(TaskCreationOptions.RunContinuationsAsynchronously);
             onApproval(new BrainEvent.SearchApproval(query, permission => decision.TrySetResult(permission)));
-            var permission = await decision.Task.WaitAsync(ct);
-            _searchAllowed = permission == SearchPermission.Conversation;
-            if (permission is not (SearchPermission.Once or SearchPermission.Conversation))
+            // Any yes is for this search only.
+            if (await decision.Task.WaitAsync(ct) == SearchPermission.Deny)
                 refusal = "The user chose not to search the web. Do not search again for this question. Answer from what you know and say briefly that you did not search.";
         }
         var allow = refusal is null;
-        Diagnostic?.Invoke($"{(allow ? "Web search" : "Refused")}: {Text(asked, "tool_name")} {input.GetRawText()}");
+        Diagnostic?.Invoke(query is null ? "A tool Fuse does not offer was refused." : $"A web search of {query.Length} characters was {(allow ? "allowed" : "refused")}.");
         object answer = allow
-            // With a screenshot, only the query the user could read is sent, not the site filters Claude may add.
-            ? new { behavior = "allow", updatedInput = _hasScreen ? new { query } : (object)input }
+            // Only the query the user could read is sent, not the site filters Claude may add.
+            ? new { behavior = "allow", updatedInput = new { query } }
             : new { behavior = "deny", message = refusal };
         await process.SendAsync(new { type = "control_response", response = new { subtype = "success", request_id = id, response = answer } }, _options.SilenceTimeout, ct);
     }
@@ -476,9 +481,13 @@ public sealed class ClaudeBrain : IBrain
     {
         if (_disposed.IsCancellationRequested) return;
         await _disposed.CancelAsync();
-        await _idle.DisposeAsync();
         await _turn.WaitAsync();
-        try { await StopProcessAsync(); }
+        try
+        {
+            // Only once the last turn is over: that turn sets the timer at its end, and failing there would keep the turn taken for good.
+            await _idle.DisposeAsync();
+            await StopProcessAsync();
+        }
         finally { _turn.Release(); }
     }
 }
