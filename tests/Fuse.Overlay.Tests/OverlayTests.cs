@@ -735,6 +735,19 @@ public partial class OverlayTests
         Assert.Contains("Bấm nút Fill", desk.Words);
     });
 
+    [Fact]
+    public Task What_was_said_before_a_plan_does_not_come_back_after_it() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        desk.Overlay.AppendReply("Mình sẽ đổi tiêu đề");
+        desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
+        desk.Overlay.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count);
+        await Ui.Settle();
+        desk.Press("Hoàn tác");
+        await Ui.Settle();
+        Assert.DoesNotContain("Mình sẽ đổi", desk.Words);
+    });
+
     // ---- Diagnostics
 
     private static readonly DiagnosticRow[] SomeChecks =

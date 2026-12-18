@@ -875,6 +875,9 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             EndPlan();
             _comparison = null;
+            // "I will change..." is out of date once the plan runs; it would come back after Undo as if nothing had happened.
+            (_reply, _setReplyText, _nextStep, _setStep) = (null, null, null, null);
+            _replyText.Clear();
         }
         _plan = new(plan, finishedSteps, stopped);
         if (finishedSteps >= plan.Steps.Count)
