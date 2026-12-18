@@ -150,12 +150,20 @@ public partial class OverlayTests
     [InlineData("  Hoan   TAC ", "undo")]
     [InlineData("chẩn đoán", "diagnose")]
     [InlineData("cài đặt", "settings")]
+    // Four words and more, with and without a slash; with one, a part of the name is enough however long.
+    [InlineData("Nhận xét lần trước", "lastReview")]
+    [InlineData("/nhan xet lan truoc", "lastReview")]
+    [InlineData("/ nhận xét lần tr", "lastReview")]
+    [InlineData("/sao chep ma noi fig", "figmaCode")]
+    [InlineData("/debug", "diagnose")]
+    [InlineData("sao chép mã nối fig", null)]
+    [InlineData("nhận xét lần trước thế nào", null)]
     [InlineData("hoàn tác?", null)]
     [InlineData("hoàn tác bước vừa rồi", null)]
     [InlineData("cài", null)]
     public Task A_commands_whole_name_and_Enter_runs_it(string typed, string? command) => OnUi(async desk =>
     {
-        desk.Overlay.SetCommands([new("undo", "Hoàn tác", ["undo"], 2), new("settings", "Cài đặt", ["settings"]), new("diagnose", "Chẩn đoán", ["diagnose"])]);
+        desk.Overlay.SetCommands([new("undo", "Hoàn tác", ["undo"], 2), new("settings", "Cài đặt", ["settings"]), new("diagnose", "Chẩn đoán", ["diagnose", "/debug"]), new("lastReview", "Nhận xét lần trước", ["last review"]), new("figmaCode", "Sao chép mã nối Figma", ["mã figma"])]);
         var answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
         Type(desk, typed, Key.Enter);
@@ -177,6 +185,33 @@ public partial class OverlayTests
         Type(desk, "nhận xét", Key.Enter);
         Assert.Equal("nhận xét", (await answer)!.Text);
         Assert.Empty(desk.Log);
+    });
+
+    [Fact]
+    public Task Every_command_lies_whole_in_the_list_in_either_language() => OnUi(async desk =>
+    {
+        // The longest the app has, in each place of the list: each place has its own offset.
+        foreach (var label in new[] { "Sao chép mã nối Figma", "Nhận xét cửa sổ này", "Delete the skill log" })
+        {
+            desk.Overlay.SetCommands([.. Enumerable.Range(0, 9).Select(i => new CommandEntry("c" + i, label, []))]);
+            _ = desk.Overlay.AskForTextAsync(new(400, 400));
+            await Ui.Settle();
+            var fan = Fan(desk);
+            for (var i = 0; i < 9; i++)
+            {
+                fan.TurnTo(i);
+                var button = All<PaperButton>(fan).ElementAt(i);
+                Assert.True(button.IsSelected);
+                // As wide as its words need, and not cut by its own edge or the slab's.
+                var needed = new PaperButton(ButtonLook.Chip, label, () => { });
+                needed.Measure(new(double.PositiveInfinity, double.PositiveInfinity));
+                Assert.Equal(needed.DesiredSize.Width, button.ActualWidth, 1);
+                Assert.Null(button.Clip);
+                Assert.Null(System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(button));
+            }
+            desk.Press("Đóng");
+            await Ui.Settle();
+        }
     });
 
     // ---- What the menu and the layouts draw

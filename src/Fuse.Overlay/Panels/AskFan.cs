@@ -29,6 +29,8 @@ internal sealed class AskFan : Canvas
     private const double Showing = 2.4;
     /// <summary>How far a command's own offset takes it off the straight line, either way.</summary>
     internal const double Wobble = 12;
+    /// <summary>The widest a command may be and still lie whole on the slab, its offset, its shadow and the slab's sides included.</summary>
+    internal const double Widest = Wide - 2 * (Wobble + 6);
 
     /// <summary>
     /// The wheel: one notch is one command, and the fan never travels faster than one command per <see cref="Fastest"/>. A flick queues
@@ -63,7 +65,7 @@ internal sealed class AskFan : Canvas
         AutomationProperties.SetAutomationId(this, "AskFan");
         foreach (var command in commands)
         {
-            var button = new PaperButton(ButtonLook.Chip, command.Label, () => run(command)) { MaxWidth = 140 }.Id(Commands.AutomationId(command.Id));
+            var button = new PaperButton(ButtonLook.Chip, command.Label, () => run(command)) { MaxWidth = Widest }.Id(Commands.AutomationId(command.Id));
             // Upright and straight, so a turning fan does not tilt its words.
             Paper.SetSlip(button, SlipKind.None);
             _buttons.Add(button);
@@ -355,7 +357,7 @@ internal sealed class AskFan : Canvas
 
     protected override Size MeasureOverride(Size constraint)
     {
-        foreach (var button in _buttons) button.Measure(new Size(150, double.PositiveInfinity));
+        foreach (var button in _buttons) button.Measure(new Size(Widest, double.PositiveInfinity));
         return new Size(Width, Height);
     }
 

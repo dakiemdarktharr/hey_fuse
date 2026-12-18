@@ -484,13 +484,13 @@ internal static class Gallery
                 o.SetCommands(
                 [
                     new("review", "Nhận xét cửa sổ này", ["nhận xét"], 1), new("undo", "Hoàn tác", ["hoàn tác"], 2), new("lastReview", "Nhận xét lần trước", ["lần trước"], 3),
-                    new("board", "Bảng tham khảo", ["bảng"]), new("settings", "Cài đặt", ["cài đặt"]), new("figma", "Nối với Figma", ["figma"]), new("diagnose", "Chẩn đoán", ["chẩn đoán"]),
+                    new("board", "Bảng tham khảo", ["bảng"]), new("settings", "Cài đặt", ["cài đặt"]), new("figma", "Nối với Figma", ["figma"]), new("diagnose", "Chẩn đoán", ["chẩn đoán"]), new("figmaCode", "Sao chép mã nối Figma", ["mã figma"]),
                 ]);
                 _ = o.AskForTextAsync(new(330, 480));
             },
             o => Fan(o).TurnTo(1),
             o => Fan(o).TurnTo(2.45),
-            o => Fan(o).TurnTo(4),
+            o => Fan(o).TurnTo(7),
             o => Find<System.Windows.Controls.TextBox>(o.Host.Current!).Single().Text = "hoàn",
         ]], width: 1000, height: 700, thinking: false);
     }

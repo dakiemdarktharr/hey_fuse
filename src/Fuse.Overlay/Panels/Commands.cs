@@ -6,7 +6,8 @@ namespace Fuse.Overlay.Panels;
 
 /// <summary>
 /// What the text box can run besides a question, found from the words typed: accent- and case-blind, Vietnamese and English together,
-/// each typed word the start of a word of the command, in order. Longer text is a question, never a command.
+/// each typed word the start of a word of the command, in order. Longer text is a question, unless it is a command's whole name or
+/// starts with a slash, which says it is a command.
 /// </summary>
 internal static class Commands
 {
@@ -15,11 +16,9 @@ internal static class Commands
     /// <summary>The command the words name best, or null.</summary>
     public static CommandEntry? Match(string typed, IReadOnlyList<CommandEntry> commands)
     {
-        var text = typed.Trim();
-        if (text.StartsWith('/')) text = text[1..];
-        var words = Split(text);
+        var words = Split(typed);
         // One letter matches too much to mean anything.
-        if (words.Length is 0 or > MostWords || words.Sum(w => w.Length) < 2) return null;
+        if (words.Length == 0 || words.Length > MostWords && !IsCommand(typed) || words.Sum(w => w.Length) < 2) return null;
         CommandEntry? best = null;
         var bestScore = int.MaxValue;
         foreach (var command in commands)
@@ -29,13 +28,16 @@ internal static class Commands
         return best;
     }
 
-    /// <summary>The command whose whole name this text is, accents, case and spacing aside, or null. Anything more, a question mark too, is a question.</summary>
+    /// <summary>Starts with a slash: meant as a command, never as a question.</summary>
+    public static bool IsCommand(string typed) => typed.TrimStart().StartsWith('/');
+
+    /// <summary>The command whose whole name this text is, accents, case, spacing and a slash before it aside, or null. Anything more, a question mark too, is a question.</summary>
     public static CommandEntry? Named(string typed, IReadOnlyList<CommandEntry> commands)
     {
         var text = Name(typed);
         return text.Length == 0 ? null : commands.FirstOrDefault(c => c.Words.Prepend(c.Label).Any(name => Name(name) == text));
 
-        static string Name(string s) => string.Join(' ', Fold(s).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        static string Name(string s) => string.Join(' ', Fold(s).TrimStart().TrimStart('/').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     }
 
     /// <summary>Offered in an empty box: lowest rank first.</summary>

@@ -156,6 +156,7 @@
   <data name="SearchAsk" xml:space="preserve"><value>Search the web for this?</value></data>
   <data name="SearchOnce" xml:space="preserve"><value>Search</value></data>
   <data name="No" xml:space="preserve"><value>No</value></data>
+  <data name="NoSuchCommand" xml:space="preserve"><value>There is no command {0} right now. Remove the / to ask it as a question.</value></data>
   <data name="PictureAsk" xml:space="preserve"><value>Send this picture of your screen and the words below to ChatGPT, through Codex?</value></data>
   <data name="PictureNotShown" xml:space="preserve"><value>The picture of your screen could not be read, so Fuse did not send it. Ask again.</value></data>
   <data name="PictureDamaged" xml:space="preserve"><value>{0} is damaged, so it was left out. Open the picture, save it again, then drop it here.</value></data>

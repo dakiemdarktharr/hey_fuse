@@ -85,6 +85,23 @@ internal static class PanelFactory
         var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new(0, 6, 0, 0), Visibility = Visibility.Collapsed };
         PaperButton button = null!;
         bool Ready() => !string.IsNullOrWhiteSpace(box.Text) || files.Count > 0;
+        // The line said that there is no such command; it goes once the text is another.
+        var isUnknown = false;
+        // Enter and Send ask, so a question that happens to start like a command is never taken for one. A command's whole name, as the
+        // hint says to type it, runs the command, unless files came with it. A slash runs the one its words find, and is never a question.
+        void Submit(Action<CommandEntry> choose)
+        {
+            var isCommand = Commands.IsCommand(box.Text);
+            var named = isCommand || files.Count == 0 ? Commands.Named(box.Text, commands()) : null;
+            if (isCommand) named ??= Commands.Match(box.Text, commands());
+            if (named is not null) choose(named);
+            else if (isCommand)
+            {
+                Tell(Words.Get("NoSuchCommand", box.Text.Trim()));
+                isUnknown = true;
+            }
+            else Send();
+        }
         void Send()
         {
             if (!Ready()) return;
@@ -92,7 +109,7 @@ internal static class PanelFactory
             draft.Clear();
             send(request);
         }
-        button = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false }.Id("Send");
+        button = new PaperButton(ButtonLook.Send, Words.Get("Send"), () => Submit(Run)) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false }.Id("Send");
 
         // An empty box hangs the fan of every command under the island; typing folds it away and offers Send and at most the one command the words name.
         var chips = new WrapPanel { Margin = new(0, 10, 0, 0) };
@@ -116,7 +133,7 @@ internal static class PanelFactory
         void Offer()
         {
             var isEmpty = string.IsNullOrWhiteSpace(box.Text);
-            typed = isEmpty ? null : Commands.Match(box.Text, commands());
+            typed = isEmpty ? null : Commands.Named(box.Text, commands()) ?? Commands.Match(box.Text, commands());
             IReadOnlyList<CommandEntry> shown = typed is null ? [] : [typed];
             chips.Children.Clear();
             foreach (var command in shown)
@@ -135,6 +152,8 @@ internal static class PanelFactory
         box.TextChanged += (_, _) =>
         {
             draft.Text = box.Text;
+            if (isUnknown) Tell(null);
+            isUnknown = false;
             Offer();
         };
         box.PreviewKeyDown += (_, e) =>
@@ -155,13 +174,9 @@ internal static class PanelFactory
                     e.Handled = true;
                     Strike(current);
                     break;
-                // Enter asks, so a question that happens to start like a command is never taken for one. A command's whole name, as the
-                // hint says to type it, runs the command, unless files came with it; a slash runs the one its words find.
                 case Key.Enter when !shift:
                     e.Handled = true;
-                    if ((files.Count == 0 ? Commands.Named(box.Text, commands()) : null) is { } exact) Strike(exact);
-                    else if (box.Text.TrimStart().StartsWith('/') && Commands.Match(box.Text, commands()) is { } named) Strike(named);
-                    else Send();
+                    Submit(Strike);
                     break;
                 // Tab takes the command the words name; with none, Tab moves on as everywhere else.
                 case Key.Tab when !shift && typed is not null:

@@ -156,6 +156,7 @@
   <data name="SearchAsk" xml:space="preserve"><value>Tìm trên mạng câu này?</value></data>
   <data name="SearchOnce" xml:space="preserve"><value>Tìm</value></data>
   <data name="No" xml:space="preserve"><value>Không</value></data>
+  <data name="NoSuchCommand" xml:space="preserve"><value>Hiện không có lệnh {0}. Bỏ dấu / nếu bạn muốn hỏi.</value></data>
   <data name="PictureAsk" xml:space="preserve"><value>Gửi ảnh màn hình này và lời dưới đây cho ChatGPT, qua Codex?</value></data>
   <data name="PictureNotShown" xml:space="preserve"><value>Không đọc được ảnh màn hình nên Fuse không gửi. Hãy hỏi lại.</value></data>
   <data name="PictureDamaged" xml:space="preserve"><value>Ảnh {0} bị hỏng nên đã bỏ ra. Mở ảnh, lưu lại rồi thả vào.</value></data>

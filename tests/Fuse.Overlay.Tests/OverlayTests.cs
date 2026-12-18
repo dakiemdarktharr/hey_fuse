@@ -555,11 +555,28 @@ public partial class OverlayTests
         Assert.False(answer.IsCompleted);
         Assert.Equal(["command diagnose"], desk.Log);
 
-        // A slash that names nothing is just a question.
+        // A slash that names nothing is not asked either: the box says so and keeps the text, whether by Enter or by Send.
         answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
-        Type(desk, "/xyz", Key.Enter);
-        Assert.Equal("/xyz", (await answer)!.Text);
+        foreach (var byEnter in new[] { true, false })
+        {
+            if (byEnter) Type(desk, "/xyz", Key.Enter);
+            else
+            {
+                Box(desk).Text = "/xyz ";
+                desk.Press("Gửi");
+            }
+            await Ui.Settle();
+            Assert.False(answer.IsCompleted);
+            Assert.Equal("/xyz", Box(desk).Text.Trim());
+            Assert.Contains("Hiện không có lệnh /xyz", desk.Words);
+            // Changed, the line no longer speaks of it.
+            Box(desk).Text = "xyz" + byEnter;
+            await Ui.Settle();
+            Assert.DoesNotContain("Hiện không có lệnh", desk.Words);
+        }
+        Type(desk, "xyz", Key.Enter);
+        Assert.Equal("xyz", (await answer)!.Text);
         // With no command named, Tab is left to move on.
         answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
