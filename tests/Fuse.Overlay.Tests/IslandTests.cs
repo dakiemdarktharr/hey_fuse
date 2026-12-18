@@ -197,4 +197,80 @@ public partial class OverlayTests
         Assert.Equal(IslandView.SurfaceWidth / 2, at.X, 1);
         Assert.Equal(IslandView.Top + IslandView.IdleSize.Height / 2, at.Y, 1);
     });
+
+    [Fact]
+    public Task Sliding_along_the_top_edge_of_the_screen_onto_the_island_opens_the_peek() => Ui.RunAsync(async () =>
+    {
+        using var desk = new Desk();
+        await Ui.Settle();
+        var island = desk.Overlay.Layer.Island;
+        island.MotionEnabled = false;
+        var pill = All<System.Windows.FrameworkElement>(island).Single(e => System.Windows.Automation.AutomationProperties.GetAutomationId(e) == "Island");
+        var left = (IslandView.SurfaceWidth - IslandView.IdleSize.Width) / 2;
+        var at = new System.Windows.Point(left - 60, 0);
+        island.Pointer = () => at;
+        // Pinned against the top of the screen, the pointer comes in sideways: over the shoulder first, then the body, as WPF sees it.
+        pill.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseEnterEvent });
+        for (var x = left - 60; x < left + 30; x += 3)
+        {
+            at = new(x, 0);
+            pill.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, 0) { RoutedEvent = Mouse.MouseMoveEvent });
+            if (island.IsHovered) break;
+        }
+        Assert.True(island.IsHovered);
+        // It opened on the shoulder, before the body: the shoulders are the island too.
+        Assert.InRange(at.X, left - Notch.Shoulder, left);
+    });
+
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(-6, 0)]
+    [InlineData(-2, 1.5)]
+    [InlineData(75, 0)]
+    [InlineData(155, 0)]
+    [InlineData(75, 33)]
+    public void The_resting_island_counts_as_under_the_pointer_from_the_top_row_down_shoulders_included(double x, double y)
+    {
+        var left = (IslandView.SurfaceWidth - IslandView.IdleSize.Width) / 2;
+        Assert.True(IslandView.Over(IslandView.IdleSize, new(left + x, y)));
+    }
+
+    [Theory]
+    [InlineData(-12, 0)]
+    [InlineData(-6, 1.5)]
+    [InlineData(-3, 20)]
+    [InlineData(1, 33.5)]
+    [InlineData(75, 36)]
+    public void Beside_or_below_the_resting_island_does_not_count(double x, double y)
+    {
+        var left = (IslandView.SurfaceWidth - IslandView.IdleSize.Width) / 2;
+        Assert.False(IslandView.Over(IslandView.IdleSize, new(left + x, y)));
+    }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    public Task A_pointer_on_the_screens_top_row_over_the_island_opens_the_peek_at_any_scale(double scale) => Ui.RunAsync(async () =>
+    {
+        // A second screen above and left of the main one, so its top row is not at zero.
+        MonitorArea main = OffscreenStage.Screen(), other = OffscreenStage.Screen(1600, 900, scale, -1600, -400);
+        using var desk = new Desk(null, main, other);
+        desk.Stage.Cursor = new(-800, 0);
+        desk.Overlay.Layer.FollowPointer();
+        await Ui.Settle();
+        var island = desk.Overlay.Layer.Island;
+        island.MotionEnabled = false;
+        var body = desk.Overlay.Layer.TiaBody;
+        Assert.Equal(other.Bounds.Y, body.Y);
+        // The very top row of pixels, at the body's left end and over its middle.
+        foreach (var x in new[] { body.X + 1, body.Center.X })
+        {
+            island.Hover(false);
+            desk.Stage.Cursor = new(x, other.Bounds.Y);
+            island.Sense();
+            Assert.True(island.IsHovered, $"no peek with the pointer at ({x}, {other.Bounds.Y})");
+        }
+    });
 }

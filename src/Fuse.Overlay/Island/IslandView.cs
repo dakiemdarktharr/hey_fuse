@@ -135,7 +135,10 @@ internal sealed class IslandView : Grid
         AutomationProperties.SetName(_pill, "Fuse");
         Children.Add(_pill);
         _pill.SizeChanged += (_, _) => Lay();
+        // Every move, not only entering: a pointer that comes in over a shoulder, as one sliding along the top of the screen does, is
+        // already inside when it reaches the body.
         _pill.MouseEnter += (_, _) => Sense();
+        _pill.MouseMove += (_, _) => Sense();
         _pill.MouseLeave += (_, _) => Sense();
         _watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
         _watch.Tick += (_, _) => Sense();
@@ -276,7 +279,7 @@ internal sealed class IslandView : Grid
         if (!IsHovered)
         {
             _outSince = TimeSpan.MinValue;
-            if (at is { } p && Centred(IdleSize, 0).Contains(p)) Hover(true);
+            if (at is { } p && Over(IdleSize, p)) Hover(true);
             else _watch.Stop();
             return;
         }
@@ -289,6 +292,18 @@ internal sealed class IslandView : Grid
         if (now - _outSince < LeaveAfter) return;
         _outSince = TimeSpan.MinValue;
         Hover(false);
+    }
+
+    /// <summary>
+    /// The pointer is over this shape as it is drawn, shoulders included. Nothing is above the screen's top row, so a pointer pushed
+    /// against the top edge counts as on it.
+    /// </summary>
+    internal static bool Over(Size shape, Point p)
+    {
+        var local = new Point(p.X - (SurfaceWidth - shape.Width) / 2, p.Y - Top);
+        // Along the top row the shape runs from the tip of one shoulder to the other.
+        if (local.Y < 1) return local.X >= -Notch.ShoulderFor(shape.Height) && local.X <= shape.Width + Notch.ShoulderFor(shape.Height);
+        return Notch.Outline(shape.Width, shape.Height).FillContains(local);
     }
 
     /// <summary>A shape the pill takes, where it sits in this view, grown by a margin on every side.</summary>
