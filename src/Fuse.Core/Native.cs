@@ -80,6 +80,13 @@ internal static class Native
     [DllImport("user32")] public static extern bool IsWindow(nint hwnd);
     [DllImport("user32")] public static extern bool IsIconic(nint hwnd);
     [DllImport("user32")] public static extern bool IsHungAppWindow(nint hwnd);
+    [DllImport("user32")] public static extern nint GetForegroundWindow();
+    [DllImport("kernel32", SetLastError = true)] public static extern nint OpenProcess(uint access, bool inherit, int process);
+    [DllImport("kernel32")] public static extern bool CloseHandle(nint handle);
+    [DllImport("advapi32", SetLastError = true)] public static extern bool OpenProcessToken(nint process, uint access, out nint token);
+    [DllImport("advapi32", SetLastError = true)] public static extern bool GetTokenInformation(nint token, int kind, nint info, int length, out int needed);
+    [DllImport("advapi32")] public static extern nint GetSidSubAuthorityCount(nint sid);
+    [DllImport("advapi32")] public static extern nint GetSidSubAuthority(nint sid, uint index);
     [DllImport("user32")] public static extern bool GetWindowRect(nint hwnd, out Rect rect);
     [DllImport("user32")] public static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32", SetLastError = true)] public static extern bool PrintWindow(nint hwnd, nint dc, uint flags);

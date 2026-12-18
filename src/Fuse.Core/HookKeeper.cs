@@ -5,7 +5,11 @@ namespace Fuse.Core;
 /// <param name="LastEvent">When the hooks last saw any key or mouse event; null before the first.</param>
 /// <param name="Reinstalls">How often the hooks had to be put back since Fuse started, because Windows had dropped them.</param>
 /// <param name="Problem">Why they are not installed, for the log; null when they are.</param>
-public sealed record ActivationHealth(bool HooksInstalled, DateTimeOffset? LastEvent, int Reinstalls, string? Problem);
+/// <param name="AdminWindowInFront">
+/// The window in front runs as administrator and Fuse does not, as of the last check (every 5 s). Windows then keeps its keys
+/// from Fuse, so the shortcuts do nothing until another window is in front. Nothing is broken.
+/// </param>
+public sealed record ActivationHealth(bool HooksInstalled, DateTimeOffset? LastEvent, int Reinstalls, string? Problem, bool AdminWindowInFront = false);
 
 /// <summary>Installs the hooks, puts them back when Windows drops them, and counts it. Runs on the hook thread only.</summary>
 /// <param name="install">Installs both hooks; throws when Windows refuses.</param>
@@ -13,7 +17,8 @@ public sealed record ActivationHealth(bool HooksInstalled, DateTimeOffset? LastE
 /// <param name="reset">Forgets the state machine's keys, since events were missed.</param>
 /// <param name="lastInput">Tick of the user's last input as Windows saw it, or null when Windows does not say.</param>
 /// <param name="now">Current tick, in milliseconds like <see cref="Environment.TickCount"/>.</param>
-internal sealed class HookKeeper(Action install, Action remove, Action reset, Func<int?> lastInput, Func<int> now)
+/// <param name="adminInFront">Whether the window in front is one whose input Windows keeps from us.</param>
+internal sealed class HookKeeper(Action install, Action remove, Action reset, Func<int?> lastInput, Func<int> now, Func<bool> adminInFront)
 {
     /// <summary>Input this much newer than the last event the hooks saw means Windows dropped them.</summary>
     public const int SilenceMs = 1000;
@@ -23,6 +28,9 @@ internal sealed class HookKeeper(Action install, Action remove, Action reset, Fu
     private int _reinstalls;
     private int _lastSeen;
     private bool _seenAny;
+    private volatile bool _adminInFront;
+    /// <summary>Input up to this tick went to an administrator's window, so not hearing it says nothing about the hooks.</summary>
+    private int? _excused;
 
     public ActivationHealth Health
     {
@@ -30,7 +38,7 @@ internal sealed class HookKeeper(Action install, Action remove, Action reset, Fu
         {
             var seen = Volatile.Read(ref _lastSeen);
             DateTimeOffset? last = Volatile.Read(ref _seenAny) ? DateTimeOffset.Now.AddMilliseconds(-(now() - seen)) : null;
-            return new(_installed, last, Volatile.Read(ref _reinstalls), _problem);
+            return new(_installed, last, Volatile.Read(ref _reinstalls), _problem, _adminInFront);
         }
     }
 
@@ -60,17 +68,38 @@ internal sealed class HookKeeper(Action install, Action remove, Action reset, Fu
         }
     }
 
-    public void Remove()
+    /// <param name="problem">Why, when it was not asked for.</param>
+    public void Remove(string? problem = null)
     {
         remove();
         _installed = false;
+        _problem = problem;
     }
 
     /// <summary>The watchdog: puts the hooks back when the user typed or moved the mouse and they did not hear it.</summary>
     public void CheckDropped()
     {
-        if (_installed && (lastInput() is not { } input || input - _lastSeen < SilenceMs)) return;
-        if (_installed) Interlocked.Increment(ref _reinstalls);
+        var wasInFront = _adminInFront;
+        _adminInFront = adminInFront();
+        if (_installed)
+        {
+            var input = lastInput();
+            if (_adminInFront)
+            {
+                // Putting the hooks back would not help. Releases may be missed from here on, so nothing stays held.
+                if (!wasInFront) reset();
+                _excused = input;
+                return;
+            }
+            if (input is not { } at) return;
+            if (at - _lastSeen < SilenceMs)
+            {
+                _excused = null; // heard again; an old tick would look new once the counter wraps
+                return;
+            }
+            if (_excused is { } excused && at - excused < SilenceMs) return;
+            Interlocked.Increment(ref _reinstalls);
+        }
         Reinstall();
     }
 

@@ -32,8 +32,11 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     private Thread? _hookThread, _eventThread;
     private uint _hookThreadId;
     private HookKeeper? _keeper;
-    private TaskCompletionSource? _restart;
+    private RestartRequest _restart = null!;
     private bool _disposed;
+
+    /// <summary>First step on the hook thread. Tests make it fail, to see a failed start without installing hooks.</summary>
+    internal Action Prepare { get; init; } = () => Native.UsePhysicalPixels();
 
     public event Action<PixelPoint>? Started;
     public event Action<PixelPoint>? Drawing;
@@ -59,16 +62,13 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
             Start();
             return;
         }
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (Interlocked.CompareExchange(ref _restart, done, null) is { } running) done = running;
-        else if (!Native.PostThreadMessage(_hookThreadId, Native.WmApp + 1, 0, 0)) throw new Win32Exception();
         try
         {
-            if (!done.Task.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("The hook thread did not answer.");
+            _restart.Ask();
         }
-        catch (Exception e) when (e is AggregateException or TimeoutException)
+        catch (Exception e)
         {
-            throw new InvalidOperationException(CannotListen, e is AggregateException a ? a.InnerException : e);
+            throw new InvalidOperationException(CannotListen, e);
         }
     }
 
@@ -82,16 +82,21 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         ObjectDisposedException.ThrowIf(_disposed, this);
         if (_hookThread is not null) throw new InvalidOperationException("Already started.");
         _machine = new ActivationMachine(this);
-        _keeper = new HookKeeper(InstallHooks, RemoveHooks, () => _machine.Reset(), LastInput, () => Environment.TickCount);
+        _keeper = new HookKeeper(InstallHooks, RemoveHooks, () => _machine.Reset(), LastInput, () => Environment.TickCount, Integrity.FrontWindowIsAboveUs);
+        _restart = new RestartRequest(() =>
+        {
+            if (!Native.PostThreadMessage(_hookThreadId, Native.WmApp + 1, 0, 0)) throw new Win32Exception();
+        }, TimeSpan.FromSeconds(5));
         var ready = new TaskCompletionSource();
         _hookThread = new Thread(() => RunHooks(ready)) { IsBackground = true, Name = "Fuse hooks", Priority = ThreadPriority.Highest };
-        _hookThread.Start();
         try
         {
+            _hookThread.Start();
             ready.Task.GetAwaiter().GetResult();
         }
-        catch (Win32Exception e)
+        catch (Exception e)
         {
+            // Whatever went wrong, the thread is gone; without this a later try would say it is already running.
             _hookThread = null;
             throw new InvalidOperationException(CannotListen, e);
         }
@@ -128,7 +133,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         nint desktopHook, watchdog;
         try
         {
-            Native.UsePhysicalPixels();
+            Prepare();
             _hookThreadId = Native.GetCurrentThreadId();
             _keyProc = OnKeyHook;
             _mouseProc = OnMouseHook;
@@ -141,7 +146,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         }
         catch (Exception e)
         {
-            _keeper!.Remove();
+            _keeper!.Remove(e.Message);
             ready.SetException(e);
             return;
         }
@@ -150,7 +155,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         while (Native.GetMessage(out var msg, 0, 0, 0) > 0)
         {
             if (msg.Message == Native.WmApp) _machine.StartDrawing();
-            else if (msg.Message == Native.WmApp + 1) RestartOnHookThread();
+            else if (msg.Message == Native.WmApp + 1) _restart.Answer(_keeper.Restart);
             else if (msg.Message != Native.WmTimer) Native.DispatchMessage(msg);
             else if (msg.WParam == _holdTimer) _machine.OnHoldElapsed();
             else if (msg.WParam == _heldTimer) _machine.CheckStillHeld();
@@ -184,20 +189,6 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     {
         var input = new Native.LastInput { Size = Marshal.SizeOf<Native.LastInput>() };
         return Native.GetLastInputInfo(ref input) ? input.Time : null;
-    }
-
-    private void RestartOnHookThread()
-    {
-        var done = Interlocked.Exchange(ref _restart, null);
-        try
-        {
-            _keeper!.Restart();
-            done?.SetResult();
-        }
-        catch (Exception e)
-        {
-            done?.SetException(e);
-        }
     }
 
     private void SyncTimers()
