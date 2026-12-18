@@ -160,6 +160,38 @@ internal sealed class WindowStage : IStage, IDisposable
         return 0;
     }
 
+    private bool _orderAsked, _isOrdering;
+
+    /// <summary>A window of Fuse's moved up or down among all windows: looked at once the moving is over.</summary>
+    private void CheckOrder()
+    {
+        if (_orderAsked || _isOrdering) return;
+        _orderAsked = true;
+        _messages.Dispatcher.BeginInvoke(() =>
+        {
+            _orderAsked = false;
+            PutInOrder();
+        });
+    }
+
+    /// <summary>
+    /// Later layers in front, whoever changed that. The island over its own panel would be a black slab on which no button answers, so
+    /// a wrong order is not left until something else is shown.
+    /// </summary>
+    private void PutInOrder()
+    {
+        _isOrdering = true;
+        try
+        {
+            // From the front layer back, so each goes behind one that is already right.
+            foreach (var surface in _surfaces.Where(s => s.IsVisible).OrderByDescending(s => s.Layer).ToArray()) surface.StayBehind();
+        }
+        finally
+        {
+            _isOrdering = false;
+        }
+    }
+
     public void Dispose()
     {
         SystemParameters.StaticPropertyChanged -= OnSystemParameter;
@@ -185,6 +217,8 @@ internal sealed class WindowStage : IStage, IDisposable
         public Surface(WindowStage stage, FrameworkElement content, SurfaceLayer layer)
         {
             (_stage, _layer) = (stage, layer);
+            // The island answers clicks but never comes to the front for them, whatever WPF makes of the style below.
+            KeepsAppInFront = layer == SurfaceLayer.Tia;
             _retry = new() { Interval = TimeSpan.FromSeconds(1) };
             _retry.Tick += (_, _) => Place(null);
             _window = new Window
@@ -218,6 +252,7 @@ internal sealed class WindowStage : IStage, IDisposable
         }
 
         public nint Handle => _hwnd;
+        public SurfaceLayer Layer => _layer;
         public bool KeepsAppInFront { get; set; }
         public bool IsVisible => _window.IsVisible;
         public bool IsActive { get; private set; }
@@ -234,6 +269,17 @@ internal sealed class WindowStage : IStage, IDisposable
             }
             // About to take focus from the app the user is in: note which one, to give it back.
             if (message == mouseActivate) Remember();
+            if (message == Native.WmWindowPosChanging && _window.IsVisible)
+            {
+                // However it is raised, by a click, by becoming active or by another program, it stops behind what belongs in front of it.
+                var to = Marshal.PtrToStructure<Native.WindowPos>(lParam);
+                if ((to.Flags & Native.SwpNoZOrder) == 0 && InFront() is { } front)
+                {
+                    to.After = front;
+                    Marshal.StructureToPtr(to, lParam, false);
+                }
+            }
+            if (message == Native.WmWindowPosChanged && (Marshal.PtrToStructure<Native.WindowPos>(lParam).Flags & Native.SwpNoZOrder) == 0) _stage.CheckOrder();
             return 0;
         }
 
@@ -274,7 +320,15 @@ internal sealed class WindowStage : IStage, IDisposable
         }
 
         /// <summary>Directly behind the lowest visible surface that belongs in front, otherwise on top of everything.</summary>
-        private nint Above() => _stage._surfaces.Where(s => s != this && s._layer > _layer && s._window.IsVisible).MinBy(s => s._layer)?._hwnd ?? Native.Topmost;
+        private nint Above() => InFront() ?? Native.Topmost;
+
+        private nint? InFront() => _stage._surfaces.Where(s => s != this && s._layer > _layer && s._window.IsVisible).MinBy(s => s._layer)?._hwnd;
+
+        /// <summary>Goes back behind the surfaces that belong in front, if it is before one of them.</summary>
+        public void StayBehind()
+        {
+            if (_stage._surfaces.Any(s => s._layer > _layer && s._window.IsVisible && Native.IsInFront(_hwnd, s._hwnd))) Place(Above());
+        }
 
         public void Hide()
         {

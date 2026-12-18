@@ -8,7 +8,7 @@ namespace Fuse.Overlay.Tests;
 /// <summary>Real windows, placed far outside every monitor so nothing appears in front of the user.</summary>
 public class WindowTests
 {
-    private static void OnOwnThread(Action<WindowStage> test)
+    internal static void OnOwnThread(Action<WindowStage> test)
     {
         Exception? failure = null;
         var thread = new Thread(() =>
@@ -31,7 +31,7 @@ public class WindowTests
         if (failure is not null) throw new InvalidOperationException("The window test failed.", failure);
     }
 
-    private static nint Handle(System.Windows.Media.Visual content) => ((System.Windows.Interop.HwndSource)System.Windows.PresentationSource.FromVisual(content)!).Handle;
+    internal static nint Handle(System.Windows.Media.Visual content) => ((System.Windows.Interop.HwndSource)System.Windows.PresentationSource.FromVisual(content)!).Handle;
 
     [Fact]
     public void Windows_land_on_exact_pixels_without_taking_focus() => OnOwnThread(stage =>
@@ -93,7 +93,7 @@ public class WindowTests
         Assert.Equal(2, notes.Count);
     });
 
-    private static void Pump(TimeSpan time)
+    internal static void Pump(TimeSpan time)
     {
         var frame = new DispatcherFrame();
         var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = time };

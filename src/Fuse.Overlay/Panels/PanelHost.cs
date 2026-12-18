@@ -1,7 +1,9 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using Fuse.Contracts;
+using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Island;
 using Fuse.Overlay.Sounds;
 using Fuse.Overlay.Windows;
@@ -21,6 +23,7 @@ internal sealed class PanelHost : IDisposable
     private readonly ScreenLayer _layer;
     private readonly ISurface _surface;
     private readonly Grid _root = new();
+    private readonly IslandBacking _backing = new();
     private PixelRect? _keepClear;
     private IDisposable? _keys, _clicks;
     private CordEnd? _ending;
@@ -85,6 +88,7 @@ internal sealed class PanelHost : IDisposable
             _surface.Hide();
             return;
         }
+        if (panel.Kind == PanelKind.Island) _root.Children.Add(_backing);
         _root.Children.Add(panel);
         _opening = panel.Kind == PanelKind.Island;
         // Shown again later, it must not be told twice.
@@ -154,7 +158,7 @@ internal sealed class PanelHost : IDisposable
     {
         if (sender != Current || Current is not { } panel) return;
         if (e.WidthChanged) Place();
-        else _layer.Island.Hold(panel.Held?.Invoke(e.NewSize) ?? e.NewSize);
+        else Hold(panel.Held?.Invoke(e.NewSize) ?? e.NewSize);
     }
 
     private void Place()
@@ -205,7 +209,14 @@ internal sealed class PanelHost : IDisposable
         var moment = _opening ? panel.Opening : (UiMoment?)null;
         _opening = false;
         var shape = new Size(size.Width, Math.Min(size.Height, panel.MaxHeight));
-        _layer.Island.Hold(panel.Held?.Invoke(shape) ?? shape, moment);
+        Hold(panel.Held?.Invoke(shape) ?? shape, moment);
+    }
+
+    /// <summary>The island takes this shape, and the panel's window backs all of it.</summary>
+    private void Hold(Size shape, UiMoment? moment = null)
+    {
+        (_backing.Width, _backing.Height) = (shape.Width, shape.Height);
+        _layer.Island.Hold(shape, moment);
     }
 
     private bool _opening;
@@ -218,4 +229,26 @@ internal sealed class PanelHost : IDisposable
         _clicks?.Dispose();
         _surface.Dispose();
     }
+}
+
+/// <summary>
+/// The island's shape under a panel, in the panel's own window. The black the user sees is the island's, in the window below, and
+/// Windows gives a click to the first window that is not fully see-through at that point: without this, only the letters would be the
+/// panel's, and a click between them the island's. It stays out of the panel's fade, so clicks are the panel's from the start.
+/// </summary>
+internal sealed class IslandBacking : FrameworkElement
+{
+    /// <summary>The least that Windows takes for something there; nobody can see it.</summary>
+    private static readonly Brush Barely = Ink.Solid(Color.FromArgb(1, 0, 0, 0));
+    /// <summary>A little wider all round, for the island's own smoothed edge.</summary>
+    private static readonly Pen Around = Ink.Pen(Barely, 3);
+
+    public IslandBacking()
+    {
+        Margin = new(PanelHost.Margin);
+        HorizontalAlignment = HorizontalAlignment.Left;
+        VerticalAlignment = VerticalAlignment.Top;
+    }
+
+    protected override void OnRender(DrawingContext dc) => dc.DrawGeometry(Barely, Around, Notch.Outline(ActualWidth, ActualHeight));
 }
