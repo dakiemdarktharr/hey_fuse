@@ -105,3 +105,111 @@ public sealed class BackToBackTests : IAsyncLifetime
         Assert.Equal("second question", await _voice.StopListeningAsync());
     }
 }
+
+/// <summary>Turning voice off while a recognition is running must neither crash nor free a model in use.</summary>
+public sealed class DisableDuringRecognitionTests
+{
+    private sealed class Mic : IMicrophone
+    {
+        public event Action<float[]>? Frame;
+        public event Action<Exception>? Failed { add { } remove { } }
+        public void Start() { }
+        public void Dispose() { }
+
+        public void Feed(float level, double seconds)
+        {
+            for (var i = 0; i < (int)(seconds * 16000 / 480); i++) Frame?.Invoke(Enumerable.Repeat(level, 480).ToArray());
+        }
+    }
+
+    private sealed class Model(bool honorsCancel) : IRecognizer
+    {
+        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public readonly TaskCompletionSource Finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public volatile bool Running, Disposed, FreedWhileRunning;
+
+        public async Task<string> TranscribeAsync(float[] samples, string language, CancellationToken ct, string? prompt = null)
+        {
+            Running = true;
+            Started.TrySetResult();
+            try
+            {
+                await (honorsCancel ? Finish.Task.WaitAsync(ct) : Finish.Task);
+                return "heard";
+            }
+            finally
+            {
+                Running = false;
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Running) FreedWhileRunning = true;
+            Disposed = true;
+        }
+    }
+
+    private sealed class Idle : IRecognizer
+    {
+        public Task<string> TranscribeAsync(float[] samples, string language, CancellationToken ct, string? prompt = null) => Task.FromResult("");
+        public void Dispose() { }
+    }
+
+    private sealed class NoVoice : ISynthesizer
+    {
+        public int SampleRate => 16000;
+        public float[] Synthesize(string chunk, string language, CancellationToken ct, int steps, float speed) => [];
+        public void Dispose() { }
+    }
+
+    private static async Task<(LocalVoice Voice, Task<string> Stop)> StopWhileRecognizing(Model model)
+    {
+        var mic = new Mic();
+        var voice = new LocalVoice(new ModelStore(Path.GetTempPath(), []), null, () => mic, null!, () => (model, new Idle(), new NoVoice()));
+        await voice.EnableAsync(UiLanguage.English);
+        await voice.StartListeningAsync();
+        mic.Feed(0.2f, 1);
+        var stop = voice.StopListeningAsync();
+        await model.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        return (voice, stop);
+    }
+
+    [Fact]
+    public async Task ARecognitionThatHonorsCancellationIsCutAndTheModelFreedAfterwards()
+    {
+        var model = new Model(honorsCancel: true);
+        var (voice, stop) = await StopWhileRecognizing(model);
+        await voice.DisableAsync().WaitAsync(TimeSpan.FromSeconds(5));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => stop);
+        Assert.True(model.Disposed);
+        Assert.False(model.FreedWhileRunning);
+    }
+
+    [Fact]
+    public async Task ARecognitionThatCannotBeCutIsWaitedForBeforeTheModelIsFreed()
+    {
+        var model = new Model(honorsCancel: false);
+        var (voice, stop) = await StopWhileRecognizing(model);
+        var disabling = voice.DisableAsync();
+        await Task.Delay(200);
+        Assert.False(disabling.IsCompleted);
+        Assert.False(model.Disposed);
+
+        model.Finish.SetResult();
+        await disabling.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(model.Disposed);
+        Assert.False(model.FreedWhileRunning);
+        try { await stop; } catch (OperationCanceledException) { }
+    }
+
+    [Fact]
+    public async Task ListeningAfterVoiceIsOffSaysSoPlainly()
+    {
+        var model = new Model(honorsCancel: true);
+        var (voice, stop) = await StopWhileRecognizing(model);
+        await voice.DisableAsync();
+        await Assert.ThrowsAsync<VoiceException>(() => voice.StartListeningAsync());
+        try { await stop; } catch (OperationCanceledException) { }
+    }
+}

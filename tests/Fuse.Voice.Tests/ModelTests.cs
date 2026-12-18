@@ -240,6 +240,30 @@ public class ModelTests(ITestOutputHelper output)
         Log($"private MB after disable={Memory()}, peak working set MB={process.PeakWorkingSet64 / 1024 / 1024}");
     }
 
+    [ModelFact]
+    public async Task TurningVoiceOffInTheMiddleOfARealRecognitionIsSafe()
+    {
+        var folder = ModelFactAttribute.Folder!;
+        var microphone = new FileMicrophone();
+        await using var voice = new LocalVoice(new ModelStore(folder, Models.All), null, () => microphone, new SilentSpeaker());
+        await voice.EnableAsync(UiLanguage.English);
+        await voice.StartListeningAsync();
+        microphone.Feed(Load(Path.Combine(folder, "samples", "sapi-David-en1.wav")), silenceFrames: 10);
+        var stop = voice.StopListeningAsync();
+        await Task.Delay(300);
+        var clock = Stopwatch.StartNew();
+        await voice.DisableAsync();
+        output.WriteLine($"disable during recognition took {clock.ElapsedMilliseconds} ms");
+        try
+        {
+            Assert.NotNull(await stop);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        await Assert.ThrowsAsync<VoiceException>(() => voice.StartListeningAsync());
+    }
+
     private static void Save(string path, float[] audio, int rate)
     {
         using var writer = new WaveFileWriter(path, new WaveFormat(rate, 16, 1));

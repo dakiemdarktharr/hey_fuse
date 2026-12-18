@@ -162,6 +162,8 @@ public sealed class LocalVoice : IVoice
             await _speaking.WaitAsync();
             try
             {
+                // Recognitions were told to stop; none may still be using a model when it is freed.
+                await Task.WhenAll(session.Pending().Select(t => t.ContinueWith(static _ => { }, TaskScheduler.Default)));
                 await Task.Run(session.Dispose);
             }
             finally
@@ -268,36 +270,41 @@ public sealed class LocalVoice : IVoice
     /// </summary>
     public async Task<string> StopListeningAsync(CancellationToken ct = default)
     {
-        Session session;
-        float[] audio;
-        bool voiced, fromWake;
-        string? known;
+        Task<string> work;
+        CancellationTokenSource linked;
         lock (_state)
         {
-            session = Require();
+            var session = Require();
             if (session.Recording is null) return "";
-            audio = [.. session.Recording];
-            voiced = session.Voiced >= 5;
-            fromWake = session.FromWake;
+            float[] audio = [.. session.Recording];
+            var fromWake = session.FromWake;
             // Already recognized while checking for the end of speech, and nothing was said since.
-            known = session.Checked == session.Voiced ? session.Result : null;
+            var known = session.Checked == session.Voiced ? session.Result : null;
+            var voiced = session.Voiced >= 5;
             session.Recording = null;
             session.Partial?.Cancel();
+            // Whisper invents sentences from silence, so silence is never sent to it.
+            if (!voiced) return "";
+            if (known is not null) return known;
+            // Started here, under the lock, so turning voice off cannot slip in between and free the model.
+            linked = CancellationTokenSource.CreateLinkedTokenSource(ct, session.Closing.Token);
+            var code = Code;
+            var token = linked.Token;
+            work = session.Track(Task.Run(() => TranscribeAsync(session, audio, code, fromWake, token), token));
         }
-        // Whisper invents sentences from silence, so silence is never sent to it.
-        if (!voiced) return "";
-        if (known is not null) return known;
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, session.Closing.Token);
-        var code = Code;
         try
         {
-            return await Task.Run(() => TranscribeAsync(session, audio, code, fromWake, linked.Token), linked.Token);
+            return await work;
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
             throw new VoiceException(_language,
                 "Không nhận dạng được giọng nói. Thử nói lại hoặc gõ chữ.",
                 "Speech recognition failed. Say it again or type it.", e);
+        }
+        finally
+        {
+            linked.Dispose();
         }
     }
 
@@ -419,7 +426,7 @@ public sealed class LocalVoice : IVoice
             float[] audio = [.. recording];
             var token = session.Partial!.Token;
             var (code, fromWake) = (Code, session.FromWake);
-            session.PartialTask = Background(async () =>
+            session.PartialTask = Background(session, async () =>
             {
                 var text = await TranscribeAsync(session, audio, code, fromWake, token);
                 if (text.Length > 0 && !token.IsCancellationRequested) PartialTranscript?.Invoke(text);
@@ -439,7 +446,7 @@ public sealed class LocalVoice : IVoice
         float[] audio = [.. recording];
         var token = session.Partial!.Token;
         var code = Code;
-        session.PartialTask = Background(async () =>
+        session.PartialTask = Background(session, async () =>
         {
             var text = await TranscribeAsync(session, audio, code, true, token);
             lock (_state)
@@ -459,7 +466,7 @@ public sealed class LocalVoice : IVoice
         return fromWake ? WakePhrase.Strip(text) : text;
     }
 
-    private Task Background(Func<Task> work) => Task.Run(async () =>
+    private Task Background(Session session, Func<Task> work) => session.Track(Task.Run(async () =>
     {
         try
         {
@@ -472,7 +479,7 @@ public sealed class LocalVoice : IVoice
         {
             Failed?.Invoke(Deaf(e));
         }
-    });
+    }));
 
     /// <summary>Collects the start of each utterance and checks it for the wake phrase with the small model.</summary>
     private void Watch(Session session, float[] frame, bool speech)
@@ -508,7 +515,7 @@ public sealed class LocalVoice : IVoice
         if (audio.Length < Rate / 2 || !session.WakeTask.IsCompleted) return;
         // Everything said from here on is kept until the check is done, so nothing is lost.
         var candidate = session.Candidate = new Utterance([.. audio], session.WindowVoiced, session.Silence);
-        session.WakeTask = Background(async () =>
+        session.WakeTask = Background(session, async () =>
         {
             var woke = await HasWakePhrase(session, audio);
             // What follows the phrase can confuse the small model, so the opening is also checked on its own.
@@ -607,6 +614,20 @@ public sealed class LocalVoice : IVoice
         public string? Result;
         public int Voiced, Quiet, PartialAt, Silence, WindowVoiced, Checked;
         public bool Ended, Skipping, FromWake;
+        private readonly HashSet<Task> _work = [];
+
+        /// <summary>Remembers a background recognition so that turning voice off can wait for it.</summary>
+        public T Track<T>(T task) where T : Task
+        {
+            lock (_work) _work.Add(task);
+            task.ContinueWith(t => { lock (_work) _work.Remove(t); }, TaskScheduler.Default);
+            return task;
+        }
+
+        public Task[] Pending()
+        {
+            lock (_work) return [.. _work];
+        }
 
         public void Dispose()
         {
