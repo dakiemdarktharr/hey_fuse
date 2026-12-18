@@ -37,7 +37,7 @@ public abstract record BrainEvent
     public sealed record Failed(string UserMessage, string Detail) : BrainEvent;
 }
 
-public enum SearchPermission { Deny, Once, Conversation }
+public enum SearchPermission { Deny, Once }
 
 public enum MarkKind { Circle, Box, Arrow, Underline, Highlight, Note }
 
