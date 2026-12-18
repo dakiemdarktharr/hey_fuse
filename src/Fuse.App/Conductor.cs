@@ -82,7 +82,7 @@ internal sealed partial class Conductor : IDisposable
     /// <summary>The project of the last thing Fuse looked at, and of the open editor.</summary>
     private volatile string? _lastProject, _mockupProject;
     internal static readonly string[] RebuildWords = ["dựng lại", "bàn dựng", "dựng lại màn hình", "rebuild", "mockup", "debug screen"];
-    private sealed record CachedReview(string Pixels, DesignReview Review, Screenshot Seen, long At = 0);
+    private sealed record CachedReview(Ask Ask, string Pixels, DesignReview Review, Screenshot Seen, long At = 0);
 
     // Only touched by activation events, which arrive in order on one thread.
     private PixelPoint _startedAt;
@@ -143,6 +143,8 @@ internal sealed partial class Conductor : IDisposable
     {
         if (_lastReview is not { } kept) return Task.CompletedTask;
         _isDemo = false;
+        // Its buttons act on what was reviewed, not on whatever was asked since.
+        _last = kept.Ask;
         // A new reply: the overlay drops a review that comes after one was put away.
         _parts.Overlay.BeginReply();
         _parts.Overlay.ShowReview(kept.Review, kept.Seen);
@@ -426,7 +428,7 @@ internal sealed partial class Conductor : IDisposable
         // The list was written by Claude after seeing the screen, so it goes along as data and never as the user's words.
         var text = T("Sửa các lỗi trong danh sách kèm theo, không đổi gì khác.", "Fix the listed problems and change nothing else.");
         var reviewed = _reviewed;
-        Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct), Findings: list), ct));
+        Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct), Window: last.Window, Findings: list), ct));
     }
 
     private void OnIdea(LayoutIdea idea)
@@ -435,7 +437,7 @@ internal sealed partial class Conductor : IDisposable
         if (_last is not { } last) return;
         _parts.Track("idea_chosen", null);
         var text = T("Xếp lại theo phương án kèm theo.", "Rearrange it like the chosen option.");
-        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, Findings: $"{idea.Title}. {idea.Why}\nSketch:\n{idea.PreviewSvg}"), ct));
+        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, Window: last.Window, Findings: $"{idea.Title}. {idea.Why}\nSketch:\n{idea.PreviewSvg}"), ct));
     }
 
     /// <summary>The sample review acts on nothing: its buttons only say so.</summary>
@@ -894,7 +896,7 @@ internal sealed partial class Conductor : IDisposable
         await pointing;
         if (review is not null)
         {
-            _lastReview = new(pixels, WithRepeats(review, skills), seen, Environment.TickCount64);
+            _lastReview = new(ask, pixels, WithRepeats(review, skills), seen, Environment.TickCount64);
             _thread = [];
             if (skills is not null) RecordSkills(review);
         }
@@ -909,7 +911,7 @@ internal sealed partial class Conductor : IDisposable
             if (await overlay.ConfirmSearchAsync("Pinterest: " + query, ct) != SearchPermission.Deny)
                 _parts.OpenPage(new("https://www.pinterest.com/search/pins/?q=" + Uri.EscapeDataString(query)));
         }
-        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } agreed && agreed == document && !plan.Steps.Any(GoesFurther), ask.At, ask.Region, ct);
+        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } agreed && agreed == document && !plan.Steps.Any(GoesFurther), ask.At, ask.Region, ask.Window, ct);
         else if (picture is not null)
         {
             var reference = !picture.UsesScreen ? null : !isReview && ask.Region is { } part ? RegionImage.Crop(seen, part) : seen;
@@ -974,13 +976,14 @@ internal sealed partial class Conductor : IDisposable
     }
 
     /// <param name="at">Where the user was pointing, which decides the monitor for the before and after pictures.</param>
-    /// <param name="region">The circled area, or the active window when null.</param>
-    private async Task EditAsync(EditPlan plan, bool isApproved, PixelPoint at, PixelRect? region, CancellationToken ct)
+    /// <param name="region">The circled area or reviewed window, or the active window when null.</param>
+    /// <param name="window">The window that was reviewed, so its pictures show nothing lying over it; 0 for a circled area.</param>
+    private async Task EditAsync(EditPlan plan, bool isApproved, PixelPoint at, PixelRect? region, nint window, CancellationToken ct)
     {
         var editor = _parts.Editors.FirstOrDefault(e => e.App == plan.App) ?? throw new InvalidOperationException($"No editor for {plan.App}.");
         if (!isApproved && !await _parts.Overlay.ConfirmPlanAsync(plan, ct)) return;
         var area = region ?? _parts.ActiveWindow();
-        var window = region is null ? _parts.ActiveHandle() : 0;
+        if (region is null) window = _parts.ActiveHandle();
         var before = await PictureAsync(at, area, window, ct);
         var finished = 0;
         SetEditing(true);
@@ -1123,7 +1126,7 @@ internal sealed partial class Conductor : IDisposable
             return;
         }
         var name = _parts.Pictures.Add(path);
-        await AnswerAsync(new(RequestKind.EditPlan, T($"Chèn ảnh \"{name}\" vào chỗ hợp với yêu cầu: {ask.Text}", $"Insert the picture \"{name}\" where it fits this request: {ask.Text}"), ask.At, ask.Region, Findings: ask.Findings), ct);
+        await AnswerAsync(new(RequestKind.EditPlan, T($"Chèn ảnh \"{name}\" vào chỗ hợp với yêu cầu: {ask.Text}", $"Insert the picture \"{name}\" where it fits this request: {ask.Text}"), ask.At, ask.Region, Window: ask.Window, Findings: ask.Findings), ct);
     }
 
     /// <summary>The only page an answer can open, and only when the user asked for Pinterest.</summary>

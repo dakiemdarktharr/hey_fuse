@@ -1012,6 +1012,20 @@ public class ConductorTests
     }
 
     [Fact]
+    public async Task Fixing_a_reviewed_window_compares_that_windows_own_pixels()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        _windowCaptures.Clear();
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        Assert.NotNull(_overlay.Comparison);
+        Assert.Equal([42, 42], _windowCaptures);
+    }
+
+    [Fact]
     public async Task Holding_to_talk_before_voice_is_ready_opens_the_text_box_and_says_why_once()
     {
         _voice.Loading = new();
