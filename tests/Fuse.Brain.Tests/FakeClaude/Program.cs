@@ -37,8 +37,10 @@ if (args is ["auth", "login", ..])
     if (how == "fail") { Console.Error.WriteLine("OAuth error: access denied"); return 1; }
     Console.WriteLine("Opening browser to sign in… If it didn't open, visit: https://claude.ai/oauth/authorize?code=true&state=test");
     if (how == "wait") Thread.Sleep(Timeout.Infinite);
-    Thread.Sleep(600);
-    File.WriteAllText("probe.txt", "signed-in");
+    // Success only once the test has seen the page ("page-seen.txt"), so the order never depends on timing.
+    while (!File.Exists("page-seen.txt")) Thread.Sleep(10);
+    File.WriteAllText("probe.tmp", "signed-in");
+    File.Move("probe.tmp", "probe.txt", overwrite: true); // whole, so a probe never reads half of it
     Console.WriteLine("Login successful.");
     if (how == "stay") Thread.Sleep(Timeout.Infinite);
     return 0;

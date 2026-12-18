@@ -98,6 +98,7 @@ public sealed class SetupTests : IDisposable
     {
         File.WriteAllText(Path.Combine(_home, "probe.txt"), probe);
         File.WriteAllText(Path.Combine(_home, "login.txt"), login);
+        File.Delete(Path.Combine(_home, "page-seen.txt"));
     }
 
     [Theory]
@@ -108,7 +109,11 @@ public sealed class SetupTests : IDisposable
         Answers("signed-out", login);
         var setup = Setup(claude: Fake);
         var pages = new List<Uri>();
-        setup.SignInPageShown += pages.Add;
+        setup.SignInPageShown += page =>
+        {
+            pages.Add(page);
+            File.WriteAllText(Path.Combine(_home, "page-seen.txt"), ""); // lets the fake sign-in succeed
+        };
         var status = await setup.SignInAsync();
         Assert.True(status.SignedIn);
         Assert.Equal("claude.ai", pages.Single().Host);
