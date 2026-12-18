@@ -202,12 +202,12 @@ public partial class OverlayTests
         desk.Overlay.SetCommands(SomeCommands, listAll: true);
         _ = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
-        Assert.Equal(["CommandReview", "CommandUndo", "CommandLastReview", "CommandSettings", "CommandFigma", "CommandDiagnose"], Offered(desk));
+        Assert.Equal(["review", "undo", "lastReview", "settings", "figma", "diagnose"], Fan(desk).Order);
         // Typing still narrows to Send and the one the words name.
         Box(desk).Text = "hoan";
         Assert.Equal(["Send", "CommandUndo"], Offered(desk));
         Box(desk).Text = "";
-        Assert.Equal(6, Offered(desk).Length);
+        Assert.Equal(Visibility.Visible, Fan(desk).Visibility);
         // A long list scrolls inside the box instead of pushing it off the screen.
         Assert.Single(All<ScrollViewer>(desk.Panel!), s => s.MaxHeight <= 140);
     });

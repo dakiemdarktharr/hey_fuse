@@ -414,4 +414,25 @@ internal static class Paper
         box.IsKeyboardFocusedChanged += (_, _) => line.BorderBrush = box.IsKeyboardFocused ? Ink.Orange : Ink.Iron;
         return new Grid { Children = { placeholder, box, line } };
     }
+
+    /// <summary>The same box on the island: a dark field with a soft edge that turns orange while typing.</summary>
+    public static Border IronInput(TextBox box, string hint, double size = 13)
+    {
+        box.Template = (ControlTemplate)NewTheme()["TextBox"];
+        box.FocusVisualStyle = null;
+        box.Background = Brushes.Transparent;
+        box.Foreground = box.CaretBrush = Ink.Paper;
+        box.SelectionBrush = Ink.Orange;
+        box.SelectionOpacity = .45;
+        box.FontSize = size;
+        box.TextWrapping = TextWrapping.Wrap;
+        box.Padding = new(10, 8, 10, 8);
+        box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
+        AutomationProperties.SetName(box, hint);
+        var placeholder = new TextBlock { Text = hint, FontSize = size, Foreground = Ink.Soft, Margin = new(12, 8, 10, 8), IsHitTestVisible = false, TextTrimming = TextTrimming.CharacterEllipsis };
+        var field = new Border { MinHeight = 36, CornerRadius = new(10), BorderThickness = new(1.5), BorderBrush = Ink.Edge, Background = Ink.Field, Child = new Grid { Children = { placeholder, box } } };
+        box.TextChanged += (_, _) => placeholder.Visibility = box.Text.Length == 0 ? Visibility.Visible : Visibility.Hidden;
+        box.IsKeyboardFocusedChanged += (_, _) => field.BorderBrush = box.IsKeyboardFocused ? Ink.Orange : Ink.Edge;
+        return field;
+    }
 }

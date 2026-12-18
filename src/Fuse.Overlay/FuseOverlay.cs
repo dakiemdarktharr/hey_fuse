@@ -858,6 +858,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var hint = Words.Get(Hints[_asked++ % Hints.Length]);
         return PanelFactory.Ask(_draft, answer, () => answer(null), () => _commands, id =>
         {
+            _sounds.Play(UiMoment.ButtonPressed);
             answer(null);
             Raise(() => CommandChosen?.Invoke(id));
         }, hint, Pasting, _listAllCommands);

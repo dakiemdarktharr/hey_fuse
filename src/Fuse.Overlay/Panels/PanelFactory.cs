@@ -67,6 +67,9 @@ internal static class PanelFactory
     /// <param name="hint">The faint line in the empty box.</param>
     /// <param name="pasting">Ctrl+V of a picture or of files adds them like a drop.</param>
     /// <param name="listAll">The empty box lists every command instead of two.</param>
+    /// <summary>Space above the fan, under it, and how far its flat top tucks under the island, in WPF units.</summary>
+    private const double FanGap = 6, FanFoot = 8, FanTuck = 3;
+
     public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting, bool listAll = false)
     {
         var files = draft.Files;
@@ -84,9 +87,8 @@ internal static class PanelFactory
         }
         button = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(10, 0, 0, 0), IsEnabled = false }.Id("Send");
 
-        // An empty box offers one or two commands where Send would be; typing offers Send and at most the one command the words name.
+        // An empty box hangs the fan of every command under the island; typing folds it away and offers Send and at most the one command the words name.
         var chips = new WrapPanel { Margin = new(0, 10, 0, 0) };
-        // A long list scrolls instead of pushing the box off the screen.
         var chipArea = new ScrollViewer { Content = chips, MaxHeight = 128, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         CommandEntry? typed = null;
         void Run(CommandEntry command)
@@ -94,15 +96,25 @@ internal static class PanelFactory
             draft.Text = "";
             run(command.Id);
         }
+        var fan = new AskFan(Commands.ForEmptyBox(commands(), all: true), Run) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, FanGap, 0, 0) };
+        var motion = false;
+        bool Fanned() => fan.Visibility == Visibility.Visible;
         void Offer()
         {
             var isEmpty = string.IsNullOrWhiteSpace(box.Text);
             typed = isEmpty ? null : Commands.Match(box.Text, commands());
-            IReadOnlyList<CommandEntry> shown = isEmpty && files.Count == 0 ? Commands.ForEmptyBox(commands(), listAll) : typed is null ? [] : [typed];
+            IReadOnlyList<CommandEntry> shown = typed is null ? [] : [typed];
             chips.Children.Clear();
             foreach (var command in shown)
                 chips.Children.Add(new PaperButton(ButtonLook.Chip, command.Label, () => Run(command)) { Margin = new(0, 0, 10, 8) }.Id(Commands.AutomationId(command.Id)));
             chips.Visibility = shown.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            var fanned = isEmpty && files.Count == 0 && fan.Current is not null;
+            if (fanned && !Fanned())
+            {
+                fan.MotionEnabled = motion;
+                fan.Open();
+            }
+            fan.Visibility = fanned ? Visibility.Visible : Visibility.Collapsed;
             button.IsEnabled = Ready();
             button.Visibility = Ready() ? Visibility.Visible : Visibility.Collapsed;
         }
@@ -116,6 +128,19 @@ internal static class PanelFactory
             var shift = HeldKeys.Shift;
             switch (e.Key)
             {
+                // Over the fan the arrows turn it, and Enter runs what is at its bottom.
+                case Key.Left or Key.Down when Fanned():
+                    e.Handled = true;
+                    fan.Rotate(1);
+                    break;
+                case Key.Right or Key.Up when Fanned():
+                    e.Handled = true;
+                    fan.Rotate(-1);
+                    break;
+                case Key.Enter when !shift && Fanned() && fan.Current is { } current:
+                    e.Handled = true;
+                    Run(current);
+                    break;
                 // Enter asks, so a question that happens to start like a command is never taken for one; a slash asks for the command.
                 case Key.Enter when !shift:
                     e.Handled = true;
@@ -163,13 +188,23 @@ internal static class PanelFactory
             Offer();
         }
 
-        var input = Paper.Input(box, hint);
+        var input = Paper.IronInput(box, hint);
         input.VerticalAlignment = VerticalAlignment.Bottom;
         Grid.SetColumn(button, 1);
-        var line = new Grid { Margin = new(0, 0, 26, 0), Children = { input, button }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
-        Paper.SetSlip(line, SlipKind.Wide);
-        var panel = new PanelView(PanelKind.Scrap, Words.Get("AskHint"), Paper.Column(0, line, list, chipArea), close)
+        // Tia sits at the island's left end, beside the box.
+        var line = new Grid { Margin = new(34, 0, 0, 0), Children = { input, button }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
+        PanelView? asking = null;
+        var panel = new PanelView(PanelKind.Island, Words.Get("AskHint"), Paper.Column(0, line, list, chipArea, fan), close, islandPadding: new Thickness(12, 10, 44, FanFoot))
         {
+            Width = 450,
+            // The island is the box; the fan hangs below it and draws itself.
+            Held = size => Fanned() ? size with { Height = Math.Max(Island.IslandView.IdleSize.Height, FanTop(size) + FanTuck) } : size,
+            Opened = withMotion =>
+            {
+                motion = withMotion;
+                fan.MotionEnabled = withMotion;
+                if (Fanned()) fan.Open();
+            },
             FirstFocus = box,
             AllowDrop = true,
             ClosesOnOutsideClick = true,
@@ -179,7 +214,19 @@ internal static class PanelFactory
                 if (string.IsNullOrWhiteSpace(box.Text)) draft.Clear();
             },
         };
+        asking = panel;
+        // Where the fan's flat top is in the panel: laid out, from where it is; before that, from the sizes.
+        double FanTop(Size size) => asking is { } held && fan.IsArrangeValid && fan.ActualHeight > 0 && fan.IsDescendantOf(held)
+            ? fan.TranslatePoint(new Point(0, 0), held).Y
+            : size.Height - FanFoot - fan.Height;
         ListFiles();
+        // The wheel turns the fan wherever the pointer is on the Ask island.
+        panel.PreviewMouseWheel += (_, e) =>
+        {
+            if (!Fanned()) return;
+            e.Handled = true;
+            fan.Rotate(e.Delta < 0 ? 1 : -1);
+        };
         void Over(object sender, DragEventArgs e)
         {
             e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) ? DragDropEffects.Copy : DragDropEffects.None;

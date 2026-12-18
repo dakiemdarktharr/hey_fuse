@@ -26,6 +26,7 @@ internal static class Gallery
         Review(Path.Combine(folder, "review.png"));
         Flaws(Path.Combine(folder, "flaws.png"));
         Objections(Path.Combine(folder, "objections.png"));
+        AskFanSheet(Path.Combine(folder, "ask-fan.png"));
         Compare(Path.Combine(folder, "compare.png"));
         Fresh(Path.Combine(folder, "fresh.png"));
         Board(Path.Combine(folder, "board.png"));
@@ -455,6 +456,27 @@ internal static class Gallery
         o => { Leave(Find<FlawRow>(o.Host.Current!).First()); Skip(Find<FlawRow>(o.Host.Current!).ElementAt(1)); },
         o => Tap(Find<FlawRow>(o.Host.Current!).Last()),
     ]], width: 1000);
+
+    /// <summary>The Ask island and its fan: as it opens, turned one and two places by the wheel, and folded away by typing.</summary>
+    private static void AskFanSheet(string path)
+    {
+        static Fuse.Overlay.Panels.AskFan Fan(FuseOverlay o) => Find<Fuse.Overlay.Panels.AskFan>(o.Host.Current!).Single();
+        Sheet(path,
+        [[
+            o =>
+            {
+                o.SetCommands(
+                [
+                    new("review", "Nhận xét cửa sổ này", ["nhận xét"], 1), new("undo", "Hoàn tác", ["hoàn tác"], 2), new("lastReview", "Nhận xét lần trước", ["lần trước"], 3),
+                    new("board", "Bảng tham khảo", ["bảng"]), new("settings", "Cài đặt", ["cài đặt"]), new("figma", "Nối với Figma", ["figma"]), new("diagnose", "Chẩn đoán", ["chẩn đoán"]),
+                ]);
+                _ = o.AskForTextAsync(new(330, 480));
+            },
+            o => Fan(o).Rotate(1),
+            o => Fan(o).Rotate(1),
+            o => Find<System.Windows.Controls.TextBox>(o.Host.Current!).Single().Text = "hoàn",
+        ]], width: 1000, height: 700, thinking: false);
+    }
 
     /// <summary>The objection box: sent and waiting, a flaw kept, Fuse asking Keep or Fix for another, and that one kept too.</summary>
     private static void Objections(string path)

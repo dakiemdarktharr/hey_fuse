@@ -98,6 +98,10 @@ internal sealed class PanelView : Grid
 
     /// <summary>On the island: the moment the island takes this panel's shape, for its sound.</summary>
     public Fuse.Overlay.Sounds.UiMoment Opening { get; init; } = Fuse.Overlay.Sounds.UiMoment.PanelOpened;
+    /// <summary>On the island, the part of the panel's size the island takes; what hangs below draws itself. Null: all of it.</summary>
+    public Func<Size, Size>? Held { get; init; }
+    /// <summary>Shown on the screen, with motion or without.</summary>
+    public Action<bool>? Opened { get; init; }
 
     /// <summary>Its top stays where it opened while its content changes, as tabs do: above Tia the paper keeps its height and scrolls.</summary>
     public bool KeepsTop { get; init; }

@@ -282,9 +282,10 @@ public partial class OverlayTests
     [Fact]
     public Task Every_question_takes_dismissal_as_no() => OnUi(async desk =>
     {
-        async Task Check<T>(Func<CancellationToken, Task<T>> ask, T dismissed)
+        // The Ask lies on the island, Tia inside it, as the review does: Esc, ✕ and a click elsewhere put it away.
+        async Task Check<T>(Func<CancellationToken, Task<T>> ask, T dismissed, bool tia = true)
         {
-            foreach (var close in new Action[] { () => desk.Key(Key.Escape), () => desk.Press("Đóng"), desk.ClickTia })
+            foreach (var close in tia ? new Action[] { () => desk.Key(Key.Escape), () => desk.Press("Đóng"), desk.ClickTia } : [() => desk.Key(Key.Escape), () => desk.Press("Đóng")])
             {
                 var answer = ask(default);
                 await Ui.Settle();
@@ -306,7 +307,7 @@ public partial class OverlayTests
         await Check(ct => desk.Overlay.ConfirmPlanAsync(Samples.Plan, ct), false);
         await Check(ct => desk.Overlay.ConfirmSearchAsync("câu tìm", ct), SearchPermission.Deny);
         await Check(ct => desk.Overlay.ShowImageAsync(new(Samples.Picture(), null), ct), ImageChoice.Discard);
-        await Check(ct => desk.Overlay.AskForTextAsync(new(400, 400), ct), null);
+        await Check(ct => desk.Overlay.AskForTextAsync(new(400, 400), ct), null, tia: false);
     });
 
     [Fact]
@@ -494,13 +495,15 @@ public partial class OverlayTests
     }
 
     [Fact]
-    public Task The_empty_box_offers_two_commands_and_typing_offers_Send_and_one() => OnUi(async desk =>
+    public Task The_empty_box_hangs_every_command_on_the_fan_and_typing_folds_it_to_Send_and_one() => OnUi(async desk =>
     {
         desk.Overlay.SetCommands(SomeCommands);
         var answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
-        Assert.Equal(["CommandReview", "CommandUndo"], Offered(desk));
+        Assert.Equal(["review", "undo", "lastReview", "settings", "figma", "diagnose"], Fan(desk).Order);
+        Assert.Equal(Visibility.Visible, Fan(desk).Visibility);
         Box(desk).Text = "hoan";
+        Assert.Equal(Visibility.Collapsed, Fan(desk).Visibility);
         Assert.Equal(["Send", "CommandUndo"], Offered(desk));
         Assert.Contains("Hoàn tác", desk.Words);
         Box(desk).Text = "làm sao để căn giữa tiêu đề này cho đẹp hơn";
@@ -514,8 +517,10 @@ public partial class OverlayTests
         _ = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
         Assert.Equal("", Box(desk).Text);
-        Assert.Equal(["CommandReview", "CommandUndo"], Offered(desk));
+        Assert.Equal("review", Fan(desk).Current!.Id);
     });
+
+    private static AskFan Fan(Desk desk) => All<AskFan>(desk.Panel!).Single();
 
     [Fact]
     public Task Enter_asks_even_when_the_words_name_a_command_unless_they_start_with_a_slash() => OnUi(async desk =>
@@ -554,19 +559,60 @@ public partial class OverlayTests
     });
 
     [Fact]
-    public Task Down_from_the_text_reaches_the_commands_and_a_click_runs_one() => OnUi(async desk =>
+    public Task The_arrows_and_the_wheel_turn_the_fan_round_and_Enter_or_a_click_runs_a_command() => OnUi(async desk =>
     {
         desk.Overlay.SetCommands(SomeCommands);
         _ = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
         using var source = Attach(desk);
         Keyboard.Focus(Box(desk));
+        Assert.True(All<PaperButton>(desk.Panel!).Single(b => AutomationProperties.GetAutomationId(b) == "CommandReview").IsSelected);
         Type(desk, "", Key.Down);
-        var review = All<PaperButton>(desk.Panel!).Single(b => AutomationProperties.GetAutomationId(b) == "CommandReview");
-        Assert.True(review.IsKeyboardFocused);
-        review.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal("undo", Fan(desk).Current!.Id);
+        Type(desk, "", Key.Up);
+        Type(desk, "", Key.Right);
+        // Round past the first, the last comes in.
+        Assert.Equal("diagnose", Fan(desk).Current!.Id);
+        Fan(desk).RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        Fan(desk).RaiseEvent(new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, -120) { RoutedEvent = UIElement.PreviewMouseWheelEvent });
+        Assert.Equal("undo", Fan(desk).Current!.Id);
+        Assert.True(All<PaperButton>(desk.Panel!).Single(b => AutomationProperties.GetAutomationId(b) == "CommandUndo").IsSelected);
+        desk.Sound.Played.Clear();
+        Type(desk, "", Key.Enter);
         await Ui.Settle();
-        Assert.Equal(["command review"], desk.Log);
+        Assert.Equal(["command undo"], desk.Log);
+        Assert.Contains(Fuse.Overlay.Sounds.SoundId.MenuKey, desk.Sound.Ids);
+
+        // A click runs any command the fan shows, not only the one at the bottom.
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        All<PaperButton>(desk.Panel!).Single(b => AutomationProperties.GetAutomationId(b) == "CommandUndo").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        await Ui.Settle();
+        Assert.Equal(["command undo", "command undo"], desk.Log);
+    });
+
+    [Fact]
+    public Task The_fan_hangs_below_the_island_which_keeps_the_box_and_without_motion_it_is_open_at_once() => OnUi(async desk =>
+    {
+        desk.Overlay.SetCommands(SomeCommands);
+        _ = desk.Overlay.AskForTextAsync(new(400, 400));
+        await Ui.Settle();
+        var fan = Fan(desk);
+        Assert.Equal(1, fan.Spread);
+        var island = desk.Overlay.Layer.Island;
+        var top = fan.TranslatePoint(new Point(0, 0), desk.Panel!).Y;
+        // The island ends just under the fan's flat top: the fan is not inside it, and nothing shows between them.
+        Assert.InRange(island.Shape.Height, top, top + 6);
+        Assert.True(desk.Panel!.ActualHeight > island.Shape.Height + AskFan.Radius - 10);
+        // Typing folds the fan, and the island takes the whole box again.
+        Box(desk).Text = "một câu hỏi";
+        await Ui.Settle();
+        Assert.Equal(desk.Panel!.ActualHeight, island.Shape.Height, 1);
+        // Only what sits on the fan's lower half can be clicked; what has turned up past the hinge is gone.
+        Box(desk).Text = "";
+        await Ui.Settle();
+        for (var i = 0; i < SomeCommands.Length; i++)
+            Assert.Equal(Math.Abs(fan.AngleOf(i)) < 100, All<PaperButton>(fan).ElementAt(i).Visibility == Visibility.Visible);
     });
 
     [Fact]
@@ -1430,7 +1476,7 @@ public partial class OverlayTests
         await Ui.Settle();
         _ = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
-        Assert.Equal(PanelKind.Scrap, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
         desk.Key(Key.Escape);
         await Ui.Settle();
         Assert.Null(desk.Panel);
@@ -1796,7 +1842,7 @@ public partial class OverlayTests
         Assert.Contains("Island/Palette1/Color1", all);
         Assert.Contains("Island/Flaw2/Flaw2Include", all);
         Assert.Contains("Island/Fix", all);
-        Assert.Contains("Scrap/CommandUndo", all);
+        Assert.Contains("Island/AskFan/CommandUndo", all);
         Assert.Contains("Ticket/DiagnosticClaude", all);
         Assert.Contains("Ticket/CopyReport", all);
         // Never twice in one view.

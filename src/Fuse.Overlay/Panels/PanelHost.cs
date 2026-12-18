@@ -97,6 +97,7 @@ internal sealed class PanelHost : IDisposable
         if (takeFocus) _surface.Activate();
         if (takeFocus || hadFocus) FocusFor(panel, takeFocus).Focus();
         if (_stage.MotionEnabled && !isSameKind) panel.PlayOpening();
+        panel.Opened?.Invoke(_stage.MotionEnabled);
     }
 
     /// <summary>Where the bomb is on the screen, before its panel goes.</summary>
@@ -145,9 +146,9 @@ internal sealed class PanelHost : IDisposable
     /// <summary>The island under a panel keeps its shape; a panel that gets wider is centred again.</summary>
     private void Resized(object sender, SizeChangedEventArgs e)
     {
-        if (sender != Current) return;
+        if (sender != Current || Current is not { } panel) return;
         if (e.WidthChanged) Place();
-        else _layer.Island.Hold(e.NewSize);
+        else _layer.Island.Hold(panel.Held?.Invoke(e.NewSize) ?? e.NewSize);
     }
 
     private void Place()
@@ -184,7 +185,8 @@ internal sealed class PanelHost : IDisposable
     private void PlaceOnIsland(PanelView panel, Size size, MonitorArea monitor)
     {
         var island = _layer.TiaBody;
-        int width = Placement.Px(size.Width, monitor), height = Placement.Px(size.Height, monitor), pad = Placement.Px(Margin, monitor);
+        // Rounded up: WPF clips a panel whose slot is even a fraction of a unit too small.
+        int width = (int)Math.Ceiling(size.Width * monitor.Scale), height = (int)Math.Ceiling(size.Height * monitor.Scale), pad = Placement.Px(Margin, monitor);
         var room = monitor.Work.Y + monitor.Work.Height - island.Y - pad;
         Placed = new(new(island.Center.X - width / 2, island.Y, width, Math.Min(height, room)), PanelSide.Below, true, room);
         panel.SetSide(PanelSide.Beside, true);
@@ -196,7 +198,8 @@ internal sealed class PanelHost : IDisposable
         // Only a panel just shown is an opening; placed again, it is the same panel moving or growing.
         var moment = _opening ? panel.Opening : (UiMoment?)null;
         _opening = false;
-        _layer.Island.Hold(new Size(size.Width, Math.Min(size.Height, panel.MaxHeight)), moment);
+        var shape = new Size(size.Width, Math.Min(size.Height, panel.MaxHeight));
+        _layer.Island.Hold(panel.Held?.Invoke(shape) ?? shape, moment);
     }
 
     private bool _opening;
