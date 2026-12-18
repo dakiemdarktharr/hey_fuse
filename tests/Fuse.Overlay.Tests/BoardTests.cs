@@ -628,40 +628,81 @@ public class BoardTests
     });
 
     [Theory]
-    [InlineData(UiLanguage.Vietnamese)]
-    [InlineData(UiLanguage.English)]
-    public void Every_tool_word_has_room_on_its_key(UiLanguage language) => Ui.Run(() =>
+    [MemberData(nameof(KeyCases))]
+    public void Every_tool_key_is_drawn_whole_with_room_for_its_word(UiLanguage language, double scale, bool hasEyes) => Ui.Run(() =>
     {
         Words.Use(language);
         try
         {
-            // As the board shows it, with the eye, whichever way it looks and whatever it says beside it.
-            var eyes = new FreshEyesButton();
+            var eyes = hasEyes ? new FreshEyesButton() : null;
             var (panel, use, undo, _) = PanelFactory.Board(_ => { }, () => { }, () => { }, () => { }, () => { }, eyes);
-            foreach (var view in Enum.GetValues<FreshView>())
+            VisualTreeHelper.SetRootDpi(panel, new(scale, scale));
+            // With the eye, whichever way it looks and whatever it says beside it.
+            foreach (var view in hasEyes ? Enum.GetValues<FreshView>() : [FreshView.Normal])
             {
-                eyes.View = view;
+                if (eyes is not null) eyes.View = view;
                 panel.Measure(new(1000, 600));
                 panel.Arrange(new(panel.DesiredSize));
                 panel.UpdateLayout();
-                foreach (var key in OverlayTests.All<Keycap>(panel))
+                var image = new RenderTargetBitmap((int)Math.Ceiling(panel.ActualWidth * scale), (int)Math.Ceiling(panel.ActualHeight * scale), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
+                image.Render(panel);
+                var pixels = new byte[image.PixelWidth * image.PixelHeight * 4];
+                image.CopyPixels(pixels, image.PixelWidth * 4, 0);
+                var keys = OverlayTests.All<Keycap>(panel).ToArray();
+                Assert.Equal(4, keys.Length);
+                foreach (var key in keys)
                 {
                     var name = System.Windows.Automation.AutomationProperties.GetName(key);
                     var word = Paper.Format(key, name, 11.5, Ink.Iron, FontWeights.Bold).Width;
                     // The top face runs 9 in from each side; the word keeps at least 6 clear of its edges.
                     Assert.True(word + 2 * 9 + 12 <= key.ActualWidth, $"{view} {name}: {word:0.#} on {key.ActualWidth:0.#}");
-                    // Wide enough a key may still be cut by a cell too narrow for it.
-                    Assert.Null(System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(key));
+
+                    // All that the key draws lies in its cell, and in whatever clips it on the way up to the panel.
+                    var drawn = VisualTreeHelper.GetDescendantBounds(key);
+                    Assert.True(drawn.Width >= key.ActualWidth - 2, $"{view} {name} draws only {drawn}");
+                    var cell = System.Windows.Controls.Primitives.LayoutInformation.GetLayoutSlot(key);
+                    var inGrid = key.TransformToAncestor((Visual)VisualTreeHelper.GetParent(key)).TransformBounds(drawn);
+                    Assert.True(Holds(cell, inGrid), $"{view} {name}: {inGrid} leaves its cell {cell}");
+                    for (Visual? at = key; at is not null; at = at == panel ? null : VisualTreeHelper.GetParent(at) as Visual)
+                        if (VisualTreeHelper.GetClip(at) is { } clip)
+                        {
+                            var here = at == key ? drawn : key.TransformToAncestor(at).TransformBounds(drawn);
+                            Assert.True(Holds(clip.Bounds, here), $"{view} {name}: {here} is cut to {clip.Bounds} by {at.GetType().Name}");
+                        }
+
+                    // And in the picture: the slope on each side is there, not the black tray. The chosen key sits 2 lower.
+                    double middle = key.ActualHeight / 2;
+                    foreach (var (side, point) in new[] { ("left", new Point(5, middle)), ("right", new Point(key.ActualWidth - 5, middle)), ("top", new Point(key.ActualWidth / 2, 5)), ("bottom", new Point(key.ActualWidth / 2, key.ActualHeight - 5)) })
+                    {
+                        var on = key.TranslatePoint(point, panel);
+                        var i = ((int)(on.Y * scale) * image.PixelWidth + (int)(on.X * scale)) * 4;
+                        Assert.True(pixels[i + 2] > 80, $"{view} {name}: its {side} side is missing");
+                    }
                 }
-                // The row below holds all three side by side.
+                // The row below holds all its buttons side by side.
                 double Y(UIElement e) => e.TranslatePoint(new(0, e.RenderSize.Height / 2), panel).Y;
                 Assert.InRange(Math.Abs(Y(use) - Y(undo)), 0, 8);
-                Assert.InRange(Math.Abs(Y(use) - Y(eyes)), 0, 8);
+                if (eyes is not null) Assert.InRange(Math.Abs(Y(use) - Y(eyes)), 0, 8);
             }
         }
         finally
         {
             Words.Use(null);
         }
+
+        static bool Holds(Rect outer, Rect inner)
+        {
+            outer.Inflate(.5, .5);
+            return outer.Contains(inner);
+        }
     });
+
+    public static TheoryData<UiLanguage, double, bool> KeyCases()
+    {
+        var cases = new TheoryData<UiLanguage, double, bool>();
+        foreach (var language in new[] { UiLanguage.Vietnamese, UiLanguage.English })
+            foreach (var scale in new[] { 1, 1.25, 1.5, 1.75 })
+                foreach (var hasEyes in new[] { false, true }) cases.Add(language, scale, hasEyes);
+        return cases;
+    }
 }
