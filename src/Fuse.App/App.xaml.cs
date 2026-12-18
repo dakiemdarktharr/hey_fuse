@@ -275,7 +275,8 @@ public partial class App : Application
         voice.Failed += conductor.OnVoiceFailed;
 
         _installFolder = feed.InstallFolder;
-        ApplyStartWithWindows(_settings.Current.StartWithWindows);
+        // Unread settings are guesses, and a guess must not switch on a start with Windows the user switched off.
+        if (_settings.ReadProblem is null) ApplyStartWithWindows(_settings.Current.StartWithWindows);
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
         var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()));
         _owned.Add(updater);
@@ -288,6 +289,11 @@ public partial class App : Application
         updater.Start();
         overlay.SetMood(MascotMood.Idle);
 
+        if (_settings.ReadProblem is { } unread)
+        {
+            _log.Write($"Settings were not read: {_settings.ReadFailure}");
+            _startMessages.Add(unread);
+        }
         if (_settings.UnreadableFile is { } damaged)
             _startMessages.Add(T($"File cài đặt bị hỏng nên Fuse dùng cài đặt mặc định. Bản cũ được giữ ở {damaged}.", $"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}."));
         try
