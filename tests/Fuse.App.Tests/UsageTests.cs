@@ -101,6 +101,17 @@ public sealed class UsageTests : IDisposable
         Assert.Equal(id, again.InstallId);
     }
 
+    [Fact]
+    public void Quitting_while_a_batch_hangs_is_quick_and_keeps_the_batch()
+    {
+        _http.Hangs = true;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        using (var usage = new Usage(_folder, () => _on, "phc_test", Common, _ => { }, _http, timer: false) { QuitWait = TimeSpan.FromMilliseconds(100) })
+            usage.Track("summoned");
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2));
+        Assert.Contains("summoned", File.ReadAllText(Path.Combine(_folder, "usage-pending.json")));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
@@ -109,12 +120,14 @@ public sealed class UsageTests : IDisposable
     private sealed class Recorder : HttpMessageHandler
     {
         public HttpStatusCode Status = HttpStatusCode.OK;
+        public bool Hangs;
         public readonly List<string> Bodies = [];
         public readonly List<Uri> Addresses = [];
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Addresses.Add(request.RequestUri!);
+            if (Hangs) await Task.Delay(Timeout.Infinite, ct);
             var body = await request.Content!.ReadAsStringAsync(ct);
             if (Status == HttpStatusCode.OK) Bodies.Add(body);
             return new HttpResponseMessage(Status);

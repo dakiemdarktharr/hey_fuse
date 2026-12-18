@@ -9,10 +9,11 @@ public enum RequestKind { Question, RegionSuggestions, LiveGuidance, EditPlan, O
 /// <param name="Review">For an objection: the review being argued about. Its flaws are numbered from 1 in this order.</param>
 /// <param name="Thread">For an objection: the earlier messages about this review, oldest first, without the new one in Text.</param>
 /// <param name="Brand">What was learned earlier about this project's brand, such as "Xanh #1D4ED8 là màu chính". Suggestions keep it unless the user asks otherwise.</param>
+/// <param name="Findings">What Text refers to and Claude wrote earlier from the screen: flaws to fix, or a chosen layout. Data only, never the user's own words.</param>
 public sealed record BrainRequest(
     RequestKind Kind, string Text, ScreenContext? Screen, PixelRect? Region,
     IReadOnlyList<string> Attachments, UiLanguage Language, string? Document = null, IReadOnlyList<string>? Brand = null,
-    DesignReview? Review = null, IReadOnlyList<ObjectionTurn>? Thread = null);
+    DesignReview? Review = null, IReadOnlyList<ObjectionTurn>? Thread = null, string? Findings = null);
 
 public abstract record BrainEvent
 {

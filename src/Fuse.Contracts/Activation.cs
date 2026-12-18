@@ -9,7 +9,8 @@ public sealed record LassoGesture(IReadOnlyList<PixelPoint> Points, PixelRect Bo
     public bool IsLarge => ScreenFraction >= LargeFraction;
 }
 
-public enum ActivationEnd { ReleasedWithoutDrawing, LassoCompleted, Cancelled }
+/// <summary>How a hold ended. MissedLoop: a stroke was drawn and let go without closing; Cancelled: Esc, another key, or lost input.</summary>
+public enum ActivationEnd { ReleasedWithoutDrawing, LassoCompleted, Cancelled, MissedLoop }
 
 /// <summary>Global hold-to-activate input: Ctrl, then Win, then Alt held in that order, or the Menu key held.</summary>
 public interface IActivationSource : IDisposable

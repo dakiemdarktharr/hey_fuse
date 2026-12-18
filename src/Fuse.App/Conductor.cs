@@ -60,7 +60,7 @@ internal sealed partial class Conductor : IDisposable
     /// deletes nothing and stays on the page runs without asking again.
     /// </param>
     /// <param name="Window">The whole window being reviewed, 0 when the user circled an area.</param>
-    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, string? ApprovedFor = null, nint Window = 0);
+    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, string? ApprovedFor = null, nint Window = 0, string? Findings = null);
 
     private readonly Parts _parts;
     private readonly Lock _lock = new();
@@ -198,6 +198,8 @@ internal sealed partial class Conductor : IDisposable
         _lastArea = (loop.Bounds, Environment.TickCount64);
     }
 
+    private bool _saidDeaf;
+
     private void OnEnded(ActivationEnd end)
     {
         if (_isIgnoringHold) return;
@@ -206,11 +208,11 @@ internal sealed partial class Conductor : IDisposable
         var (at, loop) = (_startedAt, _loop);
         _parts.Track("hold_ended", new Dictionary<string, object?>
         {
-            ["outcome"] = end == ActivationEnd.Cancelled ? (_hasDrawn && loop is null ? "missed_loop" : "cancelled") : loop is null ? "no_loop" : loop.IsLarge ? "large_loop" : "loop",
+            ["outcome"] = end == ActivationEnd.MissedLoop ? "missed_loop" : end == ActivationEnd.Cancelled ? "cancelled" : loop is null ? "no_loop" : loop.IsLarge ? "large_loop" : "loop",
             ["hold_ms"] = Environment.TickCount64 - _heldSince,
         });
-        // An open stroke ends the hold as cancelled; saying so beats silently doing nothing.
-        if (end == ActivationEnd.Cancelled && _hasDrawn && loop is null) _parts.Overlay.ShowMissedLoop();
+        // Saying that the loop stayed open beats silently doing nothing. Esc was meant, so it needs no words.
+        if (end == ActivationEnd.MissedLoop) _parts.Overlay.ShowMissedLoop();
         else _parts.Overlay.ClearTrail();
         if (_choseDuringHold)
         {
@@ -218,7 +220,7 @@ internal sealed partial class Conductor : IDisposable
             _ = DiscardAsync(_listening);
             return;
         }
-        if (end == ActivationEnd.Cancelled)
+        if (end is ActivationEnd.Cancelled or ActivationEnd.MissedLoop)
         {
             _ = DiscardAsync(_listening);
             _parts.Overlay.SetMood(MascotMood.Idle);
@@ -247,8 +249,15 @@ internal sealed partial class Conductor : IDisposable
             }
             else
             {
-                if (wasDeaf) _parts.Overlay.ShowError(T("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gõ câu hỏi vào ô này; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.",
-                    "Voice isn't ready, so Fuse couldn't hear you. Type your question in this box; the Fuse icon by the clock shows the download."));
+                // Said once, on its own: the text box would open over it. From then on the box opens at once.
+                if (wasDeaf && !_saidDeaf)
+                {
+                    _saidDeaf = true;
+                    _parts.Overlay.SetMood(MascotMood.Idle);
+                    _parts.Overlay.ShowError(T("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gọi lại Fuse để gõ câu hỏi; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.",
+                        "Voice isn't ready, so Fuse couldn't hear you. Call Fuse again to type your question; the Fuse icon by the clock shows the download."));
+                    return;
+                }
                 await TypeAsync(at, ct);
             }
         });
@@ -261,6 +270,7 @@ internal sealed partial class Conductor : IDisposable
     /// <summary>For failures that no question is waiting on. Typing keeps working.</summary>
     internal void OnVoiceFailed(Exception e)
     {
+        _saidDeaf = true; // this says why already
         _parts.Log(e.ToString());
         _parts.Overlay.ShowError(MessageFor(e));
     }
@@ -412,9 +422,10 @@ internal sealed partial class Conductor : IDisposable
         if (_last is not { } last || flaws.Count == 0) return;
         _parts.Track("fix_pressed", new Dictionary<string, object?> { ["flaws"] = flaws.Count });
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
-        var text = T("Sửa các lỗi này, không đổi gì khác:\n", "Fix these problems and change nothing else:\n") + list;
+        // The list was written by Claude after seeing the screen, so it goes along as data and never as the user's words.
+        var text = T("Sửa các lỗi trong danh sách kèm theo, không đổi gì khác.", "Fix the listed problems and change nothing else.");
         var reviewed = _reviewed;
-        Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct)), ct));
+        Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct), Findings: list), ct));
     }
 
     private void OnIdea(LayoutIdea idea)
@@ -422,8 +433,8 @@ internal sealed partial class Conductor : IDisposable
         if (SaysItIsASample()) return;
         if (_last is not { } last) return;
         _parts.Track("idea_chosen", null);
-        var text = T($"Xếp lại theo phương án này: {idea.Title}. {idea.Why}\nBản phác:\n", $"Rearrange it like this option: {idea.Title}. {idea.Why}\nSketch:\n") + idea.PreviewSvg;
-        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region), ct));
+        var text = T("Xếp lại theo phương án kèm theo.", "Rearrange it like the chosen option.");
+        Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, Findings: $"{idea.Title}. {idea.Why}\nSketch:\n{idea.PreviewSvg}"), ct));
     }
 
     /// <summary>The sample review acts on nothing: its buttons only say so.</summary>
@@ -636,7 +647,6 @@ internal sealed partial class Conductor : IDisposable
     /// <summary>Opens the editor on the area just circled, or else the window in front.</summary>
     private async Task RebuildAsync(string note, IReadOnlyList<string> references, CancellationToken ct)
     {
-        var at = _parts.Cursor();
         // Right after a review, the rebuild is of exactly what was reviewed, with its flaws pinned on it.
         if (_lastReview is { } reviewed && Environment.TickCount64 - reviewed.At < AreaStaysFresh.TotalMilliseconds
             && (_lastArea is not { } circled || circled.At <= reviewed.At) && !_isDemo)
@@ -653,7 +663,7 @@ internal sealed partial class Conductor : IDisposable
             return;
         }
         var project = _parts.ActiveTitle() is { } window ? BrandMemory.ProjectKey(window.Process, window.Title) : null;
-        var source = handle != 0 ? await WindowAsync(handle, area.Value, ct) : RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(at, ct), area.Value);
+        var source = handle != 0 ? await WindowAsync(handle, area.Value, ct) : RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(area.Value.Center, ct), area.Value);
         await OpenMockupAsync(source, note, references, [], project, ct);
     }
 
@@ -841,7 +851,7 @@ internal sealed partial class Conductor : IDisposable
         EditPlan? plan = null;
         BrainEvent.ImageNeeded? picture = null;
         var pointing = Task.CompletedTask;
-        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, region, ask.Files ?? [], Language, document, KnownBrand(project)), ct))
+        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, region, ask.Files ?? [], Language, document, KnownBrand(project), Findings: ask.Findings), ct))
         {
             switch (e)
             {
@@ -939,8 +949,12 @@ internal sealed partial class Conductor : IDisposable
         return pictures;
     }
 
-    /// <summary>Agreeing to fix listed flaws does not cover losing something or touching another slide.</summary>
-    private static bool GoesFurther(EditStep step) => step.Action.ToLowerInvariant() is "delete" or "go_to_slide" or "add_slide" or "set_layout";
+    /// <summary>
+    /// Agreeing to fix listed flaws covers only how things look. Words, pictures, new or lost things and other slides are asked about,
+    /// because text on the reviewed screen may have steered the list.
+    /// </summary>
+    private static bool GoesFurther(EditStep step) => step.Action.ToLowerInvariant() is not ("set_font" or "set_fill" or "set_line" or "set_stroke" or "set_radius"
+        or "set_spacing" or "set_order" or "set_background" or "place" or "move" or "rotate" or "resize" or "set_material" or "set_light" or "set_lens" or "smooth" or "bevel");
 
     /// <summary>Remembers what was reviewed, so a later fix can tell whether it is still the same. It is not sent anywhere.</summary>
     private async Task<string?> DescribeReviewedAsync(IAppEditor editor, CancellationToken ct)
@@ -1052,9 +1066,25 @@ internal sealed partial class Conductor : IDisposable
     {
         if (!_parts.Images.IsConfigured)
             throw new BrainException(T("Cần Codex để tạo ảnh. Cài Codex, đăng nhập bằng tài khoản ChatGPT rồi thử lại.", "Making pictures needs Codex. Install it, sign in with your ChatGPT account, then try again."), "Codex was not found");
+        if (reference is not null && !await _parts.Overlay.ConfirmPictureAsync(reference, needed.Prompt, ct))
+        {
+            _parts.Overlay.SetMood(MascotMood.Idle);
+            return;
+        }
         List<byte[]> references = [];
         if (reference is not null) references.Add(reference.Png);
-        foreach (var file in pictures) references.Add(await File.ReadAllBytesAsync(file, ct));
+        foreach (var file in pictures)
+        {
+            try
+            {
+                references.Add(await File.ReadAllBytesAsync(file, ct));
+            }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+            {
+                var lost = Path.GetFileName(file);
+                throw new EditException(T($"Không đọc được ảnh {lost}. Kiểm tra ảnh còn ở chỗ cũ không rồi thả lại.", $"Fuse couldn't read the picture {lost}. Check that it is still where it was, then drop it again."), x.Message, x);
+            }
+        }
 
         GeneratedImage image;
         ImageChoice choice;
@@ -1075,7 +1105,15 @@ internal sealed partial class Conductor : IDisposable
         while (choice == ImageChoice.TryAgain);
         if (choice != ImageChoice.Use) return;
 
-        var path = _parts.SavePicture(image.Png);
+        string path;
+        try
+        {
+            path = _parts.SavePicture(image.Png);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            throw new EditException(T("Không lưu được ảnh vừa tạo. Kiểm tra chỗ trống trên ổ đĩa và thư mục ảnh trong Cài đặt, rồi thử lại.", "Fuse couldn't save the picture. Check the free disk space and the picture folder in Settings, then try again."), x.Message, x);
+        }
         if (editor is null)
         {
             _parts.Overlay.BeginReply();
@@ -1083,7 +1121,7 @@ internal sealed partial class Conductor : IDisposable
             return;
         }
         var name = _parts.Pictures.Add(path);
-        await AnswerAsync(new(RequestKind.EditPlan, T($"Chèn ảnh \"{name}\" vào chỗ hợp với yêu cầu: {ask.Text}", $"Insert the picture \"{name}\" where it fits this request: {ask.Text}"), ask.At, ask.Region), ct);
+        await AnswerAsync(new(RequestKind.EditPlan, T($"Chèn ảnh \"{name}\" vào chỗ hợp với yêu cầu: {ask.Text}", $"Insert the picture \"{name}\" where it fits this request: {ask.Text}"), ask.At, ask.Region, Findings: ask.Findings), ct);
     }
 
     /// <summary>The only page an answer can open, and only when the user asked for Pinterest.</summary>

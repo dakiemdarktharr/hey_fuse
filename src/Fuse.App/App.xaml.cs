@@ -65,6 +65,13 @@ public partial class App : Application
         if (!isFirst)
         {
             open.Set();
+            // Another program can hold the same name. Then nobody hears the signal, and closing without a word looks like a broken Fuse.
+            using var me = Process.GetCurrentProcess();
+            if (!Process.GetProcessesByName(me.ProcessName).Any(p => p.Id != me.Id && p.SessionId == me.SessionId))
+            {
+                _log.Write("Fuse did not start: another program holds its start signal.");
+                System.Windows.MessageBox.Show("Một chương trình khác đang chặn Fuse khởi động. Khởi động lại Windows rồi mở lại Fuse.\n\nAnother program is keeping Fuse from starting. Restart Windows, then open Fuse again.", "Fuse");
+            }
             Shutdown();
             return;
         }
@@ -85,6 +92,8 @@ public partial class App : Application
             if (_crashes.Count > 3 || _isReportingCrash)
             {
                 if (_crashes.Count == 4) _log.Write("Repeated errors; no longer showing them for 10 s.");
+                // One line each, so a different error among them is not lost.
+                if (_crashes.Count <= 20) _log.Write($"{x.Exception.GetType().Name}: {x.Exception.Message} {x.Exception.StackTrace?.Split('\n').FirstOrDefault()?.Trim()}");
                 return;
             }
             _log.Write(x.Exception.ToString());
@@ -102,6 +111,9 @@ public partial class App : Application
                 _isReportingCrash = false;
             }
         };
+        // Errors outside the UI thread: the first kind ends Fuse, so the log is all that is left of it.
+        AppDomain.CurrentDomain.UnhandledException += (_, x) => _log.Write($"Fuse stopped: {x.ExceptionObject}");
+        TaskScheduler.UnobservedTaskException += (_, x) => _log.Write($"An error nobody waited for: {x.Exception}");
         var isFirstLaunch = _settings.Current.Language is null;
         if (isFirstLaunch) new LanguageWindow(_settings).ShowDialog();
         if (_settings.Current.Language is null)
@@ -111,7 +123,9 @@ public partial class App : Application
         }
         ForgetPastedPictures();
         Compose();
-        var problems = (IReadOnlyList<string>)[.. StartProblems(), .. _startMessages];
+        TellFailedUpdate();
+        // Without Claude Code its own panel opens and installs it; an error saying the same would still be there afterwards.
+        var problems = (IReadOnlyList<string>)[.. _startMessages];
         Track("app_started", new Dictionary<string, object?>
         {
             ["first_launch"] = isFirstLaunch, ["voice"] = _settings.Current.VoiceEnabled, ["summon_key"] = _settings.Current.SummonKey,
@@ -140,6 +154,35 @@ public partial class App : Application
         if (_tutorialStarted || _settings.Current.TutorialDone) return;
         _tutorialStarted = true;
         _conductor!.StartTutorial();
+    }
+
+    private static string FailedUpdatePath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "update-failed.txt");
+
+    private void KeepFailedUpdate(string message)
+    {
+        try
+        {
+            File.WriteAllText(FailedUpdatePath, message);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"Could not keep the failed update for the next start: {x.Message}");
+        }
+    }
+
+    /// <summary>An update that could not be installed while quitting is said at the next start.</summary>
+    private void TellFailedUpdate()
+    {
+        try
+        {
+            if (!File.Exists(FailedUpdatePath)) return;
+            _startMessages.Add(File.ReadAllText(FailedUpdatePath));
+            File.Delete(FailedUpdatePath);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"Could not read the failed update from last time: {x.Message}");
+        }
     }
 
     private static string SeenVersionPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "version.txt");
@@ -278,7 +321,7 @@ public partial class App : Application
         // Unread settings are guesses, and a guess must not switch on a start with Windows the user switched off.
         if (_settings.ReadProblem is null) ApplyStartWithWindows(_settings.Current.StartWithWindows);
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
-        var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()));
+        var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()), tellNextStart: KeepFailedUpdate);
         _owned.Add(updater);
         _owned.Add(tray = new Tray(T, ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
             () => NeedsAttention() ? T("Fuse cần chú ý", "Fuse needs attention") : null, ShowDiagnostics));
@@ -415,6 +458,11 @@ public partial class App : Application
             ? new("version", T($"Fuse {Version}, có {ready} sẵn sàng: bấm để cập nhật", $"Fuse {Version}, {ready} is ready: click to update"), false, "update")
             : new("version", T($"Fuse {Version}: bấm để tìm bản mới", $"Fuse {Version}: click to look for a new version"), false, "update"));
 
+        if (Environment.GetEnvironmentVariable(VelopackFeed.FeedVariable) is { Length: > 0 })
+            rows.Add(new("feed", T($"Bản cập nhật lấy từ một thư mục, không phải từ GitHub ({VelopackFeed.FeedVariable})", $"Updates come from a folder, not from GitHub ({VelopackFeed.FeedVariable})"), true));
+        if (IsInstallOpen())
+            rows.Add(new("folder", T("Tài khoản khác trên máy này sửa được Fuse: bấm để khóa lại", "Other accounts on this PC can change Fuse: click to lock it"), true, "lockFolder"));
+
         var keys = _activation!.Health;
         rows.Add(keys.HooksInstalled && keys.Problem is null
             ? new("keys", T("Phím gọi Fuse đang nghe", "The keys that call Fuse are listening"), false)
@@ -484,6 +532,20 @@ public partial class App : Application
         await Dispatcher.InvokeAsync(() => _overlay!.ShowDiagnostics(HealthRows()));
     }
 
+    private bool IsInstallOpen()
+    {
+        if (_installFolder is not { } folder) return false;
+        try
+        {
+            return InstallFolder.IsOpenToOthers(folder);
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _log.Write($"Could not read who may change the install folder: {x.Message}");
+            return false;
+        }
+    }
+
     private async void OnDiagnosticAction(string action)
     {
         try
@@ -497,6 +559,18 @@ public partial class App : Application
                     _activation!.RestartHooks();
                     _keysFailed = false;
                     break;
+                case "lockFolder":
+                    try
+                    {
+                        InstallFolder.KeepToUser(_installFolder!);
+                    }
+                    catch (UnauthorizedAccessException x)
+                    {
+                        _log.Write(x.ToString());
+                        _overlay!.ShowError(T("Windows không cho Fuse khóa thư mục này. Nhờ quản trị viên của máy khóa giúp.", "Windows won't let Fuse lock this folder. Ask this PC's administrator to do it."));
+                        return;
+                    }
+                    break;
                 case "micTest":
                     _micLevel = null;
                     _overlay!.ShowDiagnostics([.. HealthRows().Select(r => r.Id == "mic" ? r with { Text = T("Micro: đang nghe…", "Microphone: listening…"), ActionId = null } : r)]);
@@ -507,10 +581,12 @@ public partial class App : Application
                     return; // a command shows its own panel
             }
         }
-        catch (Exception x) when (x is InvalidOperationException or IOException)
+        catch (Exception x) when (x is InvalidOperationException or IOException or VoiceException)
         {
             _log.Write(x.ToString());
-            _overlay!.ShowError(x.Message);
+            // The row said "listening"; it must not stay so behind the error.
+            _overlay!.ShowDiagnostics(HealthRows());
+            _overlay.ShowError(x.Message);
             return;
         }
         _overlay!.ShowDiagnostics(HealthRows());

@@ -38,6 +38,11 @@ public interface IOverlay
     void ShowPlanProgress(EditPlan plan, int finishedSteps);
     /// <summary>Shows the exact query before anything is sent. Dismissing means Deny.</summary>
     Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default);
+    /// <summary>
+    /// Before a picture of the screen goes to the picture maker, another company than Claude's: shows exactly that picture and the words
+    /// sent with it. Dismissing means no. An overlay that cannot ask never lets it go.
+    /// </summary>
+    Task<bool> ConfirmPictureAsync(Screenshot picture, string prompt, CancellationToken ct = default) => Task.FromResult(false);
     /// <summary>Dismissing means Discard.</summary>
     Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default);
     /// <summary>The recreate-and-annotate board for large loops. Null when dismissed.</summary>

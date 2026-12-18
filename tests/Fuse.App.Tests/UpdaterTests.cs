@@ -221,7 +221,7 @@ public class UpdaterTests
     }
 
     [Fact]
-    public async Task A_failed_install_says_so_once_and_keeps_Fuse_running()
+    public async Task A_failed_install_answers_every_click_and_keeps_Fuse_running()
     {
         _feed.Newest = "1.2.3";
         _feed.ApplyFails = new InvalidOperationException("Update.exe not found");
@@ -230,7 +230,21 @@ public class UpdaterTests
         await updater.RestartIntoUpdateAsync();
         await updater.RestartIntoUpdateAsync();
         Assert.Equal(0, _exits);
-        Assert.Contains("1.2.3", Assert.Single(_warnings));
+        Assert.Equal(2, _warnings.Count);
+        Assert.Contains("1.2.3", _warnings[0]);
+    }
+
+    [Fact]
+    public async Task An_install_that_fails_while_quitting_is_said_at_the_next_start()
+    {
+        _feed.Newest = "1.2.3";
+        _feed.ApplyFails = new InvalidOperationException("Update.exe not found");
+        List<string> next = [];
+        using var updater = new Updater(_feed, () => _job, (vi, _) => vi, _log.Add, _warnings.Add, () => _exits++, tellNextStart: next.Add);
+        await updater.CheckOnceAsync(default);
+        updater.ApplyOnExit();
+        Assert.Empty(_warnings);
+        Assert.Contains("1.2.3", Assert.Single(next));
     }
 
     [Fact]

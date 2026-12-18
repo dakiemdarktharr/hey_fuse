@@ -60,7 +60,7 @@ public class ConductorTests
         await _conductor.Job;
     }
 
-    private static EditStep Step(string name) => new(name, "set_text", new Dictionary<string, string>());
+    private static EditStep Step(string name) => new(name, "set_font", new Dictionary<string, string>());
 
     private void Circle(PixelRect? area = null)
     {
@@ -193,18 +193,19 @@ public class ConductorTests
         await _conductor.Job;
         Assert.Equal(0, _overlay.PlansConfirmed);
         Assert.Equal(2, _editor.Applied);
-        Assert.Contains("Tăng lên 24", _brain.Requests[^1].Text);
+        Assert.Contains("Tăng lên 24", _brain.Requests[^1].Findings);
+        Assert.DoesNotContain("Tăng lên 24", _brain.Requests[^1].Text);
     }
 
-    [Theory, InlineData(true), InlineData(false)]
-    public async Task Fixing_flaws_asks_when_something_is_deleted_or_the_document_changed(bool deletes)
+    [Theory, InlineData("delete"), InlineData("set_text"), InlineData("add_image"), InlineData(null)]
+    public async Task Fixing_flaws_asks_when_more_than_looks_or_the_document_changed(string? action)
     {
         _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
         Circle();
         await _conductor.Job;
-        if (!deletes) _editor.Document = "another slide";
+        if (action is null) _editor.Document = "another slide";
         _overlay.ApprovesPlans = false;
-        _brain.Answer(new BrainEvent.Plan(deletes ? TwoSteps with { Steps = [Step("a") with { Action = "delete" }] } : TwoSteps));
+        _brain.Answer(new BrainEvent.Plan(action is not null ? TwoSteps with { Steps = [Step("a") with { Action = action }] } : TwoSteps));
         _overlay.Fix([Flaw]);
         await _conductor.Job;
         Assert.Equal((1, 0), (_overlay.PlansConfirmed, _editor.Applied));
@@ -310,10 +311,21 @@ public class ConductorTests
         _overlay.ImageChoices.Enqueue(ImageChoice.Use);
         _brain.Answer(new BrainEvent.ImageNeeded("a fox", false, UsesScreen: true));
         await Type("vẽ một con cáo");
+        Assert.Equal("a fox", Assert.Single(_overlay.PicturesAsked));
         Assert.Equal(2, _images.Requests.Count);
         Assert.Single(_images.Requests[0].References);
         Assert.Equal(RequestKind.EditPlan, _brain.Requests[^1].Kind);
         Assert.Matches("\"[0-9a-f]{32}\\.png\"", _brain.Requests[^1].Text);
+    }
+
+    [Fact]
+    public async Task The_screen_never_goes_to_the_picture_maker_without_a_yes()
+    {
+        _overlay.AllowsPicture = false;
+        _brain.Answer(new BrainEvent.ImageNeeded("a fox", false, UsesScreen: true));
+        await Type("vẽ một con cáo");
+        Assert.Single(_overlay.PicturesAsked);
+        Assert.Empty(_images.Requests);
     }
 
     [Theory]
@@ -581,9 +593,11 @@ public class ConductorTests
     {
         _keys.Start(new(10, 10));
         _keys.Draw(new(11, 11));
-        _keys.End(ActivationEnd.Cancelled);
+        _keys.End(ActivationEnd.MissedLoop);
         await _conductor.Job;
+        // Esc in the middle of a stroke was meant.
         _keys.Start(new(10, 10));
+        _keys.Draw(new(11, 11));
         _keys.End(ActivationEnd.Cancelled);
         await _conductor.Job;
         Assert.Single(_overlay.Calls, "missed loop");
@@ -898,6 +912,21 @@ public class ConductorTests
         Assert.True(setup.SignInCancelled);
     }
 
+    [Fact]
+    public async Task A_slow_sign_in_check_never_asks_to_sign_in_again()
+    {
+        var setup = new FakeSetup { Status = new(true, "2.3.0", null, null) };
+        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.English, _ => { });
+        connection.Open(quietIfReady: true);
+        await connection.Job;
+        Assert.Null(_overlay.Setup);
+
+        connection.Open();
+        await connection.Job;
+        Assert.Equal(ClaudeSetupStage.Failed, _overlay.Setup?.Stage);
+        Assert.Contains("Retry", _overlay.Setup?.Problem);
+    }
+
     private sealed class FakeSetup : IClaudeSetup
     {
         public required ClaudeCodeStatus Status;
@@ -968,12 +997,17 @@ public class ConductorTests
     }
 
     [Fact]
-    public async Task Holding_to_talk_before_voice_is_ready_says_so_and_opens_the_text_box()
+    public async Task Holding_to_talk_before_voice_is_ready_says_so_once_then_opens_the_text_box()
     {
-        _voice.FailsToEnable = new VoiceException(UiLanguage.Vietnamese, "Không dùng được micro.", "No microphone.");
-        await TurnVoiceOn();
-        await Type("gõ vậy");
+        _voice.Loading = new();
+        _settings.Set(_settings.Current with { VoiceEnabled = true });
+        _keys.Start(new(10, 10));
+        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
+        await _conductor.Job;
         Assert.Contains("Giọng nói chưa sẵn sàng", _overlay.Error);
+        Assert.Empty(_brain.Requests);
+        // Said once: from now on the box opens at once.
+        await Type("gõ vậy");
         Assert.Equal("gõ vậy", Assert.Single(_brain.Requests).Text);
     }
 
@@ -1075,6 +1109,7 @@ public class ConductorTests
         public string Heard = "";
         public TaskCompletionSource? Slow;
         public Exception? FailsToEnable;
+        public TaskCompletionSource? Loading;
         public event Action? WakeWordHeard;
         public event Action<string>? PartialTranscript { add { } remove { } }
         public event Action? SpeechEnded;
@@ -1083,7 +1118,7 @@ public class ConductorTests
         public bool HasListener => SpeechEnded is not null;
 
         private Task Note(string call) { lock (Calls) Calls.Add(call); return Task.CompletedTask; }
-        public Task EnableAsync(UiLanguage language, CancellationToken ct = default) => FailsToEnable is null ? Note($"on {language}") : Task.FromException(FailsToEnable);
+        public Task EnableAsync(UiLanguage language, CancellationToken ct = default) => Loading is { } loading ? loading.Task : FailsToEnable is null ? Note($"on {language}") : Task.FromException(FailsToEnable);
         public Task DisableAsync() => Note("off");
         public Task StartListeningAsync(CancellationToken ct = default) => Note("listen");
         public async Task<string> StopListeningAsync(CancellationToken ct = default) { await Note("stop"); if (Slow is { } slow) await slow.Task; return Heard; }
@@ -1191,6 +1226,14 @@ public class ConductorTests
 
     private sealed class FakeOverlay : IOverlay
     {
+        public bool AllowsPicture = true;
+        public List<string> PicturesAsked { get; } = [];
+        public Task<bool> ConfirmPictureAsync(Screenshot picture, string prompt, CancellationToken ct = default)
+        {
+            PicturesAsked.Add(prompt);
+            return Task.FromResult(AllowsPicture);
+        }
+
         public List<string> Calls { get; } = [];
         public TypedRequest? Typed;
         public bool ApprovesPlans = true;

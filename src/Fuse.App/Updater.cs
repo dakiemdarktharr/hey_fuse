@@ -27,7 +27,7 @@ internal interface IUpdateFeed
 /// </summary>
 internal sealed class Updater(
     IUpdateFeed feed, Func<Task> currentJob, Func<string, string, string> text, Action<string> log, Action<string> warn, Action exit,
-    Func<TimeSpan, CancellationToken, Task>? wait = null) : IDisposable
+    Func<TimeSpan, CancellationToken, Task>? wait = null, Action<string>? tellNextStart = null) : IDisposable
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
 
@@ -131,9 +131,12 @@ internal sealed class Updater(
         {
             _applying = 0;
             log($"Updates: installing {_ready} failed. {e}");
-            WarnOnce("apply " + _ready, text(
+            var message = text(
                 $"Fuse không cài được bản cập nhật {_ready}. Hãy thoát Fuse rồi mở lại để thử lần nữa.",
-                $"Fuse could not install update {_ready}. Quit Fuse and open it again to retry."));
+                $"Fuse could not install update {_ready}. Quit Fuse and open it again to retry.");
+            // Each click deserves an answer. While quitting nothing can be shown any more, so the next start says it.
+            if (restart) warn(message);
+            else tellNextStart?.Invoke(message);
             return false;
         }
     }

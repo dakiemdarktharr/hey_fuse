@@ -40,7 +40,8 @@ internal static partial class Diagnostics
     internal static string Redact(string line, IReadOnlyList<string> secrets)
     {
         foreach (var secret in secrets) line = line.Replace(secret, "<hidden>", StringComparison.OrdinalIgnoreCase);
-        line = UserFolder().Replace(line, m => m.Groups[1].Value + "<user>");
+        line = SaidByClaude().Replace(line, "$1 <hidden>");
+        line = AnyPath().Replace(line, "<path>");
         var name = Environment.UserName;
         if (name.Length >= 2) line = Regex.Replace(line, $@"\b{Regex.Escape(name)}\b", "<user>", RegexOptions.IgnoreCase);
         line = Email().Replace(line, "<email>");
@@ -48,8 +49,13 @@ internal static partial class Diagnostics
         return Quoted().Replace(line, "\"…\"");
     }
 
-    [GeneratedRegex(@"([A-Za-z]:[\\/]+Users[\\/]+)[^\\/\s""']+", RegexOptions.IgnoreCase)]
-    private static partial Regex UserFolder();
+    /// <summary>Lines of older versions that went on with an answer or with search words.</summary>
+    [GeneratedRegex(@"(asked again:|Reply:|Web search:|Refused:).*$")]
+    private static partial Regex SaidByClaude();
+
+    /// <summary>A path may hold spaces, so it runs to the next character no path can have. Too much hidden is better than a client's name.</summary>
+    [GeneratedRegex(@"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?""'<>|\r\n]+")]
+    private static partial Regex AnyPath();
 
     [GeneratedRegex(@"[\w.+-]+@[\w-]+\.[\w.-]+")]
     private static partial Regex Email();

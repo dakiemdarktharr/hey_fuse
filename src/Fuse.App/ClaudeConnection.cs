@@ -97,10 +97,19 @@ internal sealed class ClaudeConnection : IDisposable
         Status = status;
         Track("claude_setup", new Dictionary<string, object?>
         {
-            ["stage"] = !status.Found ? "not_installed" : status.SignedIn != true ? "not_signed_in" : "ready", ["quiet"] = quietIfReady,
+            ["stage"] = !status.Found ? "not_installed" : status.SignedIn switch { true => "ready", false => "not_signed_in", null => "unknown" }, ["quiet"] = quietIfReady,
         });
         if (!status.Found) _overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotInstalled));
-        else if (status.SignedIn != true) _overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn, Version: status.Version));
+        else if (status.SignedIn is null)
+        {
+            // Claude Code did not answer in time. Asking someone who is signed in to sign in again would be wrong, and at start it is no news.
+            _log("Claude Code did not say whether it is signed in.");
+            if (quietIfReady) return;
+            _overlay.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: _language() == UiLanguage.Vietnamese
+                ? "Claude Code trả lời chậm nên chưa biết đã đăng nhập chưa. Bấm Thử lại."
+                : "Claude Code is slow to answer, so Fuse can't tell whether you're signed in. Press Retry."));
+        }
+        else if (status.SignedIn == false) _overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn, Version: status.Version));
         else
         {
             if (!quietIfReady) _overlay.ShowClaudeSetup(new(ClaudeSetupStage.Ready, Version: status.Version));

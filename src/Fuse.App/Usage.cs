@@ -79,6 +79,7 @@ internal sealed partial class Usage : IDisposable
     }
 
     private string? _id;
+    private List<Dictionary<string, object>> _inFlight = [];
 
     /// <summary>Queues one event; ignored while sharing is off or the build has no key. Values that aren't plain are dropped.</summary>
     public void Track(string name, IReadOnlyDictionary<string, object?>? properties = null)
@@ -88,7 +89,8 @@ internal sealed partial class Usage : IDisposable
         foreach (var (k, v) in Clean((IEnumerable<KeyValuePair<string, object?>>)(properties ?? new Dictionary<string, object?>()))) e[k] = v;
         e["distinct_id"] = _id ??= InstallId;
         e["minutes_in"] = Math.Round((_now() - _started).TotalMinutes, 1);
-        var item = new Dictionary<string, object> { ["event"] = name, ["properties"] = e, ["timestamp"] = _now().ToString("O") };
+        // The id lets PostHog drop the second copy of an event that was sent and also kept.
+        var item = new Dictionary<string, object> { ["uuid"] = Guid.NewGuid().ToString(), ["event"] = name, ["properties"] = e, ["timestamp"] = _now().ToString("O") };
         bool full;
         lock (_lock)
         {
@@ -130,28 +132,35 @@ internal sealed partial class Usage : IDisposable
     /// <summary>Sends what is queued. Kept for the next try when offline or refused; never throws.</summary>
     public async Task SendAsync()
     {
-        if (_key is null || !await _sending.WaitAsync(0)) return;
+        if (_key is null || !await _sending.WaitAsync(0).ConfigureAwait(false)) return;
         try
         {
             List<Dictionary<string, object>> batch;
             lock (_lock)
             {
                 if (_queue.Count == 0) return;
-                batch = [.. _queue];
+                batch = _inFlight = [.. _queue];
                 _queue.Clear();
             }
-            if (!_enabled()) return; // turned off since they were queued
+            if (!_enabled())
+            {
+                lock (_lock) _inFlight = [];
+                return; // turned off since they were queued
+            }
             var body = JsonSerializer.Serialize(new Dictionary<string, object> { ["api_key"] = _key, ["batch"] = batch });
             try
             {
-                using var response = await _http.PostAsync(BatchAddress, new StringContent(body, Encoding.UTF8, "application/json"));
+                using var response = await _http.PostAsync(BatchAddress, new StringContent(body, Encoding.UTF8, "application/json")).ConfigureAwait(false);
                 if (!response.IsSuccessStatusCode) throw new HttpRequestException($"PostHog answered {(int)response.StatusCode}.");
+                lock (_lock) _inFlight = [];
             }
-            catch (Exception x) when (x is HttpRequestException or TaskCanceledException)
+            catch (Exception x) when (x is HttpRequestException or TaskCanceledException or ObjectDisposedException)
             {
                 _log($"Usage stats: sending {batch.Count} events failed, kept for later: {x.Message}");
                 lock (_lock)
                 {
+                    _inFlight = [];
+                    if (_isClosed) return; // already on disk
                     _queue.InsertRange(0, batch);
                     if (_queue.Count > MaxQueued) _queue.RemoveRange(0, _queue.Count - MaxQueued);
                 }
@@ -162,6 +171,10 @@ internal sealed partial class Usage : IDisposable
             _sending.Release();
         }
     }
+
+    /// <summary>How long quitting may wait for the last events.</summary>
+    internal TimeSpan QuitWait { get; init; } = TimeSpan.FromSeconds(1);
+    private bool _isClosed;
 
     private string PendingPath => Path.Combine(_folder, "usage-pending.json");
 
@@ -188,13 +201,16 @@ internal sealed partial class Usage : IDisposable
         Track("app_exit");
         try
         {
-            SendAsync().Wait(TimeSpan.FromSeconds(3));
+            SendAsync().Wait(QuitWait);
         }
         catch (AggregateException)
         {
         }
         lock (_lock)
         {
+            _isClosed = true;
+            // What is still on its way may not arrive, so it is kept too.
+            _queue.InsertRange(0, _inFlight);
             if (_queue.Count == 0 || !_enabled()) return;
             try
             {
