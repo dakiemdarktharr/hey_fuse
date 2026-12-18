@@ -19,13 +19,15 @@ namespace Fuse.Editing.Tests;
 public sealed class FigmaTests : IAsyncLifetime
 {
     private readonly string _folder = Directory.CreateTempSubdirectory("fuse-figma-").FullName;
+    /// <summary>Not Fuse's own port: the user's Fuse may be running.</summary>
+    private readonly int _port = FigmaLinkTests.FreePort();
     private readonly PictureShelf _pictures = new();
     private readonly FigmaEditor _editor;
     private ClientWebSocket? _page;
     private Process? _edge;
     private int _call;
 
-    public FigmaTests() => _editor = new FigmaEditor(() => UiLanguage.English, _pictures, TimeSpan.FromMilliseconds(10), Path.Combine(_folder, "code.txt"));
+    public FigmaTests() => _editor = new FigmaEditor(() => UiLanguage.English, _pictures, TimeSpan.FromMilliseconds(10), Path.Combine(_folder, "code.txt")) { Port = _port };
 
     private static string Root([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, @"..\.."));
 
@@ -50,7 +52,7 @@ public sealed class FigmaTests : IAsyncLifetime
         await Until(() => Task.FromResult(File.Exists(portFile) && File.ReadAllLines(portFile).Length > 1), "Edge did not start.");
         _page = await OpenAsync(t => ((string)t["url"]!).EndsWith("fake_figma.html"));
         await Until(async () => await Page("typeof start") == "function", "The fake Figma did not load.");
-        string File_(string name) => JsonSerializer.Serialize(File.ReadAllText(Path.Combine(Root(), "plugins", "figma", name)));
+        string File_(string name) => JsonSerializer.Serialize(File.ReadAllText(Path.Combine(Root(), "plugins", "figma", name)).Replace($"localhost:{FigmaLink.Port}", $"localhost:{_port}"));
         await Page($"figma.clientStorage.setAsync('key', '{KeyOf(_editor.ConnectionCode)}'); ''");
         await Page($"start({File_("code.js")}, {File_("ui.html")}); ''");
         await Until(() => _editor.IsAvailableAsync(), "The plugin did not connect.", () => Page("'Plugin error: ' + window.broken + ', windows: ' + frames.length"));
@@ -218,6 +220,21 @@ public sealed class FigmaTests : IAsyncLifetime
     }
 
     [LiveFact("edge")]
+    public async Task Closing_the_plugin_during_an_edit_ends_the_wait()
+    {
+        var box = await Id("box");
+        var plan = new EditPlan("s", DesignApp.FigmaWeb, [Step("place", ("node", box), ("x", "1")), Step("place", ("node", box), ("x", "2"))]);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var e = await Assert.ThrowsAsync<EditException>(async () =>
+        {
+            await foreach (var _ in _editor.ApplyAsync(plan)) await Page("document.querySelector('iframe').remove(); ''");
+        });
+        Assert.Contains("plugin window", e.UserMessage);
+        Assert.InRange(clock.Elapsed.TotalSeconds, 0, 12); // was 30 for the step and 30 more to end the plan
+        Assert.Equal("1", await Page("String(box.x)"));
+    }
+
+    [LiveFact("edge")]
     public async Task Refuses_what_it_should_not_touch()
     {
         var move = Step("place", ("node", await Id("box")), ("x", "5"));
@@ -300,7 +317,7 @@ public sealed class FigmaTests : IAsyncLifetime
         var heard = new System.Collections.Concurrent.ConcurrentQueue<(string Path, string Body)>();
         var changed = 0;
         using var impostor = new HttpListener();
-        impostor.Prefixes.Add($"http://localhost:{FigmaLink.Port}/figma/");
+        impostor.Prefixes.Add($"http://localhost:{_port}/figma/");
         impostor.Start();
         var serving = Task.Run(async () =>
         {
@@ -344,7 +361,7 @@ public sealed class FigmaTests : IAsyncLifetime
         {
             await Until(() => Task.FromResult(real.Connected().Count == 1), "The plugin did not connect through the relay.");
             using var enough = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => real.Connected().Single().SendAsync("describe", null, enough.Token));
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => real.Connected().Single().SendAsync("describe", null, enough.Token, enough.Token));
             Assert.Equal(1, changed);
         }
         else

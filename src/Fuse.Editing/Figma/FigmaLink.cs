@@ -20,12 +20,16 @@ internal sealed class FigmaLink : IDisposable
     private static readonly TimeSpan PollHold = TimeSpan.FromSeconds(2);
     private static readonly TimeSpan GoneAfter = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan GreetingLife = TimeSpan.FromSeconds(10);
-    private const int MaxGreetings = 64;
+    private const int MaxGreetings = 1000;
+    /// <summary>For the plugin to take a request. It normally does at once, and needs longer only when it has to reconnect first.</summary>
+    private static readonly TimeSpan TakeTimeout = TimeSpan.FromSeconds(6);
+    private const double TakeBytesPerSecond = 4 * 1024 * 1024; // pictures travel inside the request
     private static readonly TimeSpan AnswerTimeout = TimeSpan.FromSeconds(30);
+    private static readonly JsonDocumentOptions Strict = new() { AllowDuplicateProperties = false };
 
     private readonly HttpListener _listener = new();
     private readonly ConcurrentDictionary<string, Session> _sessions = new();
-    private readonly ConcurrentDictionary<string, Greeting> _greetings = new();
+    private readonly OrderedDictionary<string, Greeting> _greetings = []; // oldest first; also its own lock
     private readonly Task<FigmaProof> _proof;
 
     public FigmaLink(string code, int port = Port)
@@ -68,9 +72,10 @@ internal sealed class FigmaLink : IDisposable
             response.StatusCode = await HandleAsync(context).ConfigureAwait(false);
             response.Close();
         }
-        catch (Exception e) when (e is HttpListenerException or ObjectDisposedException or InvalidOperationException or IOException)
+        catch (Exception)
         {
-            response.Abort(); // the plugin was closed while Fuse was answering
+            // Mostly a plugin closed while Fuse was answering. Nobody awaits this method, and an open request would stay open for good.
+            response.Abort();
         }
     }
 
@@ -85,6 +90,7 @@ internal sealed class FigmaLink : IDisposable
             "/figma/hello" => await HelloAsync(body, context.Response).ConfigureAwait(false),
             "/figma/prove" => await ProveAsync(body).ConfigureAwait(false),
             "/figma/poll" => await TalkAsync("poll", body, context.Response).ConfigureAwait(false),
+            "/figma/take" => await TalkAsync("take", body, context.Response).ConfigureAwait(false),
             "/figma/reply" => await TalkAsync("reply", body, context.Response).ConfigureAwait(false),
             _ => 404,
         };
@@ -94,11 +100,14 @@ internal sealed class FigmaLink : IDisposable
     private async Task<int> HelloAsync(byte[] body, HttpListenerResponse response)
     {
         if (Text(Parse(body), "nonce") is not { } pluginNonce || !FigmaProof.IsNonce(pluginNonce)) return 400;
-        foreach (var (old, greeting) in _greetings) if (greeting.IsOver) _greetings.TryRemove(old, out _);
-        if (_greetings.Count >= MaxGreetings) return 503;
         var proof = await _proof.ConfigureAwait(false);
         var fuseNonce = FigmaProof.Nonce();
-        _greetings[fuseNonce] = new Greeting(pluginNonce, Environment.TickCount64);
+        lock (_greetings)
+        {
+            // Any web page can send greetings. Dropping the oldest keeps room for the real plugin, which proves itself within moments.
+            while (_greetings.Count > 0 && (_greetings.Count >= MaxGreetings || _greetings.GetAt(0).Value.IsOver)) _greetings.RemoveAt(0);
+            _greetings[fuseNonce] = new Greeting(pluginNonce, Environment.TickCount64);
+        }
         await WriteAsync(response, Encoding.UTF8.GetBytes(new JsonObject { ["nonce"] = fuseNonce, ["proof"] = proof.OfFuse(pluginNonce, fuseNonce) }.ToJsonString())).ConfigureAwait(false);
         return 200;
     }
@@ -108,10 +117,12 @@ internal sealed class FigmaLink : IDisposable
         var said = Parse(body);
         if (Text(said, "nonce") is not { } fuseNonce || Text(said, "window") is not { Length: > 0 and <= 64 } window || Text(said, "proof") is not { } given) return 400;
         // Taken out first, so each greeting allows one try.
-        if (!_greetings.TryRemove(fuseNonce, out var greeting) || greeting.IsOver) return 401;
+        Greeting? greeting;
+        lock (_greetings) if (!_greetings.Remove(fuseNonce, out greeting) || greeting.IsOver) return 401;
         var proof = await _proof.ConfigureAwait(false);
         if (!FigmaProof.Same(proof.OfPlugin(greeting.PluginNonce, fuseNonce, window), given)) return 401;
-        _sessions.GetOrAdd(window, w => new Session(w)).Trust(new Keys(proof.PluginKey(greeting.PluginNonce, fuseNonce), proof.FuseKey(greeting.PluginNonce, fuseNonce)));
+        _sessions.GetOrAdd(window, w => new Session(w)).Trust(new Keys(proof.PluginKey(greeting.PluginNonce, fuseNonce), proof.FuseKey(greeting.PluginNonce, fuseNonce)),
+            takes: said!["takes"] is JsonValue takes && takes.TryGetValue<bool>(out var does) && does);
         return 200;
     }
 
@@ -128,7 +139,12 @@ internal sealed class FigmaLink : IDisposable
         {
             if (Parse(message.AsSpan(line + 1)) is not { } reply || !session.Finish(reply)) return 400;
         }
-        else if (await session.NextAsync(PollHold).ConfigureAwait(false) is { } job) answer = Encoding.UTF8.GetBytes(job.ToJsonString());
+        else if (kind == "take")
+        {
+            if (Parse(message.AsSpan(line + 1))?["id"] is not JsonValue v || !v.TryGetValue<int>(out var id)) return 400;
+            answer = Encoding.UTF8.GetBytes(new JsonObject { ["go"] = session.Take(id) }.ToJsonString());
+        }
+        else if (await session.NextAsync(PollHold).ConfigureAwait(false) is { } job) answer = job;
         await WriteAsync(response, [.. Encoding.UTF8.GetBytes(FigmaProof.Seal(keys.Fuse, "answer", number, answer)), (byte)'\n', .. answer]).ConfigureAwait(false);
         return 200;
     }
@@ -153,7 +169,7 @@ internal sealed class FigmaLink : IDisposable
 
     private static JsonObject? Parse(ReadOnlySpan<byte> json)
     {
-        try { return JsonNode.Parse(json) as JsonObject; }
+        try { return JsonNode.Parse(json, documentOptions: Strict) as JsonObject; }
         catch (JsonException) { return null; }
     }
 
@@ -169,11 +185,18 @@ internal sealed class FigmaLink : IDisposable
     /// <summary>One open plugin window.</summary>
     private sealed class Session(string id) : IBridge
     {
-        private readonly Channel<JsonObject> _jobs = Channel.CreateUnbounded<JsonObject>();
-        private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonObject>> _waiting = new();
+        private sealed record Job(int Id, byte[] Json)
+        {
+            public TaskCompletionSource Taken { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            public TaskCompletionSource<JsonObject> Answer { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+
+        private readonly Channel<Job> _jobs = Channel.CreateUnbounded<Job>();
+        private readonly ConcurrentDictionary<int, Job> _waiting = new();
         private long _seen = Environment.TickCount64;
         private readonly Lock _gate = new();
         private Keys? _keys;
+        private bool _takes;
         private long _lastNumber;
         private int _polls, _lastJob;
 
@@ -182,9 +205,10 @@ internal sealed class FigmaLink : IDisposable
         public bool IsGone => _waiting.IsEmpty && Volatile.Read(ref _polls) == 0 && Environment.TickCount64 - Volatile.Read(ref _seen) > GoneAfter.TotalMilliseconds;
 
         /// <summary>A new proof from the same window replaces the old keys, for example after a lost connection.</summary>
-        public void Trust(Keys keys)
+        /// <param name="takes">The plugin says when it takes a request. Copies written by an older Fuse don't.</param>
+        public void Trust(Keys keys, bool takes)
         {
-            lock (_gate) (_keys, _lastNumber) = (keys, 0);
+            lock (_gate) (_keys, _takes, _lastNumber) = (keys, takes, 0);
             Volatile.Write(ref _seen, Environment.TickCount64);
         }
 
@@ -199,13 +223,18 @@ internal sealed class FigmaLink : IDisposable
             }
         }
 
-        public async Task<JsonObject?> NextAsync(TimeSpan hold)
+        public async Task<byte[]?> NextAsync(TimeSpan hold)
         {
             Interlocked.Increment(ref _polls);
             try
             {
                 using var limit = new CancellationTokenSource(hold);
-                return await _jobs.Reader.ReadAsync(limit.Token).ConfigureAwait(false);
+                while (true)
+                {
+                    var job = await _jobs.Reader.ReadAsync(limit.Token).ConfigureAwait(false);
+                    // Skips requests Fuse has taken back. An older plugin takes one by receiving it.
+                    if (_takes ? _waiting.ContainsKey(job.Id) : Take(job.Id)) return job.Json;
+                }
             }
             catch (OperationCanceledException) { return null; }
             finally
@@ -215,28 +244,50 @@ internal sealed class FigmaLink : IDisposable
             }
         }
 
+        /// <summary>The plugin asks this right before it runs a request. False when Fuse no longer wants it.</summary>
+        public bool Take(int id)
+        {
+            Volatile.Write(ref _seen, Environment.TickCount64);
+            lock (_gate) return _waiting.TryGetValue(id, out var job) && job.Taken.TrySetResult();
+        }
+
+        /// <summary>False when the plugin has already taken it.</summary>
+        private bool Withdraw(Job job)
+        {
+            lock (_gate) return !job.Taken.Task.IsCompleted && _waiting.TryRemove(job.Id, out _);
+        }
+
         public bool Finish(JsonObject body)
         {
             Volatile.Write(ref _seen, Environment.TickCount64);
-            if (body["id"] is not JsonValue v || !v.TryGetValue<int>(out var job) || body["reply"] is not JsonObject reply) return false;
-            if (_waiting.TryRemove(job, out var waiting)) waiting.TrySetResult(reply);
+            if (body["id"] is not JsonValue v || !v.TryGetValue<int>(out var id) || body["reply"] is not JsonObject reply) return false;
+            if (_waiting.TryRemove(id, out var job)) job.Answer.TrySetResult(reply);
             return true;
         }
 
-        public async Task<JsonObject> SendAsync(string command, JsonObject? values, CancellationToken ct)
+        public async Task<JsonObject> SendAsync(string command, JsonObject? values, CancellationToken ct, CancellationToken giveUp)
         {
             if (IsGone) throw new IOException("The plugin window is closed.");
-            var job = Interlocked.Increment(ref _lastJob);
-            var answer = _waiting[job] = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var request = values ?? [];
             request["command"] = command;
+            var id = Interlocked.Increment(ref _lastJob);
+            var job = _waiting[id] = new Job(id, Encoding.UTF8.GetBytes(new JsonObject { ["id"] = id, ["request"] = request }.ToJsonString()));
             try
             {
-                _jobs.Writer.TryWrite(new JsonObject { ["id"] = job, ["request"] = request });
-                return await answer.Task.WaitAsync(AnswerTimeout, ct).ConfigureAwait(false);
+                _jobs.Writer.TryWrite(job);
+                try { await job.Taken.Task.WaitAsync(TakeTimeout + TimeSpan.FromSeconds(job.Json.Length / TakeBytesPerSecond), ct).ConfigureAwait(false); }
+                catch (Exception e) when (e is TimeoutException or OperationCanceledException)
+                {
+                    if (Withdraw(job))
+                    {
+                        if (e is TimeoutException) throw new IOException("The plugin window is closed or lost its connection.", e);
+                        throw;
+                    }
+                }
+                return await job.Answer.Task.WaitAsync(AnswerTimeout, giveUp).ConfigureAwait(false);
             }
             catch (TimeoutException e) { throw new IOException("The plugin did not answer in time.", e); }
-            finally { _waiting.TryRemove(job, out _); }
+            finally { _waiting.TryRemove(id, out _); }
         }
     }
 }

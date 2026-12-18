@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Text.Json.Nodes;
 using Fuse.Contracts;
 using Fuse.Editing.Blender;
 using static Fuse.Editing.Tests.ActionSetTests;
@@ -228,5 +229,57 @@ public sealed class BlenderLiveTests : IAsyncLifetime
         Assert.Contains("\"ok\": true", await Trusted(""" "command":"start","steps":[{"action":"move","arguments":{"object":"Cube","x":1}}]} """));
         Assert.Contains("must be a number", await Trusted(""" "command":"step","step":{"action":"move","arguments":{"object":"Cube","x":"1; import os"}}} """));
         Assert.Contains("\"Cube\"", await _editor.DescribeAsync());
+    }
+
+    [LiveFact("blender")]
+    public async Task Strangers_cannot_stop_or_hold_the_bridge()
+    {
+        var link = BlenderLink.Running(_folder).Single();
+        async Task Send(string line)
+        {
+            using var client = new TcpClient();
+            await client.ConnectAsync("127.0.0.1", link.Port);
+            await client.GetStream().WriteAsync(Encoding.UTF8.GetBytes(line + "\n"));
+            Assert.Equal("", await new StreamReader(client.GetStream()).ReadToEndAsync());
+        }
+        var nested = new string('[', 100_000);
+        await Send(nested);
+        await Send("{\"token\":\"" + link.Token + "\",\"command\":" + nested);
+        await Send("{\"command\":\"describe\",\"token\":\"" + link.Token + "\"}"); // only the first place counts
+        Assert.Contains("\"Cube\"", await _editor.DescribeAsync());
+
+        using var slow = new TcpClient();
+        await slow.ConnectAsync("127.0.0.1", link.Port);
+        using var stop = new CancellationTokenSource();
+        var dripping = Task.Run(async () =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                try { await slow.GetStream().WriteAsync(" "u8.ToArray()); }
+                catch (IOException) { return; } // sent away
+                await Task.Delay(1000);
+            }
+        });
+        await Task.Delay(300);
+        var clock = Stopwatch.StartNew();
+        Assert.Contains("\"Cube\"", await _editor.DescribeAsync());
+        Assert.InRange(clock.Elapsed.TotalSeconds, 0, 7);
+        stop.Cancel();
+        await dripping;
+    }
+
+    [LiveFact("blender")]
+    public async Task A_step_fuse_stopped_waiting_for_never_lands()
+    {
+        var link = BlenderLink.Running(_folder).Single();
+        Assert.True((bool)(await link.SendAsync("start", (JsonObject)JsonNode.Parse("""{"steps":[{"action":"move","arguments":{"object":"Cube","x":5}}]}""")!, default, default))["ok"]!);
+        // Keeps Blender's main thread busy, so the step has to wait its turn.
+        await User("import time; bpy.app.timers.register(lambda: time.sleep(4), first_interval=0.3)");
+        await Task.Delay(800);
+        using var giveUp = new CancellationTokenSource(500);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            link.SendAsync("step", (JsonObject)JsonNode.Parse("""{"step":{"action":"move","arguments":{"object":"Cube","x":5}}}""")!, default, giveUp.Token));
+        await Task.Delay(5000);
+        Assert.Equal("0.0", await CubeX());
     }
 }

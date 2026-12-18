@@ -13,8 +13,11 @@ internal sealed record BlenderLink(int Port, string Token, int Pid) : IBridge
     public string Id => $"blender {Pid}";
 
     private const int MaxReply = 1024 * 1024;
-    /// <summary>Longer than the add-on's own limit, so its explanation arrives first.</summary>
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
+    /// <summary>
+    /// The add-on gives up after 20 seconds on a request Blender has not started, and says so. Anything later has started and
+    /// will change the scene, so wait for it. A Blender that dies closes the connection, which ends the wait at once.
+    /// </summary>
+    private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(2);
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     public const string ProcessName = "blender";
@@ -37,18 +40,19 @@ internal sealed record BlenderLink(int Port, string Token, int Pid) : IBridge
         catch (Exception e) when (e is IOException or JsonException) { return null; } // Blender is just writing or removing it
     }
 
-    public async Task<JsonObject> SendAsync(string command, JsonObject? values, CancellationToken ct)
+    public async Task<JsonObject> SendAsync(string command, JsonObject? values, CancellationToken ct, CancellationToken giveUp)
     {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        // Hanging up also withdraws a request that Blender has not started. Whether it has is not known here, so only giveUp counts.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(giveUp);
         limit.CancelAfter(Timeout);
         try
         {
             using var client = new TcpClient();
             await client.ConnectAsync(IPAddress.Loopback, Port, limit.Token).ConfigureAwait(false);
             var stream = client.GetStream();
-            var request = values ?? [];
-            request["token"] = Token;
-            request["command"] = command;
+            // The add-on reads the token before it parses anything, so it has to come first.
+            var request = new JsonObject { ["token"] = Token, ["command"] = command };
+            foreach (var (name, value) in values ?? []) request[name] = value?.DeepClone();
             await stream.WriteAsync(Encoding.UTF8.GetBytes(request.ToJsonString() + "\n"), limit.Token).ConfigureAwait(false);
             var reply = new MemoryStream();
             var buffer = new byte[16384];
@@ -59,7 +63,7 @@ internal sealed record BlenderLink(int Port, string Token, int Pid) : IBridge
             }
             return JsonNode.Parse(reply.ToArray()) as JsonObject ?? throw new IOException("The reply is not an object.");
         }
-        catch (OperationCanceledException e) when (!ct.IsCancellationRequested) { throw new IOException("Blender did not answer in time.", e); }
+        catch (OperationCanceledException e) when (!giveUp.IsCancellationRequested) { throw new IOException("Blender did not answer in time.", e); }
         catch (Exception e) when (e is SocketException or JsonException) { throw new IOException(e.Message, e); }
     }
 }

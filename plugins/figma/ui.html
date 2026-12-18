@@ -98,7 +98,7 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
     const mine = random();
     const fuse = JSON.parse(await post("hello", JSON.stringify({ nonce: mine })));
     if (!isHex(fuse.nonce) || !same(toHex(mac(key, "fuse proof", mine, fuse.nonce)), fuse.proof)) throw new Stranger();
-    await post("prove", JSON.stringify({ nonce: fuse.nonce, window: me, proof: toHex(mac(key, "plugin proof", mine, fuse.nonce, me)) }));
+    await post("prove", JSON.stringify({ nonce: fuse.nonce, window: me, takes: true, proof: toHex(mac(key, "plugin proof", mine, fuse.nonce, me)) }));
     return { mine: mac(key, "plugin key", mine, fuse.nonce), theirs: mac(key, "fuse key", mine, fuse.nonce), number: 0 };
   }
 
@@ -129,7 +129,8 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
           show(say("Đã kết nối với Fuse. Giữ cửa sổ này mở khi muốn Fuse sửa file.", "Connected to Fuse. Keep this window open while Fuse edits this file."), false);
         }
         const job = await talk(link, "poll", {});
-        if (job.request) await talk(link, "reply", { id: job.id, reply: await ask(job.id, job.request) });
+        // Fuse may have stopped waiting while this was on its way. Then it must not run any more.
+        if (job.request && (await talk(link, "take", { id: job.id })).go) await talk(link, "reply", { id: job.id, reply: await ask(job.id, job.request) });
       } catch (error) {
         link = null;
         if (error instanceof Stranger) {

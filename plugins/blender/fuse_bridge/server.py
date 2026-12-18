@@ -4,15 +4,19 @@ import hmac
 import json
 import os
 import queue
+import re
 import secrets
+import select
 import socket
 import threading
+import time
 import traceback
 
 from .actions import Refused
 
 MAX_REQUEST = 256 * 1024
-READ_SECONDS = 5
+TOKEN_FIRST = re.compile(rb'\s*\{\s*"token"\s*:\s*"([0-9a-f]{64})"\s*,')
+READ_SECONDS = 5  # for a whole request
 WORK_SECONDS = 20
 
 
@@ -34,6 +38,7 @@ class Server:
     def __init__(self):
         self._token = secrets.token_hex(32)
         self._jobs = queue.Queue()
+        self._closed = False
         self._socket = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self._socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         self._socket.bind(("127.0.0.1", 0))
@@ -46,6 +51,7 @@ class Server:
         threading.Thread(target=self._accept, name="Fuse bridge", daemon=True).start()
 
     def close(self):
+        self._closed = True
         self._socket.close()
         if os.path.exists(self._file):
             os.remove(self._file)
@@ -72,39 +78,65 @@ class Server:
 
     def _accept(self):
         while True:
+            # Nothing a caller does may end this loop: without it the bridge is gone until Blender restarts.
             try:
                 connection, _ = self._socket.accept()
             except OSError:
-                return  # closed
-            with connection:
-                try:
-                    connection.settimeout(READ_SECONDS)
+                if self._closed:
+                    return
+                time.sleep(0.1)  # that caller gave up before being let in
+                continue
+            try:
+                with connection:
                     reply = self._serve(connection)
                     if reply is not None:
+                        connection.settimeout(READ_SECONDS)
                         connection.sendall(json.dumps(reply).encode("utf-8") + b"\n")
-                except OSError:
-                    pass  # the caller went away
+            except OSError:
+                pass  # the caller went away
+            except Exception:
+                traceback.print_exc()
 
     def _serve(self, connection):
         data = b""
+        deadline = time.monotonic() + READ_SECONDS
         while not data.endswith(b"\n"):
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return None
+            connection.settimeout(left)
             part = connection.recv(65536)
             if not part or len(data) + len(part) > MAX_REQUEST:
                 return None
             data += part
+        # Fuse puts the token first, so a stranger's text is never parsed.
+        token = TOKEN_FIRST.match(data)
+        if token is None or not hmac.compare_digest(token.group(1), self._token.encode()):
+            return None
         try:
             request = json.loads(data)
-            token = request.pop("token")
-            if not hmac.compare_digest(token.encode(), self._token.encode()):
-                return None
-        except (ValueError, KeyError, AttributeError, TypeError):
+        except (ValueError, RecursionError):
             return None
         job = Job(request)
         self._jobs.put(job)
-        if not job.done.wait(WORK_SECONDS):
-            with job.lock:
-                if not job.started:
-                    job.given_up = True
-                    return {"ok": False, "code": "busy", "name": "", "detail": "Blender did not get to the request in time"}
-            job.done.wait()
+        deadline = time.monotonic() + WORK_SECONDS
+        while not job.done.wait(0.1):
+            left = has_left(connection)
+            if left or time.monotonic() > deadline:
+                with job.lock:
+                    if not job.started:
+                        job.given_up = True
+                        return None if left else {"ok": False, "code": "busy", "name": "", "detail": "Blender did not get to the request in time"}
+                job.done.wait()  # a started request always finishes
         return job.reply
+
+
+def has_left(connection):
+    """True when the caller hung up, so a request it no longer waits for is not started."""
+    readable, _, _ = select.select([connection], [], [], 0)
+    if not readable:
+        return False
+    try:
+        return connection.recv(1, socket.MSG_PEEK) == b""
+    except OSError:
+        return True

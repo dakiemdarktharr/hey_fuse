@@ -10,12 +10,17 @@ internal interface IBridge
     /// <summary>Different for every run, so a plan never lands in another window.</summary>
     string Id { get; }
     /// <summary>Throws <see cref="IOException"/> when the other side does not answer.</summary>
-    Task<JsonObject> SendAsync(string command, JsonObject? values, CancellationToken ct);
+    /// <param name="ct">Takes the request back if the other side has not started it.</param>
+    /// <param name="giveUp">Stops waiting even if it has.</param>
+    Task<JsonObject> SendAsync(string command, JsonObject? values, CancellationToken ct, CancellationToken giveUp);
 }
 
 /// <summary>Runs plans through an add-on inside the app. The add-on checks everything again and owns the undo.</summary>
 public abstract class BridgedEditor : IAppEditor
 {
+    /// <summary>How long a started step may go on after the user pressed Esc.</summary>
+    private static readonly TimeSpan StepGrace = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan CleanupLimit = TimeSpan.FromSeconds(2);
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly TimeSpan _pause;
     private readonly ActionSet _actions;
@@ -67,18 +72,23 @@ public abstract class BridgedEditor : IAppEditor
             var outline = new JsonArray([.. wire.Select(s => { var copy = s.DeepClone(); (copy["arguments"] as JsonObject)!.Remove("picture"); return copy; })]);
             await SendAsync(bridge, "start", new() { ["steps"] = outline, ["document"] = _described?.Document }, ct).ConfigureAwait(false);
             _last = bridge;
+            var isComplete = false;
             try
             {
                 for (var i = 0; i < steps.Count; i++)
                 {
                     if (i > 0) await Task.Delay(_pause, ct).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
-                    // A started step always finishes, so a cancel never leaves half of one.
-                    await SendAsync(bridge, "step", new() { ["step"] = wire[i] }, CancellationToken.None).ConfigureAwait(false);
+                    await StepAsync(bridge, wire[i], ct).ConfigureAwait(false);
                     yield return steps[i].Source;
                 }
+                isComplete = true;
             }
-            finally { await SendAsync(bridge, "finish", null, CancellationToken.None).ConfigureAwait(false); }
+            finally
+            {
+                if (isComplete) await SendAsync(bridge, "finish", null, CancellationToken.None).ConfigureAwait(false);
+                else await TryFinishAsync(bridge).ConfigureAwait(false);
+            }
         }
         finally { _one.Release(); }
     }
@@ -90,6 +100,22 @@ public abstract class BridgedEditor : IAppEditor
         _last = null;
         return true;
     }, ct);
+
+    /// <summary>A started step is left to finish, so a cancel never leaves half of one, but not waited for endlessly.</summary>
+    private async Task StepAsync(IBridge bridge, JsonObject step, CancellationToken ct)
+    {
+        using var giveUp = new CancellationTokenSource();
+        await using var esc = ct.Register(() => giveUp.CancelAfter(StepGrace));
+        await SendAsync(bridge, "step", new() { ["step"] = step }, ct, giveUp.Token).ConfigureAwait(false);
+    }
+
+    /// <summary>After a stop or a failed step. That is what the user has to hear about, so trouble here stays quiet: undo ends an open plan too.</summary>
+    private async Task TryFinishAsync(IBridge bridge)
+    {
+        using var limit = new CancellationTokenSource(CleanupLimit);
+        try { await SendAsync(bridge, "finish", null, limit.Token).ConfigureAwait(false); }
+        catch (Exception e) when (e is EditException or OperationCanceledException) { }
+    }
 
     private async Task<T> Locked<T>(Func<Task<T>> work, CancellationToken ct)
     {
@@ -105,10 +131,12 @@ public abstract class BridgedEditor : IAppEditor
         return new JsonObject { ["action"] = step.Action, ["arguments"] = arguments };
     }
 
-    private async Task<JsonObject> SendAsync(IBridge bridge, string command, JsonObject? values, CancellationToken ct)
+    private Task<JsonObject> SendAsync(IBridge bridge, string command, JsonObject? values, CancellationToken ct) => SendAsync(bridge, command, values, ct, ct);
+
+    private async Task<JsonObject> SendAsync(IBridge bridge, string command, JsonObject? values, CancellationToken ct, CancellationToken giveUp)
     {
         JsonObject reply;
-        try { reply = await bridge.SendAsync(command, values, ct).ConfigureAwait(false); }
+        try { reply = await bridge.SendAsync(command, values, ct, giveUp).ConfigureAwait(false); }
         catch (IOException e) { throw Explain("silent", "", e.Message, e); }
         return (bool?)reply["ok"] == true ? reply : throw Explain((string?)reply["code"] ?? "", (string?)reply["name"] ?? "", $"{command}: {(string?)reply["detail"]}");
     }
