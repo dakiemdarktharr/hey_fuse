@@ -141,7 +141,8 @@ public sealed class AppSetup
     }
 
     /// <summary>Shows the written file in Explorer.</summary>
-    public static void ShowInFolder(SetupGuide guide) => Process.Start("explorer.exe", $"/select,\"{guide.File}\"")?.Dispose();
+    public static void ShowInFolder(SetupGuide guide) => Process.Start(
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"), $"/select,\"{guide.File}\"")?.Dispose();
 
     internal static IEnumerable<(string Name, byte[] Bytes)> Files(string prefix)
     {
