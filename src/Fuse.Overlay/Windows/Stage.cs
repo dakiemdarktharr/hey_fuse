@@ -30,6 +30,10 @@ internal interface IStage
     bool IsFullscreenInFront(MonitorArea monitor);
     /// <summary>Monitors were added, removed, moved or rescaled.</summary>
     event Action? DisplayChanged;
+    /// <summary>The time, its zone or format, or whether Windows animates may have changed.</summary>
+    event Action? SettingsChanged;
+    /// <summary>A line for the log. Said once per trouble, not each time it is met.</summary>
+    event Action<string>? Noted;
 }
 
 /// <summary>One see-through window. Bounds are physical pixels.</summary>

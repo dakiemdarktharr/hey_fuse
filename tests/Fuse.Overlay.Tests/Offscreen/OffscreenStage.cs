@@ -35,6 +35,10 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
         foreach (var clicked in _clicks.ToArray()) clicked();
     }
     public event Action? DisplayChanged;
+    public event Action? SettingsChanged;
+    public event Action<string>? Noted;
+    public void ChangeSettings() => SettingsChanged?.Invoke();
+    public void Note(string line) => Noted?.Invoke(line);
 
     public void ChangeDisplay(params MonitorArea[] now)
     {

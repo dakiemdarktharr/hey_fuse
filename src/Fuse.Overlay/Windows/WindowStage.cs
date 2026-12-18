@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
@@ -29,6 +30,13 @@ internal sealed class WindowStage : IStage, IDisposable
         // A hidden top-level window, because message-only windows are not told about display changes.
         _messages = new HwndSource(new HwndSourceParameters("Fuse overlay messages") { WindowStyle = 0, ExtendedWindowStyle = (int)Native.ExToolWindow });
         _messages.AddHook(OnMessage);
+        // WPF learns of the animation setting in a window of its own, maybe after this one was told.
+        SystemParameters.StaticPropertyChanged += OnSystemParameter;
+    }
+
+    private void OnSystemParameter(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) _messages.Dispatcher.BeginInvoke(() => SettingsChanged?.Invoke());
     }
 
     public IReadOnlyList<MonitorArea> Monitors => _monitors;
@@ -41,13 +49,19 @@ internal sealed class WindowStage : IStage, IDisposable
             var front = Native.GetForegroundWindow();
             if (front == 0 || Native.ClassName(front) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return null;
             Native.GetWindowThreadProcessId(front, out var process);
-            if (process == Environment.ProcessId || !Native.GetWindowRect(front, out var rect)) return null;
+            if (process == Environment.ProcessId || Native.IsAway(front) || !Native.GetWindowRect(front, out var rect)) return null;
             return rect.ToPixels().Center;
         }
     }
 
     public bool IsExplorerInFront => Native.ClassName(Native.GetForegroundWindow()) is "CabinetWClass" or "Progman" or "WorkerW";
     public event Action? DisplayChanged;
+    public event Action? SettingsChanged;
+    public event Action<string>? Noted;
+
+    /// <summary>Puts a window somewhere and gives Windows' error, or 0. Tests refuse instead.</summary>
+    internal Func<nint, nint, PixelRect, uint, int> Move { get; set; } = (hwnd, after, at, flags) =>
+        Native.SetWindowPos(hwnd, after, at.X, at.Y, at.Width, at.Height, flags) ? 0 : Math.Max(1, Marshal.GetLastPInvokeError());
 
     public bool IsFullscreenInFront(MonitorArea monitor)
     {
@@ -136,11 +150,19 @@ internal sealed class WindowStage : IStage, IDisposable
                 DisplayChanged?.Invoke();
             }
         }
+        if (message is Native.WmSettingChange or Native.WmTimeChange)
+        {
+            // .NET remembers the zone and the user's formats until told otherwise.
+            TimeZoneInfo.ClearCachedData();
+            CultureInfo.CurrentCulture.ClearCachedData();
+            _messages.Dispatcher.BeginInvoke(() => SettingsChanged?.Invoke());
+        }
         return 0;
     }
 
     public void Dispose()
     {
+        SystemParameters.StaticPropertyChanged -= OnSystemParameter;
         foreach (var surface in _surfaces.ToArray()) surface.Dispose();
         _messages.Dispose();
     }
@@ -157,11 +179,14 @@ internal sealed class WindowStage : IStage, IDisposable
         private readonly SurfaceLayer _layer;
         private readonly Window _window;
         private readonly nint _hwnd;
-        private bool _disposed;
+        private readonly DispatcherTimer _retry;
+        private bool _disposed, _isMisplaced;
 
         public Surface(WindowStage stage, FrameworkElement content, SurfaceLayer layer)
         {
             (_stage, _layer) = (stage, layer);
+            _retry = new() { Interval = TimeSpan.FromSeconds(1) };
+            _retry.Tick += (_, _) => Place(null);
             _window = new Window
             {
                 WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = null,
@@ -214,7 +239,7 @@ internal sealed class WindowStage : IStage, IDisposable
 
         public void Show(PixelRect bounds)
         {
-            if (_window.IsVisible && bounds == Bounds) return;
+            if (_window.IsVisible && bounds == Bounds && !_isMisplaced) return;
             Bounds = bounds;
             Place(_window.IsVisible ? null : Above());
             if (_window.IsVisible) return;
@@ -223,14 +248,29 @@ internal sealed class WindowStage : IStage, IDisposable
             Place(Above());
         }
 
+        /// <summary>
+        /// A refusal never throws: this runs on timers and on every frame, where the same error would come back for as long as the trouble
+        /// lasts. It is logged once, and tried again each second until it works.
+        /// </summary>
         private void Place(nint? after)
         {
+            PixelRect? ended = null;
+            var error = 0;
             for (var attempt = 0; attempt < 3; attempt++)
             {
-                if (!Native.SetWindowPos(_hwnd, after ?? 0, Bounds.X, Bounds.Y, Bounds.Width, Bounds.Height, Native.SwpNoActivate | (after is null ? Native.SwpNoZOrder : 0))) throw new Win32Exception();
+                error = _stage.Move(_hwnd, after ?? 0, Bounds, Native.SwpNoActivate | (after is null ? Native.SwpNoZOrder : 0));
+                if (error != 0) break;
                 // Crossing to a monitor with another scale makes WPF resize the window to keep its size in units.
-                if (Native.GetWindowRect(_hwnd, out var now) && now.ToPixels() == Bounds) return;
+                ended = Native.GetWindowRect(_hwnd, out var now) ? now.ToPixels() : null;
+                if (ended != Bounds) continue;
+                _isMisplaced = false;
+                _retry.Stop();
+                return;
             }
+            _retry.Start();
+            if (_isMisplaced) return;
+            _isMisplaced = true;
+            _stage.Noted?.Invoke($"Windows did not put Fuse's {_layer} window at {Bounds}: {(error != 0 ? new Win32Exception(error).Message : $"it is at {ended}")}. Trying again every second.");
         }
 
         /// <summary>Directly behind the lowest visible surface that belongs in front, otherwise on top of everything.</summary>
@@ -238,6 +278,7 @@ internal sealed class WindowStage : IStage, IDisposable
 
         public void Hide()
         {
+            _retry.Stop();
             if (!_window.IsVisible) return;
             ReleaseFocus();
             _window.Hide();
@@ -284,6 +325,7 @@ internal sealed class WindowStage : IStage, IDisposable
         {
             if (_disposed) return;
             _disposed = true;
+            _retry.Stop();
             _stage._surfaces.Remove(this);
             _window.Content = null;
             _window.Close();

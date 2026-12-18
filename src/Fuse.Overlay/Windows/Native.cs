@@ -9,7 +9,7 @@ internal static class Native
     public const int GwlExStyle = -20;
     public const nint ExTransparent = 0x20, ExToolWindow = 0x80, ExNoActivate = 0x08000000;
     public const uint SwpNoZOrder = 0x4, SwpNoActivate = 0x10;
-    public const int WmDisplayChange = 0x7E, WmSettingChange = 0x1A, WmHotkey = 0x312;
+    public const int WmDisplayChange = 0x7E, WmSettingChange = 0x1A, WmTimeChange = 0x1E, WmHotkey = 0x312;
     public const nint Topmost = -1;
 
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
@@ -32,6 +32,8 @@ internal static class Native
     [DllImport("user32")] public static extern nint GetForegroundWindow();
     [DllImport("user32")] public static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32")] public static extern bool IsWindow(nint hwnd);
+    [DllImport("user32")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("dwmapi")] private static extern int DwmGetWindowAttribute(nint hwnd, int attribute, out int value, int size);
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(nint hwnd, out int process);
     [DllImport("user32")] public static extern bool AttachThreadInput(uint from, uint to, bool attach);
     [DllImport("kernel32")] public static extern uint GetCurrentThreadId();
@@ -54,6 +56,13 @@ internal static class Native
             return true;
         }, 0);
         return monitors;
+    }
+
+    /// <summary>Not somewhere on a screen at all, though it may be in front: minimized, when Windows keeps it far off the top left, or on another virtual desktop.</summary>
+    public static bool IsAway(nint hwnd)
+    {
+        const int cloaked = 14;
+        return IsIconic(hwnd) || DwmGetWindowAttribute(hwnd, cloaked, out var why, sizeof(int)) == 0 && why != 0;
     }
 
     /// <summary>Null when this desktop is not the one taking input: the lock screen, a UAC prompt, another desktop.</summary>

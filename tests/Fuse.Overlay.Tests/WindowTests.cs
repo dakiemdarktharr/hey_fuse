@@ -63,6 +63,57 @@ public class WindowTests
     });
 
     [Fact]
+    public void A_window_Windows_will_not_place_is_logged_once_and_tried_again_without_an_error() => OnOwnThread(stage =>
+    {
+        var notes = new List<string>();
+        stage.Noted += notes.Add;
+        var content = new Border();
+        using var surface = stage.Create(content, SurfaceLayer.Tia);
+        var real = stage.Move;
+        var asked = 0;
+        stage.Move = (_, _, _, _) =>
+        {
+            asked++;
+            return 5;
+        };
+        surface.Show(new(-20000, -20000, 50, 50));
+        for (var i = 0; i < 10; i++) surface.Show(new(-20000 + i, -20000, 50, 50));
+        Assert.Contains("Tia", Assert.Single(notes));
+        var before = asked;
+        Pump(TimeSpan.FromSeconds(1.5));
+        Assert.True(asked > before, "It is not tried again.");
+        // The trouble is over: it goes where it was last wanted, and later trouble is said again.
+        stage.Move = real;
+        Pump(TimeSpan.FromSeconds(1.5));
+        Assert.True(Native.GetWindowRect(Handle(content), out var now));
+        Assert.Equal(new PixelRect(-19991, -20000, 50, 50), now.ToPixels());
+        Assert.Single(notes);
+        stage.Move = (_, _, _, _) => 5;
+        surface.Show(new(-20000, -20000, 60, 50));
+        Assert.Equal(2, notes.Count);
+    });
+
+    private static void Pump(TimeSpan time)
+    {
+        var frame = new DispatcherFrame();
+        var timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = time };
+        timer.Tick += (_, _) => frame.Continue = false;
+        timer.Start();
+        Dispatcher.PushFrame(frame);
+        timer.Stop();
+    }
+
+    [Fact]
+    public void A_minimized_window_is_nowhere_on_the_screens() => OnOwnThread(_ =>
+    {
+        // Made minimized and never shown, so the user sees nothing of it.
+        const int minimized = 0x20000000;
+        System.Windows.Interop.HwndSource New(int style) => new(new System.Windows.Interop.HwndSourceParameters("Fuse test") { WindowStyle = style, ExtendedWindowStyle = (int)Native.ExToolWindow });
+        using (var away = New(minimized)) Assert.True(Native.IsAway(away.Handle));
+        using (var here = New(0)) Assert.False(Native.IsAway(here.Handle));
+    });
+
+    [Fact]
     public void A_thread_without_per_monitor_scaling_is_refused_with_the_reason() => Ui.Run(() =>
     {
         var old = Native.SetThreadDpiAwarenessContext(-1);

@@ -117,6 +117,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 ShowError(Words.Get("SoundsBroken", string.Join(", ", broken.Problems.Select(p => p.Split(' ')[0]))));
             });
         _layer.Noted += note => Noted?.Invoke(note);
+        stage.Noted += note => Noted?.Invoke(note);
         settings.Changed += OnSettingsChanged;
     }
 
