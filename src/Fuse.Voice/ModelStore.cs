@@ -35,8 +35,11 @@ internal static class Models
 }
 
 /// <summary>Downloads missing model files and refuses any file whose SHA-256 is not the pinned one.</summary>
-internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, HttpMessageHandler? handler = null)
+internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, HttpMessageHandler? handler = null, TimeSpan? silence = null)
 {
+    // A connection that sends nothing for this long is given up on; what was downloaded is kept for the next try.
+    private readonly TimeSpan _silence = silence ?? TimeSpan.FromSeconds(30);
+
     public string PathOf(string relative) => System.IO.Path.Combine(folder, relative);
 
     public async Task EnsureAsync(UiLanguage language, IProgress<VoiceDownload>? progress, CancellationToken ct)
@@ -82,27 +85,38 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
 
         var have = File.Exists(part) ? new FileInfo(part).Length : 0;
         if (have >= file.Size) have = 0;
-        using var request = new HttpRequestMessage(HttpMethod.Get, file.Url);
-        if (have > 0) request.Headers.Range = new RangeHeaderValue(have, null);
-        using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        response.EnsureSuccessStatusCode();
-        if (response.StatusCode != HttpStatusCode.PartialContent) have = 0;
-
-        await using (var source = await response.Content.ReadAsStreamAsync(ct))
-        await using (var sink = new FileStream(part, have > 0 ? FileMode.Append : FileMode.Create))
+        // Cancelled when the network says nothing for too long; re-armed after every piece that arrives.
+        using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        try
         {
+            quiet.CancelAfter(_silence);
+            using var request = new HttpRequestMessage(HttpMethod.Get, file.Url);
+            if (have > 0) request.Headers.Range = new RangeHeaderValue(have, null);
+            using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, quiet.Token);
+            response.EnsureSuccessStatusCode();
+            if (response.StatusCode != HttpStatusCode.PartialContent) have = 0;
+
+            await using var source = await response.Content.ReadAsStreamAsync(quiet.Token);
+            await using var sink = new FileStream(part, have > 0 ? FileMode.Append : FileMode.Create);
             var buffer = new byte[1 << 16];
             var written = have;
             var reported = written;
             int read;
-            while ((read = await source.ReadAsync(buffer, ct)) > 0)
+            while ((read = await source.ReadAsync(buffer, quiet.Token)) > 0)
             {
-                await sink.WriteAsync(buffer.AsMemory(0, read), ct);
+                quiet.CancelAfter(_silence);
+                await sink.WriteAsync(buffer.AsMemory(0, read), quiet.Token);
                 written += read;
                 if (written - reported < 1 << 20 && written != file.Size) continue;
                 reported = written;
                 progress?.Report(new(file.Path, before + written, total));
             }
+        }
+        catch (OperationCanceledException) when (quiet.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            throw new VoiceException(language,
+                $"Mạng không gửi gì thêm nên việc tải model giọng nói ({file.Path}) dừng lại. Phần đã tải được giữ; kiểm tra mạng rồi bật giọng nói lại để tải tiếp.",
+                $"The network stopped sending, so the voice model download ({file.Path}) was stopped. What was downloaded is kept; check the network and turn voice on again to continue.");
         }
 
         if (!await MatchesAsync(part, file, ct))

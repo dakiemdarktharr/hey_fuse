@@ -258,6 +258,63 @@ public sealed class ModelStoreTests : IDisposable
         Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
     }
 
+    private sealed class Stalls(byte[] first) : Stream
+    {
+        private int _sent;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            if (_sent < first.Length)
+            {
+                var n = Math.Min(buffer.Length, first.Length - _sent);
+                first.AsMemory(_sent, n).CopyTo(buffer);
+                _sent += n;
+                return n;
+            }
+            await Task.Delay(Timeout.Infinite, ct); // the connection goes silent
+            return 0;
+        }
+    }
+
+    [Fact]
+    public async Task ASilentConnectionEndsWithAMessageAndTheNextTryContinues()
+    {
+        var stalled = new Server(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new Stalls(_content[..2000])) });
+        var store = new ModelStore(_folder, [File()], stalled, TimeSpan.FromMilliseconds(300));
+        var error = await Assert.ThrowsAsync<VoiceException>(() => store.EnsureAsync(UiLanguage.Vietnamese, null, default)).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Contains("Mạng", error.Message);
+        Assert.Contains("network", error.English);
+        Assert.Equal(2000, new FileInfo(store.PathOf("m/model.bin") + ".part").Length);
+
+        var from = -1L;
+        var healthy = new ModelStore(_folder, [File()], new Server(request =>
+        {
+            from = request.Headers.Range!.Ranges.Single().From!.Value;
+            return new(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(_content[(int)from..]) };
+        }));
+        await healthy.EnsureAsync(UiLanguage.English, null, default);
+        Assert.Equal(2000, from);
+        Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
+    }
+
+    [Fact]
+    public async Task TheCallersOwnCancellationIsNotReportedAsASilentNetwork()
+    {
+        var store = new ModelStore(_folder, [File()], new Server(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new Stalls([])) }), TimeSpan.FromSeconds(30));
+        using var cancel = new CancellationTokenSource(200);
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.EnsureAsync(UiLanguage.English, null, cancel.Token));
+    }
+
     [Fact]
     public async Task WrongHashIsRejectedAndRemoved()
     {
