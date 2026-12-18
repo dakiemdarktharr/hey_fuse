@@ -424,6 +424,56 @@ public class ConductorTests
         finally { File.Delete(file); }
     }
 
+    [Fact]
+    public void A_spoken_command_runs_on_the_UI_thread()
+    {
+        var posted = new List<Action>();
+        var runs = 0;
+        var board = new CommandBoard(_overlay, () => UiLanguage.Vietnamese, _ => { }) { OnUi = posted.Add };
+        board.Add(new("test", "Mở thử", "Try", ["mở thử"], () => runs++));
+
+        Assert.True(board.TryRunSpoken("Mở thử."));
+        Assert.Equal(0, runs);
+        Assert.Single(posted)();
+        Assert.Equal(1, runs);
+    }
+
+    [Fact]
+    public async Task A_second_hold_listens_while_the_first_is_still_being_worked_out()
+    {
+        var voice = new FakeVoice { Slow = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        var ears = new Ears(voice, _ => { });
+        ears.Set(UiLanguage.Vietnamese);
+        await ears.Queue;
+
+        var first = ears.EndAsync(ears.Begin());
+        var second = ears.Begin();
+        await ears.Queue.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Equal(["on Vietnamese", "listen", "stop", "listen"], voice.Calls.Where(c => c != "off"));
+        Assert.False(first.IsCompleted);
+
+        voice.Heard = "câu đầu";
+        voice.Slow.SetResult();
+        Assert.Equal("câu đầu", await first);
+        voice.Heard = "câu sau";
+        Assert.Equal("câu sau", await ears.EndAsync(second));
+    }
+
+    [Fact]
+    public async Task Turning_voice_off_while_words_are_worked_out_is_no_error()
+    {
+        var failures = new List<Exception>();
+        var voice = new FakeVoice { Slow = new() };
+        var ears = new Ears(voice, failures.Add);
+        ears.Set(UiLanguage.Vietnamese);
+        await ears.Queue;
+        var heard = ears.EndAsync(ears.Begin());
+        await ears.Queue;
+        voice.Slow.SetCanceled();
+        Assert.Equal("", await heard);
+        Assert.Empty(failures);
+    }
+
     private async Task TurnVoiceOn()
     {
         _settings.Set(_settings.Current with { VoiceEnabled = true });
@@ -1023,6 +1073,7 @@ public class ConductorTests
     {
         public List<string> Calls { get; } = [];
         public string Heard = "";
+        public TaskCompletionSource? Slow;
         public Exception? FailsToEnable;
         public event Action? WakeWordHeard;
         public event Action<string>? PartialTranscript { add { } remove { } }
@@ -1035,7 +1086,7 @@ public class ConductorTests
         public Task EnableAsync(UiLanguage language, CancellationToken ct = default) => FailsToEnable is null ? Note($"on {language}") : Task.FromException(FailsToEnable);
         public Task DisableAsync() => Note("off");
         public Task StartListeningAsync(CancellationToken ct = default) => Note("listen");
-        public async Task<string> StopListeningAsync(CancellationToken ct = default) { await Note("stop"); return Heard; }
+        public async Task<string> StopListeningAsync(CancellationToken ct = default) { await Note("stop"); if (Slow is { } slow) await slow.Task; return Heard; }
         public Task SpeakAsync(string text, CancellationToken ct = default) => Note("say " + text);
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
     }

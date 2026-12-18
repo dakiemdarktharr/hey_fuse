@@ -70,7 +70,8 @@ internal sealed class Updater(
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
     }
 
-    internal async Task CheckOnceAsync(CancellationToken ct)
+    /// <returns>False when the check or the download failed, so it is not known to be the newest version or not ready.</returns>
+    internal async Task<bool> CheckOnceAsync(CancellationToken ct)
     {
         await IdleAsync(ct);
         string? version;
@@ -81,9 +82,9 @@ internal sealed class Updater(
         catch (Exception e) when (e is not OperationCanceledException)
         {
             log($"Updates: the check failed, trying again in {Interval.TotalHours:0} hours. {e.Message}");
-            return;
+            return false;
         }
-        if (version is null || version == _ready) return;
+        if (version is null || version == _ready) return true;
 
         log($"Updates: downloading {version}.");
         try
@@ -96,9 +97,10 @@ internal sealed class Updater(
             WarnOnce("download " + version, text(
                 $"Fuse không tải được bản cập nhật {version}. Fuse sẽ tự thử lại sau; nếu vẫn lỗi, hãy kiểm tra mạng và chỗ trống trên ổ đĩa.",
                 $"Fuse could not download update {version}. It will try again later; if this keeps happening, check the internet connection and free disk space."));
-            return;
+            return false;
         }
         MarkReady(version);
+        return true;
     }
 
     /// <summary>The tray item: installs and reopens Fuse once the current job is done.</summary>

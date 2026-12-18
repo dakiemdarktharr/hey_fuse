@@ -4,7 +4,7 @@ namespace Fuse.App;
 
 /// <summary>
 /// Keeps voice in step with the settings and lets one listener at a time use the microphone. Calls reach the voice module
-/// strictly one after another, because a quick second hold can begin before the first one has finished being heard.
+/// strictly in order, but a new listener does not wait for the words of the one before it to be worked out.
 /// </summary>
 internal sealed class Ears(IVoice voice, Action<Exception> onFailed)
 {
@@ -60,7 +60,7 @@ internal sealed class Ears(IVoice voice, Action<Exception> onFailed)
             var replaces = _listener is not null;
             return _listener = new() { Begun = Enqueue(async () =>
             {
-                if (replaces) await voice.StopListeningAsync();
+                if (replaces) _ = DropAsync(voice.StopListeningAsync());
                 await voice.StartListeningAsync();
             }) };
         }
@@ -73,18 +73,39 @@ internal sealed class Ears(IVoice voice, Action<Exception> onFailed)
         {
             if (listener is not Listener mine || _listener != mine) return Task.FromResult("");
             _listener = null;
-            var heard = "";
+            Task<string>? heard = null;
             return Finish(Enqueue(async () =>
             {
                 await mine.Begun;
-                heard = await voice.StopListeningAsync(ct);
+                heard = voice.StopListeningAsync(ct); // not awaited here: working out the words takes seconds, and the next hold is queued behind this
             }));
 
             async Task<string> Finish(Task stopped)
             {
                 await stopped;
-                return heard.Trim();
+                try
+                {
+                    return (await heard!).Trim();
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    return ""; // voice was turned off while the words were being worked out
+                }
             }
+        }
+    }
+
+    /// <summary>For words nobody waits for any more.</summary>
+    private async Task DropAsync(Task<string> heard)
+    {
+        try
+        {
+            await heard;
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception e)
+        {
+            onFailed(e);
         }
     }
 

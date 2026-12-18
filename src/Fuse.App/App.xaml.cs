@@ -254,6 +254,7 @@ public partial class App : Application
         {
             ListAll = () => !_settings.Current.TutorialDone || ++_boxOpenings <= 20,
             Track = Track,
+            OnUi = run => Dispatcher.BeginInvoke(run),
         };
         var claudeSetup = new ClaudeCodeSetup(() => Language);
         claudeSetup.Output += line => _log.Write($"claude setup: {line}");
@@ -340,14 +341,21 @@ public partial class App : Application
             await updater.RestartIntoUpdateAsync();
             return;
         }
+        bool isChecked;
         _overlay!.ShowProgress(T("Đang kiểm tra bản mới…", "Checking for a new version…"));
         try
         {
-            await updater.CheckOnceAsync(CancellationToken.None);
+            isChecked = await updater.CheckOnceAsync(CancellationToken.None);
         }
         finally
         {
             _overlay.ShowProgress(null);
+        }
+        if (!isChecked)
+        {
+            _overlay.ShowError(T("Không kiểm tra hoặc tải được bản cập nhật. Hãy kiểm tra mạng và chỗ trống trên ổ đĩa rồi gõ \"cập nhật\" lần nữa.",
+                "Couldn't check for or download an update. Check the internet connection and free disk space, then type \"update\" again."));
+            return;
         }
         _overlay.BeginReply();
         _overlay.AppendReply(updater.ReadyVersion is { } ready

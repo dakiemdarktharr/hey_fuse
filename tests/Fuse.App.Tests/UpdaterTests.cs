@@ -66,7 +66,7 @@ public class UpdaterTests
     public async Task Nothing_new_means_nothing_to_show()
     {
         using var updater = Create();
-        await updater.CheckOnceAsync(default);
+        Assert.True(await updater.CheckOnceAsync(default));
         Assert.Equal((1, 0), (_feed.Checks, _feed.Downloads));
         Assert.Null(updater.MenuItem);
     }
@@ -100,7 +100,7 @@ public class UpdaterTests
     {
         _feed.CheckFails = new HttpRequestException("No such host is known.");
         using var updater = Create();
-        await updater.CheckOnceAsync(default);
+        Assert.False(await updater.CheckOnceAsync(default)); // so "update" never claims this is the newest version
         await updater.CheckOnceAsync(default);
         Assert.Empty(_warnings);
         Assert.Equal(2, _log.Count(l => l.Contains("No such host")));
@@ -113,7 +113,7 @@ public class UpdaterTests
         _feed.Newest = "1.2.3";
         _feed.DownloadFails = new IOException("There is not enough space on the disk.");
         using var updater = Create();
-        await updater.CheckOnceAsync(default);
+        Assert.False(await updater.CheckOnceAsync(default));
         await updater.CheckOnceAsync(default);
 
         Assert.Equal(2, _feed.Downloads);
