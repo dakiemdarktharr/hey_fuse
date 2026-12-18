@@ -53,10 +53,10 @@ public class SettingsStoreTests
     {
         using var folder = new TempFolder();
         var path = folder.File("settings.json");
-        var store = new SettingsStore(path);
+        var store = new SettingsStore(path) { WritePatience = TimeSpan.FromMilliseconds(100) };
         await store.SaveAsync(new(UiLanguage.English));
         using (File.Open(path, FileMode.Open, FileAccess.Read, FileShare.None))
-            await Assert.ThrowsAnyAsync<Exception>(() => store.SaveAsync(new(UiLanguage.Vietnamese)));
+            await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new(UiLanguage.Vietnamese)));
         Assert.Equal(UiLanguage.English, store.Current.Language);
         Assert.Equal(UiLanguage.English, new SettingsStore(path).Current.Language);
     }
@@ -146,5 +146,98 @@ public class SettingsStoreTests
         var refused = await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new(UiLanguage.Vietnamese)));
         Assert.Equal(store.ReadProblem, refused.Message);
         Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    private const string EncryptionError = "The specified file could not be encrypted.";
+
+    private static SettingsStore WithWriter(TempFolder folder, Action<FuseSettings> write, int patienceMs) =>
+        new(folder.File("settings.json"), 1, TimeSpan.Zero, write) { WritePatience = TimeSpan.FromMilliseconds(patienceMs), WritePause = TimeSpan.FromMilliseconds(5) };
+
+    [Fact]
+    public async Task A_write_that_fails_a_few_times_and_then_works_is_a_saved_setting()
+    {
+        using var folder = new TempFolder();
+        var tries = 0;
+        FuseSettings? written = null;
+        var store = WithWriter(folder, s =>
+        {
+            tries++;
+            if (tries == 1) throw new IOException(EncryptionError, unchecked((int)0x80071770));
+            if (tries < 4) throw new UnauthorizedAccessException("Access to the path is denied.");
+            written = s;
+        }, patienceMs: 30_000);
+        var announced = new List<FuseSettings>();
+        store.Changed += announced.Add;
+        var changed = new FuseSettings(UiLanguage.Vietnamese, VoiceEnabled: true);
+        await store.SaveAsync(changed);
+        Assert.Equal(4, tries);
+        Assert.Equal((changed, changed), (written, store.Current));
+        Assert.Equal([changed], announced);
+    }
+
+    [Theory]
+    [InlineData(UiLanguage.Vietnamese, 0x80071770, "Windows không cho Fuse ghi vào tệp")]
+    [InlineData(UiLanguage.English, 0x80071770, "Windows did not let Fuse write to")]
+    [InlineData(UiLanguage.Vietnamese, 0x80070070, "ổ đĩa đã đầy")]
+    [InlineData(UiLanguage.English, 0x80070070, "the disk is full")]
+    public async Task A_write_that_always_fails_says_what_to_do_and_keeps_the_old_settings(UiLanguage language, uint error, string says)
+    {
+        using var folder = new TempFolder();
+        var tries = 0;
+        var store = WithWriter(folder, _ =>
+        {
+            tries++;
+            throw new IOException(EncryptionError, unchecked((int)error));
+        }, patienceMs: 100);
+        var before = store.Current;
+        store.Changed += _ => Assert.Fail("Nothing was saved.");
+        var e = await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new(language)));
+        Assert.StartsWith(says, e.Message);
+        Assert.DoesNotContain(EncryptionError, e.Message);
+        Assert.Equal(EncryptionError, e.InnerException!.Message);
+        Assert.True(tries > 1);
+        Assert.Equal(before, store.Current);
+    }
+
+    [Fact]
+    public async Task Trying_again_does_not_hold_up_the_caller_and_takes_a_newer_change_along()
+    {
+        using var folder = new TempFolder();
+        var works = false;
+        var written = new List<FuseSettings>();
+        var store = WithWriter(folder, s =>
+        {
+            if (!Volatile.Read(ref works)) throw new IOException(EncryptionError);
+            written.Add(s);
+        }, patienceMs: 30_000);
+        var first = store.SaveAsync(store.Current with { ShareUsage = false });
+        Assert.False(first.IsCompleted);
+        var second = store.SaveAsync(store.Current with { VoiceEnabled = true });
+        Volatile.Write(ref works, true);
+        await Task.WhenAll(first, second);
+        Assert.Equal(new FuseSettings() with { ShareUsage = false, VoiceEnabled = true }, written[^1]);
+        Assert.Equal(written[^1], store.Current);
+    }
+
+    [Fact]
+    public async Task Saves_waiting_together_all_fail_together_and_a_later_one_can_work()
+    {
+        using var folder = new TempFolder();
+        var works = false;
+        FuseSettings? written = null;
+        var store = WithWriter(folder, s =>
+        {
+            if (!Volatile.Read(ref works)) throw new IOException(EncryptionError);
+            written = s;
+        }, patienceMs: 100);
+        var saves = Enumerable.Range(0, 3).Select(i => store.SaveAsync(store.Current with { ScreenshotFolder = i.ToString() })).ToList();
+        // None may report success after the change was given up, which writing the old settings again would look like.
+        foreach (var save in saves) await Assert.ThrowsAsync<IOException>(() => save);
+        Assert.Equal(new FuseSettings(), store.Current);
+        Assert.Null(written);
+
+        Volatile.Write(ref works, true);
+        await store.SaveAsync(store.Current with { VoiceEnabled = true });
+        Assert.Equal(new FuseSettings(VoiceEnabled: true), written);
     }
 }

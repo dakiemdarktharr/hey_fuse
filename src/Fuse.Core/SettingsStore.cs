@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
@@ -18,8 +19,14 @@ public sealed class SettingsStore : ISettingsStore
     private readonly SemaphoreSlim _writing = new(1, 1);
     private readonly Lock _gate = new();
     private FuseSettings _current = new(), _saved = new();
-    /// <summary>Numbers of the newest save asked for and the newest one in the file.</summary>
-    private long _wanted, _written;
+    /// <summary>Numbers of the newest save asked for, the newest one in the file, and the newest one given up on.</summary>
+    private long _wanted, _written, _failed;
+    private Exception? _failure;
+    private readonly Action<FuseSettings> _write;
+
+    /// <summary>How long a save keeps trying before it reports failure, and how long it waits between tries.</summary>
+    internal TimeSpan WritePatience { get; init; } = TimeSpan.FromSeconds(3);
+    internal TimeSpan WritePause { get; init; } = TimeSpan.FromMilliseconds(150);
 
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fuse", "settings.json");
 
@@ -28,8 +35,10 @@ public sealed class SettingsStore : ISettingsStore
     }
 
     /// <param name="tries">How often to try reading a file another program holds, such as OneDrive or antivirus.</param>
-    internal SettingsStore(string? path, int tries, TimeSpan pause)
+    /// <param name="write">Replaces writing the file, in tests.</param>
+    internal SettingsStore(string? path, int tries, TimeSpan pause, Action<FuseSettings>? write = null)
     {
+        _write = write ?? Write;
         _path = Path.GetFullPath(path ?? DefaultPath);
         for (var attempt = 1; ; attempt++)
         {
@@ -102,8 +111,8 @@ public sealed class SettingsStore : ISettingsStore
     public event Action<FuseSettings>? Changed;
 
     /// <param name="ct">Only stops a save that has not begun: once <see cref="Current"/> has changed, the file follows.</param>
-    /// <exception cref="IOException">The file could not be written, or could not be read at start (<see cref="ReadProblem"/>).
-    /// <see cref="Current"/> goes back to what is in the file, unless a newer save was asked for meanwhile.</exception>
+    /// <exception cref="IOException">The file could not be written even after trying for about 3 s, or could not be read at start (<see cref="ReadProblem"/>).
+    /// <see cref="Current"/> goes back to what is in the file, unless a newer save was asked for meanwhile. The message says in the user's language what to do.</exception>
     public async Task SaveAsync(FuseSettings settings, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -117,31 +126,57 @@ public sealed class SettingsStore : ISettingsStore
         await _writing.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
-            FuseSettings latest;
-            long number;
-            lock (_gate)
+            for (var since = Stopwatch.GetTimestamp(); ; await Task.Delay(WritePause, CancellationToken.None).ConfigureAwait(false))
             {
-                // A newer save already wrote this one's change along with its own.
-                if (_written >= mine) return;
-                (latest, number) = (_current, _wanted);
-            }
-            try
-            {
-                await Task.Run(() => Write(latest), CancellationToken.None).ConfigureAwait(false);
-            }
-            catch
-            {
+                FuseSettings latest;
+                long number;
                 lock (_gate)
-                    if (_wanted == number) _current = _saved;
-                throw;
+                {
+                    // A newer save already wrote this one's change along with its own, or failed with it.
+                    if (_written >= mine) return;
+                    if (_failed >= mine) throw NotSaved(settings, _failure);
+                    (latest, number) = (_current, _wanted);
+                }
+                try
+                {
+                    await Task.Run(() => _write(latest), CancellationToken.None).ConfigureAwait(false);
+                }
+                catch (Exception e)
+                {
+                    // Often over in a moment: Windows still starting its encryption service, or a virus scanner holding the file.
+                    var mayPass = e is IOException or UnauthorizedAccessException;
+                    if (mayPass && Stopwatch.GetElapsedTime(since) < WritePatience) continue;
+                    lock (_gate)
+                    {
+                        (_failed, _failure) = (number, e);
+                        if (_wanted == number) _current = _saved;
+                    }
+                    if (mayPass) throw NotSaved(latest, e);
+                    throw;
+                }
+                lock (_gate) (_saved, _written) = (latest, number);
+                Changed?.Invoke(latest);
+                return;
             }
-            lock (_gate) (_saved, _written) = (latest, number);
-            Changed?.Invoke(latest);
         }
         finally
         {
             _writing.Release();
         }
+    }
+
+    /// <summary>Reads on from "Settings could not be saved:". The Windows error is the inner exception, for the log.</summary>
+    private IOException NotSaved(FuseSettings settings, Exception? cause)
+    {
+        const int diskFull = unchecked((int)0x80070070);
+        var english = settings.Language == UiLanguage.English;
+        return new(cause?.HResult == diskFull
+            ? english
+                ? "the disk is full. Free some space, then make the change again."
+                : "ổ đĩa đã đầy. Dọn bớt chỗ trống rồi đổi lại cài đặt."
+            : english
+                ? $"Windows did not let Fuse write to {_path}. Wait a moment, then make the change again. If it still fails, restart the computer."
+                : $"Windows không cho Fuse ghi vào tệp {_path}. Đợi một lát rồi đổi lại cài đặt. Nếu vẫn lỗi, hãy khởi động lại máy.", cause);
     }
 
     private void Write(FuseSettings settings)
