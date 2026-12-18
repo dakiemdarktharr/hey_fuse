@@ -121,7 +121,32 @@ public partial class OverlayTests
     public void Each_command_keeps_its_own_place_in_the_cluster_every_time()
     {
         Assert.Equal(AskFan.Nudge(3), AskFan.Nudge(3));
-        Assert.Equal(3, Enumerable.Range(0, 6).Select(i => AskFan.Nudge(i).Ring > 170 ? 2 : AskFan.Nudge(i).Ring > 145 ? 1 : 0).Distinct().Count());
+        Assert.Equal(3, Enumerable.Range(0, 6).Select(i => AskFan.Nudge(i).Ring > 148 ? 2 : AskFan.Nudge(i).Ring > 125 ? 1 : 0).Distinct().Count());
         Assert.True(Enumerable.Range(0, 6).Select(i => AskFan.Nudge(i).Degrees).Distinct().Count() > 3);
     }
+
+    [Theory]
+    [InlineData(1.0)]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    public Task The_fan_hangs_inside_the_Ask_island_clear_of_its_round_ends_at_any_scale(double scale) => OnUi(async desk =>
+    {
+        var fan = await FanFor(desk, motion: false);
+        await Ui.Settle();
+        var panel = desk.Panel!;
+        var island = desk.Overlay.Layer.Island.Shape;
+        // The panel lies over the island, the same width.
+        Assert.Equal(island.Width, panel.ActualWidth, 1);
+        var end = Fuse.Overlay.Island.Notch.Radius(island.Width, island.Height);
+        var left = fan.TranslatePoint(new Point(0, 0), panel).X - AskFan.Shoulder;
+        var right = left + AskFan.Reach;
+        Assert.True(left >= end, $"the fan's black starts at {left:0.#}, inside the island's round left end ({end:0.#})");
+        Assert.True(right <= island.Width - end, $"the fan's black ends at {right:0.#}, inside the island's round right end ({island.Width - end:0.#})");
+        // Centred on the island, so both ends are equally clear.
+        Assert.Equal(island.Width / 2, (left + right) / 2, 1);
+        // Its flat top is under the island's straight bottom edge.
+        var top = fan.TranslatePoint(new Point(0, 0), panel).Y;
+        Assert.InRange(island.Height - top, 0, 4);
+    }, monitors: OffscreenStage.Screen(1920, 1200, scale));
 }

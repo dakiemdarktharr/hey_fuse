@@ -17,9 +17,13 @@ namespace Fuse.Overlay.Panels;
 internal sealed class AskFan : Canvas
 {
     /// <summary>The disc's radius, and the band the commands lie in, in WPF units; how far apart they are round the arc, in degrees.</summary>
-    public const double Radius = 212, Inner = 110, Step = 33;
+    /// The disc is narrower than the Ask island above it by more than the island's round ends, so it hangs from the island's straight
+    /// bottom edge.
+    public const double Radius = 184, Inner = 94, Step = 36;
     /// <summary>The three rings a command's centre sits on before its own small offset.</summary>
-    private static readonly double[] Rings = [132, 160, 186];
+    private static readonly double[] Rings = [113, 137, 159];
+    /// <summary>The small concave curve each end of the flat top flares out in, into the island's bottom edge.</summary>
+    public const double Shoulder = 8;
     /// <summary>How far round a command may go before it has faded out: past the fan's flat top it is gone.</summary>
     private const double Fades = 96, FadeWidth = 22;
     /// <summary>Kept this far inside the rim and below the hinge.</summary>
@@ -44,6 +48,9 @@ internal sealed class AskFan : Canvas
         new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsArrange));
     public static readonly DependencyProperty SpreadProperty = DependencyProperty.Register(nameof(Spread), typeof(double), typeof(AskFan),
         new FrameworkPropertyMetadata(1.0, FrameworkPropertyMetadataOptions.AffectsArrange | FrameworkPropertyMetadataOptions.AffectsRender));
+
+    /// <summary>How far down from the fan's flat top the island above it ends: its shoulders meet the island there.</summary>
+    public double Seam { get; init; }
 
     public AskFan(IReadOnlyList<CommandEntry> commands, Action<CommandEntry> run)
     {
@@ -346,6 +353,7 @@ internal sealed class AskFan : Canvas
         }
         rim.Freeze();
         dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), rim);
+        if (open >= 89) Shoulders(dc);
         // A faint arc at the band's inner edge, the hub the commands turn round.
         var track = new StreamGeometry();
         using (var g = track.Open())
@@ -357,4 +365,40 @@ internal sealed class AskFan : Canvas
         track.Freeze();
         dc.DrawGeometry(null, Ink.Pen(Ink.Seam, 1), track);
     }
+
+    /// <summary>
+    /// Where the open disc meets the island's bottom edge, each end flares out in a small concave curve, as the island does where it
+    /// meets the top of the screen, so the island and the fan are one outline.
+    /// </summary>
+    private void Shoulders(DrawingContext dc)
+    {
+        var (seam, s) = (Seam, Shoulder);
+        double XOn(double y) => Radius - Math.Sqrt(Radius * Radius - y * y);
+        foreach (var side in new[] { -1, 1 })
+        {
+            Point P(double x, double y) => new(side < 0 ? x : 2 * Radius - x, y);
+            var (meet, low) = (XOn(seam), XOn(seam + s));
+            var fill = new StreamGeometry();
+            var edge = new StreamGeometry();
+            using (var g = fill.Open())
+            {
+                g.BeginFigure(P(-s, 0), true, true);
+                g.LineTo(P(-s, seam), true, true);
+                g.QuadraticBezierTo(P(meet, seam), P(low, seam + s), true, true);
+                g.LineTo(P(meet + 2, 0), true, true);
+            }
+            using (var g = edge.Open())
+            {
+                g.BeginFigure(P(-s, seam - .5), false, false);
+                g.QuadraticBezierTo(P(meet - .5, seam - .5), P(low - .5, seam + s), true, true);
+            }
+            fill.Freeze();
+            edge.Freeze();
+            dc.DrawGeometry(Ink.Iron, null, fill);
+            dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), edge);
+        }
+    }
+
+    /// <summary>The widest the fan's black reaches, shoulders included, in its own units.</summary>
+    internal static double Reach => 2 * (Radius + Shoulder);
 }

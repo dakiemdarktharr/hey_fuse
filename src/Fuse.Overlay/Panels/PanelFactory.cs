@@ -69,6 +69,8 @@ internal static class PanelFactory
     /// <param name="listAll">The empty box lists every command instead of two.</param>
     /// <summary>Space above the fan, under it, and how far its flat top tucks under the island, in WPF units.</summary>
     private const double FanGap = 6, FanFoot = 8, FanTuck = 3;
+    /// <summary>The Ask island's padding: Tia's room on the left, the close button's on the right.</summary>
+    private static readonly Thickness AskPadding = new(12, 10, 44, FanFoot);
 
     public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting, bool listAll = false)
     {
@@ -96,7 +98,9 @@ internal static class PanelFactory
             draft.Text = "";
             run(command.Id);
         }
-        var fan = new AskFan(Commands.ForEmptyBox(commands(), all: true), Run) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(0, FanGap, 0, 0) };
+        // Centred on the island rather than on its padded content, so it hangs equally clear of both round ends.
+        var shift = (AskPadding.Right - AskPadding.Left) / 2;
+        var fan = new AskFan(Commands.ForEmptyBox(commands(), all: true), Run) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(shift, FanGap, -shift, 0), Seam = FanTuck };
         var motion = false;
         bool Fanned() => fan.Visibility == Visibility.Visible;
         void Offer()
@@ -194,7 +198,7 @@ internal static class PanelFactory
         // Tia sits at the island's left end, beside the box.
         var line = new Grid { Margin = new(34, 0, 0, 0), Children = { input, button }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
         PanelView? asking = null;
-        var panel = new PanelView(PanelKind.Island, Words.Get("AskHint"), Paper.Column(0, line, list, chipArea, fan), close, islandPadding: new Thickness(12, 10, 44, FanFoot))
+        var panel = new PanelView(PanelKind.Island, Words.Get("AskHint"), Paper.Column(0, line, list, chipArea, fan), close, islandPadding: AskPadding)
         {
             Width = 450,
             // The island is the box; the fan hangs below it and draws itself.
