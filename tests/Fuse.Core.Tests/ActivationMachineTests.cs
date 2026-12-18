@@ -146,15 +146,27 @@ public class ActivationMachineTests
     }
 
     [Fact]
-    public void Open_stroke_cancels_at_mouse_up()
+    public void Open_stroke_ends_as_a_missed_loop_at_mouse_up()
     {
         _windows.Press(Ctrl, Win, Alt);
         _windows.Draw([new(100, 100), new(300, 120), new(500, 100)]);
-        Assert.Equal(["Started", "Cancelled"], _windows.Events);
+        Assert.Equal(["Started", "MissedLoop"], _windows.Events);
         _windows.Release(Alt, Win, Ctrl);
         Assert.Equal(2, _windows.Events.Count);
         Assert.Empty(_windows.AppMouse);
         AssertClean();
+    }
+
+    [Theory, InlineData("escape"), InlineData("another key"), InlineData("lost input")]
+    public void An_open_stroke_cut_short_is_cancelled_not_missed(string cut)
+    {
+        _windows.Press(Ctrl, Win, Alt);
+        _windows.Draw(Shapes.Arc(180), release: false);
+        if (cut == "escape") _windows.Press(Esc);
+        else if (cut == "another key") _windows.Press(K);
+        else _windows.Machine.Reset();
+        _windows.MouseUp(new(500, 500));
+        Assert.Equal(["Started", "Cancelled"], _windows.Events);
     }
 
     [Theory, InlineData(true), InlineData(false)]
@@ -164,7 +176,7 @@ public class ActivationMachineTests
         _windows.Draw(closed ? Shapes.Circle() : Shapes.Arc(180), release: false);
         _windows.Release(Alt, Win, Ctrl);
         _windows.MouseUp(new(500, 500));
-        Assert.Equal(closed ? ["Started", "Lasso", "LassoCompleted"] : ["Started", "Cancelled"], _windows.Events);
+        Assert.Equal(closed ? ["Started", "Lasso", "LassoCompleted"] : ["Started", "MissedLoop"], _windows.Events);
         Assert.Empty(_windows.AppMouse);
         AssertClean();
     }
@@ -292,7 +304,7 @@ public class ActivationMachineTests
     {
         _windows.Machine.StartDrawing();
         _windows.Draw(closed ? Shapes.Circle() : Shapes.Arc(180));
-        Assert.Equal(closed ? ["Started", "Lasso", "LassoCompleted"] : ["Started", "Cancelled"], _windows.Events);
+        Assert.Equal(closed ? ["Started", "Lasso", "LassoCompleted"] : ["Started", "MissedLoop"], _windows.Events);
         Assert.Empty(_windows.AppMouse);
         _windows.Draw(Shapes.Circle());
         Assert.Equal(["down", "up"], _windows.AppMouse);

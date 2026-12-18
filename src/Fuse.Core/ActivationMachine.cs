@@ -314,7 +314,7 @@ internal sealed class ActivationMachine(IActivationHost host)
         _stroke = null;
         if (loop is null)
         {
-            Finish(ActivationEnd.Cancelled);
+            Finish(ActivationEnd.MissedLoop);
             return;
         }
         // The hold continues until the keys are released, so the user can keep talking about what was circled.
