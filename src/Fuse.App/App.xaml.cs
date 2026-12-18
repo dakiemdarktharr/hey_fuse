@@ -625,10 +625,31 @@ public partial class App : Application
 
     private async void ConnectBlender()
     {
+        // The panel has a Stop, and it has to stop the install and not only hide it.
+        using var stop = new CancellationTokenSource();
+        void Stop() => stop.Cancel();
+        _overlay!.CancelRequested += Stop;
+        try
+        {
+            await ConnectBlenderAsync(stop.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            _log.Write("Installing the Blender add-on was stopped.");
+            _overlay.ShowProgress(null);
+        }
+        finally
+        {
+            _overlay.CancelRequested -= Stop;
+        }
+    }
+
+    private async Task ConnectBlenderAsync(CancellationToken ct)
+    {
         _overlay!.ShowProgress(T("Đang cài add-on vào Blender…", "Adding the add-on to Blender…"));
         try
         {
-            var done = await _setup.InstallBlenderAddOnAsync();
+            var done = await _setup.InstallBlenderAddOnAsync(ct);
             _overlay.ShowProgress(null);
             ShowSteps(done);
         }
