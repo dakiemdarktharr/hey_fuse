@@ -74,7 +74,8 @@ public class ReviewTests
         var review = Parse(Flaws(Flaw(bounds, title: "bad"), Flaw("[1,1,5,5]", title: "good")));
 
         Assert.Equal("good", Assert.Single(review.Flaws).Title);
-        Assert.Contains(_notes, n => n.Contains("bad"));
+        Assert.Contains(_notes, n => n.Contains("Dropped a flaw: its bounds"));
+        Assert.DoesNotContain(_notes, n => n.Contains("bad")); // what the review says stays out of the log
     }
 
     [Fact]
@@ -94,7 +95,7 @@ public class ReviewTests
 
         Assert.Equal(["f", "c", "a", "b", "d"], review.Flaws.Select(f => f.Title));
         Assert.Contains(_notes, n => n.Contains("Kept 5 of 6"));
-        Assert.Contains(_notes, n => n.Contains("\"b\" has no usable severity"));
+        Assert.Contains("A flaw has no usable severity; shown as minor.", _notes);
     }
 
     [Fact]
@@ -108,7 +109,8 @@ public class ReviewTests
 
         var palette = Assert.Single(review.Palettes);
         Assert.Equal(["#AABBCC", "#010203"], palette.Colors.Select(c => c.Hex));
-        Assert.Contains(_notes, n => n.Contains("thin"));
+        Assert.Contains(_notes, n => n.Contains("Dropped a palette"));
+        Assert.DoesNotContain(_notes, n => n.Contains("thin")); // what the review says stays out of the log
     }
 
     [Theory]
@@ -187,7 +189,8 @@ public class ReviewTests
         }));
 
         Assert.Equal("fine", Assert.Single(review.Ideas).Title);
-        Assert.Contains(_notes, n => n.Contains("broken"));
+        Assert.Contains(_notes, n => n.Contains("Dropped a layout idea"));
+        Assert.DoesNotContain(_notes, n => n.Contains("broken")); // what the review says stays out of the log
     }
 
     [Fact]
@@ -229,7 +232,8 @@ public class ReviewTests
             """);
 
         Assert.Equal([("c", "", "c why"), ("a", "colour", "a why here")], review.Flaws.Select(f => (f.Title, f.Principle, f.Why)));
-        Assert.Contains(_notes, n => n.Contains("vibes"));
+        Assert.Contains(_notes, n => n.Contains("Unknown principle of 5 characters"));
+        Assert.DoesNotContain(_notes, n => n.Contains("vibes")); // what the review says stays out of the log
     }
 
     [Theory]

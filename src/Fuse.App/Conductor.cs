@@ -473,7 +473,7 @@ internal sealed partial class Conductor : IDisposable
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
-            _parts.Log($"Could not save settings: {x.Message}");
+            _parts.Log($"Could not save settings: {x}");
         }
     }
 

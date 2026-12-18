@@ -4,7 +4,7 @@ using Fuse.Contracts;
 
 namespace Fuse.Design;
 
-/// <summary>Keeps what is usable in a model's review and reports what is not. Never invents content.</summary>
+/// <summary>Keeps what is usable in a model's review and reports what is not. Never invents content. Reports go to the log, so they never quote the review.</summary>
 internal static class ReviewParser
 {
     private const int MaxJson = 200_000, MaxFlaws = 5, MaxPalettes = 3, MaxColors = 6, MaxIdeas = 4, MaxWhy = 200, MaxTitle = 120, MaxFix = 400;
@@ -101,7 +101,7 @@ internal static class ReviewParser
         var said = Text(json, "principle").ToLowerInvariant();
         if (said == "color") said = "colour";
         if (said.Length == 0 || DesignAdvisor.Principles.Contains(said)) return said;
-        report($"Unknown principle \"{said}\".");
+        report($"Unknown principle of {said.Length} characters.");
         return "";
     }
 
@@ -130,7 +130,7 @@ internal static class ReviewParser
         }
         if (Bounds(json, width, height) is not { } bounds)
         {
-            report($"Dropped flaw \"{title}\": its bounds are missing or outside the {width}x{height} image.");
+            report($"Dropped a flaw: its bounds are missing or outside the {width}x{height} image.");
             return null;
         }
         FlawSeverity? severity = Text(json, "severity").ToLowerInvariant() switch
@@ -140,7 +140,7 @@ internal static class ReviewParser
             "minor" => FlawSeverity.Minor,
             _ => null,
         };
-        if (severity is null) report($"Flaw \"{title}\" has no usable severity; shown as minor.");
+        if (severity is null) report("A flaw has no usable severity; shown as minor.");
         return new DesignFlaw(title, fix, severity ?? FlawSeverity.Minor, bounds, reason?.Why ?? "", reason?.Principle ?? "");
     }
 
@@ -168,11 +168,11 @@ internal static class ReviewParser
             {
                 if (color.ValueKind == JsonValueKind.Object && Hex(Text(color, "hex")) is { } hex)
                     colors.Add(new PaletteColor(hex, Text(color, "role")));
-                else report($"Dropped a color without a valid HEX from palette \"{name}\".");
+                else report("Dropped a color without a valid HEX from a palette.");
             }
         if (colors.Count < 2)
         {
-            report($"Dropped palette \"{name}\": fewer than two usable colors.");
+            report("Dropped a palette: fewer than two usable colors.");
             return null;
         }
         return new Palette(name, Cap(colors, MaxColors, "colors", report), Text(json, "why"));
@@ -201,7 +201,7 @@ internal static class ReviewParser
         }
         catch (FormatException e)
         {
-            report($"Dropped layout idea \"{title}\": {e.Message}");
+            report($"Dropped a layout idea: {e.Message}");
             return null;
         }
     }
