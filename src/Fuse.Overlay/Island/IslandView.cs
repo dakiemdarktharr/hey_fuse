@@ -140,12 +140,12 @@ internal sealed class IslandView : Grid
         _pill.MouseEnter += (_, _) => Sense();
         _pill.MouseMove += (_, _) => Sense();
         _pill.MouseLeave += (_, _) => Sense();
-        _watch = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(30) };
+        _watch = new DispatcherTimer { Interval = Closely };
         _watch.Tick += (_, _) => Sense();
         _pill.MouseLeftButtonUp += (_, e) => e.Handled = Click();
         Seat(_idleTia, IdleTia);
 
-        _tick = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        _tick = new DispatcherTimer();
         _tick.Tick += (_, _) => Tick();
         Tick();
         _tick.Start();
@@ -161,6 +161,21 @@ internal sealed class IslandView : Grid
     internal const double LeaveMargin = 8;
     internal static readonly TimeSpan LeaveAfter = TimeSpan.FromMilliseconds(120);
     private readonly DispatcherTimer _watch;
+
+    /// <summary>
+    /// How often the pointer is looked for while the peek is open: closely only as it may be leaving. Resting on the shape it will be heard
+    /// leaving; the slow look is for a leave that Windows never tells, as when another window comes over the island.
+    /// </summary>
+    internal static readonly TimeSpan Closely = TimeSpan.FromMilliseconds(30), Resting = TimeSpan.FromSeconds(1);
+
+    /// <summary>How often the pointer is being looked for now; null when it is not.</summary>
+    internal TimeSpan? Watching => _watch.IsEnabled ? _watch.Interval : null;
+
+    private void Watch(TimeSpan pace)
+    {
+        if (_watch.Interval != pace) _watch.Interval = pace;
+        _watch.Start();
+    }
     private readonly System.Diagnostics.Stopwatch _clockwork = System.Diagnostics.Stopwatch.StartNew();
     private TimeSpan _morphEnds, _outSince = TimeSpan.MinValue;
     public bool MotionEnabled { get; set; } = true;
@@ -175,6 +190,10 @@ internal sealed class IslandView : Grid
             Tick();
         }
     }
+
+    /// <summary>Whose way of writing the time the clock uses: the one set in Windows, as the taskbar's clock does.</summary>
+    internal Func<CultureInfo> ClockCulture { get; set; } = () => CultureInfo.CurrentCulture;
+
     public IReadOnlyList<Keycap> Keys { get; }
     /// <summary>The size the pill is going to, in WPF units: where it ends up, not where an animation has it now.</summary>
     public Size Shape => _shown;
@@ -272,22 +291,31 @@ internal sealed class IslandView : Grid
             _watch.Stop();
             return;
         }
-        if (!_watch.IsEnabled) _watch.Start();
         var now = _clockwork.Elapsed;
-        if (now < _morphEnds) return;
+        if (now < _morphEnds)
+        {
+            Watch(Closely);
+            return;
+        }
         var at = Pointer();
         if (!IsHovered)
         {
             _outSince = TimeSpan.MinValue;
-            if (at is { } p && Over(IdleSize, p)) Hover(true);
+            if (at is { } p && Over(IdleSize, p))
+            {
+                Hover(true);
+                Watch(Closely);
+            }
             else _watch.Stop();
             return;
         }
         if (at is { } inside && Centred(HoverSize, LeaveMargin).Contains(inside))
         {
             _outSince = TimeSpan.MinValue;
+            Watch(Over(HoverSize, inside) ? Resting : Closely);
             return;
         }
+        Watch(Closely);
         if (_outSince == TimeSpan.MinValue) _outSince = now;
         if (now - _outSince < LeaveAfter) return;
         _outSince = TimeSpan.MinValue;
@@ -321,7 +349,17 @@ internal sealed class IslandView : Grid
         });
     }
 
-    private void Tick() => _clock.Text = Now().ToString("HH:mm", CultureInfo.InvariantCulture);
+    /// <summary>Shows the time now, and again as the minute turns.</summary>
+    internal void Tick()
+    {
+        var now = Now();
+        _clock.Text = now.ToString("t", ClockCulture());
+        // A little into the next minute, so a timer that fires early does not show the old one for a minute more.
+        _tick.Interval = TimeSpan.FromTicks(TimeSpan.TicksPerMinute - now.Ticks % TimeSpan.TicksPerMinute) + TimeSpan.FromMilliseconds(30);
+        Lay();
+    }
+
+    internal TimeSpan NextTick => _tick.Interval;
 
     /// <summary>
     /// Every state's content keeps its own width and stays centred on the screen, so nothing reflows or slides while the shape changes;
@@ -362,6 +400,8 @@ internal sealed class IslandView : Grid
     private Action? _switch;
     private UiMoment? _moment;
     private bool _switched, _struck, _landed;
+    /// <summary>How much the leaving and the arriving content showed as the move began: less than all, and more than nothing, when it cut another short.</summary>
+    private double _left = 1, _came;
     private readonly System.Diagnostics.Stopwatch _moveClock = new();
 
     /// <summary>The black shape's size as it is drawn now, in WPF units.</summary>
@@ -382,16 +422,21 @@ internal sealed class IslandView : Grid
     /// </summary>
     private void Morph(Size to, UiMoment? moment, UIElement? leaving, UIElement? arriving, Action? swap, bool appear = false)
     {
-        // A move under way finishes its swap first: what it was bringing in is what leaves now.
+        double left = leaving?.Opacity ?? 0, came = 0;
+        // A move under way finishes its swap first. What it was bringing in shows as much as it did, never more: cut short before it
+        // came, it must not flash.
         if (_move is not null)
         {
+            var seen = _switched ? _arriving?.Opacity ?? 0 : 0;
             if (!_switched) _switch?.Invoke();
-            leaving = _arriving ?? leaving;
+            // Only the shape changes, as for a line under the menu: what was coming still comes. Otherwise it is what leaves now.
+            if (leaving is null && arriving is null) (arriving, came) = (_arriving, seen);
+            else if (_arriving is not null) (leaving, left) = (_arriving, seen);
             End(keepSize: true);
         }
         var from = new Size(_pill.Width, _pill.Height);
         _shown = to;
-        var move = new IslandMove(from, to, HasOld: leaving is not null && leaving.Visibility == Visibility.Visible && leaving.Opacity > 0, Appear: appear);
+        var move = new IslandMove(from, to, HasOld: leaving is not null && leaving.Visibility == Visibility.Visible && left > 0, Appear: appear);
         Resize(Math.Max(from.Height, to.Height) * 1.06, to.Height, MotionEnabled ? move.End : TimeSpan.Zero);
         if (!MotionEnabled)
         {
@@ -408,8 +453,8 @@ internal sealed class IslandView : Grid
             return;
         }
         (_move, _leaving, _arriving, _switch, _moment) = (move, leaving, arriving, swap, moment);
-        (_switched, _struck, _landed) = (false, false, false);
-        if (arriving is not null && arriving != leaving) arriving.Opacity = 0;
+        (_switched, _struck, _landed, _left, _came) = (false, false, came > 0, left, came);
+        if (arriving is not null && arriving != leaving) arriving.Opacity = came;
         _morphEnds = _clockwork.Elapsed + move.End;
         _moveClock.Restart();
         if (Driven) CompositionTarget.Rendering += OnMoveFrame;
@@ -435,7 +480,7 @@ internal sealed class IslandView : Grid
         if (!_switched)
         {
             var (opacity, blur) = move.OldAt(t);
-            if (_leaving is not null) Look(_leaving, opacity, blur);
+            if (_leaving is not null) Look(_leaving, opacity * _left, blur);
             if (t < move.Out) return;
             _switched = true;
             if (_leaving is not null && _leaving != _arriving) _leaving.Visibility = Visibility.Collapsed;
@@ -444,7 +489,7 @@ internal sealed class IslandView : Grid
         if (_arriving is not null)
         {
             var (opacity, blur) = move.NewAt(t);
-            Look(_arriving, opacity, blur);
+            Look(_arriving, _came + (1 - _came) * opacity, (1 - _came) * blur);
             if (!_landed && t >= move.In)
             {
                 _landed = true;
@@ -465,7 +510,7 @@ internal sealed class IslandView : Grid
         if (_move is not { } move) return;
         CompositionTarget.Rendering -= OnMoveFrame;
         if (!keepSize) (_pill.Width, _pill.Height) = (move.To.Width, move.To.Height);
-        if (_arriving is not null) Look(_arriving, 1, 0);
+        if (_arriving is not null && !keepSize) Look(_arriving, 1, 0);
         if (!_struck && _moment is { } moment) Moved?.Invoke(moment);
         _move = null;
         (_leaving, _arriving, _switch, _moment) = (null, null, null, null);

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -215,6 +216,188 @@ public sealed class IslandEdgeTests
         Assert.Null(menu.Effect);
         Assert.Equal(Visibility.Collapsed, idle.Visibility);
         Assert.Equal(IslandView.MenuSize.Width, island.Drawn.Width, 1);
+    });
+
+    /// <summary>The island with its frames posed by hand.</summary>
+    private static (OffscreenStage Stage, ScreenLayer Layer, IslandView Island) Posed()
+    {
+        var stage = new OffscreenStage();
+        var layer = new ScreenLayer(stage);
+        layer.SetMood(MascotMood.Idle);
+        layer.Island.MotionEnabled = true;
+        layer.Island.Driven = false;
+        return (stage, layer, layer.Island);
+    }
+
+    /// <summary>Plays a move to its end and gives the most its content ever showed.</summary>
+    private static double MostSeen(IslandView island, UIElement content)
+    {
+        var most = 0.0;
+        for (var (ms, end) = (0.0, island.Move!.End.TotalMilliseconds); ms <= end; ms += 5)
+        {
+            island.Pose(TimeSpan.FromMilliseconds(ms));
+            if (content.Visibility == Visibility.Visible) most = Math.Max(most, content.Opacity);
+        }
+        return most;
+    }
+
+    [Theory]
+    // Cut short before the resting line was gone, while the shape moved, and as the keycaps were coming.
+    [InlineData(20, 0)]
+    [InlineData(200, 0)]
+    [InlineData(-90, .75)]
+    public void A_quick_tap_of_the_keys_never_flashes_the_keycaps(double ms, double mostly) => Ui.Run(() =>
+    {
+        var (_, layer, island) = Posed();
+        using var _ = layer;
+        var idle = island.Content!;
+        island.Show(IslandState.Menu);
+        var menu = island.Content!;
+        var move = island.Move!;
+        island.Pose(ms < 0 ? move.End + TimeSpan.FromMilliseconds(ms) : TimeSpan.FromMilliseconds(ms));
+        var seen = menu.Visibility == Visibility.Visible ? menu.Opacity : 0;
+        Assert.InRange(seen, 0, mostly);
+        island.Show(IslandState.Idle);
+        Assert.True(MostSeen(island, menu) <= seen + .001, "The keycaps showed more on their way out than they ever had.");
+        Assert.Equal(Visibility.Collapsed, menu.Visibility);
+        Assert.Equal((Visibility.Visible, 1.0), (idle.Visibility, idle.Opacity));
+    });
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(200)]
+    [InlineData(-60)]
+    public void A_line_under_the_menu_while_it_opens_leaves_the_keycaps_coming(double ms) => Ui.Run(() =>
+    {
+        var (_, layer, island) = Posed();
+        using var _ = layer;
+        island.Show(IslandState.Menu);
+        var menu = island.Content!;
+        island.Pose(ms < 0 ? island.Move!.End + TimeSpan.FromMilliseconds(ms) : TimeSpan.FromMilliseconds(ms));
+        var seen = menu.Visibility == Visibility.Visible ? menu.Opacity : 0;
+        island.Note = "Ctrl+Win+Alt+2";
+        // What already showed does not go away and come again.
+        island.Pose(TimeSpan.Zero);
+        Assert.Equal(seen, menu.Opacity, 3);
+        island.Pose(island.Move!.End);
+        Assert.Equal((Visibility.Visible, 1.0), (menu.Visibility, menu.Opacity));
+        Assert.Null(menu.Effect);
+    });
+
+    [Fact]
+    public void A_panel_that_grows_while_it_opens_keeps_Tia() => Ui.Run(() =>
+    {
+        var (_, layer, island) = Posed();
+        using var _ = layer;
+        island.Hold(new(330, 60));
+        island.Pose(TimeSpan.FromMilliseconds(100));
+        island.Hold(new(330, 120));
+        island.Pose(island.Move!.End);
+        Assert.Equal((Visibility.Visible, 1.0), (island.Content!.Visibility, island.Content.Opacity));
+    });
+
+    [Fact]
+    public void The_clock_writes_the_time_as_Windows_does_and_turns_with_the_minute() => Ui.Run(() =>
+    {
+        var stage = new OffscreenStage();
+        using var layer = new ScreenLayer(stage);
+        var island = layer.Island;
+        var now = new DateTime(2026, 12, 18, 15, 4, 48);
+        island.ClockCulture = () => CultureInfo.GetCultureInfo("en-GB");
+        island.Now = () => now;
+        Assert.Equal("15:04", island.Clock);
+        // Twelve seconds are left of the minute, not a fixed wait that shows the old minute into the next.
+        Assert.InRange(island.NextTick.TotalSeconds, 12, 12.2);
+        // The format, the zone or the time itself changed in Windows: shown at once.
+        now = now.AddHours(-9);
+        island.ClockCulture = () => CultureInfo.GetCultureInfo("en-US");
+        stage.ChangeSettings();
+        Assert.Equal("6:04 AM", island.Clock.Replace('\u202f', ' '));
+    });
+
+    [Fact]
+    public void Turning_animations_off_or_on_in_Windows_counts_at_once() => Ui.Run(() =>
+    {
+        var stage = new OffscreenStage { MotionEnabled = true };
+        using var layer = new ScreenLayer(stage);
+        layer.SetMood(MascotMood.Thinking);
+        Assert.True(layer.Tia.IsMoving);
+        stage.MotionEnabled = false;
+        stage.ChangeSettings();
+        Assert.False(layer.Tia.IsMoving);
+        layer.Island.Show(IslandState.Menu);
+        Assert.Null(layer.Island.Move);
+        stage.MotionEnabled = true;
+        stage.ChangeSettings();
+        Assert.True(layer.Tia.IsMoving);
+        Assert.True(layer.Island.MotionEnabled);
+    });
+
+    [Fact]
+    public void The_pointer_resting_on_the_island_is_looked_for_once_a_second_and_closely_as_it_leaves() => Ui.Run(() =>
+    {
+        var stage = new OffscreenStage();
+        using var layer = new ScreenLayer(stage);
+        layer.SetMood(MascotMood.Idle);
+        var island = layer.Island;
+        Point at = new(IslandView.SurfaceWidth / 2, 10);
+        island.Pointer = () => at;
+        Assert.Null(island.Watching);
+        island.Sense();
+        Assert.True(island.IsHovered);
+        island.Sense();
+        Assert.Equal(IslandView.Resting, island.Watching);
+        // At its edge it may be leaving.
+        at = new(IslandView.SurfaceWidth / 2, IslandView.HoverSize.Height + 4);
+        island.Sense();
+        Assert.Equal(IslandView.Closely, island.Watching);
+        Assert.True(island.IsHovered);
+        at = new(IslandView.SurfaceWidth / 2, 10);
+        island.Sense();
+        Assert.Equal(IslandView.Resting, island.Watching);
+        // Gone: closed within moments, and then nothing runs.
+        at = new(0, 400);
+        island.Sense();
+        Assert.Equal(IslandView.Closely, island.Watching);
+        Thread.Sleep(IslandView.LeaveAfter + TimeSpan.FromMilliseconds(20));
+        island.Sense();
+        Assert.False(island.IsHovered);
+        island.Sense();
+        Assert.Null(island.Watching);
+    });
+
+    [Fact]
+    public Task The_island_slides_all_the_way_home_after_a_step_and_jumps_whole_to_another_screen() => Ui.RunAsync(async () =>
+    {
+        MonitorArea left = OffscreenStage.Screen(1920, 1080, 1, -1920, 200), right = OffscreenStage.Screen();
+        var stage = new OffscreenStage(left, right) { Cursor = new(900, 600), WorkingWindow = new(900, 600) };
+        using var layer = new ScreenLayer(stage);
+        layer.SetMood(MascotMood.Idle);
+        var home = layer.TiaBody;
+        async Task SlideHome()
+        {
+            stage.MotionEnabled = false;
+            await layer.PointAtAsync(new(home.X, home.Y + 10, 60, 40), "", default);
+            Assert.NotEqual(home.X, layer.TiaBody.X);
+            stage.MotionEnabled = true;
+            layer.EndPointing();
+        }
+        await SlideHome();
+        var aside = layer.TiaBody;
+        // The look around each second comes in the middle of the slide: it goes on from where it is.
+        layer.FollowPointer();
+        Assert.Equal(aside, layer.TiaBody);
+        // Work moved to the other screen: the island is there whole, its height and its place across both that screen's.
+        stage.WorkingWindow = new(-900, 700);
+        layer.FollowPointer();
+        var there = ScreenLayer.IslandSpot(left);
+        Assert.Equal((there.X, there.Y), (layer.TiaBody.X, layer.TiaBody.Y));
+        for (var i = 0; i < 5; i++)
+        {
+            await Task.Delay(30);
+            await Ui.Settle();
+            Assert.Equal((there.X, there.Y), (layer.TiaBody.X, layer.TiaBody.Y));
+        }
     });
 
     [Fact]

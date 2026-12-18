@@ -61,6 +61,7 @@ internal sealed class ScreenLayer : IDisposable
         _follow.Start();
         _glowSurface = stage.Create(new GlowView(), SurfaceLayer.Glow);
         stage.DisplayChanged += OnDisplayChanged;
+        stage.SettingsChanged += OnSettingsChanged;
     }
 
     public TiaView Tia { get; }
@@ -113,8 +114,7 @@ internal sealed class ScreenLayer : IDisposable
             Noted?.Invoke("Windows did not give the cursor position (lock screen, UAC prompt or another desktop); panels are placed beside Tia until it does.");
         }
         if (_placed) return _at;
-        var primary = _stage.Monitors.FirstOrDefault(m => m.Bounds.Contains(new PixelPoint(0, 0))) ?? _stage.Monitors[0];
-        return primary.Work.Center;
+        return Placement.Primary(_stage.Monitors).Work.Center;
     }
 
     /// <summary>The island at rest, in screen pixels: what panels hang below and what is kept clear of.</summary>
@@ -163,7 +163,14 @@ internal sealed class ScreenLayer : IDisposable
 
     private void FollowMonitor(PixelPoint cursor)
     {
-        var spot = IslandSpot(Placement.MonitorAt(_stage.Monitors, cursor));
+        var monitor = Placement.MonitorAt(_stage.Monitors, cursor);
+        if (_slide is not null)
+        {
+            // Sliding home after a guide step: let it get there. Called away to another screen, the slide's places mean nothing any more.
+            if (monitor == Monitor) return;
+            _slide = null;
+        }
+        var spot = IslandSpot(monitor);
         if (!_placed || spot != _at) PlaceIsland(spot);
     }
 
@@ -488,8 +495,15 @@ internal sealed class ScreenLayer : IDisposable
         if (_placed) PlaceIsland(IslandSpot(Monitor));
     }
 
+    private void OnSettingsChanged()
+    {
+        Tia.MotionEnabled = Island.MotionEnabled = _stage.MotionEnabled;
+        Island.Tick();
+    }
+
     public void Dispose()
     {
+        _stage.SettingsChanged -= OnSettingsChanged;
         _stage.DisplayChanged -= OnDisplayChanged;
         if (_ticking) CompositionTarget.Rendering -= OnFrame;
         Tia.Stop();

@@ -35,7 +35,17 @@ internal sealed class TiaView : FrameworkElement
         dc.DrawEllipse(Ink.Ground, null, new Point(Room.Left + 37.5, Room.Top + BodyHeight - 6), 17.5, 3);
     }
 
-    public bool MotionEnabled { get; set; } = true;
+    public bool MotionEnabled
+    {
+        get;
+        set
+        {
+            if (value == field) return;
+            field = value;
+            // Turned off or on in Windows while she is in sight: at once, not at her next mood.
+            if (Mood != MascotMood.Hidden) Play(Rig.For(Mood));
+        }
+    } = true;
     public MascotMood Mood { get; private set; } = MascotMood.Hidden;
     public TiaMotion Motion { get; private set; } = TiaMotion.Still;
     public PointDirection Direction { get; private set; }

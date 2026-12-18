@@ -27,6 +27,9 @@ internal static class Placement
         return monitors.FirstOrDefault(m => m.Bounds.Contains(point)) ?? monitors.MinBy(m => Distance(m.Bounds, point))!;
     }
 
+    /// <summary>The main display: the one that holds the desktop's origin. Windows lists monitors in no particular order.</summary>
+    public static MonitorArea Primary(IReadOnlyList<MonitorArea> monitors) => MonitorAt(monitors, new(0, 0));
+
     /// <summary>Above Tia if it fits, then below, then beside, so a panel never covers her. Stays off <paramref name="keepClear"/> when one of those does.</summary>
     /// <param name="panel">WPF units.</param>
     /// <param name="centred">Hung from the island at the top: centred under it rather than lined up with one of its edges.</param>
