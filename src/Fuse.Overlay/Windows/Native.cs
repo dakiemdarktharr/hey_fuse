@@ -9,13 +9,14 @@ internal static class Native
     public const int GwlExStyle = -20;
     public const nint ExTransparent = 0x20, ExToolWindow = 0x80, ExNoActivate = 0x08000000;
     public const uint SwpNoZOrder = 0x4, SwpNoActivate = 0x10, GwNext = 2;
-    public const int WmDisplayChange = 0x7E, WmSettingChange = 0x1A, WmTimeChange = 0x1E, WmHotkey = 0x312, WmWindowPosChanging = 0x46, WmWindowPosChanged = 0x47;
+    public const int WmDisplayChange = 0x7E, WmSettingChange = 0x1A, WmTimeChange = 0x1E, WmHotkey = 0x312, WmWindowPosChanging = 0x46, WmWindowPosChanged = 0x47, WmGetMinMaxInfo = 0x24;
     public const nint Topmost = -1;
 
     [StructLayout(LayoutKind.Sequential)] public struct Point { public int X, Y; }
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int Left, Top, Right, Bottom; public readonly PixelRect ToPixels() => new(Left, Top, Right - Left, Bottom - Top); }
     [StructLayout(LayoutKind.Sequential)] public struct MonitorInfo { public int Size; public Rect Monitor, Work; public uint Flags; }
     [StructLayout(LayoutKind.Sequential)] public struct WindowPos { public nint Hwnd, After; public int X, Y, Width, Height; public uint Flags; }
+    [StructLayout(LayoutKind.Sequential)] public struct MinMaxInfo { public Point Reserved, MaxSize, MaxPosition, MinTrackSize, MaxTrackSize; }
     public delegate bool MonitorProc(nint monitor, nint dc, nint rect, nint data);
 
     [DllImport("user32", SetLastError = true, EntryPoint = "GetWindowLongPtrW")] public static extern nint GetWindowLongPtr(nint hwnd, int index);

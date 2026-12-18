@@ -93,6 +93,64 @@ public class WindowTests
         Assert.Equal(2, notes.Count);
     });
 
+    /// <summary>The panel's window reaches above the screen's edge and down to its bottom, which is more than Windows lets a window have by itself.</summary>
+    [Fact]
+    public void A_window_may_be_larger_than_every_screen_and_its_content_fills_it() => OnOwnThread(stage =>
+    {
+        var notes = new List<string>();
+        stage.Noted += notes.Add;
+        int width = stage.Monitors.Max(m => m.Bounds.X + m.Bounds.Width) - stage.Monitors.Min(m => m.Bounds.X) + 700;
+        int height = stage.Monitors.Max(m => m.Bounds.Y + m.Bounds.Height) - stage.Monitors.Min(m => m.Bounds.Y) + 500;
+        foreach (var layer in Enum.GetValues<SurfaceLayer>())
+        {
+            var content = new Border();
+            using var surface = stage.Create(content, layer);
+            foreach (var bounds in new PixelRect[] { new(-20000, -20000, 401, height), new(-20000, -20000, width, height + 1) })
+            {
+                surface.Show(bounds);
+                Pump(TimeSpan.FromMilliseconds(100));
+                Assert.True(Native.GetWindowRect(Handle(content), out var now));
+                Assert.Equal(bounds, now.ToPixels());
+                var scale = System.Windows.PresentationSource.FromVisual(content)!.CompositionTarget!.TransformToDevice.M11;
+                Assert.Equal(bounds.Height, content.ActualHeight * scale, 1.0);
+                Assert.Equal(bounds.Width, content.ActualWidth * scale, 1.0);
+            }
+        }
+        Assert.Empty(notes);
+    });
+
+    [Fact]
+    public void A_place_Windows_keeps_changing_is_left_after_a_second_try() => OnOwnThread(stage =>
+    {
+        var notes = new List<string>();
+        stage.Noted += notes.Add;
+        var content = new Border();
+        using var surface = stage.Create(content, SurfaceLayer.Panel);
+        var real = stage.Move;
+        var asked = 0;
+        // Taken without an error, and cut to 100 high, as Windows does with a window too tall for it.
+        stage.Move = (hwnd, after, at, flags) =>
+        {
+            asked++;
+            return real(hwnd, after, at with { Height = Math.Min(at.Height, 100) }, flags);
+        };
+        PixelRect tall = new(-20000, -20000, 50, 300);
+        surface.Show(tall);
+        Assert.Contains("Panel", Assert.Single(notes));
+        Pump(TimeSpan.FromSeconds(1.5));
+        Assert.Equal(2, notes.Count);
+        var settled = asked;
+        Pump(TimeSpan.FromSeconds(2.5));
+        surface.Show(tall);
+        Assert.Equal(settled, asked);
+        Assert.Equal(2, notes.Count);
+        // Another place is another matter.
+        surface.Show(tall with { Height = 80 });
+        Assert.True(Native.GetWindowRect(Handle(content), out var now));
+        Assert.Equal(tall with { Height = 80 }, now.ToPixels());
+        Assert.Equal(2, notes.Count);
+    });
+
     internal static void Pump(TimeSpan time)
     {
         var frame = new DispatcherFrame();

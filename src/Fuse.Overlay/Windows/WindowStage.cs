@@ -213,6 +213,8 @@ internal sealed class WindowStage : IStage, IDisposable
         private readonly nint _hwnd;
         private readonly DispatcherTimer _retry;
         private bool _disposed, _isMisplaced;
+        /// <summary>Where the window ended when it last went elsewhere than asked, without an error.</summary>
+        private PixelRect? _endedAt;
 
         public Surface(WindowStage stage, FrameworkElement content, SurfaceLayer layer)
         {
@@ -220,7 +222,7 @@ internal sealed class WindowStage : IStage, IDisposable
             // The island answers clicks but never comes to the front for them, whatever WPF makes of the style below.
             KeepsAppInFront = layer == SurfaceLayer.Tia;
             _retry = new() { Interval = TimeSpan.FromSeconds(1) };
-            _retry.Tick += (_, _) => Place(null);
+            _retry.Tick += (_, _) => Place(null, isRetry: true);
             _window = new Window
             {
                 WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.NoResize, AllowsTransparency = true, Background = null,
@@ -269,6 +271,14 @@ internal sealed class WindowStage : IStage, IDisposable
             }
             // About to take focus from the app the user is in: note which one, to give it back.
             if (message == mouseActivate) Remember();
+            if (message == Native.WmGetMinMaxInfo)
+            {
+                // Windows lets a window be only a little larger than the screens. A panel's reaches past the top edge, for what sticks out of
+                // it, and down to the bottom. Not handled here: WPF reads the same numbers for how large the content may be.
+                var limits = Marshal.PtrToStructure<Native.MinMaxInfo>(lParam);
+                limits.MaxTrackSize = new() { X = short.MaxValue, Y = short.MaxValue };
+                Marshal.StructureToPtr(limits, lParam, false);
+            }
             if (message == Native.WmWindowPosChanging && _window.IsVisible)
             {
                 // However it is raised, by a click, by becoming active or by another program, it stops behind what belongs in front of it.
@@ -296,9 +306,10 @@ internal sealed class WindowStage : IStage, IDisposable
 
         /// <summary>
         /// A refusal never throws: this runs on timers and on every frame, where the same error would come back for as long as the trouble
-        /// lasts. It is logged once, and tried again each second until it works.
+        /// lasts. It is logged once, and tried again each second until it works, or until Windows has twice taken it and put the window at
+        /// the same other place: that is a limit, and more asking changes nothing.
         /// </summary>
-        private void Place(nint? after)
+        private void Place(nint? after, bool isRetry = false)
         {
             PixelRect? ended = null;
             var error = 0;
@@ -310,9 +321,18 @@ internal sealed class WindowStage : IStage, IDisposable
                 ended = Native.GetWindowRect(_hwnd, out var now) ? now.ToPixels() : null;
                 if (ended != Bounds) continue;
                 _isMisplaced = false;
+                _endedAt = null;
                 _retry.Stop();
                 return;
             }
+            if (isRetry && error == 0 && ended is not null && ended == _endedAt)
+            {
+                _isMisplaced = false;
+                _retry.Stop();
+                _stage.Noted?.Invoke($"Windows keeps Fuse's {_layer} window at {ended} instead of {Bounds}. It is left there.");
+                return;
+            }
+            _endedAt = error == 0 ? ended : null;
             _retry.Start();
             if (_isMisplaced) return;
             _isMisplaced = true;
