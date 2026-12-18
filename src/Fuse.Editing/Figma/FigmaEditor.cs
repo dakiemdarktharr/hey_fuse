@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using Fuse.Contracts;
 
@@ -7,11 +8,12 @@ namespace Fuse.Editing.Figma;
 
 /// <summary>Edits the open Figma page through the Fuse Bridge plugin in <c>plugins/figma</c>. The plugin window has to stay open.</summary>
 /// <param name="stepPause">How long each step stays visible before the next one.</param>
-/// <param name="codeFile">Keeps the connection code, so the user types it only once.</param>
+/// <param name="codeFile">Keeps the connection code, readable only by this Windows user, so it is typed only once.</param>
 public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures, TimeSpan? stepPause = null, string? codeFile = null)
     : BridgedEditor(DesignApp.FigmaWeb, FigmaActions.All, language, stepPause), IDisposable
 {
     private const string Letters = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // without the ones that look alike
+    private const string Protected = "dpapi:";
     private readonly string _codeFile = codeFile ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "figma-code.txt");
     private FigmaLink? _link;
 
@@ -44,11 +46,28 @@ public sealed class FigmaEditor(Func<UiLanguage> language, PictureShelf pictures
 
     private string ReadCode()
     {
-        if (File.Exists(_codeFile) && File.ReadAllText(_codeFile).Trim() is { Length: FigmaProof.CodeLength } saved && saved.All(Letters.Contains)) return saved;
-        var code = RandomNumberGenerator.GetString(Letters, FigmaProof.CodeLength);
-        Directory.CreateDirectory(Path.GetDirectoryName(_codeFile)!);
-        File.WriteAllText(_codeFile, code);
-        return code;
+        var kept = File.Exists(_codeFile) ? File.ReadAllText(_codeFile).Trim() : "";
+        if (Unprotect(kept) is { } code && IsCode(code)) return code;
+        if (!IsCode(kept)) // else written in plain text by an older Fuse
+        {
+            kept = RandomNumberGenerator.GetString(Letters, FigmaProof.CodeLength);
+            Directory.CreateDirectory(Path.GetDirectoryName(_codeFile)!);
+        }
+        // Replaced in one go, so a crash never loses the code the plugin already knows.
+        var fresh = _codeFile + ".new";
+        File.WriteAllText(fresh, Protected + Convert.ToBase64String(ProtectedData.Protect(Encoding.UTF8.GetBytes(kept), null, DataProtectionScope.CurrentUser)));
+        File.Move(fresh, _codeFile, overwrite: true);
+        return kept;
+    }
+
+    private static bool IsCode(string text) => text.Length == FigmaProof.CodeLength && text.All(Letters.Contains);
+
+    /// <summary>Null when it is not protected, or not by this Windows user. Fuse then makes a new code and the plugin asks for it.</summary>
+    private static string? Unprotect(string kept)
+    {
+        if (!kept.StartsWith(Protected, StringComparison.Ordinal)) return null;
+        try { return Encoding.UTF8.GetString(ProtectedData.Unprotect(Convert.FromBase64String(kept[Protected.Length..]), null, DataProtectionScope.CurrentUser)); }
+        catch (Exception e) when (e is FormatException or CryptographicException) { return null; }
     }
 
     private protected override IBridge TheOne() => (_link ?? throw new InvalidOperationException("Call Start first.")).Connected() switch

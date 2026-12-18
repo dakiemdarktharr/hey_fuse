@@ -1,6 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
+    <!-- Only for ProtectedData. The app needs this framework for WPF anyway. -->
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
     <InternalsVisibleTo Include="Fuse.Editing.Tests" />
     <EmbeddedResource Include="..\..\plugins\figma\*.*" LogicalName="figma/%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\plugins\blender\fuse_bridge\*.py;..\..\plugins\blender\fuse_bridge\*.toml" LogicalName="blender/%(Filename)%(Extension)" />

@@ -6,7 +6,7 @@ namespace Fuse.Editing.Tests;
 
 /// <summary>
 /// The real Figma. Needs a person: open a new empty design file, run the plugin from plugins/figma, and enter the code
-/// from .tools/tmp/figma-code.txt. Only touches layers it added itself.
+/// from .tools/tmp/figma-code-to-type.txt. Only touches layers it added itself.
 /// </summary>
 public sealed class FigmaLiveTests
 {
@@ -15,6 +15,7 @@ public sealed class FigmaLiveTests
     {
         using var editor = new FigmaEditor(() => UiLanguage.English, new PictureShelf(), codeFile: @"D:\heyfuse\.tools\tmp\figma-code.txt");
         editor.Start();
+        File.WriteAllText(@"D:\heyfuse\.tools\tmp\figma-code-to-type.txt", editor.ConnectionCode); // the other file is protected
         for (var i = 0; !await editor.IsAvailableAsync(); i++)
         {
             Assert.True(i < 1800, "Nobody connected the plugin in 15 minutes.");
