@@ -27,7 +27,7 @@ internal static class PanelFactory
     public static PanelView Welcome(IReadOnlyList<string> problems, Action close)
     {
         TextBlock Word(string key) => new() { Text = Words.Get(key), FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock Then() => new() { Text = "→", FontSize = 13, Foreground = Ink.Muted, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock Then() => new() { Text = "→", FontSize = 13, Foreground = Ink.Soft, VerticalAlignment = VerticalAlignment.Center };
         var keys = new WrapPanel();
         foreach (var piece in new UIElement[] { Word("WelcomeHold"), new KeyLabel("Ctrl"), Then(), new KeyLabel("Win"), Then(), new KeyLabel("Alt"), Word("WelcomeOr"), new KeyLabel("Menu") })
         {
@@ -155,10 +155,12 @@ internal static class PanelFactory
                     e.Handled = true;
                     Strike(current);
                     break;
-                // Enter asks, so a question that happens to start like a command is never taken for one; a slash asks for the command.
+                // Enter asks, so a question that happens to start like a command is never taken for one. A command's whole name, as the
+                // hint says to type it, runs the command, unless files came with it; a slash runs the one its words find.
                 case Key.Enter when !shift:
                     e.Handled = true;
-                    if (box.Text.TrimStart().StartsWith('/') && Commands.Match(box.Text, commands()) is { } named) Strike(named);
+                    if ((files.Count == 0 ? Commands.Named(box.Text, commands()) : null) is { } exact) Strike(exact);
+                    else if (box.Text.TrimStart().StartsWith('/') && Commands.Match(box.Text, commands()) is { } named) Strike(named);
                     else Send();
                     break;
                 // Tab takes the command the words name; with none, Tab moves on as everywhere else.
@@ -184,6 +186,7 @@ internal static class PanelFactory
         {
             // The line saying a paste failed stays at the end.
             foreach (var row in list.Children.OfType<DockPanel>().ToArray()) list.Children.Remove(row);
+            if (Pasting.DropDamaged(files) is { } damaged) Tell(damaged);
             foreach (var (index, file) in files.ToArray().Index())
             {
                 var name = System.IO.Path.GetFileName(file);
@@ -317,7 +320,7 @@ internal static class PanelFactory
         {
             var done = i < finished;
             var text = Paper.Text(step.Description, size: 13);
-            if (done) text.Foreground = Ink.Muted;
+            if (done) text.Foreground = Ink.Soft;
             if (i == finished) text.FontWeight = FontWeights.Bold;
             // What the user approves is what will run, not only how the model describes it.
             return (UIElement)Paper.Numbered(new Dab(i + 1, painted: done, ticked: done), finished is null ? Paper.Column(1, text, Operation(step)) : text);
@@ -340,7 +343,7 @@ internal static class PanelFactory
     /// <summary>The change itself, read from the step and never from the model's sentence. Every value is shown in full, as plain text.</summary>
     private static TextBlock Operation(EditStep step)
     {
-        var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, LineHeight = 17, Foreground = Ink.Muted };
+        var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, LineHeight = 17, Foreground = Ink.Soft };
         var verb = Words.Find("Do_" + step.Action) ?? Plain(step.Action);
         if (step.Action.Contains("delete", StringComparison.OrdinalIgnoreCase) || step.Action.Contains("remove", StringComparison.OrdinalIgnoreCase))
             line.Inlines.Add(new Run($" {verb} ") { FontWeight = FontWeights.Bold, Foreground = Ink.Iron, Background = Ink.Paper });
@@ -389,8 +392,39 @@ internal static class PanelFactory
         var question = Paper.Text(Words.Get("SearchAsk"));
         question.Margin = new(0, 0, 22, 0);
         return new(PanelKind.Island, Words.Get("SearchAsk"), Paper.Column(0, question, exact,
-            new PaperButton(ButtonLook.Main, Words.Get("SearchOnce"), () => answer(SearchPermission.Once)).Id("SearchOnce"),
-            new PaperButton(ButtonLook.Quiet, Words.Get("SearchAlways"), () => answer(SearchPermission.Conversation)) { Margin = new(0, 8, 0, 0) }.Id("SearchAlways")), () => answer(SearchPermission.Deny));
+            YesOrNo(Words.Get("SearchOnce"), "SearchOnce", () => answer(SearchPermission.Once), () => answer(SearchPermission.Deny))), () => answer(SearchPermission.Deny));
+    }
+
+    private static UIElement YesOrNo(string yes, string id, Action agree, Action refuse) => Paper.Row(16,
+        new PaperButton(ButtonLook.Main, yes, agree).Id(id),
+        new PaperButton(ButtonLook.Quiet, Words.Get("No"), refuse) { VerticalAlignment = VerticalAlignment.Center }.Id("No"));
+
+    /// <summary>
+    /// Before a picture of the screen goes to another company: that very picture, and every word sent with it. A picture that cannot be
+    /// shown cannot be agreed to either.
+    /// </summary>
+    public static PanelView SendPicture(Screenshot picture, string prompt, Action<bool> answer)
+    {
+        UIElement shown;
+        var isBroken = false;
+        try
+        {
+            shown = new Image { Source = ReadImage(picture.Png), MaxHeight = 220, HorizontalAlignment = HorizontalAlignment.Left, Margin = new(0, 0, 0, 10) }.Id("PictureToSend");
+        }
+        catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or OverflowException or System.Runtime.InteropServices.COMException)
+        {
+            isBroken = true;
+            shown = Paper.Text(Words.Get("PictureNotShown"));
+        }
+        var question = Paper.Text(Words.Get("PictureAsk"));
+        question.Margin = new(0, 0, 22, 8);
+        var words = Paper.Text("", SlipKind.None, 13);
+        words.Inlines.Add(new Run(Plain(prompt)));
+        words.Id("PromptToSend");
+        Action no = () => answer(false);
+        if (isBroken) return new(PanelKind.Island, Words.Get("PictureNotShown"), shown, no);
+        var buttons = Paper.Column(0, new Border { Height = 8 }, YesOrNo(Words.Get("Send"), "SendPicture", () => answer(true), no));
+        return new(PanelKind.Island, Words.Get("PictureAsk"), Paper.Column(0, question, WithFooter(Paper.Column(0, shown, words), buttons)), no);
     }
 
     /// <summary>The changed area as it is now. Holding the picture, with the pointer or Space, shows it as it was.</summary>
@@ -440,7 +474,7 @@ internal static class PanelFactory
                 new PaperButton(isBroken ? ButtonLook.Main : ButtonLook.Quiet, Words.Get("TryAgain"), () => answer(ImageChoice.TryAgain)).Id("TryAgain"),
             },
         };
-        if (image.CostUsd is { } cost) row.Children.Add(new TextBlock { Text = "$" + cost.ToString("0.00#", CultureInfo.InvariantCulture), FontSize = 12, Foreground = Ink.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) });
+        if (image.CostUsd is { } cost) row.Children.Add(new TextBlock { Text = "$" + cost.ToString("0.00#", CultureInfo.InvariantCulture), FontSize = 12, Foreground = Ink.Soft, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) });
         return new(PanelKind.Island, Words.Get("ImageResult"), Paper.Column(0, picture, row), () => answer(ImageChoice.Discard));
     }
 
@@ -557,9 +591,9 @@ internal sealed class LayoutCard : Button
         }
     }
 
-    private FormattedText Caption(string text, double size, double width, int lines)
+    private FormattedText Caption(string text, double size, double width, int lines, Brush ink)
     {
-        var caption = Paper.Format(this, text, size, Ink.Iron, FontWeights.Bold);
+        var caption = Paper.Format(this, text, size, ink, FontWeights.Bold);
         caption.MaxTextWidth = Math.Max(20, width);
         caption.MaxLineCount = lines;
         caption.Trimming = TextTrimming.CharacterEllipsis;
@@ -571,7 +605,7 @@ internal sealed class LayoutCard : Button
     {
         var width = double.IsInfinity(constraint.Width) ? 80 : constraint.Width;
         // Always room for two lines, so a card with a longer name that arrives later moves nothing below it.
-        return new(width, Math.Min(width * .72, 90) + 8 + Caption("1\n2", 11.5, width, 2).Height);
+        return new(width, Math.Min(width * .72, 90) + 8 + Caption("1\n2", 11.5, width, 2, Ink.Paper).Height);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -579,7 +613,7 @@ internal sealed class LayoutCard : Button
         double w = ActualWidth, h = Math.Min(w * .72, 90);
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         var frame = new Rect(0, 0, w, h);
-        dc.DrawRectangle(IsMouseOver ? Ink.Line : Ink.Solid(Ink.Mix(Ink.PaperColor, Ink.IronColor, .88)), null, frame);
+        dc.DrawRectangle(IsMouseOver ? Ink.Soft : Ink.Solid(Ink.Mix(Ink.PaperColor, Ink.IronColor, .88)), null, frame);
         if (_preview is not null)
         {
             var scale = Math.Min((w - 6) / _preview.Width, (h - 6) / _preview.Height);
@@ -588,11 +622,12 @@ internal sealed class LayoutCard : Button
         }
         else
         {
-            var failed = Caption(Words.Get("PreviewFailed"), 10, w - 8, 4);
+            var failed = Caption(Words.Get("PreviewFailed"), 10, w - 8, 4, Ink.Iron);
             dc.DrawText(failed, new Point(4, (h - failed.Height) / 2));
         }
-        if (IsChosen || IsKeyboardFocused) dc.DrawGeometry(null, Ink.Pen(IsChosen ? Ink.Iron : Ink.Orange, 2.5), Chosen(w, h));
-        dc.DrawText(Caption(_title, 11.5, w, 2), new Point(0, h + 8));
+        if (IsChosen || IsKeyboardFocused) dc.DrawGeometry(null, Ink.Pen(IsChosen ? Ink.Paper : Ink.Orange, 2.5), Chosen(w, h));
+        // Under its picture, on the island's black.
+        dc.DrawText(Caption(_title, 11.5, w, 2, Ink.Paper), new Point(0, h + 8));
     }
 
     private static Geometry Chosen(double w, double h)

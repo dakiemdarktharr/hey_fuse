@@ -52,7 +52,7 @@ internal static class SetupPanel
         if (later)
             buttons.Children.Add(new PaperButton(ButtonLook.Quiet, Words.Get("SetupLater"), () => choose(ClaudeSetupAction.Later)) { VerticalAlignment = VerticalAlignment.Center }.Id("SetupLater"));
         var quiet = setup.Stage == ClaudeSetupStage.Ready && notice is not null
-            ? new TextBlock { Text = notice, FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 320, Margin = new(0, 6, 0, 0) }.Id("UsageNotice")
+            ? new TextBlock { Text = notice, FontSize = 12, Foreground = Ink.Soft, TextWrapping = TextWrapping.Wrap, MaxWidth = 320, Margin = new(0, 6, 0, 0) }.Id("UsageNotice")
             : null;
         var content = Paper.Column(0, sentence, quiet, buttons.Children.Count > 0 ? buttons : null);
         // The fuse burns under the words, not through them.

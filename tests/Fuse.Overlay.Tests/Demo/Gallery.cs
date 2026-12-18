@@ -245,6 +245,7 @@ internal static class Gallery
             ("done", o => { o.SetMood(MascotMood.Happy); o.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count); }),
             ("guide", o => { o.SetMood(MascotMood.Talking); o.BeginReply(); o.AppendReply("Bấm công cụ Text"); _ = o.PointAtAsync(new(60, 300, 40, 40), "Bấm công cụ Text"); }),
             ("search", o => _ = o.ConfirmSearchAsync("poster hội sách tối giản 2026")),
+            ("send picture", o => _ = o.ConfirmPictureAsync(Samples.Slide(false), "Một poster hội sách tối giản, nền giấy, hình mèo đọc sách ở giữa, chữ \"Hội sách 2026\" lớn phía trên.")),
             ("image", o => _ = o.ShowImageAsync(new(Samples.Picture(), .04m))),
             ("error", o => { o.SetMood(MascotMood.Confused); o.ShowError("Claude chưa đăng nhập. Mở Terminal, chạy `claude` để đăng nhập, rồi hỏi lại."); }),
         };

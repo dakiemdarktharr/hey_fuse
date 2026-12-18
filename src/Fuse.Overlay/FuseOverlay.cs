@@ -93,6 +93,9 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     /// <param name="images">Lets the board fill holes with a generated picture. Without it that button is not offered.</param>
     public FuseOverlay(ISettingsStore settings, IImageGenerator? images = null) : this(settings, images, new WindowStage(), new WavPlayer())
     {
+        _clearsExports = true;
+        // Later, so that whoever keeps the log hears of a folder that could not be cleared.
+        Post(EmptyExports);
     }
 
     /// <param name="player">Plays the sounds; off screen, as in tests, nothing does.</param>
@@ -152,6 +155,22 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         data.SetText(brief, TextDataFormat.UnicodeText);
         Clipboard.SetDataObject(data, copy: true);
     };
+    /// <summary>Copied mockups are the user's work: none stays behind from the last run, nor after this one.</summary>
+    internal void EmptyExports()
+    {
+        try
+        {
+            if (System.IO.Directory.Exists(ExportFolder)) System.IO.Directory.Delete(ExportFolder, recursive: true);
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Noted?.Invoke($"Could not clear the copied pictures in {ExportFolder}: {e.Message}");
+        }
+    }
+
+    /// <summary>The overlay the user runs, not one a test made, so only it clears the real folder.</summary>
+    private readonly bool _clearsExports;
+
     /// <summary>Where copied mockups are saved as files.</summary>
     internal string ExportFolder { get; init; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Fuse", "export");
     internal MockupWindow? Mockup => _mockup;
@@ -935,6 +954,9 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.Search(query, answer), SearchPermission.Deny, ct);
 
+    public Task<bool> ConfirmPictureAsync(Screenshot picture, string prompt, CancellationToken ct = default) =>
+        AskAsync(answer => PanelFactory.SendPicture(picture, prompt, answer), false, ct);
+
     public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.Image(image, answer), ImageChoice.Discard, ct);
 
@@ -1043,6 +1065,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         CloseWelcome();
         MenuMakesWay();
+        _layer.Island.KeysWork = false;
         _layer.Island.Show(IslandState.Menu);
         _menuClicks = _stage.WatchClicksElsewhere(CloseMenu);
     }
@@ -1061,7 +1084,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private void WatchMenuKeys(ModifierKeys with)
     {
         MenuMakesWay();
-        _isMenuHeld = true;
+        _isMenuHeld = _layer.Island.KeysWork = true;
         var taken = new List<string>();
         _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C], key =>
         {
@@ -1169,5 +1192,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _host.Dispose();
         _layer.Dispose();
         (_stage as IDisposable)?.Dispose();
+        if (_clearsExports) EmptyExports();
     }
 }

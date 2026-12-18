@@ -309,6 +309,7 @@ public partial class OverlayTests
         await Check(ct => desk.Overlay.ConfirmPlanAsync(Samples.Plan, ct), false, tia: false);
         await Check(ct => desk.Overlay.ConfirmSearchAsync("câu tìm", ct), SearchPermission.Deny, tia: false);
         await Check(ct => desk.Overlay.ShowImageAsync(new(Samples.Picture(), null), ct), ImageChoice.Discard, tia: false);
+        await Check(ct => desk.Overlay.ConfirmPictureAsync(Samples.Slide(false), "lời", ct), false, tia: false);
         await Check(ct => desk.Overlay.AskForTextAsync(new(400, 400), ct), null, tia: false);
     });
 
@@ -319,8 +320,14 @@ public partial class OverlayTests
         var search = desk.Overlay.ConfirmSearchAsync("poster **hội** `sách`");
         Assert.False(await plan);
         Assert.Contains("poster **hội** `sách`", desk.Words);
-        desk.Press("Luôn cho phép trong cuộc trò chuyện này");
-        Assert.Equal(SearchPermission.Conversation, await search);
+        // Each search is asked about: nothing here allows the next one too.
+        Assert.Equal(["Tìm", "Không"], All<PaperButton>(desk.Panel!).Select(b => b.Text).Where(t => t != "Đóng"));
+        desk.Press("Tìm");
+        Assert.Equal(SearchPermission.Once, await search);
+        search = desk.Overlay.ConfirmSearchAsync("poster");
+        await Ui.Settle();
+        desk.Press("Không");
+        Assert.Equal(SearchPermission.Deny, await search);
         var image = desk.Overlay.ShowImageAsync(new(Samples.Picture(), .04m));
         await Ui.Settle();
         Assert.Contains("$0.04", desk.Words);
@@ -526,7 +533,7 @@ public partial class OverlayTests
     private static AskFan Fan(Desk desk) => All<AskFan>(desk.Panel!).Single();
 
     [Fact]
-    public Task Enter_asks_even_when_the_words_name_a_command_unless_they_start_with_a_slash() => OnUi(async desk =>
+    public Task Enter_asks_even_when_the_words_begin_a_command_unless_they_start_with_a_slash() => OnUi(async desk =>
     {
         desk.Overlay.SetCommands(SomeCommands);
         var answer = desk.Overlay.AskForTextAsync(new(400, 400));

@@ -29,6 +29,15 @@ internal static class Commands
         return best;
     }
 
+    /// <summary>The command whose whole name this text is, accents, case and spacing aside, or null. Anything more, a question mark too, is a question.</summary>
+    public static CommandEntry? Named(string typed, IReadOnlyList<CommandEntry> commands)
+    {
+        var text = Name(typed);
+        return text.Length == 0 ? null : commands.FirstOrDefault(c => c.Words.Prepend(c.Label).Any(name => Name(name) == text));
+
+        static string Name(string s) => string.Join(' ', Fold(s).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    }
+
     /// <summary>Offered in an empty box: lowest rank first.</summary>
     /// <param name="all">For someone new to Fuse: every command, the ranked ones first, so the box shows what Fuse can do.</param>
     public static IReadOnlyList<CommandEntry> ForEmptyBox(IReadOnlyList<CommandEntry> commands, bool all = false)

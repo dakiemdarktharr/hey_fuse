@@ -77,9 +77,26 @@ internal sealed class Pasting(Func<Pasted?> read, string folder)
         }
     }
 
-    /// <summary>A small picture of a file for its line in a list, or null when it is not a picture or cannot be read.</summary>
-    public static Image? Thumbnail(string path, double height = 28)
+    /// <summary>Takes damaged pictures off the list, which Claude could not read either, and says which; null when there is none.</summary>
+    public static string? DropDamaged(List<string> files)
     {
+        var damaged = files.Where(f =>
+        {
+            Thumbnail(f, out var isDamaged);
+            return isDamaged;
+        }).ToArray();
+        if (damaged.Length == 0) return null;
+        files.RemoveAll(damaged.Contains);
+        return Words.Get("PictureDamaged", string.Join(", ", damaged.Select(Path.GetFileName)));
+    }
+
+    /// <summary>A small picture of a file for its line in a list, or null when it is not a picture or cannot be read.</summary>
+    public static Image? Thumbnail(string path, double height = 28) => Thumbnail(path, out _, height);
+
+    /// <param name="isDamaged">It is a kind of picture Windows knows, and the file is cut off or wrong inside. A kind Windows does not know is not called damaged.</param>
+    private static Image? Thumbnail(string path, out bool isDamaged, double height = 28)
+    {
+        isDamaged = false;
         if (!IsPicture(path)) return null;
         try
         {
@@ -91,6 +108,11 @@ internal sealed class Pasting(Func<Pasted?> read, string folder)
             picture.EndInit();
             picture.Freeze();
             return new Image { Source = picture, Height = height, MaxWidth = height * 2, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new(0, 0, 8, 0) };
+        }
+        catch (Exception e) when (e is FileFormatException or OverflowException)
+        {
+            isDamaged = true;
+            return null;
         }
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or ArgumentException or System.Runtime.InteropServices.COMException)
         {

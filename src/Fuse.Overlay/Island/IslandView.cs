@@ -58,6 +58,19 @@ internal sealed class IslandView : Grid
 
     private Size MenuShape => _note.Visibility == Visibility.Visible ? new(MenuSize.Width, MenuSize.Height + NoteRoom) : MenuSize;
 
+    private bool _keysWork;
+
+    /// <summary>The keycaps' keys choose now, as they do while the keys that called Fuse are held. Only then are they drawn.</summary>
+    public bool KeysWork
+    {
+        get => _keysWork;
+        set
+        {
+            _keysWork = value;
+            foreach (var key in Keys) key.ShowsKey = value;
+        }
+    }
+
     /// <summary>The menu's line under its keycaps; null takes it away.</summary>
     public string? Note
     {
@@ -622,7 +635,7 @@ internal sealed class Keycap : Button
 {
     private readonly string _key;
     private string _word;
-    private bool _isSelected;
+    private bool _isSelected, _showsKey;
 
     public Keycap(string word, string key, Action press)
     {
@@ -632,7 +645,6 @@ internal sealed class Keycap : Button
         Cursor = Cursors.Hand;
         Focusable = false;
         AutomationProperties.SetName(this, word);
-        AutomationProperties.SetAcceleratorKey(this, key);
         Click += (_, _) => press();
         MouseEnter += (_, _) => InvalidateVisual();
         MouseLeave += (_, _) => InvalidateVisual();
@@ -651,6 +663,19 @@ internal sealed class Keycap : Button
         }
     }
     public string Key => _key;
+
+    /// <summary>Draws the key beside the word. The cap is as wide without it, so nothing moves when it comes.</summary>
+    public bool ShowsKey
+    {
+        get => _showsKey;
+        set
+        {
+            if (value == _showsKey) return;
+            _showsKey = value;
+            AutomationProperties.SetAcceleratorKey(this, value ? _key : "");
+            InvalidateVisual();
+        }
+    }
 
     public bool IsSelected
     {
@@ -681,7 +706,8 @@ internal sealed class Keycap : Button
         var ink = lit ? Ink.Iron : Ink.Paper;
         var word = Text(_word, 13.5, FontWeights.Bold, ink, Ink.Body);
         var key = Text(_key, 10, FontWeights.Bold, ink, new FontFamily("Consolas"));
-        dc.DrawText(word, new Point(14, face.Y + (38 - word.Height) / 2));
+        dc.DrawText(word, new Point(_showsKey ? 14 : (ActualWidth - word.WidthIncludingTrailingWhitespace) / 2, face.Y + (38 - word.Height) / 2));
+        if (!_showsKey) return;
         dc.PushOpacity(.6);
         dc.DrawText(key, new Point(14 + word.WidthIncludingTrailingWhitespace + 8, face.Y + (38 - key.Height) / 2 + 1));
         dc.Pop();

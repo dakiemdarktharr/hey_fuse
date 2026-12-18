@@ -108,6 +108,7 @@ internal sealed class NoteBox : Border
     private void ListFiles()
     {
         _files.Children.Clear();
+        if (Pasting.DropDamaged(References) is { } damaged) Tell(damaged);
         foreach (var (index, file) in References.ToArray().Index())
         {
             var row = new DockPanel { Margin = new(0, 6, 0, 0) };
