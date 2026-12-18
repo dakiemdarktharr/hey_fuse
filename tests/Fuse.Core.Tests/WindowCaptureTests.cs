@@ -195,7 +195,29 @@ public class WindowCaptureTests
         Assert.Contains("closed", e.Message);
     }
 
-    private const uint Red = 0x0000FF, Blue = 0xFF0000;
+    [Fact]
+    public async Task A_failed_capture_says_what_is_really_in_the_way()
+    {
+        using var desktop = new HiddenDesktop();
+        var offScreen = desktop.Window(new(-30000, -30000, 200, 200), Red);
+        var hidden = desktop.Window(Visible, Black);
+        desktop.Hide(hidden);
+        var blank = desktop.Window(new(100, 500, 200, 200), Black);
+        var covered = desktop.Window(new(600, 500, 200, 200), Black);
+        desktop.Window(new(650, 550, 200, 200), Blue);
+        await desktop.Ready();
+
+        // All but the first draw only black, which counts as a failed capture.
+        Assert.Contains("outside every screen", await Message(offScreen));
+        Assert.Contains("hidden or on another virtual desktop", await Message(hidden));
+        Assert.Contains("Circle the part", await Message(blank));
+        Assert.Contains("Another window is over", await Message(covered));
+
+        static async Task<string> Message(nint window) => (await Assert.ThrowsAsync<WindowCaptureException>(() =>
+            new ScreenCapture(new TestSettings(UiLanguage.English)) { OwnProcess = NotFuse }.CaptureWindowAsync(window))).Message;
+    }
+
+    private const uint Red = 0x0000FF, Blue = 0xFF0000, Black = 0;
     /// <summary>The test owns these windows; Fuse would be another process.</summary>
     private const int NotFuse = -1;
 
@@ -252,6 +274,12 @@ public class WindowCaptureTests
             // Each new window goes on top of the ones before it.
             if (!SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)) throw new Win32Exception();
             return hwnd;
+        }, this);
+
+        public void Hide(nint window) => _work.Call(() =>
+        {
+            ShowWindow(window, 0);
+            return 0;
         }, this);
 
         /// <summary>Stops the windows' thread from answering until disposed.</summary>
@@ -355,6 +383,7 @@ public class WindowCaptureTests
         [StructLayout(LayoutKind.Sequential)] private struct Msg { public nint Hwnd; public uint Message; public nint WParam, LParam; public uint Time; public int X, Y; }
 
         [DllImport("user32", SetLastError = true, CharSet = CharSet.Unicode)] private static extern nint CreateDesktopW(string name, nint device, nint mode, uint flags, uint access, nint security);
+        [DllImport("user32")] private static extern bool ShowWindow(nint hwnd, int command);
         [DllImport("user32")] private static extern nint SetThreadDpiAwarenessContext(nint context);
         [DllImport("user32")] private static extern bool CloseDesktop(nint desktop);
         [DllImport("user32", SetLastError = true)] private static extern bool SetThreadDesktop(nint desktop);

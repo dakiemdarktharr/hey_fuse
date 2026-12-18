@@ -7,6 +7,9 @@ namespace Fuse.Core;
 /// <summary>A window could not be captured on its own. The message is fit for the user.</summary>
 public sealed class WindowCaptureException(string message, Exception? inner = null) : Exception(message, inner);
 
+/// <summary>What kept a window from being captured, so the user is told what to do about it.</summary>
+internal enum CaptureObstacle { ClosedOrMinimized, OffScreen, Hidden, Covered, Unknown }
+
 /// <summary>Another top-level window above the target, as Windows stacks them.</summary>
 internal readonly record struct WindowAbove(nint Handle, PixelRect Bounds, bool Visible, bool Minimized, bool Cloaked, bool IsFuse, bool OwnedByTarget);
 
@@ -19,7 +22,7 @@ internal static class WindowCapture
     private const int ExtendedFrameBounds = 9, Cloaked = 14, SystemBackdropType = 38, TransientBackdrop = 3, ExStyle = -20, Layered = 0x80000;
     private const uint Owner = 4, NearestMonitor = 2, RenderFullContent = 2;
 
-    /// <summary>The part of the window's frame that is on its monitor, in screen pixels. Null when it is gone or minimized.</summary>
+    /// <summary>The part of the window's frame that is on its monitor, in screen pixels. Null when it is gone, minimized or on no monitor.</summary>
     public static PixelRect? VisibleBounds(nint window)
     {
         if (!Native.IsWindow(window) || Native.IsIconic(window) || Bounds(window) is not { } frame) return null;
@@ -27,6 +30,24 @@ internal static class WindowCapture
         if (!Native.GetMonitorInfo(Native.MonitorFromWindow(window, NearestMonitor), ref info)) return null;
         var m = info.Monitor;
         return Intersect(frame, new(m.Left, m.Top, m.Right - m.Left, m.Bottom - m.Top));
+    }
+
+    /// <summary>
+    /// Why a capture of the window failed, looked up after it did. What is true of the window itself comes before what lies over it.
+    /// </summary>
+    public static CaptureObstacle Obstacle(nint window, int ownProcess)
+    {
+        if (!Native.IsWindow(window) || Native.IsIconic(window) || Bounds(window) is null) return CaptureObstacle.ClosedOrMinimized;
+        if (!Native.IsWindowVisible(window) || IsCloaked(window)) return CaptureObstacle.Hidden;
+        if (VisibleBounds(window) is not { } visible) return CaptureObstacle.OffScreen;
+        try
+        {
+            return IsCovered(window, visible, ownProcess) ? CaptureObstacle.Covered : CaptureObstacle.Unknown;
+        }
+        catch (Exception e) when (e is Win32Exception or InvalidOperationException)
+        {
+            return CaptureObstacle.Unknown;
+        }
     }
 
     /// <summary>The frame Windows draws; the window rectangle would add the invisible resize border.</summary>
