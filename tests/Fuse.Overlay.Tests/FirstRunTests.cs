@@ -121,6 +121,24 @@ public partial class OverlayTests
         Assert.Equal(.7, panel.Cord!.Burnt(), 2);
     });
 
+    [Theory]
+    [InlineData(ClaudeSetupStage.Checking, UiLanguage.Vietnamese)]
+    [InlineData(ClaudeSetupStage.Installing, UiLanguage.Vietnamese)]
+    [InlineData(ClaudeSetupStage.SigningIn, UiLanguage.Vietnamese)]
+    [InlineData(ClaudeSetupStage.Installing, UiLanguage.English)]
+    [InlineData(ClaudeSetupStage.SigningIn, UiLanguage.English)]
+    public Task The_spark_runs_under_the_words_and_Later_not_through_them(ClaudeSetupStage stage, UiLanguage language) => OnUi(async desk =>
+    {
+        desk.Overlay.ShowClaudeSetup(new(stage));
+        await Ui.Settle();
+        var panel = desk.Panel!;
+        Rect On(FrameworkElement e) => e.TransformToAncestor(panel).TransformBounds(new(e.RenderSize));
+        var fuse = On(All<EdgeFuse>(panel).Single());
+        var above = All<FrameworkElement>(panel).Where(e => System.Windows.Automation.AutomationProperties.GetAutomationId(e) is "SetupText" or "SetupLater").ToArray();
+        Assert.Equal(stage == ClaudeSetupStage.SigningIn ? 2 : 1, above.Length);
+        Assert.All(above, e => Assert.True(On(e).Bottom <= fuse.Top + 1, $"{On(e)} over {fuse}"));
+    }, language);
+
     [Fact]
     public Task Connected_says_the_version_then_closes_itself() => OnUi(async desk =>
     {

@@ -55,6 +55,8 @@ internal static class SetupPanel
             ? new TextBlock { Text = notice, FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 320, Margin = new(0, 6, 0, 0) }.Id("UsageNotice")
             : null;
         var content = Paper.Column(0, sentence, quiet, buttons.Children.Count > 0 ? buttons : null);
+        // The fuse burns under the words, not through them.
+        if (cord is not null) content.Margin = new(0, 0, 0, 14);
         // Esc is "Later" only where Later is offered. While Fuse checks or installs it does nothing, so a stray key cannot stop the work; once connected it puts the panel away.
         Action escape = later ? () => choose(ClaudeSetupAction.Later) : setup.Stage == ClaudeSetupStage.Ready ? dismiss : () => { };
         var panel = new PanelView(PanelKind.Island, text, content, escape, showClose: false) { Cord = cord, FirstFocus = first, MinWidth = 300, MinHeight = 46 };
