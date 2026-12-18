@@ -175,7 +175,12 @@ internal sealed class VelopackFeed(UpdateManager manager) : IUpdateFeed
 
     private UpdateInfo? _found;
 
-    public static VelopackFeed Create() => new(Environment.GetEnvironmentVariable(FeedVariable) is { Length: > 0 } folder
+    /// <summary>Whether updates may come from this folder: only a full path on a drive of this PC, so nobody on the network can hand Fuse a new version.</summary>
+    internal static bool IsOnThisPc(string folder) => Path.IsPathFullyQualified(folder) && Path.GetPathRoot(folder) is { Length: 3 } root
+        && char.IsAsciiLetter(root[0]) && new DriveInfo(root).DriveType != DriveType.Network;
+
+    /// <summary>Updates come from GitHub, or from the folder in <see cref="FeedVariable"/> when that is on this PC. Diagnose shows which.</summary>
+    public static VelopackFeed Create() => new(Environment.GetEnvironmentVariable(FeedVariable) is { Length: > 0 } folder && IsOnThisPc(folder)
         ? new UpdateManager(new SimpleFileSource(new DirectoryInfo(folder)))
         : new UpdateManager(new GithubSource(Repository, null, false)));
 

@@ -44,6 +44,16 @@ public class UpdaterTests
     private Updater Create(Func<TimeSpan, CancellationToken, Task>? wait = null) => new(
         _feed, () => _job, (vi, en) => _english ? en : vi, _log.Add, _warnings.Add, () => _exits++, wait);
 
+    [Theory]
+    [InlineData(@"C:\feed", true)]
+    [InlineData(@"\\server\share\feed", false)]
+    [InlineData("//server/share/feed", false)]
+    [InlineData(@"\\?\UNC\server\share", false)]
+    [InlineData("feed", false)]
+    [InlineData(@"C:feed", false)]
+    [InlineData(@"\feed", false)]
+    public void Updates_come_from_a_folder_only_when_it_is_on_this_pc(string folder, bool allowed) => Assert.Equal(allowed, VelopackFeed.IsOnThisPc(folder));
+
     [Fact]
     public async Task A_new_version_is_downloaded_quietly_and_offered_in_the_tray()
     {

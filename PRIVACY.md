@@ -18,10 +18,10 @@
 | What | Where | Default | How to delete |
 |---|---|---|---|
 | Settings | `%APPDATA%\Fuse\settings.json` | On | Delete the file (Fuse then uses defaults) |
-| Brand memory: short notes on colours, fonts and logo words per project | `%LOCALAPPDATA%\Fuse\brand.json` | On (default) | Settings: turn off, then delete the file |
+| Brand memory: short notes on colours, fonts and logo words per project | `%LOCALAPPDATA%\Fuse\brand.json` | On (default) | Settings: turn off. The command "Xem thương hiệu đã nhớ" / "Show remembered brands" lists them, "Xóa thương hiệu đã nhớ" / "Delete remembered brands" deletes them |
 | Skill log: names and counts of design principles, no images or text | `%LOCALAPPDATA%\Fuse\skills.json` | Off | Settings, or the command "Xóa nhật ký kỹ năng" / "Delete the skill log" |
 | Log file, for finding problems. Keeps about 1 MB and one older file | `%LOCALAPPDATA%\Fuse\log.txt` | On | Delete the file |
-| Pasted pictures | `%TEMP%\Fuse\pasted` | On while in use | Cleared when Fuse starts; you can delete the folder |
+| Pasted pictures | `%TEMP%\Fuse\pasted` | On while in use | Cleared when Fuse starts and closes; you can delete the folder |
 | Exported pictures from the editor | `%TEMP%\Fuse\export` | On while in use | Delete the folder |
 | Pictures you keep | Your Pictures folder, `Fuse\Generated` (or the folder in Settings) | Kept only when you choose | Delete the files |
 | Screenshots | Your Pictures folder, `Fuse` | Off (save screenshots is off by default) | Delete the files |
@@ -61,10 +61,10 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 | Gì | Ở đâu | Mặc định | Cách xóa |
 |---|---|---|---|
 | Cài đặt | `%APPDATA%\Fuse\settings.json` | Bật | Xóa file (Fuse dùng mặc định) |
-| Bộ nhớ thương hiệu: ghi chú ngắn về màu, font, chữ logo của từng dự án | `%LOCALAPPDATA%\Fuse\brand.json` | Bật (mặc định) | Cài đặt: tắt, rồi xóa file |
+| Bộ nhớ thương hiệu: ghi chú ngắn về màu, font, chữ logo của từng dự án | `%LOCALAPPDATA%\Fuse\brand.json` | Bật (mặc định) | Cài đặt: tắt. Lệnh "Xem thương hiệu đã nhớ" liệt kê, "Xóa thương hiệu đã nhớ" xóa hết |
 | Nhật ký kỹ năng: tên và số lần của nguyên tắc thiết kế, không có ảnh hay chữ | `%LOCALAPPDATA%\Fuse\skills.json` | Tắt | Cài đặt, hoặc lệnh "Xóa nhật ký kỹ năng" |
 | File nhật ký, để tìm lỗi. Giữ khoảng 1 MB và một file cũ | `%LOCALAPPDATA%\Fuse\log.txt` | Bật | Xóa file |
-| Ảnh đã dán | `%TEMP%\Fuse\pasted` | Khi đang dùng | Xóa khi Fuse khởi động; có thể xóa thư mục |
+| Ảnh đã dán | `%TEMP%\Fuse\pasted` | Khi đang dùng | Xóa khi Fuse khởi động và khi đóng; có thể xóa thư mục |
 | Ảnh xuất từ trình sửa | `%TEMP%\Fuse\export` | Khi đang dùng | Xóa thư mục |
 | Ảnh bạn giữ lại | Thư mục Pictures, `Fuse\Generated` (hoặc thư mục trong Cài đặt) | Chỉ khi bạn chọn giữ | Xóa file |
 | Ảnh chụp màn hình | Thư mục Pictures, `Fuse` | Tắt (lưu ảnh chụp mặc định tắt) | Xóa file |

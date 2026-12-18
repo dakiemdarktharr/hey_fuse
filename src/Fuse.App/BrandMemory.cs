@@ -43,6 +43,12 @@ internal sealed partial class BrandMemory(string path)
         lock (_lock) return Load().TryGetValue(project, out var entry) ? entry.Lines : [];
     }
 
+    /// <summary>Every line kept, for the user to read, the latest project first. Which project is not known, only its hash.</summary>
+    public IReadOnlyList<string> ReadAll()
+    {
+        lock (_lock) return [.. Load().Values.OrderByDescending(e => e.Used).SelectMany(e => e.Lines).Distinct()];
+    }
+
     /// <summary>Replaces what is known for the project; the newest lines win, and the least recently used projects are forgotten.</summary>
     public void Remember(string? project, IEnumerable<string> lines)
     {

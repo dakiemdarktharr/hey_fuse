@@ -206,7 +206,7 @@ public partial class App : Application
         }
     }
 
-    /// <summary>Pictures pasted in an earlier run are only needed while that question or note is open.</summary>
+    /// <summary>Pasted pictures are only needed while their question or note is open, so none stay after Fuse closes.</summary>
     private void ForgetPastedPictures()
     {
         var folder = Path.Combine(Path.GetTempPath(), "Fuse", "pasted");
@@ -378,6 +378,8 @@ public partial class App : Application
         }));
         commands.Add(new("help", "Cách gọi Fuse", "How to call Fuse", ["trợ giúp", "hướng dẫn", "help"], () => _overlay!.ShowWelcome(StartProblems())));
         commands.Add(new("deleteSkillLog", "Xóa nhật ký kỹ năng", "Delete the skill log", ["xóa nhật ký", "delete skill log"], DeleteSkillLog));
+        commands.Add(new("showBrand", "Xem thương hiệu đã nhớ", "Show remembered brands", ["thương hiệu", "thương hiệu đã nhớ", "brand", "remembered brands"], ShowBrand));
+        commands.Add(new("deleteBrand", "Xóa thương hiệu đã nhớ", "Delete remembered brands", ["xóa thương hiệu", "delete brand", "delete remembered brands"], DeleteBrand));
         commands.Add(new("diagnose", "Chẩn đoán", "Diagnose", ["chẩn đoán", "diagnose", "debug", "/debug"], ShowDiagnostics));
         commands.Add(new("resetFirstLaunch", "Đặt lại lần đầu", "Reset first launch", ["đặt lại lần đầu", "reset first launch"], ResetFirstLaunch));
         commands.Add(new("quit", "Thoát Fuse", "Quit Fuse", ["thoát", "quit", "exit"], Shutdown));
@@ -410,6 +412,36 @@ public partial class App : Application
         _overlay.AppendReply(updater.ReadyVersion is { } ready
             ? T($"Fuse {ready} đã sẵn sàng. Gõ \"cập nhật\" lần nữa để cài.", $"Fuse {ready} is ready. Type \"update\" again to install it.")
             : T($"Fuse {Version} là bản mới nhất.", $"Fuse {Version} is the newest version."));
+    }
+
+    private void ShowBrand()
+    {
+        try
+        {
+            var lines = new BrandMemory(BrandMemory.DefaultPath).ReadAll();
+            _overlay!.BeginReply();
+            _overlay.AppendReply(lines.Count == 0 ? T("Fuse chưa nhớ thương hiệu nào.", "Fuse remembers no brand yet.") : string.Join("\n", lines.Select(l => "• " + l)));
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            _log.Write(x.ToString());
+            _overlay!.ShowError(T("Không đọc được phần thương hiệu đã nhớ. Gõ \"xóa thương hiệu\" để bắt đầu lại.", "Couldn't read the remembered brands. Type \"delete brand\" to start again."));
+        }
+    }
+
+    private void DeleteBrand()
+    {
+        try
+        {
+            new BrandMemory(BrandMemory.DefaultPath).Delete();
+            _overlay!.BeginReply();
+            _overlay.AppendReply(T("Đã xóa thương hiệu đã nhớ.", "The remembered brands are deleted."));
+        }
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException)
+        {
+            _log.Write(x.ToString());
+            _overlay!.ShowError(T($"Không xóa được thương hiệu đã nhớ: {x.Message}", $"Couldn't delete the remembered brands: {x.Message}"));
+        }
     }
 
     private void DeleteSkillLog()
@@ -458,8 +490,10 @@ public partial class App : Application
             ? new("version", T($"Fuse {Version}, có {ready} sẵn sàng: bấm để cập nhật", $"Fuse {Version}, {ready} is ready: click to update"), false, "update")
             : new("version", T($"Fuse {Version}: bấm để tìm bản mới", $"Fuse {Version}: click to look for a new version"), false, "update"));
 
-        if (Environment.GetEnvironmentVariable(VelopackFeed.FeedVariable) is { Length: > 0 })
-            rows.Add(new("feed", T($"Bản cập nhật lấy từ một thư mục, không phải từ GitHub ({VelopackFeed.FeedVariable})", $"Updates come from a folder, not from GitHub ({VelopackFeed.FeedVariable})"), true));
+        if (Environment.GetEnvironmentVariable(VelopackFeed.FeedVariable) is { Length: > 0 } updates)
+            rows.Add(new("feed", VelopackFeed.IsOnThisPc(updates)
+                ? T($"Bản cập nhật lấy từ một thư mục, không phải từ GitHub ({VelopackFeed.FeedVariable})", $"Updates come from a folder, not from GitHub ({VelopackFeed.FeedVariable})")
+                : T($"Bỏ qua thư mục cập nhật không nằm trên máy này ({VelopackFeed.FeedVariable})", $"Ignoring an update folder that is not on this PC ({VelopackFeed.FeedVariable})"), true));
         if (IsInstallOpen())
             rows.Add(new("folder", T("Tài khoản khác trên máy này sửa được Fuse: bấm để khóa lại", "Other accounts on this PC can change Fuse: click to lock it"), true, "lockFolder"));
 
@@ -725,6 +759,8 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         _updater?.ApplyOnExit();
+        // A second start only hands over to the Fuse already open, whose pictures these are.
+        if (_overlay is not null) ForgetPastedPictures();
         foreach (var part in Enumerable.Reverse(_owned)) part.Dispose();
         // Windows frees whatever does not close in time.
         Task.Run(() => Task.WhenAll(_brain?.DisposeAsync().AsTask() ?? Task.CompletedTask, _mockups?.DisposeAsync().AsTask() ?? Task.CompletedTask, _voice?.DisposeAsync().AsTask() ?? Task.CompletedTask)).Wait(TimeSpan.FromSeconds(5));

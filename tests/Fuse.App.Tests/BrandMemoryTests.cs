@@ -36,6 +36,10 @@ public class BrandMemoryTests
             Assert.Empty(memory.Read("a"));
             Assert.Equal(["x"], new BrandMemory(path).Read($"p{BrandMemory.MaxProjects - 1}"));
             Assert.Empty(memory.Read(null));
+            memory.Remember("b", ["Xanh #1D4ED8"]);
+            Assert.Equal(["Xanh #1D4ED8", "x"], memory.ReadAll());
+            memory.Delete();
+            Assert.Empty(memory.ReadAll());
         }
         finally
         {
