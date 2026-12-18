@@ -94,7 +94,7 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
     }
 
     private static void Request(List<object> content, StringBuilder text, string note) =>
-        content.Add(Attachments.TextBlock(text.Append($"<user_request>\n{note}\n</user_request>").ToString()));
+        content.Add(Attachments.TextBlock(text.Append(Prompts.UserRequest(note)).ToString()));
 
     private static string Box(Frame frame, PixelRect area, Screenshot source, UiLanguage language)
     {

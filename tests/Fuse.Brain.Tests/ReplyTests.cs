@@ -313,4 +313,15 @@ public class ReplyTests
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(5), clock.Elapsed.ToString());
         Assert.Single(events);
     }
+
+    [Theory]
+    [InlineData(120, 400, 2)]
+    [InlineData(121, 10, 1)]
+    [InlineData(10, 401, 1)]
+    public void A_flaw_as_long_as_a_page_is_dropped_and_the_others_stay(int title, int fix, int kept)
+    {
+        string Flaw(string t, string f) => $$"""{"title":"{{t}}","fix":"{{f}}","severity":"major","bounds":[0,0,10,10]}""";
+        var json = $$"""{"flaws":[{{Flaw(new('a', title), new('b', fix))}},{{Flaw("Chữ mờ", "Đổi màu")}}]}""";
+        Assert.Equal(kept, new DesignAdvisor().ParseReview(json, TestData.Screen().Screenshot).Flaws.Count);
+    }
 }

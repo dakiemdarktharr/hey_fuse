@@ -22,7 +22,9 @@ public sealed class ClaudeBrain : IBrain
     // Everything below is only touched while holding _turn.
     private readonly List<(string User, string Fuse)> _history = [];
     private readonly List<string> _guidanceSteps = [];
-    private string? _guidanceGoal;
+    private string? _guidanceGoal, _guidanceFindings;
+    /// <summary>The last request that was not a next step: "Bước tiếp" repeats its words, but not its findings.</summary>
+    private (string Text, string? Findings) _asked;
     private ClaudeProcess? _process;
     private int _contextTokens;
     // Cleared only by ResetAsync: a recap still carries what was said about the files and the screen.
@@ -78,7 +80,8 @@ public sealed class ClaudeBrain : IBrain
         {
             _history.Clear();
             _guidanceSteps.Clear();
-            _guidanceGoal = null;
+            _guidanceGoal = _guidanceFindings = null;
+            _asked = default;
             _hasUserFiles = _hasScreen = _searchAllowed = false;
             await StopProcessAsync();
         }
@@ -163,10 +166,18 @@ public sealed class ClaudeBrain : IBrain
             if (request.Text.Length > 0 && request.Text != _guidanceGoal)
             {
                 _guidanceGoal = request.Text;
+                _guidanceFindings = request.Text == _asked.Text ? _asked.Findings : null;
                 _guidanceSteps.Clear();
             }
             if (_guidanceGoal is null) throw new BrainException(Say.In(request.Language,
                 "Hãy nói bạn muốn làm gì để Fuse hướng dẫn từng bước.", "Say what you want to do so Fuse can guide you step by step."), "LiveGuidance without a goal");
+            request = request with { Findings = _guidanceFindings = request.Findings ?? _guidanceFindings };
+        }
+        else
+        {
+            _asked = (request.Text, request.Findings);
+            // Every Fix has the same words, so a new change never continues the steps of an earlier one.
+            if (request.Kind == RequestKind.EditPlan) (_guidanceGoal, _guidanceFindings) = (null, null);
         }
 
         var actionGuide = _actionGuides.GetValueOrDefault(request.Screen?.App.App ?? DesignApp.Unknown);
@@ -201,7 +212,7 @@ public sealed class ClaudeBrain : IBrain
 
         var process = _process!;
         _hasUserFiles |= request.Attachments.Count > 0;
-        _hasScreen |= request.Screen is not null || request.Document is not null;
+        _hasScreen |= request.Screen is not null || request.Document is not null || request.Findings is not null;
         try
         {
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
@@ -247,7 +258,7 @@ public sealed class ClaudeBrain : IBrain
         if (_history.Count > RecapTurns) _history.RemoveAt(0);
         if (isByHand)
         {
-            _guidanceGoal = request.Text;
+            (_guidanceGoal, _guidanceFindings) = (request.Text, request.Findings);
             _guidanceSteps.Clear();
         }
         if (isStep) _guidanceSteps.Add(answer);

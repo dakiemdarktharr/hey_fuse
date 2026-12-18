@@ -7,7 +7,7 @@ namespace Fuse.Design;
 /// <summary>Keeps what is usable in a model's review and reports what is not. Never invents content.</summary>
 internal static class ReviewParser
 {
-    private const int MaxJson = 200_000, MaxFlaws = 5, MaxPalettes = 3, MaxColors = 6, MaxIdeas = 4, MaxWhy = 200;
+    private const int MaxJson = 200_000, MaxFlaws = 5, MaxPalettes = 3, MaxColors = 6, MaxIdeas = 4, MaxWhy = 200, MaxTitle = 120, MaxFix = 400;
 
     public static DesignReview Parse(string json, int width, int height, Action<string> report)
     {
@@ -120,6 +120,12 @@ internal static class ReviewParser
         if (title.Length == 0 || fix.Length == 0)
         {
             report("Dropped a flaw without a title or a fix.");
+            return null;
+        }
+        // Title and fix go back to Claude when the user presses Fix. A real one is a short sentence; a page of text is not a flaw.
+        if (title.Length > MaxTitle || fix.Length > MaxFix)
+        {
+            report($"Dropped a flaw with a title of {title.Length} and a fix of {fix.Length} characters.");
             return null;
         }
         if (Bounds(json, width, height) is not { } bounds)

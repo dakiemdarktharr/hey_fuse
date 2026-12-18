@@ -40,7 +40,7 @@ internal static partial class Objections
             [OBJECTION]{"text":"","kept":[],"confirm":null}[/OBJECTION]
             "kept" lists the flaw numbers the user may keep; "confirm" is one flaw number or null.
             """);
-        text.Append($"<user_request>\n{request.Text}\n</user_request>");
+        text.Append(Prompts.UserRequest(request.Text));
         return text.ToString();
     }
 
