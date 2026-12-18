@@ -150,11 +150,33 @@ public sealed class SettingsWindow : Window
         if (dialog.ShowDialog(this) == true) Save(s => s with { ScreenshotFolder = dialog.FolderName }, rebuild: true);
     }
 
+    /// <summary>Ends when the newest change asked for is saved or has failed. Never faults.</summary>
+    private Task _saving = Task.CompletedTask;
+    private int _waiting;
+    private bool _isStale;
+
+    /// <summary>One change at a time, each made to what the one before it left, so a quick second change never writes back the first.</summary>
     private async void Save(Func<FuseSettings, FuseSettings> change, bool rebuild)
     {
-        var saved = await SaveAsync(_settings, change(_settings.Current), _error);
-        // After a failure the controls go back to what is really stored.
-        if (!rebuild && saved) return;
+        var before = _saving;
+        var done = new TaskCompletionSource();
+        _saving = done.Task;
+        // What went wrong stays to be read until the user changes something again, not until the change behind it is saved.
+        if (_waiting++ == 0) _error.Visibility = Visibility.Collapsed;
+        try
+        {
+            await before;
+            // After a failure the controls go back to what is really stored.
+            if (!await SaveAsync(_settings, change(_settings.Current), _error) || rebuild) _isStale = true;
+        }
+        finally
+        {
+            _waiting--;
+            done.SetResult();
+        }
+        // Built anew while another change waits, its control would show the old value.
+        if (_waiting > 0 || !_isStale) return;
+        _isStale = false;
         Rebuild();
     }
 
@@ -166,10 +188,10 @@ public sealed class SettingsWindow : Window
         {
             await settings.SaveAsync(changed);
             Words.Use(changed.Language);
-            error.Visibility = Visibility.Collapsed;
             return true;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        // The store refuses with InvalidOperationException, and says why, when it could not read the file it would replace.
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
         {
             error.Text = Words.Get("SettingsNotSaved", e.Message);
             error.Visibility = Visibility.Visible;

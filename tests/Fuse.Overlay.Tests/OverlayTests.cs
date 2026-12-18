@@ -2159,6 +2159,69 @@ public partial class OverlayTests
         window.Close();
     });
 
+    /// <summary>Writes when told to, and only then is a change in <see cref="Current"/>, as a file on a slow disk.</summary>
+    private sealed class SlowSettings(FuseSettings current) : ISettingsStore
+    {
+        public FuseSettings Current { get; private set; } = current;
+        public Queue<(FuseSettings Wanted, TaskCompletionSource Done)> Writes { get; } = [];
+        public event Action<FuseSettings>? Changed;
+
+        public Task SaveAsync(FuseSettings settings, CancellationToken ct = default)
+        {
+            var done = new TaskCompletionSource();
+            Writes.Enqueue((settings, done));
+            return done.Task;
+        }
+
+        public void Write(Exception? failure = null)
+        {
+            var (wanted, done) = Writes.Dequeue();
+            if (failure is not null)
+            {
+                done.SetException(failure);
+                return;
+            }
+            Current = wanted;
+            Changed?.Invoke(wanted);
+            done.SetResult();
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task Two_quick_changes_in_settings_both_stay(bool firstFails) => Ui.RunAsync(async () =>
+    {
+        var settings = new SlowSettings(new(UiLanguage.Vietnamese));
+        var window = new SettingsWindow(settings);
+        PaperCheck[] Checks()
+        {
+            var content = (UIElement)window.Content;
+            content.Measure(new(500, 900));
+            content.Arrange(new(content.DesiredSize));
+            return [.. All<PaperCheck>(content)];
+        }
+        PaperCheck Check(string id) => Checks().Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == id);
+        Assert.True(settings.Current is { ShareUsage: true, SoundEnabled: true });
+        // The second comes before the first is on the disk.
+        Check("ShareUsage").IsChecked = false;
+        Check("SoundEnabled").IsChecked = false;
+        settings.Write(firstFails ? new IOException("ổ đĩa đầy") : null);
+        await Ui.Settle();
+        settings.Write();
+        await Ui.Settle();
+        Assert.Empty(settings.Writes);
+        Assert.False(settings.Current.SoundEnabled);
+        Assert.Equal(firstFails, settings.Current.ShareUsage);
+        // A failure is still said after the change behind it was saved.
+        Checks();
+        Assert.Equal(firstFails, Texts(window.Content as UIElement ?? window).Any(t => t.Contains("ổ đĩa đầy")));
+        // What the boxes show is what is stored.
+        Assert.Equal(settings.Current.ShareUsage, Check("ShareUsage").IsChecked);
+        Assert.Equal(settings.Current.SoundEnabled, Check("SoundEnabled").IsChecked);
+        window.Close();
+    });
+
     [Fact]
     public Task The_skill_log_can_be_deleted_from_settings_and_says_when_it_cannot() => Ui.RunAsync(async () =>
     {
