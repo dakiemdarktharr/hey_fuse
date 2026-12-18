@@ -139,12 +139,15 @@ internal sealed partial class Conductor : IDisposable
             commands.Add(new("rebuild", "Dựng lại để chỉnh", "Rebuild to adjust", RebuildWords, () => Start(ct => RebuildAsync("", [], ct))));
     }
 
-    private void ShowLastReview()
+    private void ShowLastReview() => Start(_ =>
     {
-        if (_lastReview is not { } kept) return;
+        if (_lastReview is not { } kept) return Task.CompletedTask;
         _isDemo = false;
+        // A new reply: the overlay drops a review that comes after one was put away.
+        _parts.Overlay.BeginReply();
         _parts.Overlay.ShowReview(kept.Review, kept.Seen);
-    }
+        return Task.CompletedTask;
+    });
 
     private UiLanguage Language => _parts.Settings.Current.Language ?? UiLanguage.Vietnamese;
     private string T(string vi, string en) => Language == UiLanguage.Vietnamese ? vi : en;
@@ -484,6 +487,7 @@ internal sealed partial class Conductor : IDisposable
         var place = _parts.ActiveWindow() is { } window ? window.Center : cursor;
         var picture = Sample.Picture(new PixelRect(place.X - Sample.Width / 2, place.Y - Sample.Height / 2, Sample.Width, Sample.Height));
         _isDemo = true;
+        _parts.Overlay.BeginReply();
         _parts.Overlay.ShowReview(Sample.Review(Language), picture);
         return Task.CompletedTask;
     });

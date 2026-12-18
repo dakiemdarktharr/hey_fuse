@@ -616,6 +616,21 @@ public class ConductorTests
         Assert.DoesNotContain("board", _overlay.Calls);
     }
 
+    [Theory]
+    [InlineData("lastReview")]
+    [InlineData("demo")]
+    public async Task A_review_shown_again_begins_a_new_reply_since_the_overlay_drops_one_after_the_last_was_put_away(string command)
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        _overlay.Calls.Clear();
+        _overlay.Command(command);
+        await _conductor.Job;
+        Assert.Equal(["begin", "review"], _overlay.Calls.Where(c => c is "begin" or "review"));
+        Assert.Single(_brain.Requests);
+    }
+
     [Fact]
     public async Task Reviewing_the_same_pixels_again_costs_no_call_but_a_change_asks_again()
     {
