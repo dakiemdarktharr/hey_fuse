@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="vi" data-lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuse</title>
+<meta name="description" content="Fuse: bạn thiết kế AI trên Windows. Khoanh một vùng, nhận lỗi ngay trên màn hình, cãi lại, sửa từng bước.">
+<meta name="color-scheme" content="light">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self'; style-src 'self'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="assets/tia-idle.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#get"><span lang="vi">Tới nút tải</span><span lang="en">Skip to download</span></a>
+
+<header class="island" id="island">
+  <img class="tia" src="assets/tia-idle.svg" alt="" width="34" height="34">
+  <span class="ask" aria-hidden="true"><span lang="vi">Hỏi Fuse</span><span lang="en">Ask Fuse</span></span>
+  <time class="clock" id="clock">09:41</time>
+  <button class="cap lang" id="lang" type="button" aria-label="Switch to English">EN</button>
+</header>
+
+<main>
+  <section class="intro">
+    <p class="big">
+      <span lang="vi">Fuse là bạn thiết kế ngồi cạnh bạn trên Windows.</span>
+      <span lang="en">Fuse is a design buddy that sits beside you on Windows.</span>
+    </p>
+    <p class="keys">
+      <span lang="vi">Gọi bằng</span><span lang="en">Call it with</span>
+      <kbd>Ctrl</kbd><kbd>Win</kbd><kbd>Alt</kbd>
+      <span lang="vi">hoặc một phím bạn chọn.</span><span lang="en">or one key you pick.</span>
+    </p>
+
+    <div class="get" id="get">
+      <a class="download" href="https://github.com/dakiemdarktharr/hey_fuse/releases/latest/download/Fuse-win-Setup.exe">
+        <span class="paint" aria-hidden="true"></span>
+        <span class="label"><span lang="vi">Tải Fuse cho Windows</span><span lang="en">Download Fuse for Windows</span></span>
+      </a>
+      <p class="also">
+        <a href="https://github.com/dakiemdarktharr/hey_fuse/releases/latest/download/Fuse-win-Portable.zip"><span lang="vi">Bản zip không cần cài</span><span lang="en">Portable zip</span></a>
+        <span aria-hidden="true">·</span>
+        <a href="https://github.com/dakiemdarktharr/hey_fuse/releases"><span lang="vi">Mọi bản phát hành</span><span lang="en">All releases</span></a>
+      </p>
+      <p class="needs">
+        <span lang="vi">Windows 10 hoặc 11. Cần gói Claude trả phí (Pro hoặc Max), vì Fuse chạy trên Claude Code. Lần mở đầu tiên, Fuse giúp bạn kết nối.</span>
+        <span lang="en">Windows 10 or 11. Needs a paid Claude plan (Pro or Max), since Fuse runs on Claude Code. The first launch walks you through connecting it.</span>
+      </p>
+    </div>
+  </section>
+
+  <ol class="moves">
+    <li class="move m1">
+      <figure>
+        <svg class="loop" viewBox="0 0 320 210" aria-hidden="true">
+          <rect x="70" y="58" width="150" height="20" rx="3" fill="#000" opacity=".82"/>
+          <rect x="70" y="90" width="104" height="10" rx="2" fill="#000" opacity=".3"/>
+          <rect x="70" y="108" width="128" height="10" rx="2" fill="#000" opacity=".3"/>
+          <rect x="70" y="134" width="60" height="22" rx="4" fill="#000" opacity=".55"/>
+          <path class="stroke" pathLength="1" d="M196 26C140 16 58 22 34 64C14 102 40 160 118 172C188 182 266 166 284 124C300 86 270 42 214 34"/>
+        </svg>
+        <img class="tia-peek" src="assets/tia-pointing.svg" alt="" width="64" height="64">
+      </figure>
+      <p>
+        <span lang="vi">Khoanh một phần thiết kế, hoặc nhận xét cả cửa sổ.</span>
+        <span lang="en">Circle part of your design, or review a whole window.</span>
+      </p>
+    </li>
+
+    <li class="move m2">
+      <figure><img src="assets/flaws.webp" width="920" height="580" loading="lazy"
+        alt="Bảng lỗi: ba lỗi được đánh số, mỗi lỗi một dòng, nút Sửa 3 lỗi."
+        data-alt-en="The review panel: three numbered flaws, one line each, and a Fix 3 flaws button."></figure>
+      <p>
+        <span lang="vi">Lỗi được đánh dấu ngay trên màn hình. Mỗi lỗi một dòng.</span>
+        <span lang="en">Flaws are marked right on your screen. One line each.</span>
+      </p>
+    </li>
+
+    <li class="move m3">
+      <figure><img src="assets/objections.webp" width="910" height="880" loading="lazy"
+        alt="Người dùng cãi lại: lỗi 2 là cố ý. Fuse đồng ý giữ, làm mờ lỗi và gắn nhãn Giữ."
+        data-alt-en="Arguing back: flaw 2 is on purpose. Fuse agrees, dims the flaw and tags it Keep."></figure>
+      <p>
+        <span lang="vi">Không đồng ý? Cãi lại. Lỗi bạn giữ thì Fuse không sửa.</span>
+        <span lang="en">Disagree? Argue back. Flaws you keep stay unfixed.</span>
+      </p>
+    </li>
+
+    <li class="move m4">
+      <figure><img src="assets/brush.webp" width="610" height="140" loading="lazy"
+        alt="Dây của Tia cầm cọ, tô màu cam lên đúng nút cần bấm."
+        data-alt-en="Tia's cord holds a brush and paints the button to press orange."></figure>
+      <p>
+        <span lang="vi">Hướng dẫn từng bước. Cọ của Tia tô lên nút cần bấm.</span>
+        <span lang="en">One step at a time. Tia's brush paints the button to press.</span>
+      </p>
+    </li>
+
+    <li class="move m5">
+      <figure><img src="assets/ask-fan.webp" width="920" height="555" loading="lazy"
+        alt="Ô hỏi trên đảo, bên dưới là quạt lệnh xoay được."
+        data-alt-en="The ask box on the island, with a fan of commands hanging below it."></figure>
+      <p>
+        <span lang="vi">Gõ câu hỏi, hoặc xoay quạt lệnh để chọn.</span>
+        <span lang="en">Type a question, or turn the fan to pick a command.</span>
+      </p>
+    </li>
+  </ol>
+
+  <section class="notes">
+    <div class="note shield">
+      <p>
+        <span lang="vi">Windows có thể chặn bộ cài, vì Fuse chưa ký số. Chọn <b>Thông tin thêm</b> (More info) → <b>Vẫn chạy</b> (Run anyway).</span>
+        <span lang="en">Windows may block the installer, because Fuse is not code-signed yet. Choose <b>More info</b> → <b>Run anyway</b>.</span>
+      </p>
+      <p class="warn">
+        <span lang="vi">Chỉ làm vậy với file tải từ <a href="https://github.com/dakiemdarktharr/hey_fuse/releases">trang phát hành trên GitHub</a>.</span>
+        <span lang="en">Only for files from the <a href="https://github.com/dakiemdarktharr/hey_fuse/releases">GitHub releases page</a>.</span>
+      </p>
+    </div>
+
+    <div class="note privacy">
+      <p>
+        <span lang="vi">Bản Beta gửi thống kê dùng ẩn danh để biết bạn vướng ở đâu. Bật sẵn, tắt được trong Cài đặt.</span>
+        <span lang="en">The Beta sends anonymous usage stats to learn where people get stuck. On by default, switch it off in Settings.</span>
+      </p>
+      <p>
+        <span lang="vi">Ảnh, chữ trên màn hình, câu hỏi và tên file không bao giờ bị gửi đi.</span>
+        <span lang="en">Pictures, screen text, questions and file names are never sent.</span>
+      </p>
+      <p><a href="https://github.com/dakiemdarktharr/hey_fuse/blob/main/PRIVACY.md"><span lang="vi">Đọc đủ về quyền riêng tư</span><span lang="en">Full privacy notes</span></a></p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <img src="assets/tia-happy.svg" alt="" width="40" height="40">
+  <p>
+    <a href="https://github.com/dakiemdarktharr/hey_fuse">GitHub</a>
+    <span aria-hidden="true">·</span>
+    <span lang="vi">Mã nguồn mở, MIT</span><span lang="en">Open source, MIT</span>
+  </p>
+</footer>
+</body>
+</html>
