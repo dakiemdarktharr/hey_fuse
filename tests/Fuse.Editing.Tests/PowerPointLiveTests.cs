@@ -206,4 +206,42 @@ public sealed class PowerPointLiveTests : IAsyncLifetime
         await Apply(Step("set_text", ("shape", id), ("text", "Right slide")));
         Assert.Equal("Right slide", await Title());
     }
+
+    [LiveFact("powerpoint")]
+    public async Task Closing_the_presentation_partway_is_said_plainly()
+    {
+        var id = Id(await _editor.DescribeAsync(), "Doanh thu");
+        var plan = new EditPlan("s", DesignApp.PowerPoint,
+            [Step("set_text", ("shape", id), ("text", "One")), Step("set_text", ("shape", id), ("text", "Two"))]);
+        var e = await Assert.ThrowsAsync<EditException>(async () =>
+        {
+            await foreach (var _ in _editor.ApplyAsync(plan))
+                await WithDeck((_, deck) => { deck.Saved = -1; deck.Close(); return true; });
+        });
+        Assert.Contains("closed partway", e.UserMessage);
+        await OfficeThread.Once(() =>
+        {
+            dynamic app = Activator.CreateInstance(Type.GetTypeFromProgID("PowerPoint.Application")!)!;
+            app.Presentations.Open(_file);
+            return true;
+        });
+        _process = Process.GetProcessesByName("POWERPNT").Single().Id;
+        Assert.Equal("Doanh thu quý 3", await Title());
+    }
+
+    [LiveFact("powerpoint")]
+    public async Task A_failed_step_keeps_its_own_message_and_the_finished_steps_can_be_undone()
+    {
+        var id = Id(await _editor.DescribeAsync(), "table of");
+        var plan = new EditPlan("s", DesignApp.PowerPoint,
+            [Step("place", ("shape", id), ("x", "10")), Step("place", ("shape", id), ("x", "20"))]);
+        var e = await Assert.ThrowsAsync<EditException>(async () =>
+        {
+            await foreach (var _ in _editor.ApplyAsync(plan))
+                await WithDeck((app, deck) => { deck.Slides.Item(1).Shapes.Item(3).Delete(); app.StartNewUndoEntry(); return true; });
+        });
+        Assert.Contains("isn't on this slide", e.UserMessage);
+        await _editor.UndoLastPlanAsync();
+        Assert.Equal(600, await WithDeck((_, deck) => (double)deck.Slides.Item(1).Shapes.Item(3).Left), 1);
+    }
 }

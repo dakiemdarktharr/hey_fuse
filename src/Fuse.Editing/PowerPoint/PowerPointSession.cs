@@ -12,6 +12,7 @@ namespace Fuse.Editing.PowerPoint;
 internal sealed class PowerPointSession
 {
     private const int True = -1, False = 0, GroupShape = 6, UndoControl = 128;
+    private const int ServerUnavailable = unchecked((int)0x800706BA), Disconnected = unchecked((int)0x80010108), CallFailed = unchecked((int)0x800706BE);
     private const int MaxShapes = 150, MaxText = 600;
     private readonly dynamic _app;
     private readonly dynamic _window;
@@ -66,12 +67,40 @@ internal sealed class PowerPointSession
     /// <summary>Joins the running PowerPoint. Never starts one, and never accepts WPS, which can answer to PowerPoint's name.</summary>
     private static object? Connect()
     {
-        var processes = Process.GetProcessesByName(ProcessName);
-        foreach (var p in processes) p.Dispose();
-        if (processes.Length == 0 || CLSIDFromProgID("PowerPoint.Application", out var id) < 0) return null;
+        var open = Processes();
+        if (open.Count == 0 || CLSIDFromProgID("PowerPoint.Application", out var id) < 0) return null;
         // PowerPoint only announces itself to GetActiveObject after losing focus once. It is single-instance, so creating joins it.
-        dynamic? app = GetActiveObject(ref id, 0, out var running) >= 0 ? running : Activator.CreateInstance(Type.GetTypeFromCLSID(id)!);
-        return app is not null && (string)app.Name == "Microsoft PowerPoint" ? app : null;
+        var isJoined = GetActiveObject(ref id, 0, out var running) >= 0;
+        dynamic? app = isJoined ? running : Activator.CreateInstance(Type.GetTypeFromCLSID(id)!);
+        if (app is null || (string)app.Name != "Microsoft PowerPoint") return null;
+        // If the user closed PowerPoint just now, creating started a new one without a window. Nobody else can be using that one yet.
+        if (!isJoined && !Processes().Overlaps(open) && (int)app.Presentations.Count == 0)
+        {
+            app.Quit();
+            return null;
+        }
+        return app;
+    }
+
+    private static HashSet<int> Processes()
+    {
+        var found = Process.GetProcessesByName(ProcessName);
+        var ids = found.Select(p => p.Id).ToHashSet();
+        foreach (var p in found) p.Dispose();
+        return ids;
+    }
+
+    /// <summary>The user closed this presentation, or PowerPoint is gone. Never starts PowerPoint.</summary>
+    public bool IsClosed()
+    {
+        if (Processes().Count == 0) return true;
+        try
+        {
+            for (var i = 1; i <= (int)_app.Windows.Count; i++)
+                if ((string)_app.Windows.Item(i).Presentation.FullName == File) return false;
+            return true;
+        }
+        catch (Exception e) { return e.HResult is ServerUnavailable or Disconnected or CallFailed; } // else busy, such as with a dialog
     }
 
     // Undo

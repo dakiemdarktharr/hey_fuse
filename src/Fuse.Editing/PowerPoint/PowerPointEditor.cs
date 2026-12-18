@@ -8,8 +8,8 @@ namespace Fuse.Editing.PowerPoint;
 public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pictures, TimeSpan? stepPause = null) : IAppEditor
 {
     /// <param name="Before">What each changed slide looked like. Slides the plan added are not in it.</param>
-    /// <param name="After">What every visited slide looked like when the plan ended.</param>
-    private sealed record Applied(string File, IReadOnlyList<int> Slides, IReadOnlyDictionary<int, string> Before, IReadOnlyDictionary<int, string> After,
+    /// <param name="After">What every visited slide looked like when the plan ended. Null when PowerPoint refused to say, for example because of an open dialog.</param>
+    private sealed record Applied(string File, IReadOnlyList<int> Slides, IReadOnlyDictionary<int, string> Before, IReadOnlyDictionary<int, string>? After,
         IReadOnlyList<string> UndoBefore, IReadOnlyList<string> UndoAfter);
 
     private static readonly TimeSpan UndoTimeout = TimeSpan.FromSeconds(5);
@@ -79,6 +79,7 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
                 return true;
             }).ConfigureAwait(false);
 
+            var isComplete = false;
             try
             {
                 for (var i = 0; i < steps.Count; i++)
@@ -91,15 +92,18 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
                         session.Apply(step);
                         // A slide the plan only reaches now is still untouched, unless the plan added it.
                         if (visited.Add(session.SlideId) && slides.Contains(session.SlideId)) before[session.SlideId] = session.Fingerprint(session.SlideId);
+                        // Enough to undo the steps so far, should PowerPoint refuse everything from here on.
+                        _last = new Applied(session.File, slides, before, null, undoBefore, session.UndoList());
                         return true;
-                    }).ConfigureAwait(false);
+                    }, session).ConfigureAwait(false);
                     yield return step.Source;
                 }
+                isComplete = true;
             }
             finally
             {
                 // Runs after a cancel or a failed step too, so the finished steps can be undone.
-                await Run(thread, () =>
+                var closing = Run(thread, () =>
                 {
                     session.CutUndoEntry();
                     session.Activate();
@@ -107,7 +111,9 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
                     _last = new Applied(session.File, slides, before, visited.Where(existing.Contains).ToDictionary(id => id, session.Fingerprint),
                         undoBefore, session.UndoList());
                     return true;
-                }).ConfigureAwait(false);
+                }, session);
+                try { await closing.ConfigureAwait(false); }
+                catch (EditException) when (!isComplete) { } // the user has to hear why the plan stopped, not this
             }
         }
         finally { _one.Release(); }
@@ -122,7 +128,7 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
         session.Activate();
         if (plan.UndoAfter.SequenceEqual(plan.UndoBefore) && Matches(session, plan.Before)) { _last = null; return true; }
         // PowerPoint can only undo the newest entry. If that is not Fuse's, undoing would throw away the user's own work.
-        if (!session.UndoList().SequenceEqual(plan.UndoAfter) || !Matches(session, plan.After))
+        if (!session.UndoList().SequenceEqual(plan.UndoAfter) || plan.After is { } after && !Matches(session, after))
             throw _say.Fail("Bài đã có thay đổi khác sau lượt sửa của Fuse, nên Fuse không tự hoàn tác để khỏi mất phần đó. Hãy dùng Ctrl+Z trong PowerPoint.",
                 "The presentation changed after Fuse's edit, so Fuse left it alone to keep those changes. Use Ctrl+Z in PowerPoint.", "The newest undo entry is not the plan's.");
 
@@ -170,11 +176,15 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
         finally { _one.Release(); }
     }
 
-    private async Task<T> Run<T>(OfficeThread thread, Func<T> work)
+    /// <param name="session">The presentation being changed, to tell a closed one from one that refuses.</param>
+    private async Task<T> Run<T>(OfficeThread thread, Func<T> work, PowerPointSession? session = null)
     {
         try { return await thread.Run(work).ConfigureAwait(false); }
         catch (Exception e) when (e is not EditException)
         {
+            if (session is not null && await thread.Run(session.IsClosed).ConfigureAwait(false))
+                throw _say.Fail("Bài PowerPoint đã đóng giữa chừng nên Fuse dừng lại. Hãy mở lại bài, xem các bước đã làm còn không, rồi yêu cầu lại.",
+                    "The presentation was closed partway, so Fuse stopped. Open it again, check which steps it kept, then ask again.", e.Message, e);
             throw _say.Fail("PowerPoint không nhận thay đổi này. Hãy đóng hộp thoại đang mở trong PowerPoint, kiểm tra file có bị khóa không rồi thử lại.",
                 "PowerPoint did not accept the change. Close any open dialog in PowerPoint, check that the file isn't locked, then try again.", e.Message, e);
         }
