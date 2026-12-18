@@ -6,7 +6,8 @@ namespace Fuse.Overlay.Drawing;
 internal static class Ink
 {
     public static readonly Color PaperColor = Color.FromRgb(0xF4, 0xF0, 0xE6);
-    public static readonly Color IronColor = Color.FromRgb(0x25, 0x24, 0x21);
+    // As black as it gets: the island is a hole in the screen, held apart from dark wallpapers only by its rim.
+    public static readonly Color IronColor = Color.FromRgb(0x00, 0x00, 0x00);
     public static readonly Color OrangeColor = Color.FromRgb(0xFF, 0x5C, 0x00);
     public static readonly Color FlameCoreColor = Mix(OrangeColor, PaperColor, .50);
 
@@ -29,6 +30,8 @@ internal static class Ink
     public static readonly Brush Field = Solid(Color.FromRgb(0x2E, 0x2C, 0x29));
     public static readonly Brush Said = Solid(Color.FromRgb(0xE8, 0xE2, 0xD4));
     public static readonly Brush Seam = Solid(Color.FromArgb(0x1C, 0xFF, 0xFF, 0xFF));
+    /// <summary>The island's edge: just enough light to read as a shape on a black wallpaper.</summary>
+    public static readonly Brush Rim = Solid(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF));
 
     /// <summary>Drawn on the iron island, where the words are paper.</summary>
     public static bool IsOnIron(System.Windows.DependencyObject element) => System.Windows.Documents.TextElement.GetForeground(element) == Paper;

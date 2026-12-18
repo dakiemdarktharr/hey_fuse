@@ -1868,9 +1868,16 @@ public partial class OverlayTests
         Assert.True(second.Burnt() >= 1.0 / Samples.Plan.Steps.Count);
         // The last step done sets it off, and the result is already there under the smoke.
         desk.Overlay.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count);
+        // The pop lasts 400 ms; a busy machine can take longer than that to settle, so it is watched for as it plays.
+        CordEnd? seen = null;
+        for (var waited = 0; seen is null && waited < 2000; waited += 10)
+        {
+            await Task.Delay(10);
+            seen = desk.Overlay.Host.Ending?.End;
+        }
         await Ui.Settle();
         Assert.Null(desk.Panel!.Cord);
-        Assert.Equal(CordEnd.Pop, desk.Overlay.Host.Ending?.End);
+        Assert.Equal(CordEnd.Pop, seen);
     });
 
     [Fact]

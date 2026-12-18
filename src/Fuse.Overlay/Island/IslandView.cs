@@ -126,6 +126,8 @@ internal sealed class IslandView : Grid
         _pill = new Border
         {
             Background = Ink.Iron,
+            BorderBrush = Ink.Rim,
+            BorderThickness = new(1),
             CornerRadius = new(IdleSize.Height / 2),
             Width = IdleSize.Width,
             Height = IdleSize.Height,
