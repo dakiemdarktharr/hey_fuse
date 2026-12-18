@@ -10,15 +10,32 @@ using Fuse.Overlay.Island;
 namespace Fuse.Overlay.Panels;
 
 /// <summary>
-/// Half a disc hanging from the Ask island, its commands upright along the arc. The one at the bottom is chosen; the wheel and the
-/// arrows turn the fan around its hinge, so the next commands come in at one end and the last ones leave at the other, round and round.
+/// Half a disc hanging from the Ask island, its commands upright in a band across it, loosely in three rings as if laid by hand.
+/// The one nearest the bottom is chosen; the wheel and the arrows turn the whole cluster around the hinge, so the next commands come
+/// in at one end and the last ones leave at the other, round and round. The wheel is followed smoothly; an arrow is one wound-up step.
 /// </summary>
 internal sealed class AskFan : Canvas
 {
-    /// <summary>The disc's radius, how far out the commands sit, and how far apart they are, in WPF units and degrees.</summary>
-    public const double Radius = 212, Reach = 156, Step = 40;
+    /// <summary>The disc's radius, and the band the commands lie in, in WPF units; how far apart they are round the arc, in degrees.</summary>
+    public const double Radius = 212, Inner = 110, Step = 33;
+    /// <summary>The three rings a command's centre sits on before its own small offset.</summary>
+    private static readonly double[] Rings = [132, 160, 186];
     /// <summary>How far round a command may go before it has faded out: past the fan's flat top it is gone.</summary>
-    private const double Fades = 100, FadeWidth = 24;
+    private const double Fades = 96, FadeWidth = 22;
+    /// <summary>Kept this far inside the rim and below the hinge.</summary>
+    private const double Inset = 8;
+
+    /// <summary>
+    /// The wheel: one notch is one command, and the fan never travels faster than one command per <see cref="Fastest"/>. A flick queues
+    /// up to <see cref="Queue"/> commands ahead and glides there; a precision wheel's small steps move it a little at a time.
+    /// </summary>
+    public const double Notch = 120;
+    public static readonly TimeSpan Fastest = TimeSpan.FromMilliseconds(120);
+    private const double Queue = 6;
+    /// <summary>A slightly underdamped spring, so a stop settles with a small overshoot.</summary>
+    private const double Stiffness = 330, Damping = 28;
+    /// <summary>After the wheel has been quiet this long, a part-way turn finishes to the nearest command.</summary>
+    private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(140);
 
     private readonly IReadOnlyList<CommandEntry> _commands;
     private readonly List<PaperButton> _buttons = [];
@@ -45,6 +62,10 @@ internal sealed class AskFan : Canvas
             Children.Add(button);
         }
         Mark();
+        Unloaded += (_, _) =>
+        {
+            if (_following) StopFollowing();
+        };
     }
 
     public bool MotionEnabled { get; set; } = true;
@@ -63,24 +84,104 @@ internal sealed class AskFan : Canvas
         private set => SetValue(SpreadProperty, value);
     }
 
-    private int _target;
+    /// <summary>Where the fan is going, in commands; part-way while a precision wheel is turning it.</summary>
+    private double _goal;
+    private double _speed;
+    private TimeSpan _quietFor;
+    private bool _following;
 
-    /// <summary>The command at the bottom, which Enter runs.</summary>
-    public CommandEntry? Current => _commands.Count == 0 ? null : _commands[Wrap(_target)];
+    /// <summary>The command the fan is turning to, which Enter runs.</summary>
+    public CommandEntry? Current => _commands.Count == 0 ? null : _commands[Wrap((int)Math.Round(_goal))];
 
     /// <summary>The commands as the fan turns them past the bottom, from the one there now.</summary>
-    public IReadOnlyList<string> Order => [.. Enumerable.Range(0, _commands.Count).Select(k => _commands[Wrap(_target + k)].Id)];
+    public IReadOnlyList<string> Order => [.. Enumerable.Range(0, _commands.Count).Select(k => _commands[Wrap((int)Math.Round(_goal) + k)].Id)];
 
     /// <summary>Where each command is now, in degrees from straight down, clockwise; past <see cref="Fades"/> it is not seen.</summary>
-    internal double AngleOf(int index) => Spread * Step * Slots(index);
+    internal double AngleOf(int index) => Spread * (Step * Slots(index) + Nudge(index).Degrees);
 
-    /// <summary>Turns by whole commands: a positive count brings the next ones to the bottom.</summary>
+    /// <summary>Puts the fan at any turn at once, between commands too: for tests and pictures.</summary>
+    internal void TurnTo(double turn)
+    {
+        BeginAnimation(TurnProperty, null);
+        Turn = turn;
+        Mark();
+        UpdateLayout();
+    }
+
+    /// <summary>Frames are stepped by the screen's own refresh; tests step them by hand.</summary>
+    internal bool Driven { get; set; } = true;
+
+    /// <summary>A wheel's turn, as WPF gives it: negative is down, which brings the next commands to the bottom.</summary>
+    public void Wheel(int delta)
+    {
+        if (delta == 0 || _commands.Count < 2) return;
+        var whole = Math.Round(Turn);
+        _goal = Math.Clamp(_goal - delta / Notch, whole - Queue, whole + Queue);
+        _quietFor = TimeSpan.Zero;
+        if (!MotionEnabled)
+        {
+            // Without motion only whole commands are shown: small steps add up until they make one.
+            BeginAnimation(TurnProperty, null);
+            Turn = Math.Round(_goal);
+            Mark();
+            return;
+        }
+        if (_following) return;
+        // Takes over from an arrow's step where it is.
+        var now = Turn;
+        BeginAnimation(TurnProperty, null);
+        Turn = now;
+        _speed = 0;
+        _following = true;
+        if (Driven) System.Windows.Media.CompositionTarget.Rendering += OnFrame;
+    }
+
+    private readonly System.Diagnostics.Stopwatch _frames = new();
+
+    private void OnFrame(object? sender, EventArgs e)
+    {
+        var elapsed = _frames.IsRunning ? _frames.Elapsed : TimeSpan.FromMilliseconds(16);
+        _frames.Restart();
+        Advance(elapsed);
+    }
+
+    /// <summary>One frame of the wheel's follow: a spring towards where the wheel has sent the fan, no faster than the limit.</summary>
+    internal void Advance(TimeSpan elapsed)
+    {
+        if (!_following) return;
+        // A long stall is not let through as one big jump.
+        var dt = Math.Min(elapsed.TotalSeconds, 1 / 30.0);
+        _quietFor += elapsed;
+        if (_quietFor >= Quiet) _goal = Math.Round(_goal);
+        var fastest = 1 / Fastest.TotalSeconds;
+        _speed += (Stiffness * (_goal - Turn) - Damping * _speed) * dt;
+        _speed = Math.Clamp(_speed, -fastest, fastest);
+        var turn = Turn + _speed * dt;
+        if (_quietFor >= Quiet && Math.Abs(_goal - turn) < .002 && Math.Abs(_speed) < .02)
+        {
+            turn = _goal;
+            _speed = 0;
+            StopFollowing();
+        }
+        Turn = turn;
+        Mark();
+    }
+
+    private void StopFollowing()
+    {
+        _following = false;
+        _frames.Reset();
+        System.Windows.Media.CompositionTarget.Rendering -= OnFrame;
+    }
+
+    /// <summary>Turns by whole commands, one wound-up step: a positive count brings the next ones to the bottom.</summary>
     public void Rotate(int by)
     {
         if (by == 0 || _commands.Count < 2) return;
-        _target += by;
-        Mark();
-        var to = (double)_target;
+        if (_following) StopFollowing();
+        _goal = Math.Round(_goal) + by;
+        var to = _goal;
+        Mark(to);
         if (!MotionEnabled)
         {
             BeginAnimation(TurnProperty, null);
@@ -135,31 +236,82 @@ internal sealed class AskFan : Canvas
         return d;
     }
 
-    private void Mark()
+    /// <summary>Orange on the command nearest the bottom as the fan turns, or on where a step is going.</summary>
+    private void Mark(double? at = null)
     {
-        for (var i = 0; i < _buttons.Count; i++) _buttons[i].IsSelected = i == Wrap(_target);
+        var chosen = _commands.Count == 0 ? -1 : Wrap((int)Math.Round(at ?? Turn));
+        for (var i = 0; i < _buttons.Count; i++) _buttons[i].IsSelected = i == chosen;
+    }
+
+    /// <summary>
+    /// Each command's own small offset from its ring and its place round the arc, the same every time: the cluster looks laid by hand
+    /// and keeps its shape as it turns.
+    /// </summary>
+    internal static (double Ring, double Degrees) Nudge(int index) =>
+        (Rings[(index * 2 + 1) % 3] + ((index * 53 + 17) % 11 - 5) * 1.2, ((index * 37 + 5) % 9 - 4) * .9);
+
+    /// <summary>Where each command lies this frame: on the disc, upright, never over another; one with no room left is not shown.</summary>
+    internal IReadOnlyList<(int Index, Rect Place, double Seen)> Layout()
+    {
+        var n = _commands.Count;
+        var placed = new List<(int, Rect, double)>();
+        // The nearest the bottom first: when two would meet, the one further round gives way.
+        foreach (var i in Enumerable.Range(0, n).OrderBy(i => Math.Abs(Slots(i))))
+        {
+            var angle = AngleOf(i);
+            var seen = Math.Clamp((Fades - Math.Abs(angle)) / FadeWidth, 0, 1) * Math.Clamp((n / 2.0 - Math.Abs(Slots(i))) * 2, 0, 1) * Math.Clamp(Spread, 0, 1);
+            if (seen <= 0) continue;
+            var size = _buttons[i].DesiredSize;
+            Rect? spot = null;
+            // From its own ring inwards, then outwards, in small steps; then a little further round each way: the first place on the disc
+            // clear of the others.
+            var ring = Nudge(i).Ring;
+            var radii = Enumerable.Range(0, 40).Select(k => k % 2 == 0 ? ring - k / 2 * 4 : ring + (k + 1) / 2 * 4).Where(r => r >= Inner && r <= Radius).ToArray();
+            foreach (var aside in new[] { 0.0, 6, -6, 12, -12, 18, -18 })
+            {
+                var radians = (angle + Math.Sign(angle == 0 ? 1 : angle) * aside) * Math.PI / 180;
+                foreach (var r in radii)
+                {
+                    var (x, y) = (Radius - r * Math.Sin(radians), r * Math.Cos(radians) * Spread);
+                    var rect = new Rect(x - size.Width / 2, y - size.Height / 2, size.Width, size.Height);
+                    if (!OnDisc(rect) || placed.Any(p => Inflated(p.Item2).IntersectsWith(rect))) continue;
+                    spot = rect;
+                    break;
+                }
+                if (spot is not null) break;
+            }
+            if (spot is { } found) placed.Add((i, found, seen));
+        }
+        return placed;
+    }
+
+    private static Rect Inflated(Rect r) => new(r.X - 3, r.Y - 2, r.Width + 6, r.Height + 4);
+
+    /// <summary>All four corners inside the rim and below the hinge.</summary>
+    internal static bool OnDisc(Rect r)
+    {
+        static bool In(double x, double y) => y >= Inset && Math.Pow(x - Radius, 2) + y * y <= Math.Pow(Radius - Inset, 2);
+        return In(r.Left, r.Top) && In(r.Right, r.Top) && In(r.Left, r.Bottom) && In(r.Right, r.Bottom);
     }
 
     protected override Size ArrangeOverride(Size arrangeSize)
     {
-        var n = _commands.Count;
-        for (var i = 0; i < n; i++)
+        var laid = Layout().ToDictionary(p => p.Index);
+        for (var i = 0; i < _buttons.Count; i++)
         {
             var button = _buttons[i];
-            var angle = AngleOf(i);
-            var radians = angle * Math.PI / 180;
-            var (x, y) = (Radius - Reach * Math.Sin(radians), Reach * Math.Cos(radians) * Spread);
-            var size = button.DesiredSize;
-            // Centred on its place, but kept on the disc: a long one near the rim slides inwards along its row.
-            var (top, bottom) = (y - size.Height / 2, y + size.Height / 2);
-            var half = Math.Sqrt(Math.Max(0, Radius * Radius - bottom * bottom)) - 10;
-            var left = Math.Clamp(x - size.Width / 2, Radius - half, Math.Max(Radius - half, Radius + half - size.Width));
-            button.Arrange(new Rect(new Point(left, top), size));
-            // Faded out round the far ends, and near the place where a short list jumps from one end to the other.
-            var seen = Math.Clamp((Fades - Math.Abs(angle)) / FadeWidth, 0, 1) * Math.Clamp((n / 2.0 - Math.Abs(Slots(i))) * 2, 0, 1) * Spread;
-            button.Opacity = seen;
-            button.IsHitTestVisible = seen > .5;
-            button.Visibility = seen > 0 ? Visibility.Visible : Visibility.Hidden;
+            if (laid.TryGetValue(i, out var spot))
+            {
+                button.Arrange(spot.Place);
+                button.Opacity = spot.Seen;
+                button.IsHitTestVisible = spot.Seen > .5;
+                button.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                button.Arrange(new Rect(new Point(Radius, 0), button.DesiredSize));
+                button.Visibility = Visibility.Hidden;
+            }
         }
         return arrangeSize;
     }
@@ -194,11 +346,11 @@ internal sealed class AskFan : Canvas
         }
         rim.Freeze();
         dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), rim);
-        // A faint inner arc, the track the commands ride on.
+        // A faint arc at the band's inner edge, the hub the commands turn round.
         var track = new StreamGeometry();
         using (var g = track.Open())
         {
-            var r = Reach + 26;
+            var r = Inner - 8;
             g.BeginFigure(At(-open * .9, r), false, false);
             g.ArcTo(At(open * .9, r), new Size(r, r), 0, false, SweepDirection.Clockwise, true, true);
         }

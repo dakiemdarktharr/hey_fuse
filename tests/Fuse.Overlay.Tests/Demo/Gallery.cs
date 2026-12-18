@@ -457,7 +457,7 @@ internal static class Gallery
         o => Tap(Find<FlawRow>(o.Host.Current!).Last()),
     ]], width: 1000);
 
-    /// <summary>The Ask island and its fan: as it opens, turned one and two places by the wheel, and folded away by typing.</summary>
+    /// <summary>The Ask island and its fan: open, turned one command, caught part-way through a glide, turned four, and folded away by typing.</summary>
     private static void AskFanSheet(string path)
     {
         static Fuse.Overlay.Panels.AskFan Fan(FuseOverlay o) => Find<Fuse.Overlay.Panels.AskFan>(o.Host.Current!).Single();
@@ -472,8 +472,9 @@ internal static class Gallery
                 ]);
                 _ = o.AskForTextAsync(new(330, 480));
             },
-            o => Fan(o).Rotate(1),
-            o => Fan(o).Rotate(1),
+            o => Fan(o).TurnTo(1),
+            o => Fan(o).TurnTo(2.45),
+            o => Fan(o).TurnTo(4),
             o => Find<System.Windows.Controls.TextBox>(o.Host.Current!).Single().Text = "hoàn",
         ]], width: 1000, height: 700, thinking: false);
     }

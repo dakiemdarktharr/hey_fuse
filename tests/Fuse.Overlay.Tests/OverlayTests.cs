@@ -611,8 +611,10 @@ public partial class OverlayTests
         // Only what sits on the fan's lower half can be clicked; what has turned up past the hinge is gone.
         Box(desk).Text = "";
         await Ui.Settle();
+        var laid = fan.Layout();
+        Assert.All(laid, p => Assert.True(Math.Abs(fan.AngleOf(p.Index)) < 96));
         for (var i = 0; i < SomeCommands.Length; i++)
-            Assert.Equal(Math.Abs(fan.AngleOf(i)) < 100, All<PaperButton>(fan).ElementAt(i).Visibility == Visibility.Visible);
+            Assert.Equal(laid.Any(p => p.Index == i), All<PaperButton>(fan).ElementAt(i).Visibility == Visibility.Visible);
     });
 
     [Fact]

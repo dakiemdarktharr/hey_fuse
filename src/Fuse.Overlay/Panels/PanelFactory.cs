@@ -225,7 +225,7 @@ internal static class PanelFactory
         {
             if (!Fanned()) return;
             e.Handled = true;
-            fan.Rotate(e.Delta < 0 ? 1 : -1);
+            fan.Wheel(e.Delta);
         };
         void Over(object sender, DragEventArgs e)
         {
