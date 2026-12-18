@@ -34,6 +34,18 @@ internal sealed class WindowStage : IStage, IDisposable
     public IReadOnlyList<MonitorArea> Monitors => _monitors;
     public PixelPoint? Cursor => Native.Cursor();
     public bool MotionEnabled => SystemParameters.ClientAreaAnimation;
+    public PixelPoint? WorkingWindow
+    {
+        get
+        {
+            var front = Native.GetForegroundWindow();
+            if (front == 0 || Native.ClassName(front) is "Progman" or "WorkerW" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd") return null;
+            Native.GetWindowThreadProcessId(front, out var process);
+            if (process == Environment.ProcessId || !Native.GetWindowRect(front, out var rect)) return null;
+            return rect.ToPixels().Center;
+        }
+    }
+
     public bool IsExplorerInFront => Native.ClassName(Native.GetForegroundWindow()) is "CabinetWClass" or "Progman" or "WorkerW";
     public event Action? DisplayChanged;
 

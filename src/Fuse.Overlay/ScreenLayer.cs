@@ -128,25 +128,33 @@ internal sealed class ScreenLayer : IDisposable
         }
     }
 
-    /// <summary>Where the resting island's top left corner goes on this monitor: centred, just under the top edge.</summary>
+    /// <summary>
+    /// Where the resting island's top left corner goes on this monitor: centred, flush with the top edge. A taskbar along the top keeps
+    /// the screen's edge for itself, so there the island hangs from the taskbar's lower edge instead, and never covers its buttons.
+    /// </summary>
     public static PixelPoint IslandSpot(MonitorArea monitor) =>
-        new(monitor.Bounds.X + (monitor.Bounds.Width - Placement.Px(IslandView.IdleSize.Width, monitor)) / 2, monitor.Bounds.Y + Placement.Px(IslandView.Top, monitor));
+        new(monitor.Bounds.X + (monitor.Bounds.Width - Placement.Px(IslandView.IdleSize.Width, monitor)) / 2, monitor.Work.Y + Placement.Px(IslandView.Top, monitor));
 
-    /// <summary>To the screen the pointer is on, unless something is open on this one.</summary>
+    /// <summary>To the screen of the window the user is working in, or of the pointer when there is none, unless something is open on this one.</summary>
     internal void FollowPointer()
     {
-        if (!_hasPanel && _painted is null && _stage.Cursor is { } cursor) FollowMonitor(cursor);
+        if (!_hasPanel && _painted is null && (_stage.WorkingWindow ?? _stage.Cursor) is { } working) FollowMonitor(working);
         if (!_placed) return;
         // A game, a video or a slideshow filling the screen hides the resting island; calling Fuse brings it back.
         var away = !Busy && _stage.IsFullscreenInFront(Monitor);
         if (away == IsAway) return;
         IsAway = away;
-        if (away) _tiaSurface.Hide();
+        if (away)
+        {
+            _tiaSurface.Hide();
+            _tiaShown = false;
+        }
         else PlaceIsland(_at);
     }
 
     /// <summary>Hidden because a fullscreen app is in front.</summary>
     public bool IsAway { get; private set; }
+    private bool _tiaShown;
 
     private bool Busy => _glow || _hasPanel || _painted is not null;
 
@@ -294,7 +302,13 @@ internal sealed class ScreenLayer : IDisposable
         if (IsAway && Busy) IsAway = false;
         var monitor = Monitor;
         int width = Placement.Px(IslandView.SurfaceWidth, monitor), middle = at.X + Placement.Px(IslandView.IdleSize.Width, monitor) / 2;
-        if (!IsAway) _tiaSurface.Show(new(middle - width / 2, monitor.Bounds.Y, width, Placement.Px(Island.Room, monitor)));
+        if (!IsAway)
+        {
+            _tiaSurface.Show(new(middle - width / 2, at.Y, width, Placement.Px(Island.Room, monitor)));
+            // Out of the edge as it first shows, and each time it comes back.
+            if (!_tiaShown) Island.Appear();
+            _tiaShown = true;
+        }
         // The cord comes out of her, wherever she goes.
         if (moved && _paint is null && _painted is { } painted) Canvas(painted.Monitor).ShowBrush(painted.Target, CordStart(), 1);
         if (moved) TiaMoved?.Invoke();
@@ -416,7 +430,8 @@ internal sealed class ScreenLayer : IDisposable
         var spare = Placement.Px(12, monitor);
         var near = new PixelRect(target.X - spare, target.Y - spare, target.Width + 2 * spare, target.Height + 2 * spare);
         if (!Placement.Overlap(island, near)) return 0;
-        int edge = Placement.Px(IslandView.Top, monitor), left = near.X - (island.X + island.Width), right = near.X + near.Width - island.X;
+        // Its shoulders flare past its sides, and stay on the screen.
+        int edge = Placement.Px(Notch.Shoulder + 4, monitor), left = near.X - (island.X + island.Width), right = near.X + near.Width - island.X;
         var fits = new[] { left, right }.Where(dx => island.X + dx >= monitor.Bounds.X + edge && island.X + island.Width + dx <= monitor.Bounds.X + monitor.Bounds.Width - edge);
         return fits.Any() ? fits.MinBy(Math.Abs) : 0;
     }

@@ -215,7 +215,8 @@ public partial class OverlayTests
         island.Hover(true);
         Assert.Empty(desk.Sound.Played);
         var windUp = IslandView.WindUp(IslandView.IdleSize, IslandView.HoverSize);
-        Assert.InRange(windUp.TotalMilliseconds, 96, 144);
+        // The old content goes in two frames, then the 60 ms pull up into the edge; the sound comes with the drop.
+        Assert.InRange(windUp.TotalMilliseconds, 80, 120);
         await Task.Delay(windUp + TimeSpan.FromMilliseconds(120));
         await Ui.Settle();
         Assert.Equal([SoundId.IslandPeek], desk.Sound.Ids);

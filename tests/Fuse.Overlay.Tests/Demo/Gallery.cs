@@ -642,38 +642,91 @@ internal static class Gallery
     }
 
     /// <summary>The island at the top of a screen: at rest, under the pointer, and opened to its menu.</summary>
+    /// <summary>The island at rest, peeking, as the menu and held over a card, on a light wallpaper and on a black one.</summary>
     private static void IslandSheet(string path)
     {
         var monitor = OffscreenStage.Screen(1600, 900, 1.25);
         var all = new DrawingVisual();
-        const int width = 900, height = 140;
+        const int width = 760, height = 210;
         var states = new Action<ScreenLayer>[]
         {
             _ => { },
             layer => layer.Island.Hover(true),
             layer => layer.Island.Show(Fuse.Overlay.Island.IslandState.Menu),
-            layer => { layer.SetMood(MascotMood.Listening); layer.SetGlow(true); },
+            layer => layer.Island.Hold(new Size(450, 150)),
         };
+        var walls = new[] { Color.FromRgb(0x1D, 0x2B, 0xC9), Color.FromRgb(0x05, 0x05, 0x06), Color.FromRgb(0xE9, 0xE6, 0xDF) };
         using (var dc = all.RenderOpen())
-        {
             for (var i = 0; i < states.Length; i++)
+                for (var w = 0; w < walls.Length; w++)
+                {
+                    var stage = new OffscreenStage(monitor) { Cursor = new(800, 600) };
+                    using var layer = new ScreenLayer(stage);
+                    layer.Island.MotionEnabled = false;
+                    layer.Island.Now = () => new DateTime(2026, 12, 17, 9, 41, 0);
+                    layer.SetMood(MascotMood.Idle);
+                    states[i](layer);
+                    stage.Cursor = new(1300, 700);
+                    var wall = walls[w];
+                    dc.DrawImage(stage.Picture(monitor, (d, area) => d.DrawRectangle(new SolidColorBrush(wall), null, area), new PixelRect(800 - width / 2, 0, width, height)), new Rect(w * width, i * height, width, height));
+                }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width * walls.Length, height * states.Length, 96, 96, PixelFormats.Pbgra32);
+        image.Render(all);
+        OffscreenStage.Save(image, path);
+        IslandMotion(Path.Combine(Path.GetDirectoryName(path)!, "island-motion.png"));
+    }
+
+    /// <summary>
+    /// Each move of the island frame by frame, its time under each: dropping out of the edge, growing into the menu, the menu collapsing,
+    /// and a card retracting up into the edge. The old content goes before the shape moves; the new comes in after it stops.
+    /// </summary>
+    private static void IslandMotion(string path)
+    {
+        var monitor = OffscreenStage.Screen(1600, 900, 1.25);
+        const int width = 760, height = 230, frames = 8;
+        var moves = new (string Name, Action<Fuse.Overlay.Island.IslandView> Before, Action<Fuse.Overlay.Island.IslandView> Start)[]
+        {
+            ("appear", _ => { }, island => island.Appear()),
+            ("expand", _ => { }, island => island.Show(Fuse.Overlay.Island.IslandState.Menu)),
+            ("collapse", island => island.Show(Fuse.Overlay.Island.IslandState.Menu), island => island.Show(Fuse.Overlay.Island.IslandState.Idle)),
+            ("retract", island => island.Hold(new Size(450, 170)), island => island.Show(Fuse.Overlay.Island.IslandState.Idle)),
+        };
+        var all = new DrawingVisual();
+        var label = new Typeface("Segoe UI");
+        using (var dc = all.RenderOpen())
+            for (var m = 0; m < moves.Length; m++)
             {
                 var stage = new OffscreenStage(monitor) { Cursor = new(800, 600) };
                 using var layer = new ScreenLayer(stage);
-                layer.Island.Now = () => new DateTime(2026, 12, 17, 9, 41, 0);
+                var island = layer.Island;
+                island.Now = () => new DateTime(2026, 12, 17, 9, 41, 0);
                 layer.SetMood(MascotMood.Idle);
-                states[i](layer);
-                stage.Cursor = new(1300, 700);
-                var picture = stage.Picture(monitor, (d, area) =>
+                island.MotionEnabled = false;
+                moves[m].Before(island);
+                Settle();
+                island.MotionEnabled = true;
+                island.Driven = false;
+                moves[m].Start(island);
+                var move = island.Move!;
+                for (var f = 0; f < frames; f++)
                 {
-                    d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xE9, 0xE6, 0xDF)), null, area);
-                    d.DrawRectangle(Brushes.White, new Pen(new SolidColorBrush(Color.FromRgb(0xD5, 0xD2, 0xCB)), 1), new Rect(0, 0, area.Width, 46));
-                }, new PixelRect(800 - width / 2, 0, width, height));
-                dc.DrawImage(picture, new Rect(0, i * height, width, height));
+                    var t = move.End * f / (frames - 1);
+                    island.Pose(t);
+                    island.UpdateLayout();
+                    dc.DrawImage(stage.Picture(monitor, (d, area) => d.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1D, 0x2B, 0xC9)), null, area), new PixelRect(800 - width / 2, 0, width, height - 30)),
+                        new Rect(f * width, m * height, width, height - 30));
+                    dc.DrawText(new FormattedText($"{moves[m].Name} {t.TotalMilliseconds:0} ms", System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, label, 22, Brushes.Black, 1),
+                        new Point(f * width + 12, m * height + height - 28));
+                }
             }
+        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width * frames, height * moves.Length, 96, 96, PixelFormats.Pbgra32);
+        var sheet = new DrawingVisual();
+        using (var dc = sheet.RenderOpen())
+        {
+            dc.DrawRectangle(Brushes.White, null, new Rect(0, 0, width * frames, height * moves.Length));
+            dc.DrawDrawing(all.Drawing);
         }
-        var image = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height * states.Length, 96, 96, PixelFormats.Pbgra32);
-        image.Render(all);
+        image.Render(sheet);
         OffscreenStage.Save(image, path);
     }
 

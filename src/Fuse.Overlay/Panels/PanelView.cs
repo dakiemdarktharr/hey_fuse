@@ -186,17 +186,42 @@ internal sealed class PanelView : Grid
         }
     }
 
-    /// <summary>Unfolds from Tia's side. On the island the words wait out its wind-up and come in as it lands.</summary>
-    public void PlayOpening()
+    /// <summary>
+    /// Unfolds from Tia's side. On the island nothing shows while the shape moves: after <paramref name="islandMoving"/> the words
+    /// come in from a blur.
+    /// </summary>
+    public void PlayOpening(TimeSpan islandMoving = default)
     {
         if (Kind == PanelKind.Island)
         {
             RenderTransform = null;
+            var fade = Island.IslandMove.FadeIn;
+            var whole = islandMoving + fade;
             BeginAnimation(OpacityProperty, new DoubleAnimationUsingKeyFrames
             {
-                Duration = TimeSpan.FromMilliseconds(600),
-                KeyFrames = { new DiscreteDoubleKeyFrame(0, KeyTime.FromPercent(0)), new LinearDoubleKeyFrame(0, KeyTime.FromPercent(.28)), new SplineDoubleKeyFrame(1, KeyTime.FromPercent(.75), Island.IslandView.Hit) },
+                Duration = whole,
+                KeyFrames =
+                {
+                    new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(TimeSpan.Zero)),
+                    new DiscreteDoubleKeyFrame(0, KeyTime.FromTimeSpan(islandMoving)),
+                    new SplineDoubleKeyFrame(1, KeyTime.FromTimeSpan(whole), Island.IslandView.Rest),
+                },
             });
+            var blur = new System.Windows.Media.Effects.BlurEffect { Radius = 0, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
+            Effect = blur;
+            var sharpen = new DoubleAnimationUsingKeyFrames
+            {
+                Duration = whole,
+                KeyFrames =
+                {
+                    new DiscreteDoubleKeyFrame(Island.IslandMove.Blur, KeyTime.FromTimeSpan(TimeSpan.Zero)),
+                    new DiscreteDoubleKeyFrame(Island.IslandMove.Blur, KeyTime.FromTimeSpan(islandMoving)),
+                    new LinearDoubleKeyFrame(0, KeyTime.FromTimeSpan(whole)),
+                },
+            };
+            // Sharp again, the blur is taken off so it costs nothing while the panel stays.
+            sharpen.Completed += (_, _) => Effect = null;
+            blur.BeginAnimation(System.Windows.Media.Effects.BlurEffect.RadiusProperty, sharpen);
             return;
         }
         RenderTransformOrigin = new(_tail is { Left: true } ? .08 : .92, _tail is { Below: false } ? 0 : 1);

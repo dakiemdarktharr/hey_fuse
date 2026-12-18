@@ -25,19 +25,18 @@ internal enum IslandState
 }
 
 /// <summary>
-/// Fuse's home: a cast-iron pill centred at the top of the screen. It changes shape for what it shows, always in three phases:
-/// a small wind-up the other way, the strong move past the mark, and a relaxed settle on it.
+/// Fuse's home: a black notch grown out of the top edge of the screen, centred on it. It changes shape for what it shows, always the
+/// same way round: the old content goes, the shape moves in three phases (a pull up into the edge, the drop, a settle), and the new
+/// content comes in from a blur. Content never travels with the shape.
 /// </summary>
 internal sealed class IslandView : Grid
 {
     /// <summary>WPF units. The surface is wide and tall enough for the largest shape and its overshoot.</summary>
-    public const double Top = 10, SurfaceWidth = 560, SurfaceHeight = 96;
-    public static readonly Size IdleSize = new(150, 36), HoverSize = new(236, 36), MenuSize = new(520, 64);
+    public const double Top = 0, SurfaceWidth = 560, SurfaceHeight = 96;
+    public static readonly Size IdleSize = new(150, 34), HoverSize = new(236, 34), MenuSize = new(520, 64);
     private const double IdleTia = 26, MenuTia = 40, PanelTia = 30;
     /// <summary>Room on a panel's left for Tia, and how far down she sits on a tall one, in WPF units.</summary>
     public const double TiaRoom = 50, PanelTiaTop = 8;
-    /// <summary>The rounding of a panel's shape: a pill while it is one line high, a rounded card past that.</summary>
-    public static double Radius(Size shape) => Math.Min(shape.Height / 2, 30);
 
     // The prototype's three easings: wind-up, hit, rest (CSS cubic-bezier control points).
     // Frozen, so any thread may read them.
@@ -49,8 +48,8 @@ internal sealed class IslandView : Grid
         return spline;
     }
 
-    private readonly Border _pill;
-    private readonly Canvas _inside = new() { ClipToBounds = false };
+    private readonly Notch _pill;
+    private readonly Canvas _inside = new() { ClipToBounds = true };
     private readonly Grid _idle;
     private readonly StackPanel _menu;
     /// <summary>One line under the keycaps, such as a key another app has taken.</summary>
@@ -69,8 +68,7 @@ internal sealed class IslandView : Grid
             _note.Text = value ?? "";
             _note.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
             if (State != IslandState.Menu) return;
-            Morph(MenuShape);
-            Lay();
+            Morph(MenuShape, null, null, null, Lay);
         }
     }
     private readonly Canvas _idleTia = new() { Width = IdleTia, Height = IdleTia }, _menuTia = new() { Width = MenuTia, Height = MenuTia }, _panelTia = new() { Width = PanelTia, Height = PanelTia };
@@ -123,18 +121,13 @@ internal sealed class IslandView : Grid
         _inside.Children.Add(_panelTia);
         Canvas.SetLeft(_panelTia, 12);
 
-        _pill = new Border
+        _pill = new Notch
         {
-            Background = Ink.Iron,
-            BorderBrush = Ink.Rim,
-            BorderThickness = new(1),
-            CornerRadius = new(IdleSize.Height / 2),
             Width = IdleSize.Width,
             Height = IdleSize.Height,
             HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new(0, Top, 0, 0),
-            ClipToBounds = true,
             Child = _inside,
             Cursor = Cursors.Hand,
         };
@@ -215,37 +208,46 @@ internal sealed class IslandView : Grid
     {
         if (State == IslandState.Panel && shape == _shown) return;
         var opening = State != IslandState.Panel;
-        Strike(moment ?? (opening ? UiMoment.PanelOpened : UiMoment.PanelResized), shape);
+        var leaving = Showing;
         if (opening)
         {
             State = IslandState.Panel;
             IsHovered = false;
-            _ask.Visibility = Visibility.Collapsed;
-            _idle.Visibility = _menu.Visibility = Visibility.Collapsed;
-            Seat(_panelTia, PanelTia);
         }
         // One line high, she sits in its middle; on a taller one she stays at the top beside its first line.
-        Canvas.SetTop(_panelTia, shape.Height <= 60 ? (shape.Height - PanelTia) / 2 : PanelTiaTop);
-        Morph(shape);
-        if (opening) Hop();
+        void Settle() => Canvas.SetTop(_panelTia, shape.Height <= 60 ? (shape.Height - PanelTia) / 2 : PanelTiaTop);
+        // A panel growing or shrinking keeps Tia where she is; only a new one hides her while the shape moves.
+        Morph(shape, moment ?? (opening ? UiMoment.PanelOpened : UiMoment.PanelResized), opening ? leaving : null, opening ? _panelTia : null, () =>
+        {
+            if (opening)
+            {
+                _ask.Visibility = Visibility.Collapsed;
+                _idle.Visibility = _menu.Visibility = Visibility.Collapsed;
+                Seat(_panelTia, PanelTia);
+                _panelTia.Visibility = Visibility.Visible;
+            }
+            Settle();
+        });
     }
 
     /// <param name="quiet">The move makes no sound of its own, as when held keys open the menu: that has its own sound.</param>
     public void Show(IslandState state, bool quiet = false)
     {
         if (state == State || state == IslandState.Panel) return;
-        if (!quiet) Strike(state == IslandState.Menu ? UiMoment.MenuOpened : UiMoment.IslandClosed, state == IslandState.Menu ? MenuShape : IdleSize);
+        var leaving = Showing;
         State = state;
         IsHovered = false;
-        _ask.Visibility = Visibility.Collapsed;
-        _idle.Visibility = state == IslandState.Idle ? Visibility.Visible : Visibility.Collapsed;
-        _menu.Visibility = state == IslandState.Menu ? Visibility.Visible : Visibility.Collapsed;
-        Seat(Slot, SlotSize);
         var size = state == IslandState.Menu ? MenuShape : IdleSize;
-        Morph(size);
-        Reveal(state == IslandState.Menu ? _menu : _idle);
-        Hop();
-        Lay();
+        var arriving = state == IslandState.Menu ? (UIElement)_menu : _idle;
+        Morph(size, quiet ? null : state == IslandState.Menu ? UiMoment.MenuOpened : UiMoment.IslandClosed, leaving, arriving, () =>
+        {
+            _ask.Visibility = Visibility.Collapsed;
+            _panelTia.Visibility = Visibility.Collapsed;
+            _idle.Visibility = state == IslandState.Idle ? Visibility.Visible : Visibility.Collapsed;
+            _menu.Visibility = state == IslandState.Menu ? Visibility.Visible : Visibility.Collapsed;
+            Seat(Slot, SlotSize);
+            Lay();
+        });
     }
 
     /// <returns>Whether the click meant something: only the resting pill answers one.</returns>
@@ -297,10 +299,11 @@ internal sealed class IslandView : Grid
     {
         if (State != IslandState.Idle || on == IsHovered) return;
         IsHovered = on;
-        Strike(on ? UiMoment.IslandHovered : UiMoment.IslandLeft, on ? HoverSize : IdleSize);
-        _ask.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
-        Morph(on ? HoverSize : IdleSize);
-        Lay();
+        Morph(on ? HoverSize : IdleSize, on ? UiMoment.IslandHovered : UiMoment.IslandLeft, _idle, _idle, () =>
+        {
+            _ask.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+            Lay();
+        });
     }
 
     private void Tick() => _clock.Text = Now().ToString("HH:mm", CultureInfo.InvariantCulture);
@@ -336,53 +339,141 @@ internal sealed class IslandView : Grid
         _tia.IsHitTestVisible = false;
     }
 
-    /// <summary>Wind-up the other way, the strong move past the mark, a relaxed settle. 480 to 720 ms, longer for a longer way.</summary>
-    private void Morph(Size to)
+    /// <summary>The content shown now, which leaves first when the shape changes.</summary>
+    private UIElement? Showing => State switch { IslandState.Menu => _menu, IslandState.Panel => _panelTia, _ => _idle };
+
+    private IslandMove? _move;
+    private UIElement? _leaving, _arriving;
+    private Action? _switch;
+    private UiMoment? _moment;
+    private bool _switched, _struck, _landed;
+    private readonly System.Diagnostics.Stopwatch _moveClock = new();
+
+    /// <summary>The black shape's size as it is drawn now, in WPF units.</summary>
+    internal Size Drawn => new(_pill.Width, _pill.Height);
+
+    /// <summary>What the island shows now: its resting line, the menu, or Tia beside a panel.</summary>
+    internal UIElement? Content => Showing;
+
+    /// <summary>The move under way, if the shape is moving: for what lies over the island, which comes in when its content may.</summary>
+    internal IslandMove? Move => _move;
+
+    /// <summary>How long until new content may come in: zero when nothing is moving.</summary>
+    public TimeSpan ContentDelay => _move is { } move ? move.In - _moveClock.Elapsed is var left && left > TimeSpan.Zero ? left : TimeSpan.Zero : TimeSpan.Zero;
+
+    /// <summary>
+    /// Changes shape: the old content blurs out, the shape moves, then the new content blurs in. <paramref name="swap"/> runs once the old
+    /// content is gone, to put the new in its place. The same content may leave and come back, as the resting line does when it widens.
+    /// </summary>
+    private void Morph(Size to, UiMoment? moment, UIElement? leaving, UIElement? arriving, Action? swap, bool appear = false)
     {
-        var from = _shown;
+        // A move under way finishes its swap first: what it was bringing in is what leaves now.
+        if (_move is not null)
+        {
+            if (!_switched) _switch?.Invoke();
+            leaving = _arriving ?? leaving;
+            End(keepSize: true);
+        }
+        var from = new Size(_pill.Width, _pill.Height);
         _shown = to;
-        _pill.CornerRadius = new(Radius(to));
-        Resize(Math.Max(from.Height, to.Height) * 1.06, to.Height, MotionEnabled ? MorphTime(from, to) : TimeSpan.Zero);
+        var move = new IslandMove(from, to, HasOld: leaving is not null && leaving.Visibility == Visibility.Visible && leaving.Opacity > 0, Appear: appear);
+        Resize(Math.Max(from.Height, to.Height) * 1.06, to.Height, MotionEnabled ? move.End : TimeSpan.Zero);
         if (!MotionEnabled)
         {
-            _pill.BeginAnimation(WidthProperty, null);
-            _pill.BeginAnimation(HeightProperty, null);
+            swap?.Invoke();
+            foreach (var content in new[] { leaving, arriving })
+                if (content is not null)
+                {
+                    content.Opacity = 1;
+                    content.Effect = null;
+                }
             (_pill.Width, _pill.Height) = (to.Width, to.Height);
+            if (moment is { } now) Moved?.Invoke(now);
+            Lay();
             return;
         }
-        var (now, nowHeight) = (_pill.ActualWidth > 0 ? _pill.ActualWidth : from.Width, _pill.ActualHeight > 0 ? _pill.ActualHeight : from.Height);
-        var grows = to.Width * to.Height >= from.Width * from.Height;
-        var duration = MorphTime(from, to);
-        _morphEnds = _clockwork.Elapsed + duration;
-        _pill.BeginAnimation(WidthProperty, Phases(now, now * (grows ? .94 : 1.035), to.Width * (grows ? 1.035 : .97), to.Width, duration));
-        _pill.BeginAnimation(HeightProperty, Phases(nowHeight, nowHeight * (grows ? .9 : 1.06), to.Height * (grows ? 1.05 : .95), to.Height, duration));
+        (_move, _leaving, _arriving, _switch, _moment) = (move, leaving, arriving, swap, moment);
+        (_switched, _struck, _landed) = (false, false, false);
+        if (arriving is not null && arriving != leaving) arriving.Opacity = 0;
+        _morphEnds = _clockwork.Elapsed + move.End;
+        _moveClock.Restart();
+        if (Driven) CompositionTarget.Rendering += OnMoveFrame;
+        Pose(TimeSpan.Zero);
     }
 
-    private DispatcherTimer? _settle, _strike;
+    /// <summary>Frames are stepped by the screen's refresh; tests and pictures pose them by hand.</summary>
+    internal bool Driven { get; set; } = true;
+
+    private void OnMoveFrame(object? sender, EventArgs e) => Pose(_moveClock.Elapsed);
+
+    /// <summary>Puts everything where the move has it at this moment.</summary>
+    internal void Pose(TimeSpan t)
+    {
+        if (_move is not { } move) return;
+        var size = move.ShapeAt(t);
+        (_pill.Width, _pill.Height) = (size.Width, size.Height);
+        if (!_struck && t >= move.Strike)
+        {
+            _struck = true;
+            if (_moment is { } moment) Moved?.Invoke(moment);
+        }
+        if (!_switched)
+        {
+            var (opacity, blur) = move.OldAt(t);
+            if (_leaving is not null) Look(_leaving, opacity, blur);
+            if (t < move.Out) return;
+            _switched = true;
+            if (_leaving is not null && _leaving != _arriving) _leaving.Visibility = Visibility.Collapsed;
+            _switch?.Invoke();
+        }
+        if (_arriving is not null)
+        {
+            var (opacity, blur) = move.NewAt(t);
+            Look(_arriving, opacity, blur);
+            if (!_landed && t >= move.In)
+            {
+                _landed = true;
+                Hop();
+            }
+        }
+        if (t >= move.End) End(keepSize: false);
+    }
+
+    private static void Look(UIElement content, double opacity, double blur)
+    {
+        content.Opacity = opacity;
+        content.Effect = blur < .3 ? null : new System.Windows.Media.Effects.BlurEffect { Radius = blur, RenderingBias = System.Windows.Media.Effects.RenderingBias.Performance };
+    }
+
+    private void End(bool keepSize)
+    {
+        if (_move is not { } move) return;
+        CompositionTarget.Rendering -= OnMoveFrame;
+        if (!keepSize) (_pill.Width, _pill.Height) = (move.To.Width, move.To.Height);
+        if (_arriving is not null) Look(_arriving, 1, 0);
+        if (!_struck && _moment is { } moment) Moved?.Invoke(moment);
+        _move = null;
+        (_leaving, _arriving, _switch, _moment) = (null, null, null, null);
+        Lay();
+    }
+
+    /// <summary>Drops out of the edge from nothing: as Fuse starts, and when the island comes back after hiding.</summary>
+    public void Appear()
+    {
+        var to = _shown;
+        var arriving = Showing;
+        (_pill.Width, _pill.Height) = (to.Width * .55, 0);
+        if (arriving is not null) arriving.Opacity = 0;
+        Morph(to, null, null, arriving, null, appear: true);
+    }
+
+    private DispatcherTimer? _settle;
 
     /// <summary>Hears each move of the island, as it hits: after the wind-up, at the start of the strong move. At once when nothing moves.</summary>
     public Action<UiMoment>? Moved { get; set; }
 
     /// <summary>The time from the start of a move to its strong part.</summary>
-    internal static TimeSpan WindUp(Size from, Size to) => MorphTime(from, to) * .2;
-
-    private void Strike(UiMoment moment, Size to)
-    {
-        _strike?.Stop();
-        if (Moved is not { } moved) return;
-        if (!MotionEnabled)
-        {
-            moved(moment);
-            return;
-        }
-        _strike = new DispatcherTimer { Interval = WindUp(_shown, to) };
-        _strike.Tick += (_, _) =>
-        {
-            _strike.Stop();
-            moved(moment);
-        };
-        _strike.Start();
-    }
+    internal static TimeSpan WindUp(Size from, Size to) => new IslandMove(from, to).Strike;
 
     /// <summary>Tall enough for the move at once, then just tall enough for where it ended.</summary>
     private void Resize(double during, double after, TimeSpan time)
@@ -408,40 +499,6 @@ internal sealed class IslandView : Grid
         if (Math.Abs(room - Room) < .5) return;
         Room = Height = room;
         RoomChanged?.Invoke();
-    }
-
-    internal static TimeSpan MorphTime(Size from, Size to) =>
-        TimeSpan.FromMilliseconds(Math.Min(720, 480 + Math.Abs(to.Width - from.Width) * .25 + Math.Abs(to.Height - from.Height) * .35));
-
-    /// <summary>The three phases as key frames: wind-up to 20 %, the hit to 62 %, the settle to the end.</summary>
-    internal static DoubleAnimationUsingKeyFrames Phases(double from, double windUp, double past, double to, TimeSpan duration) => new()
-    {
-        Duration = duration,
-        FillBehavior = FillBehavior.HoldEnd,
-        KeyFrames =
-        {
-            new DiscreteDoubleKeyFrame(from, KeyTime.FromPercent(0)),
-            new SplineDoubleKeyFrame(windUp, KeyTime.FromPercent(.2), In),
-            new SplineDoubleKeyFrame(past, KeyTime.FromPercent(.62), Hit),
-            new SplineDoubleKeyFrame(to, KeyTime.FromPercent(1), Rest),
-        },
-    };
-
-    /// <summary>New content waits out the wind-up, then comes in as the shape lands.</summary>
-    private void Reveal(UIElement content)
-    {
-        if (!MotionEnabled)
-        {
-            content.BeginAnimation(OpacityProperty, null);
-            content.Opacity = 1;
-            return;
-        }
-        var duration = TimeSpan.FromMilliseconds(Math.Max(380, MorphTime(IdleSize, MenuSize).TotalMilliseconds));
-        content.BeginAnimation(OpacityProperty, new DoubleAnimationUsingKeyFrames
-        {
-            Duration = duration,
-            KeyFrames = { new DiscreteDoubleKeyFrame(0, KeyTime.FromPercent(0)), new LinearDoubleKeyFrame(0, KeyTime.FromPercent(.28)), new SplineDoubleKeyFrame(1, KeyTime.FromPercent(.75), Hit) },
-        });
     }
 
     /// <summary>Tia squashes, hops and lands with the new shape.</summary>
@@ -496,7 +553,7 @@ internal sealed class IslandView : Grid
         _tick.Stop();
         _watch.Stop();
         _settle?.Stop();
-        _strike?.Stop();
+        CompositionTarget.Rendering -= OnMoveFrame;
     }
 }
 

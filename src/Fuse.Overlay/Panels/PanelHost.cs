@@ -96,7 +96,8 @@ internal sealed class PanelHost : IDisposable
         if (lastBurn is { } last) Explode(last);
         if (takeFocus) _surface.Activate();
         if (takeFocus || hadFocus) FocusFor(panel, takeFocus).Focus();
-        if (_stage.MotionEnabled && !isSameKind) panel.PlayOpening();
+        // On the island every new panel waits for the shape, even after another island panel.
+        if (_stage.MotionEnabled && (!isSameKind || panel.Kind == PanelKind.Island)) panel.PlayOpening(panel.Kind == PanelKind.Island ? _layer.Island.ContentDelay : default);
         panel.Opened?.Invoke(_stage.MotionEnabled);
     }
 

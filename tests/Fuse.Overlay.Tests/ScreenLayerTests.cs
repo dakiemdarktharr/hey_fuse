@@ -252,8 +252,9 @@ public class ScreenLayerTests
         var island = stage.Visible(SurfaceLayer.Tia)!;
         Assert.InRange(island.Bounds.Center.X, left.Bounds.Center.X - 1, left.Bounds.Center.X + 1);
         Assert.Equal(left.Bounds.Y, island.Bounds.Y);
-        Assert.Equal(new PixelRect(-960 - 94, ScreenLayer.IslandSpot(left).Y, 188, 45), layer.TiaBody);
-        Assert.InRange(layer.TiaBody.Y, 12, 13);
+        Assert.Equal(new PixelRect(-960 - 94, ScreenLayer.IslandSpot(left).Y, 188, 42), layer.TiaBody);
+        // Flush with the top edge: no gap.
+        Assert.Equal(left.Bounds.Y, layer.TiaBody.Y);
         int clicks = 0, moves = 0;
         layer.TiaClicked += () => clicks++;
         layer.TiaMoved += () => moves++;
