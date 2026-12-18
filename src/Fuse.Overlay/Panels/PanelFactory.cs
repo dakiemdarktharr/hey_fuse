@@ -69,18 +69,20 @@ internal static class PanelFactory
     /// <param name="run">A command was chosen, by its id. The typed text is let go.</param>
     /// <param name="hint">The faint line in the empty box.</param>
     /// <param name="pasting">Ctrl+V of a picture or of files adds them like a drop.</param>
-    /// <param name="listAll">The empty box lists every command instead of two.</param>
+    /// <param name="notice">Something that just went wrong, said over the box.</param>
+    /// <param name="struck">A key in the box chose the command; a button clicked has made its own sound.</param>
     /// <summary>Space above the fan, under it, and how far its flat top tucks under the island, in WPF units.</summary>
     private const double FanGap = 6, FanFoot = 8, FanTuck = 3;
     /// <summary>The Ask island's padding: Tia's room on the left, the close button's on the right.</summary>
     private static readonly Thickness AskPadding = new(12, 10, 44, FanFoot);
 
-    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting, bool listAll = false)
+    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting, string? notice = null, Action? struck = null)
     {
         var files = draft.Files;
         var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text }.Id("AskText");
         box.CaretIndex = box.Text.Length;
         var list = new StackPanel();
+        var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new(0, 6, 0, 0), Visibility = Visibility.Collapsed };
         PaperButton button = null!;
         bool Ready() => !string.IsNullOrWhiteSpace(box.Text) || files.Count > 0;
         void Send()
@@ -100,6 +102,11 @@ internal static class PanelFactory
         {
             draft.Text = "";
             run(command.Id);
+        }
+        void Strike(CommandEntry command)
+        {
+            struck?.Invoke();
+            Run(command);
         }
         // Centred on the island rather than on its padded content, so it hangs equally clear of both round ends.
         var shift = (AskPadding.Right - AskPadding.Left) / 2;
@@ -146,18 +153,18 @@ internal static class PanelFactory
                     break;
                 case Key.Enter when !shift && Fanned() && fan.Current is { } current:
                     e.Handled = true;
-                    Run(current);
+                    Strike(current);
                     break;
                 // Enter asks, so a question that happens to start like a command is never taken for one; a slash asks for the command.
                 case Key.Enter when !shift:
                     e.Handled = true;
-                    if (box.Text.TrimStart().StartsWith('/') && Commands.Match(box.Text, commands()) is { } named) Run(named);
+                    if (box.Text.TrimStart().StartsWith('/') && Commands.Match(box.Text, commands()) is { } named) Strike(named);
                     else Send();
                     break;
                 // Tab takes the command the words name; with none, Tab moves on as everywhere else.
                 case Key.Tab when !shift && typed is not null:
                     e.Handled = true;
-                    Run(typed);
+                    Strike(typed);
                     break;
                 // Down from the last line reaches the commands and Send without leaving the keyboard's usual path.
                 case Key.Down when box.GetLineIndexFromCharacterIndex(box.CaretIndex) >= box.LineCount - 1:
@@ -200,8 +207,14 @@ internal static class PanelFactory
         Grid.SetColumn(button, 1);
         // Tia sits at the island's left end, beside the box.
         var line = new Grid { Margin = new(34, 0, 0, 0), Children = { input, button }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
+        TextBlock? told = null;
+        if (notice is not null)
+        {
+            told = new TextBlock { Text = notice, TextWrapping = TextWrapping.Wrap, FontSize = 12.5, LineHeight = 18, Margin = new(34, 4, 0, 8) }.Id("AskNotice");
+            AutomationProperties.SetLiveSetting(told, AutomationLiveSetting.Assertive);
+        }
         PanelView? asking = null;
-        var panel = new PanelView(PanelKind.Island, Words.Get("AskHint"), Paper.Column(0, line, list, chipArea, fan), close, islandPadding: AskPadding)
+        var panel = new PanelView(PanelKind.Island, Words.Get("AskHint"), Paper.Column(0, told, line, list, chipArea, fan), close, islandPadding: AskPadding)
         {
             Width = 450,
             // The island is the box; the fan hangs below it and draws itself.
@@ -246,21 +259,23 @@ internal static class PanelFactory
         {
             if (e.Data.GetData(DataFormats.FileDrop) is not string[] dropped) return;
             e.Handled = true;
+            Tell(null);
             files.AddRange(dropped.Where(f => !files.Contains(f, StringComparer.OrdinalIgnoreCase)));
             ListFiles();
         };
-        var problem = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, Margin = new(0, 6, 0, 0), Visibility = Visibility.Collapsed };
         list.Children.Add(problem);
         pasting.Attach(box, file =>
         {
             if (!files.Contains(file, StringComparer.OrdinalIgnoreCase)) files.Add(file);
             ListFiles();
-        }, message =>
-        {
-            problem.Text = message;
-            problem.Visibility = Visibility.Visible;
-        });
+        }, Tell);
         return panel;
+
+        void Tell(string? message)
+        {
+            problem.Text = message ?? "";
+            problem.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
+        }
     }
 
     /// <returns>The panel, a way to show more text, and the button that only makes sense while Fuse points at something.</returns>
@@ -289,8 +304,7 @@ internal static class PanelFactory
             number.Child = step is { } n ? new Dab(n).Id("GuideStep") : null;
             number.Visibility = step is null ? Visibility.Collapsed : Visibility.Visible;
             fresh.Visibility = buttons.Visibility = step is null ? Visibility.Visible : Visibility.Collapsed;
-            // A step is one short line, kept on one line.
-            text.TextWrapping = step is null ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            // A step is meant to be one short line. A longer one takes a second, rather than end in the middle of a word.
             text.Margin = new(step is null ? 0 : 12, 0, 10, 0);
         });
     }
@@ -601,7 +615,8 @@ internal sealed class PaintStrip : Grid
     private const int MostPerRow = 5;
     private readonly (string Hex, Color Color)[] _colors;
 
-    public PaintStrip(Palette palette, Action<string> copy)
+    /// <param name="copy">Copies the code and gives what its swatch says for a moment.</param>
+    public PaintStrip(Palette palette, Func<string, string> copy)
     {
         _colors = [.. palette.Colors.Select(c => (c.Hex.ToUpperInvariant(), (Color)ColorConverter.ConvertFromString(c.Hex)))];
         AutomationProperties.SetName(this, palette.Name);
@@ -612,7 +627,7 @@ internal sealed class PaintStrip : Grid
             var hex = _colors[i].Hex;
             PaperButton button = null!;
             var (role, color) = (palette.Colors[i].Role.Trim(), _colors[i].Color);
-            button = new PaperButton(ButtonLook.Swatch, hex, () => copy(hex)) { ToolTip = Card(role, color), HorizontalAlignment = HorizontalAlignment.Stretch }.Id("Color" + (i + 1));
+            button = new PaperButton(ButtonLook.Swatch, hex, () => button.Say(copy(hex))) { ToolTip = Card(role, color), HorizontalAlignment = HorizontalAlignment.Stretch }.Id("Color" + (i + 1));
             AutomationProperties.SetName(button, Words.Get("CopyColor", hex));
             AutomationProperties.SetHelpText(button, string.Join(". ", new[] { role, Words.Get("ContrastWhite", Contrast.Ratio(color, Colors.White)), Words.Get("ContrastBlack", Contrast.Ratio(color, Colors.Black)) }.Where(t => t.Length > 0)));
             buttons.Children.Add(button);

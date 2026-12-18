@@ -1493,7 +1493,7 @@ public partial class OverlayTests
         Assert.Equal(1, Contrast.Ratio(Colors.Orange, Colors.Orange), 3);
         Assert.Equal(4.48, Contrast.Ratio(Color.FromRgb(0x77, 0x77, 0x77), Colors.White), 2);
 
-        var strip = new PaintStrip(new("Biển", [new("#1F3A5F", "Chữ và nút chính"), new("#F2C94C", " ")], "Vì sao"), _ => { });
+        var strip = new PaintStrip(new("Biển", [new("#1F3A5F", "Chữ và nút chính"), new("#F2C94C", " ")], "Vì sao"), _ => "");
         var swatches = All<PaperButton>(strip).ToArray();
         Assert.Equal("Chữ và nút chính. Chữ trắng 11,5:1. Chữ đen 1,8:1", AutomationProperties.GetHelpText(swatches[0]));
         Assert.Equal("Chữ trắng 1,6:1. Chữ đen 13,2:1", AutomationProperties.GetHelpText(swatches[1]));

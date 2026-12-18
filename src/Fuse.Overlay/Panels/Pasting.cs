@@ -24,14 +24,15 @@ internal sealed class Pasting(Func<Pasted?> read, string folder)
 
     public static bool IsPicture(string path) => PictureEndings.Contains(Path.GetExtension(path).ToLowerInvariant());
 
-    /// <summary>Ctrl+V in <paramref name="box"/> adds pictures and files through <paramref name="add"/>, or says what failed through <paramref name="failed"/>.</summary>
-    public void Attach(TextBox box, Action<string> add, Action<string> failed)
+    /// <summary>Ctrl+V in <paramref name="box"/> adds pictures and files through <paramref name="add"/>, or says what failed through <paramref name="failed"/>; null clears what it said of the paste before.</summary>
+    public void Attach(TextBox box, Action<string> add, Action<string?> failed)
     {
         CommandManager.AddPreviewExecutedHandler(box, (_, e) =>
         {
             if (e.Command != ApplicationCommands.Paste) return;
             if (read() is not { } pasted) return;
             e.Handled = true;
+            failed(null);
             foreach (var file in pasted.Files) add(file);
             if (pasted.Image is not { } image) return;
             try

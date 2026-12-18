@@ -17,7 +17,7 @@ namespace Fuse.Overlay.Panels;
 internal sealed class ReviewPanel
 {
     private readonly Action<IReadOnlyList<ShownFlaw>> _flawsShown;
-    private readonly Action<string> _copy;
+    private readonly Func<string, string> _copy;
     private readonly StackPanel _bar = new() { Orientation = Orientation.Horizontal };
     private readonly FreshEyesButton _eyes = new FreshEyesButton { HorizontalAlignment = HorizontalAlignment.Right }.Id("FreshEyes");
     private readonly ContentControl _body = new() { Focusable = false };
@@ -48,7 +48,7 @@ internal sealed class ReviewPanel
     /// <param name="flawsShown">Called with the flaws whose places should be marked on the screen: the one pointed at, else all that will be fixed, and none when another tab is open.</param>
     /// <param name="rebuild">Opens the reviewed area as an editable rebuild with the flaws pinned on it. Null when Fuse cannot rebuild.</param>
     /// <param name="objected">The user sent this from the objection box under the flaws.</param>
-    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Action<string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Func<FreshView, string?> look, Action close, Action? rebuild = null, Action<string>? objected = null)
+    public ReviewPanel(DesignReview review, Action<IReadOnlyList<DesignFlaw>> fix, Action<LayoutIdea> use, Func<string, string> copy, Action<IReadOnlyList<ShownFlaw>> flawsShown, Func<FreshView, string?> look, Action close, Action? rebuild = null, Action<string>? objected = null)
     {
         (_flawsShown, _copy) = (flawsShown, copy);
         // Always the list on the paper, never the one that was there when the button was made.

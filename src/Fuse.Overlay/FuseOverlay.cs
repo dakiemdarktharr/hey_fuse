@@ -32,7 +32,16 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     // What is open, front to back. The front one is shown; closing it brings back the one behind.
     private (PanelView View, Action Dismiss)? _question;
     private PanelView? _progress;
-    private PanelView? _result;
+    /// <summary>A review, an error, a bubble. A new one is news, so it also takes the place of the welcome.</summary>
+    private PanelView? Result
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value is not null) _welcome = null;
+        }
+    }
     private PanelView? _reply;
 
     private readonly StringBuilder _replyText = new();
@@ -49,7 +58,10 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private (PanelView View, string Text)? _undoBubble;
     private (Screenshot Before, Screenshot After)? _comparison;
     private PanelView? _comparePanel;
+    // Laid over the result: help asked for while a review is open gives the review back.
     private PanelView? _welcome;
+    // An error that only tells, with no Undo on it.
+    private (PanelView View, string Text)? _plainError;
     private readonly AskDraft _draft = new();
     private IReadOnlyList<CommandEntry> _commands = [];
     private int _asked;
@@ -119,6 +131,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _layer.Noted += note => Noted?.Invoke(note);
         stage.Noted += note => Noted?.Invoke(note);
         settings.Changed += OnSettingsChanged;
+        stage.DisplayChanged += PlaceTutorial;
     }
 
     /// <summary>A line for the app's log, in English. Raised on the UI thread, rarely.</summary>
@@ -155,9 +168,23 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     private void OnSettingsChanged(FuseSettings settings) => Post(() =>
     {
+        var before = Words.Culture;
         Words.Use(settings.Language);
         _layer.Island.Relabel();
+        if (!Equals(before, Words.Culture)) Retell();
     });
+
+    /// <summary>
+    /// Another language while panels are open. Those that Fuse words itself and that stay for long are told again: the setup, the practice
+    /// and a running plan. A review, an answer and an error were written in the old language, and keep it to the end, buttons too.
+    /// </summary>
+    private void Retell()
+    {
+        if (_setup is not null) BuildSetup();
+        if (_plan is { Stopped: false } plan && Result?.Cord is { } cord) ShowRunning(plan, cord);
+        if (_tutorial is { } t) ShowStep(t.Card.Step);
+        Refresh();
+    }
 
     private void Post(Action action)
     {
@@ -175,7 +202,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             CloseWelcome();
             // Called again: what was marked for the last answer may be long gone, and a new question gets new marks.
-            if (_result is null) _layer.ShowMarks([]);
+            if (Result is null) _layer.ShowMarks([]);
             _layer.LastLoop = null;
         }
         _layer.SetGlow(on);
@@ -269,7 +296,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _nextAsked = false;
         _layer.EndPointing();
         // A plan that is still running keeps its panel and its stop button.
-        if (_plan is null or { Stopped: true }) _result = null;
+        if (_plan is null or { Stopped: true }) Result = null;
         _reply = PanelFactory.Bubble(Words.Get("Thinking"), new FuseCord(_stage.MotionEnabled), (Words.Get("Stop"), "Stop"), CloseReply, CloseReply, false);
         // The wait and the answer go beside what was just circled, never over it.
         if (_layer.LastLoop is { } loop)
@@ -350,7 +377,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             catch (Exception e) when (e is ArgumentException or NotSupportedException or System.IO.FileFormatException or COMException or OverflowException)
             {
                 // The picture Fuse made cannot be read: say so instead of showing half a page.
-                _result = PanelFactory.Error(Words.Get("MockupBroken", e.Message), null, CloseResult);
+                Result = PanelFactory.Error(Words.Get("MockupBroken", e.Message), null, CloseResult);
                 Refresh();
                 return;
             }
@@ -370,7 +397,16 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 Noted?.Invoke("A mockup change arrived after the editor was closed; it was dropped.");
                 return;
             }
-            _mockup.Update(change);
+            try
+            {
+                _mockup.Update(change);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or System.IO.FileFormatException or COMException or OverflowException)
+            {
+                // The page stays as it was and its note is free again: one left waiting can be neither sent nor closed.
+                Noted?.Invoke("Fuse's change to the mockup was not applied: " + e.Message);
+                _mockup.Fail(Words.Get("MockupWrongSize"));
+            }
         });
     }
 
@@ -396,7 +432,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     // ---- Connecting Claude Code
 
     private PanelView? _setup;
-    private ClaudeSetupStage _setupStage;
+    /// <summary>What <see cref="_setup"/> shows.</summary>
+    private ClaudeSetup? _setupNow;
     private DispatcherTimer? _setupClosing;
     /// <summary>How long "connected" stays before the panel closes itself. Tests make it short.</summary>
     /// <summary>Long enough to read the line and the usage notice under it.</summary>
@@ -414,43 +451,49 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 return;
             }
             var before = _setup;
+            var was = before is null ? null : _setupNow;
+            _setupNow = setup;
             // More of the same install: the spark moves on in the panel already there, which would otherwise come in anew at every report.
-            if (before?.Cord is { } running && _setupStage == setup.Stage && setup.Done is { } more)
+            if (before?.Cord is { } running && was?.Stage == setup.Stage && setup.Done is { } more)
             {
                 running.Measure(more, 0);
                 foreach (var fuse in before.Children.OfType<EdgeFuse>()) fuse.InvalidateVisual();
                 return;
             }
-            _setupStage = setup.Stage;
-            FuseCord? cord = null;
-            if (SetupPanel.Waits(setup.Stage))
-            {
-                // One cord across the stages that wait, so the spark does not start again at each.
-                cord = new FuseCord(_stage.MotionEnabled, after: before?.Cord);
-                if (setup.Done is { } done) cord.Measure(done, 0);
-            }
-            else if (before?.Cord is not null) _host.EndCord(setup.Stage == ClaudeSetupStage.Ready ? CordEnd.Pop : CordEnd.Fizzle);
-            _setup = SetupPanel.Build(setup, cord, action =>
-            {
-                if (action == ClaudeSetupAction.Later) CloseSetup();
-                Raise(() => ClaudeSetupChosen?.Invoke(action));
-            }, CloseSetup, _settings.Current.ShareUsage ? Words.Get("UsageNotice") : null);
+            // Installed, with only the sign-in left, is a wait that ended well.
+            if (!SetupPanel.Waits(setup.Stage) && before?.Cord is not null)
+                _host.EndCord(setup.Stage == ClaudeSetupStage.Ready || (was?.Stage, setup.Stage) == (ClaudeSetupStage.Installing, ClaudeSetupStage.NotSignedIn) ? CordEnd.Pop : CordEnd.Fizzle);
+            BuildSetup();
             Refresh(takeFocus: SetupPanel.Actions(setup.Stage).Main is not null);
             if (setup.Stage != ClaudeSetupStage.Ready) return;
             // Connected: said for a moment, then out of the way.
-            var shown = _setup;
             _setupClosing = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = SetupReadyStays };
-            _setupClosing.Tick += (_, _) =>
-            {
-                _setupClosing?.Stop();
-                if (_setup == shown) CloseSetup();
-            };
+            _setupClosing.Tick += (_, _) => CloseSetup();
             _setupClosing.Start();
         });
     }
 
+    /// <summary>The panel for <see cref="_setupNow"/>.</summary>
+    private void BuildSetup()
+    {
+        var setup = _setupNow!;
+        FuseCord? cord = null;
+        if (SetupPanel.Waits(setup.Stage))
+        {
+            // One cord across the stages that wait, so the spark does not start again at each.
+            cord = new FuseCord(_stage.MotionEnabled, after: _setup?.Cord);
+            if (setup.Done is { } done) cord.Measure(done, 0);
+        }
+        _setup = SetupPanel.Build(setup, cord, action =>
+        {
+            if (action == ClaudeSetupAction.Later) CloseSetup();
+            Raise(() => ClaudeSetupChosen?.Invoke(action));
+        }, CloseSetup, _settings.Current.ShareUsage ? Words.Get("UsageNotice") : null);
+    }
+
     private void CloseSetup()
     {
+        _setupClosing?.Stop();
         if (_setup is null) return;
         _setup = null;
         Refresh();
@@ -482,22 +525,36 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             surface.KeepsAppInFront = true;
             _tutorial = (card, surface);
         }
-        _tutorial.Value.Card.Show(now, _settings.Current.SummonKey, _settings.Current.ShareUsage);
-        PlaceTutorial();
+        ShowStep(now);
     });
 
-    /// <summary>On the monitor with the pointer, in its left part, so Tia and the review have the right part.</summary>
+    private void ShowStep(TutorialStep step)
+    {
+        _tutorial!.Value.Card.Show(step, _settings.Current.SummonKey, _settings.Current.ShareUsage);
+        PlaceTutorial();
+    }
+
+    /// <summary>On the monitor with the pointer, in its left part, so Tia and the review have the right part. All of it above the taskbar: what to circle is near its foot.</summary>
     private void PlaceTutorial()
     {
         if (_tutorial is not { } t) return;
-        var monitor = Placement.MonitorAt(_stage.Monitors, _stage.Cursor ?? _stage.Monitors[0].Work.Center);
-        t.Card.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var size = t.Card.DesiredSize;
-        int width = (int)Math.Ceiling(size.Width * monitor.Scale), height = (int)Math.Ceiling(size.Height * monitor.Scale);
+        var monitor = Placement.MonitorAt(_stage.Monitors, _stage.Cursor ?? Placement.Primary(_stage.Monitors).Work.Center);
         var work = monitor.Work;
-        var x = work.X + Math.Max(0, Math.Min(work.Width / 8, work.Width - width));
-        var y = work.Y + Math.Max(0, (work.Height - height) / 2);
+        var (x, y, width, height) = Fit(work);
+        // On a narrow screen the card reaches under the island, which would cover the way out at its top right: there it hangs lower.
+        var island = IslandView.HoverSize;
+        var isUnder = x + width > monitor.Bounds.Center.X - island.Width / 2 * monitor.Scale;
+        var foot = work.Y + (int)Math.Ceiling(island.Height * monitor.Scale);
+        if (isUnder && y < foot) (x, y, width, height) = Fit(new(work.X, foot, work.Width, work.Y + work.Height - foot));
         t.Surface.Show(new(x, y, width, height));
+
+        (int X, int Y, int Width, int Height) Fit(PixelRect room)
+        {
+            t.Card.Fit(room.Height / monitor.Scale - 16);
+            var size = t.Card.DesiredSize;
+            int w = (int)Math.Ceiling(size.Width * monitor.Scale), h = (int)Math.Ceiling(size.Height * monitor.Scale);
+            return (room.X + Math.Max(0, Math.Min(room.Width / 8, room.Width - w)), room.Y + Math.Max(0, (room.Height - h) / 2), w, h);
+        }
     }
 
     private void CloseTutorial()
@@ -528,7 +585,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 Noted?.Invoke("A hello was not shown because a panel was open.");
                 return;
             }
-            var monitor = _stage.Monitors.FirstOrDefault(m => m.Bounds.X == 0 && m.Bounds.Y == 0) ?? _stage.Monitors[0];
+            var monitor = Placement.Primary(_stage.Monitors);
             var line = new System.Windows.Controls.TextBlock { Text = text.Trim(), FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 300 }.Id("Hello");
             var shown = _hello = new PanelView(PanelKind.Island, text.Trim(), line, CloseHello, showClose: false) { MinHeight = 44 };
             Refresh();
@@ -586,7 +643,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _flawBoxes = flaws => [.. flaws.Select(f => new CanvasMark(MarkKind.Box, Placement.ToScreen(region, f.Flaw.Bounds), f.Number.ToString(CultureInfo.InvariantCulture), null))];
         if (_review is not null)
         {
-            if (_result == _review.Panel) _review.Update(review);
+            if (Result == _review.Panel) _review.Update(review);
             return;
         }
         _sounds.Play(UiMoment.ReviewArrived);
@@ -598,7 +655,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         ReviewPanel? opened = null;
         void Close()
         {
-            if (_result == opened?.Panel) _result = null;
+            if (Result == opened?.Panel) Result = null;
             if (_review == opened) _isReviewDone = true;
             _layer.ShowMarks([]);
             _layer.ShowView(default, null);
@@ -616,7 +673,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }, CopyColor, flaws =>
         {
             // Only while it is on screen: the pointer leaving a row as the panel goes must not bring its box back.
-            if (opened is null || _result == opened.Panel) _layer.ShowMarks(_flawBoxes(flaws));
+            if (opened is null || Result == opened.Panel) _layer.ShowMarks(_flawBoxes(flaws));
         }, view => Look(region, view), () =>
         {
             // Put away by the user, like a reply: the work still coming for it stops.
@@ -632,7 +689,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             _sounds.Play(UiMoment.ObjectionSent);
             ObjectionSent?.Invoke(new Objection(text));
         });
-        _result = opened.Panel;
+        Result = opened.Panel;
         _layer.EndPointing();
         var area = region.ScreenBounds;
         _host.KeepClear = area;
@@ -645,7 +702,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public void ShowObjectionReply(ObjectionReply reply) => Post(() =>
     {
         // The review it answers was put away, or another took its place: the answer has nowhere to go.
-        if (_review is not { } review || _result != review.Panel || _isReviewDone)
+        if (_review is not { } review || Result != review.Panel || _isReviewDone)
         {
             Noted?.Invoke("An answer to an objection arrived with no review open; it was dropped.");
             return;
@@ -674,38 +731,18 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }
     }
 
-    private void CopyColor(string hex)
+    /// <returns>What the swatch says for a moment.</returns>
+    private string CopyColor(string hex)
     {
-        string result;
         try
         {
             Copy(hex);
-            result = Words.Get("Copied");
+            return Words.Get("Copied");
         }
         catch (ExternalException)
         {
             // Another program is holding the clipboard.
-            result = Words.Get("CopyFailed");
-        }
-        if (_host.Current is not { } panel || FindSwatch(panel, hex) is not { } button) return;
-        button.Text = result;
-        var back = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1.4) };
-        back.Tick += (_, _) =>
-        {
-            back.Stop();
-            button.Text = hex;
-        };
-        back.Start();
-
-        static PaperButton? FindSwatch(DependencyObject from, string hex)
-        {
-            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(from); i++)
-            {
-                var child = VisualTreeHelper.GetChild(from, i);
-                if (child is PaperButton b && b.Text == hex) return b;
-                if (FindSwatch(child, hex) is { } found) return found;
-            }
-            return null;
+            return Words.Get("CopyFailed");
         }
     }
 
@@ -717,7 +754,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             _comparison = (before, after);
             // The bubble may be up already: it gets the second action in place.
-            if (_undoBubble is { } bubble && _result == bubble.View)
+            if (_undoBubble is { } bubble && Result == bubble.View)
             {
                 ShowUndoBubble(bubble.Text);
                 Refresh();
@@ -734,13 +771,14 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private void ShowUndoBubble(string text)
     {
         var compare = _comparison is { } c ? (Words.Get("Compare"), "Compare", (Action)(() => ShowComparison(c.Before, c.After))) : ((string, string, Action)?)null;
-        _result = PanelFactory.Bubble(text, null, (Words.Get("Undo"), "Undo"), Undo, CloseResult, true, compare);
-        _undoBubble = (_result, text);
+        var bubble = PanelFactory.Bubble(text, null, (Words.Get("Undo"), "Undo"), Undo, CloseResult, true, compare);
+        Result = bubble;
+        _undoBubble = (bubble, text);
     }
 
     private void ShowComparison(Screenshot before, Screenshot after)
     {
-        _result = _comparePanel = PanelFactory.Compare(before, after, Undo, CloseResult);
+        Result = _comparePanel = PanelFactory.Compare(before, after, Undo, CloseResult);
         Refresh();
     }
     public void ShowWelcome(IReadOnlyList<string> problems)
@@ -750,7 +788,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         Post(() =>
         {
             _welcome = PanelFactory.Welcome(lines, CloseWelcome);
-            _result = _welcome;
             Refresh();
         });
     }
@@ -759,33 +796,36 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private void CloseWelcome()
     {
         if (_welcome is null) return;
-        if (_result == _welcome) _result = null;
         _welcome = null;
         Refresh();
     }
 
     public void ShowError(string userMessage) => Post(() =>
     {
-        var canUndo = _plan is { Finished: > 0 };
+        // Only while the plan runs is the error its own. One stopped long ago offered Undo when it stopped.
+        var canUndo = _plan is { Finished: > 0, Stopped: false };
         EndPlan();
         _progress = null;
         // No answer is coming: the spark goes out.
         _host.EndCord(CordEnd.Fizzle);
         // Still only dots: there will be no answer.
         if (_setReplyText is null) _reply = null;
-        if (_review is { } review && _result == review.Panel)
+        if (_review is { } review && Result == review.Panel)
         {
+            _welcome = null;
             review.Fail(userMessage);
             Refresh();
             return;
         }
-        _result = PanelFactory.Error(userMessage, canUndo ? Undo : null, CloseResult);
+        var error = PanelFactory.Error(userMessage, canUndo ? Undo : null, CloseResult);
+        Result = error;
+        _plainError = canUndo ? null : (error, userMessage);
         Refresh();
     });
 
     private void CloseResult()
     {
-        _result = null;
+        Result = null;
         Refresh();
     }
 
@@ -819,9 +859,13 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             ShowUndoBubble(plan.Steps.Count == 1 ? Words.Get("PlanDoneOne") : Words.Get("PlanDoneMany", plan.Steps.Count));
         }
         else if (stopped) ShowStopped();
-        else _result = PanelFactory.Plan(plan, finishedSteps, StopPlan, StopPlan, new FuseCord(_stage.MotionEnabled, isSameRun ? _result?.Cord : null));
+        else ShowRunning(_plan, isSameRun ? Result?.Cord : null);
         Refresh();
     });
+
+    /// <param name="after">The cord of the panel before it, so the spark goes on from where it was.</param>
+    private void ShowRunning(RunningPlan run, FuseCord? after) =>
+        Result = PanelFactory.Plan(run.Plan, run.Finished, StopPlan, StopPlan, new FuseCord(_stage.MotionEnabled, after));
 
     private void StopPlan()
     {
@@ -837,7 +881,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var (plan, finished, _) = _plan!;
         var text = Words.Get("PlanStopped", finished, plan.Steps.Count);
         if (finished > 0) ShowUndoBubble(text);
-        else _result = PanelFactory.Bubble(text, null, (Words.Get("Close"), "Close"), CloseResult, CloseResult, false);
+        else Result = PanelFactory.Bubble(text, null, (Words.Get("Close"), "Close"), CloseResult, CloseResult, false);
     }
 
     private void EndPlan() => _plan = null;
@@ -852,7 +896,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             CloseWelcome();
             // The panel stays open while its rows act, so a fixed row can be seen fixed.
-            _result = PanelFactory.Diagnostics(copy, action => Raise(() => DiagnosticAction?.Invoke(action)),
+            Result = PanelFactory.Diagnostics(copy, action => Raise(() => DiagnosticAction?.Invoke(action)),
                 () => Raise(CopyReportRequested), () => Raise(OpenLogRequested), CloseResult);
             Refresh();
         });
@@ -865,27 +909,28 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _layer.EndPointing();
         // A different hint each time, so the words and the dropping of files are found without a button for them.
         var hint = Words.Get(Hints[_asked++ % Hints.Length]);
+        // An error on screen as the box opens, such as a voice that is not ready, is said in the box. Under it, it could not be read, and
+        // it would come back when the box closes.
+        string? notice = null;
+        if (_plainError is { } error && Result == error.View) (notice, Result) = (error.Text, null);
         return PanelFactory.Ask(_draft, answer, () => answer(null), () => _commands, id =>
         {
-            _sounds.Play(UiMoment.ButtonPressed);
             answer(null);
             Raise(() => CommandChosen?.Invoke(id));
-        }, hint, Pasting, _listAllCommands);
+        }, hint, Pasting, notice, () => _sounds.Play(UiMoment.ButtonPressed));
     }, null, ct, takeFocus: true);
 
     private static readonly string[] Hints = ["AskHint", "AskHintWords", "AskHintFiles", "AskHintKeys"];
 
     public void SetCommands(IReadOnlyList<CommandEntry> commands) => SetCommands(commands, false);
 
-    /// <param name="listAll">For someone new: the empty box lists every command instead of the two most useful.</param>
+    /// <param name="listAll">Makes no difference: the empty box is a fan of every command, for everyone.</param>
     public void SetCommands(IReadOnlyList<CommandEntry> commands, bool listAll)
     {
         ArgumentNullException.ThrowIfNull(commands);
         var copy = commands.ToArray();
-        Post(() => (_commands, _listAllCommands) = (copy, listAll));
+        Post(() => _commands = copy);
     }
-
-    private bool _listAllCommands;
 
     public Task<SearchPermission> ConfirmSearchAsync(string query, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.Search(query, answer), SearchPermission.Deny, ct);
@@ -1076,7 +1121,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     private void Refresh(bool takeFocus = false)
     {
-        _host.Show(_question?.View ?? _setup ?? _progress ?? _result ?? _reply ?? _hello, takeFocus);
+        _host.Show(_question?.View ?? _setup ?? _progress ?? _welcome ?? Result ?? _reply ?? _hello, takeFocus);
         WatchEscape();
     }
 
@@ -1111,6 +1156,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         _isDisposed = true;
         _settings.Changed -= OnSettingsChanged;
+        _stage.DisplayChanged -= PlaceTutorial;
         _menuKeys?.Dispose();
         _menuClicks?.Dispose();
         _question?.Dismiss();

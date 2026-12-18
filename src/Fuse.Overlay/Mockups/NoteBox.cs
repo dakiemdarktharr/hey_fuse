@@ -68,6 +68,7 @@ internal sealed class NoteBox : Border
         {
             if (e.Data.GetData(DataFormats.FileDrop) is not string[] dropped) return;
             e.Handled = true;
+            Tell(null);
             foreach (var file in dropped) Add(file);
         };
         // A press here is not a press on the mockup.

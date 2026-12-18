@@ -39,6 +39,20 @@ internal static class Gallery
         Sheet(Path.Combine(folder, "review-rebuild.png"), [[Rebuildable(Samples.Parts[^1]), Rebuildable(Samples.Parts[^1] with { Flaws = [] })]]);
         Setup(Path.Combine(folder, "setup.png"));
         Sheet(Path.Combine(folder, "tutorial.png"), [[.. Enum.GetValues<TutorialStep>().Select(step => (Action<FuseOverlay>)(o => o.ShowTutorial(step)))]], width: 1200, height: 1500, screen: (1200, 1500), thinking: false);
+        // The room of 1366 x 768 at 125 %: the poster shrinks, the words do not.
+        Sheet(Path.Combine(folder, "tutorial-small.png"), [[o => o.ShowTutorial(TutorialStep.Circle), o => o.ShowTutorial(TutorialStep.Done)]], width: 2186, height: 1228, screen: (2186, 1228), thinking: false);
+        // An error as the box opens is said in the box, and a guide step longer than a line takes a second.
+        Sheet(Path.Combine(folder, "told.png"), [[o =>
+        {
+            o.SetCommands(Everything);
+            o.ShowError("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gõ câu hỏi vào ô này; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.");
+            _ = o.AskForTextAsync(new(330, 480));
+        }], [o =>
+        {
+            o.BeginReply();
+            o.AppendReply("Mở thẻ Thiết kế ở hàng trên cùng, rồi bấm mũi tên nhỏ bên cạnh ô chọn cỡ trang chiếu.");
+            _ = o.PointAtAsync(new(60, 300, 40, 40), "");
+        }]], width: 1000, height: 560, thinking: false);
         Sheet(Path.Combine(folder, "commands-all.png"), [[o =>
         {
             o.SetCommands(Everything, listAll: true);

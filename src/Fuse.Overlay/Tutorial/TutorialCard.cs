@@ -35,17 +35,43 @@ internal sealed class TutorialCard : Border
         System.Windows.Documents.TextElement.SetForeground(this, Ink.Iron);
         _step = new TextBlock { FontSize = 16, FontWeight = FontWeights.Bold, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 12, 0) }.Id("TutorialStep");
         System.Windows.Automation.AutomationProperties.SetLiveSetting(_step, System.Windows.Automation.AutomationLiveSetting.Assertive);
-        _skipButton = new PaperButton(ButtonLook.Quiet, Words.Get("TutorialSkip"), () => _skip()) { VerticalAlignment = VerticalAlignment.Center }.Id("TutorialSkip");
+        _skipButton = new PaperButton(ButtonLook.Quiet, "", () => _skip()) { VerticalAlignment = VerticalAlignment.Center }.Id("TutorialSkip");
         // At the end there is nothing left to skip: one button closes the practice.
-        _finishButton = new PaperButton(ButtonLook.Main, Words.Get("TutorialFinish"), () => _finish()) { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed }.Id("TutorialFinish");
+        _finishButton = new PaperButton(ButtonLook.Main, "", () => _finish()) { VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed }.Id("TutorialFinish");
         var leave = new Grid { Children = { _skipButton, _finishButton } };
         DockPanel.SetDock(leave, Dock.Right);
         var top = new DockPanel { Width = PosterWidth, Margin = new(0, 0, 0, 12), Children = { leave, _step } };
         // A quiet line at the end, where a first-time user surely reads it.
-        _notice = new TextBlock { Text = Words.Get("UsageNotice"), FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, Width = PosterWidth, Margin = new(0, -4, 0, 12), Visibility = Visibility.Collapsed }.Id("UsageNotice");
+        _notice = new TextBlock { FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, Width = PosterWidth, Margin = new(0, -4, 0, 12), Visibility = Visibility.Collapsed }.Id("UsageNotice");
         Child = new StackPanel { Children = { top, _notice, _poster } };
         // Clicks here are the practice's, not the app's underneath.
         MouseLeftButtonDown += (_, e) => e.Handled = true;
+    }
+
+    /// <summary>Measures the card, with the poster drawn smaller if it would be higher than this. The words keep their size.</summary>
+    public void Fit(double height)
+    {
+        _poster.LayoutTransform = Transform.Identity;
+        MeasureNow();
+        var over = DesiredSize.Height - height;
+        if (over <= 0) return;
+        var scale = Math.Max(.4, 1 - over / PosterHeight);
+        _poster.LayoutTransform = new ScaleTransform(scale, scale);
+        MeasureNow();
+
+        void MeasureNow()
+        {
+            // A change inside reaches the card at the next layout, and until then it would give the size it had.
+            Invalidate(this);
+            Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        }
+
+        static void Invalidate(UIElement element)
+        {
+            element.InvalidateMeasure();
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+                if (VisualTreeHelper.GetChild(element, i) is UIElement child) Invalidate(child);
+        }
     }
 
     public TutorialStep Step { get; private set; }
@@ -59,6 +85,11 @@ internal sealed class TutorialCard : Border
     public void Show(TutorialStep step, SummonKey summonKey, bool sharesUsage)
     {
         Step = step;
+        // Set at every step, so that a change of language shows at once.
+        (_skipButton.Text, _finishButton.Text, _notice.Text) = (Words.Get("TutorialSkip"), Words.Get("TutorialFinish"), Words.Get("UsageNotice"));
+        System.Windows.Automation.AutomationProperties.SetName(_skipButton, _skipButton.Text);
+        System.Windows.Automation.AutomationProperties.SetName(_finishButton, _finishButton.Text);
+        System.Windows.Automation.AutomationProperties.SetName(_poster, Words.Get("TutorialPoster"));
         _step.Text = step == TutorialStep.HoldKeys && summonKey != SummonKey.None
             ? Words.Get("TutorialHoldKeysOr", Words.Get("SummonKey_" + summonKey))
             : Words.Get("Tutorial" + step);
@@ -82,7 +113,6 @@ internal sealed class SamplePoster : FrameworkElement
     {
         Width = TutorialCard.PosterWidth;
         Height = TutorialCard.PosterHeight;
-        System.Windows.Automation.AutomationProperties.SetName(this, Words.Get("TutorialPoster"));
     }
 
     /// <summary>The footer, in units of the poster: what the practice asks to circle.</summary>

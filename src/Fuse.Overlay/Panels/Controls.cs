@@ -22,7 +22,8 @@ internal sealed class PaperButton : Button
     private readonly Geometry? _icon;
     private string _text;
     private bool _isSelected;
-    private DispatcherTimer? _pause;
+    private DispatcherTimer? _pause, _saying;
+    private string? _own;
 
     /// <summary>Long enough to notice that what the button acts on is not what it was.</summary>
     public static readonly TimeSpan PauseLength = TimeSpan.FromSeconds(1.5);
@@ -52,6 +53,27 @@ internal sealed class PaperButton : Button
             InvalidateMeasure();
             InvalidateVisual();
         }
+    }
+
+    /// <summary>How long <see cref="Say"/> lasts.</summary>
+    internal static TimeSpan SayLength { get; } = TimeSpan.FromSeconds(1.4);
+
+    /// <summary>Says something else for a moment, such as that it copied, then shows its own words again. Said again meanwhile, it lasts from then.</summary>
+    public void Say(string words)
+    {
+        if (_saying is null)
+        {
+            _saying = new() { Interval = SayLength };
+            _saying.Tick += (_, _) =>
+            {
+                _saying.Stop();
+                Text = _own!;
+            };
+        }
+        if (!_saying.IsEnabled) _own = Text;
+        _saying.Stop();
+        Text = words;
+        _saying.Start();
     }
 
     public bool IsSelected

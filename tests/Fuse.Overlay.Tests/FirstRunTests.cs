@@ -142,7 +142,7 @@ public partial class OverlayTests
     [Fact]
     public Task Connected_says_the_version_then_closes_itself() => OnUi(async desk =>
     {
-        desk.Overlay.SetupReadyStays = TimeSpan.FromMilliseconds(60);
+        desk.Overlay.SetupReadyStays = TimeSpan.FromMilliseconds(400);
         desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Checking));
         await Ui.Settle();
         Assert.NotNull(desk.Panel!.Cord);
@@ -150,7 +150,7 @@ public partial class OverlayTests
         await Ui.Settle();
         Assert.Contains("Đã nối với Claude Code 2.1.3.", Texts(desk.Panel!));
         Assert.Empty(PanelActions(desk));
-        await Task.Delay(250);
+        await Task.Delay(700);
         await Ui.Settle();
         Assert.Null(desk.Panel);
     });
