@@ -63,6 +63,6 @@ internal sealed class DiagnosticLine : ButtonBase
         if (Row.IsProblem) dc.DrawEllipse(Ink.Orange, Ink.Pen(Ink.Iron, 1.4), center, 5, 5);
         else dc.DrawEllipse(Ink.Muted, null, center, 3, 3);
         if (IsActionable && IsKeyboardFocused && InputManager.Current.MostRecentInputDevice is KeyboardDevice)
-            dc.DrawRoundedRectangle(null, Ink.Pen(Ink.Iron, 2), new Rect(-4, -3, ActualWidth + 8, ActualHeight + 6), 6, 6);
+            dc.DrawRoundedRectangle(null, Ink.Pen(Ink.Orange, 2), new Rect(-4, -3, ActualWidth + 8, ActualHeight + 6), 6, 6);
     }
 }

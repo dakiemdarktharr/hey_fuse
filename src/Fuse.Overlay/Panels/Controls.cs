@@ -282,7 +282,8 @@ internal sealed class Dab(int number, bool painted = true, bool ticked = false) 
             dc.DrawGeometry(null, Ink.Pen(Ink.Iron, 2.6), Paper.Tick);
             return;
         }
-        var text = Paper.Format(this, number.ToString(CultureInfo.InvariantCulture), 14, Ink.Iron, FontWeights.Black, Ink.Display);
+        // Dark on its orange dab; unpainted, in the ink of the words around it, on paper or on iron.
+        var text = Paper.Format(this, number.ToString(CultureInfo.InvariantCulture), 14, painted ? Ink.Iron : (Brush)GetValue(TextElement.ForegroundProperty), FontWeights.Black, Ink.Display);
         dc.DrawText(text, new Point((30 - text.Width) / 2, (30 - text.Height) / 2));
     }
 }

@@ -128,7 +128,7 @@ internal sealed class FuseCord : FrameworkElement
         var line = path.Segment(from, to);
         if (ash)
         {
-            dc.DrawGeometry(null, Ink.Pen(Ink.Solid(Color.FromArgb(90, Ink.IronColor.R, Ink.IronColor.G, Ink.IronColor.B)), 1.2, dash: new DashStyle([1.5, 2.5], 0)), line);
+            dc.DrawGeometry(null, Ink.Pen(Ink.Solid(Color.FromArgb(150, 0x8A, 0x85, 0x7C)), 1.2, dash: new DashStyle([1.5, 2.5], 0)), line);
             return;
         }
         dc.DrawGeometry(null, Ink.Pen(Ink.Iron, 4.6), line);

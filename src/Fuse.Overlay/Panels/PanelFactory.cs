@@ -21,10 +21,13 @@ namespace Fuse.Overlay.Panels;
 internal static class PanelFactory
 {
     /// <summary>How to call Fuse, once: the keys to hold and what to do then, and what is not ready yet.</summary>
+    /// <summary>The widest a panel on the island may be: the island's room less its shoulders.</summary>
+    private const double IslandMost = Island.IslandView.SurfaceWidth - 2 * Island.Notch.Shoulder - 8;
+
     public static PanelView Welcome(IReadOnlyList<string> problems, Action close)
     {
         TextBlock Word(string key) => new() { Text = Words.Get(key), FontSize = 13.5, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center };
-        TextBlock Then() => new() { Text = "→", FontSize = 13, Foreground = Ink.Iron, VerticalAlignment = VerticalAlignment.Center };
+        TextBlock Then() => new() { Text = "→", FontSize = 13, Foreground = Ink.Muted, VerticalAlignment = VerticalAlignment.Center };
         var keys = new WrapPanel();
         foreach (var piece in new UIElement[] { Word("WelcomeHold"), new KeyLabel("Ctrl"), Then(), new KeyLabel("Win"), Then(), new KeyLabel("Alt"), Word("WelcomeOr"), new KeyLabel("Menu") })
         {
@@ -37,10 +40,10 @@ internal static class PanelFactory
         {
             var text = Paper.Text(problem.Trim(), SlipKind.None, 12.5);
             text.Foreground = Ink.Paper;
-            column.Children.Add(new Border { Background = Ink.Iron, CornerRadius = new(8), Padding = new(12, 7, 12, 8), Margin = new(0, 6, 0, 0), Child = text });
+            column.Children.Add(new Border { Background = Ink.Field, CornerRadius = new(8), Padding = new(12, 7, 12, 8), Margin = new(0, 6, 0, 0), Child = text });
         }
         Paper.SetSlip(keys, SlipKind.None);
-        var panel = new PanelView(PanelKind.Sheet, Words.Get("WelcomeHold"), column, close) { ClosesOnOutsideClick = true, Width = 320 };
+        var panel = new PanelView(PanelKind.Island, Words.Get("WelcomeHold"), column, close) { ClosesOnOutsideClick = true, Width = 360 };
         // Read once, then gone: a click anywhere on it is enough.
         panel.MouseLeftButtonUp += (_, _) => close();
         return panel;
@@ -317,7 +320,7 @@ internal static class PanelFactory
             cord.VerticalAlignment = VerticalAlignment.Center;
             footer = Paper.Row(0, cord, button);
         }
-        return new(PanelKind.Ticket, plan.Summary is { Length: > 0 } summary ? summary : Words.Get("PlanSteps"), WithFooter(steps, footer, finished is null ? 18 : 0), close, showClose: finished is null) { Cord = cord };
+        return new(PanelKind.Island, plan.Summary is { Length: > 0 } summary ? summary : Words.Get("PlanSteps"), WithFooter(steps, footer, finished is null ? 18 : 0), close, showClose: finished is null) { Cord = cord };
     }
 
     /// <summary>The change itself, read from the step and never from the model's sentence. Every value is shown in full, as plain text.</summary>
@@ -326,13 +329,13 @@ internal static class PanelFactory
         var line = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11.5, LineHeight = 17, Foreground = Ink.Muted };
         var verb = Words.Find("Do_" + step.Action) ?? Plain(step.Action);
         if (step.Action.Contains("delete", StringComparison.OrdinalIgnoreCase) || step.Action.Contains("remove", StringComparison.OrdinalIgnoreCase))
-            line.Inlines.Add(new Run($" {verb} ") { FontWeight = FontWeights.Bold, Foreground = Ink.Paper, Background = Ink.Iron });
+            line.Inlines.Add(new Run($" {verb} ") { FontWeight = FontWeights.Bold, Foreground = Ink.Iron, Background = Ink.Paper });
         else line.Inlines.Add(new Run(verb) { FontWeight = FontWeights.Bold });
         foreach (var (name, value) in step.Arguments.OrderBy(a => IsTarget(a.Key) ? 0 : 1))
         {
             line.Inlines.Add(new Run(IsTarget(name) ? " " : $"  {Words.Find("Arg_" + name) ?? Plain(name)} "));
             // Values have their own ink and letters, so no value can pass for another argument.
-            line.Inlines.Add(new Run(Plain(value)) { Foreground = Ink.Iron, FontFamily = Ink.Code });
+            line.Inlines.Add(new Run(Plain(value)) { Foreground = Ink.Paper, FontFamily = Ink.Code });
         }
         return line;
 
@@ -371,7 +374,7 @@ internal static class PanelFactory
         exact.Margin = new(0, 2, 0, 12);
         var question = Paper.Text(Words.Get("SearchAsk"));
         question.Margin = new(0, 0, 22, 0);
-        return new(PanelKind.Scrap, Words.Get("SearchAsk"), Paper.Column(0, question, exact,
+        return new(PanelKind.Island, Words.Get("SearchAsk"), Paper.Column(0, question, exact,
             new PaperButton(ButtonLook.Main, Words.Get("SearchOnce"), () => answer(SearchPermission.Once)).Id("SearchOnce"),
             new PaperButton(ButtonLook.Quiet, Words.Get("SearchAlways"), () => answer(SearchPermission.Conversation)) { Margin = new(0, 8, 0, 0) }.Id("SearchAlways")), () => answer(SearchPermission.Deny));
     }
@@ -393,9 +396,10 @@ internal static class PanelFactory
         var hint = Paper.Text(Words.Get("CompareHint"), size: 12.5);
         hint.Margin = new(0, 0, 0, 12);
         if (picture is not FlipPicture) hint.Visibility = Visibility.Collapsed;
-        var panel = new PanelView(PanelKind.Tray, Words.Get("Compare"), Paper.Column(0, picture, hint, new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo).Id("Undo")), close);
+        var panel = new PanelView(PanelKind.Island, Words.Get("Compare"), Paper.Column(0, picture, hint, new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo).Id("Undo")), close);
         // As wide as the picture needs, so a small change stays big enough to see.
-        if (picture is FlipPicture flip) (panel.Width, panel.MaxWidth) = (Math.Max(panel.Width, flip.Size.Width + 60), FlipPicture.MostWidth + 60);
+        // No wider than the island can grow.
+        if (picture is FlipPicture flip) (panel.Width, panel.MaxWidth) = (Math.Min(Math.Max(panel.Width, flip.Size.Width + Island.IslandView.TiaRoom + 44), IslandMost), IslandMost);
         return panel;
     }
 
@@ -422,8 +426,8 @@ internal static class PanelFactory
                 new PaperButton(isBroken ? ButtonLook.Main : ButtonLook.Quiet, Words.Get("TryAgain"), () => answer(ImageChoice.TryAgain)).Id("TryAgain"),
             },
         };
-        if (image.CostUsd is { } cost) row.Children.Add(new TextBlock { Text = "$" + cost.ToString("0.00#", CultureInfo.InvariantCulture), FontSize = 12, Foreground = Ink.Iron, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) });
-        return new(PanelKind.Tray, Words.Get("ImageResult"), Paper.Column(0, picture, row), () => answer(ImageChoice.Discard));
+        if (image.CostUsd is { } cost) row.Children.Add(new TextBlock { Text = "$" + cost.ToString("0.00#", CultureInfo.InvariantCulture), FontSize = 12, Foreground = Ink.Muted, VerticalAlignment = VerticalAlignment.Center, Margin = new(14, 0, 0, 0) });
+        return new(PanelKind.Island, Words.Get("ImageResult"), Paper.Column(0, picture, row), () => answer(ImageChoice.Discard));
     }
 
     /// <returns>The panel, the undo button that shows only when there is something to undo, and a place for a message.</returns>
@@ -447,7 +451,7 @@ internal static class PanelFactory
             Grid.SetColumn(eyes, 1);
             toolRow = new Grid { ColumnDefinitions = { new(), new() { Width = GridLength.Auto } }, Children = { tools, eyes } };
         }
-        var panel = new PanelView(PanelKind.Tray, Words.Get("BoardTools"), Paper.Column(0, hint, toolRow, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 330 };
+        var panel = new PanelView(PanelKind.Island, Words.Get("BoardTools"), Paper.Column(0, hint, toolRow, message, new WrapPanel { Margin = new(0, 14, 0, 0), Children = { useButton, undoButton } }), close) { Escaped = escape, Width = 330 };
         return (panel, useButton, undoButton, text =>
         {
             message.Inlines.Clear();
@@ -464,7 +468,7 @@ internal static class PanelFactory
         var log = new PaperButton(ButtonLook.Quiet, Words.Get("OpenLog"), openLog) { VerticalAlignment = VerticalAlignment.Center }.Id("OpenLog");
         var buttons = Paper.Row(16, copy, log);
         buttons.Margin = new(0, 14, 0, 0);
-        return new(PanelKind.Ticket, Words.Get("Diagnostics"), WithFooter(lines, buttons), close, showClose: false) { FirstFocus = copy };
+        return new(PanelKind.Island, Words.Get("Diagnostics"), WithFooter(lines, buttons), close, showClose: false) { FirstFocus = copy };
 
         static string Upper(string id) => id.Length == 0 ? id : char.ToUpperInvariant(id[0]) + id[1..];
     }
@@ -473,7 +477,10 @@ internal static class PanelFactory
     {
         var text = Paper.Text(message);
         text.Margin = new(0, 0, 18, 0);
-        return new(PanelKind.Slab, Words.Get("Error"), Paper.Column(8, text, undo is null ? null : new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo).Id("Undo")), close);
+        var panel = new PanelView(PanelKind.Island, Words.Get("Error"), Paper.Column(8, text, undo is null ? null : new PaperButton(ButtonLook.Main, Words.Get("Undo"), undo).Id("Undo")), close);
+        // Read, then gone: a click on it puts it away. Undo takes its own click first.
+        panel.MouseLeftButtonUp += (_, _) => close();
+        return panel;
     }
 
     /// <summary>The action stays in view while a long list above it scrolls.</summary>

@@ -234,9 +234,10 @@ internal static class Gallery
             ("image", o => _ = o.ShowImageAsync(new(Samples.Picture(), .04m))),
             ("error", o => { o.SetMood(MascotMood.Confused); o.ShowError("Claude chưa đăng nhập. Mở Terminal, chạy `claude` để đăng nhập, rồi hỏi lại."); }),
         };
-        var monitor = OffscreenStage.Screen(760, 1100, 2);
+        // Wide enough for the widest panel on the island, which hangs from the top edge in the middle.
+        var monitor = OffscreenStage.Screen(1240, 1100, 2);
         var sheet = new DrawingVisual();
-        const int columns = 5, width = 760, height = 1000;
+        const int columns = 5, width = 1240, height = 1000;
         var rows = (states.Length + columns - 1) / columns;
         using (var dc = sheet.RenderOpen())
         {

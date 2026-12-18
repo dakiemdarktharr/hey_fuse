@@ -175,7 +175,8 @@ public partial class OverlayTests
         var monitor = desk.Stage.Monitors[0];
         Assert.True(monitor.Bounds.Contains(desk.Overlay.Layer.TiaBody.Center));
         Assert.NotNull(desk.Panel);
-        Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, desk.Overlay.Layer.TiaBody));
+        // On the island, hanging from the same edge.
+        Assert.Equal(desk.Overlay.Layer.TiaBody.Y, desk.Overlay.Host.Placed.Bounds.Y);
         Assert.Null(desk.Stage.Visible(SurfaceLayer.Glow));
 
         var tia = desk.Overlay.Layer.TiaBody;
@@ -304,9 +305,10 @@ public partial class OverlayTests
             Assert.Null(desk.Panel);
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ask(new(true)));
         }
-        await Check(ct => desk.Overlay.ConfirmPlanAsync(Samples.Plan, ct), false);
-        await Check(ct => desk.Overlay.ConfirmSearchAsync("câu tìm", ct), SearchPermission.Deny);
-        await Check(ct => desk.Overlay.ShowImageAsync(new(Samples.Picture(), null), ct), ImageChoice.Discard);
+        // On the island a click on Tia is a click on the question, so it answers nothing.
+        await Check(ct => desk.Overlay.ConfirmPlanAsync(Samples.Plan, ct), false, tia: false);
+        await Check(ct => desk.Overlay.ConfirmSearchAsync("câu tìm", ct), SearchPermission.Deny, tia: false);
+        await Check(ct => desk.Overlay.ShowImageAsync(new(Samples.Picture(), null), ct), ImageChoice.Discard, tia: false);
         await Check(ct => desk.Overlay.AskForTextAsync(new(400, 400), ct), null, tia: false);
     });
 
@@ -356,7 +358,8 @@ public partial class OverlayTests
         Assert.Equal([change, "", "#5", text, "**a**↵b\uFFFDc`d`"], Read(lines[1]));
         // An action this version has no words for is still named.
         Assert.Equal(["brand_new_remove", "what", "everything"], Read(lines[2]));
-        Assert.Equal([true, false, true], lines.Select(l => l.Inlines.FirstInline.Background == Ink.Iron));
+        // Removal stands out: dark letters on a light patch, on the iron island.
+        Assert.Equal([true, false, true], lines.Select(l => l.Inlines.FirstInline.Background == Ink.Paper));
     }, language);
 
     [Fact]
@@ -705,7 +708,7 @@ public partial class OverlayTests
         desk.Overlay.ShowDiagnostics(SomeChecks);
         await Ui.Settle();
         var panel = desk.Panel!;
-        Assert.Equal(PanelKind.Ticket, panel.Kind);
+        Assert.Equal(PanelKind.Island, panel.Kind);
         // Two buttons and no title: the lines are the content.
         Assert.Equal(["CopyReport", "OpenLog"], All<PaperButton>(panel).Select(b => AutomationProperties.GetAutomationId(b)));
         Assert.Equal("Fuse 0.3.0 | Claude Code chưa đăng nhập | Giọng nói: đang tải 41% | Micro: nói thử | Sao chép báo cáo | Mở nhật ký", desk.Words);
@@ -779,8 +782,8 @@ public partial class OverlayTests
         await Ui.Settle();
         Assert.Equal(MascotMood.Idle, tia.Mood);
         Assert.NotNull(desk.Stage.Visible(SurfaceLayer.Tia));
-        // A click on her puts the panel away; she stays home.
-        desk.ClickTia();
+        // The error lies on the island; a click on it puts it away, and she stays home.
+        desk.Panel!.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
         await Ui.Settle();
         Assert.Null(desk.Panel);
         Assert.Equal(MascotMood.Idle, tia.Mood);
@@ -1363,7 +1366,7 @@ public partial class OverlayTests
         // With the review put away, the error has its own panel.
         desk.Overlay.ShowError("Hỏng.");
         await Ui.Settle();
-        Assert.Equal(PanelKind.Slab, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
     });
 
     [Fact]
@@ -1408,7 +1411,7 @@ public partial class OverlayTests
         await Ui.Settle();
         Assert.NotNull(desk.Stage.Escape);
         desk.ClickTia();
-        Assert.Equal(PanelKind.Ticket, desk.Panel!.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
 
         desk.Stage.Escape!();
         Assert.Equal(["cancel"], desk.Log);
@@ -1845,8 +1848,8 @@ public partial class OverlayTests
         Assert.Contains("Island/Flaw2/Flaw2Include", all);
         Assert.Contains("Island/Fix", all);
         Assert.Contains("Island/AskFan/CommandUndo", all);
-        Assert.Contains("Ticket/DiagnosticClaude", all);
-        Assert.Contains("Ticket/CopyReport", all);
+        Assert.Contains("Island/DiagnosticClaude", all);
+        Assert.Contains("Island/CopyReport", all);
         // Never twice in one view.
         Assert.All(vietnamese, view => Assert.Equal(view.Distinct(), view));
     });

@@ -403,7 +403,8 @@ public class BoardTests
         var result = await desk.OpenAsync();
         Assert.Equal(Desk.Left.Bounds, desk.Surface.Bounds);
         Assert.True(desk.Surface.IsActive);
-        Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, desk.Overlay.Layer.TiaBody));
+        // Its tools lie on the island, above the board.
+        Assert.Equal(desk.Overlay.Layer.TiaBody.Y, desk.Overlay.Host.Placed.Bounds.Y);
         // Units on the screen to pixels in the picture: 1.5 physical pixels a unit, 2 physical pixels an image pixel.
         Assert.Equal(new PixelPoint(300, 150), desk.View.ToImage(new Point(400, 200)));
         Assert.Equal(new PixelPoint(599, 0), desk.View.ToImage(new Point(5000, -5)));
@@ -469,7 +470,7 @@ public class BoardTests
         Assert.Null(await result);
         await Ui.Settle();
         Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
-        Assert.Equal(PanelKind.Scrap, desk.Panel.Kind);
+        Assert.Equal(PanelKind.Island, desk.Panel.Kind);
     });
 
     [Fact]
