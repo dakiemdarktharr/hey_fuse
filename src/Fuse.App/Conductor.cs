@@ -249,14 +249,12 @@ internal sealed partial class Conductor : IDisposable
             }
             else
             {
-                // Said once, on its own: the text box would open over it. From then on the box opens at once.
+                // Said once. The box that opens next shows it above the input.
                 if (wasDeaf && !_saidDeaf)
                 {
                     _saidDeaf = true;
-                    _parts.Overlay.SetMood(MascotMood.Idle);
-                    _parts.Overlay.ShowError(T("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gọi lại Fuse để gõ câu hỏi; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.",
-                        "Voice isn't ready, so Fuse couldn't hear you. Call Fuse again to type your question; the Fuse icon by the clock shows the download."));
-                    return;
+                    _parts.Overlay.ShowError(T("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gõ câu hỏi vào ô này; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.",
+                        "Voice isn't ready, so Fuse couldn't hear you. Type your question in this box; the Fuse icon by the clock shows the download."));
                 }
                 await TypeAsync(at, ct);
             }

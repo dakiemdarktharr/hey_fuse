@@ -997,18 +997,16 @@ public class ConductorTests
     }
 
     [Fact]
-    public async Task Holding_to_talk_before_voice_is_ready_says_so_once_then_opens_the_text_box()
+    public async Task Holding_to_talk_before_voice_is_ready_opens_the_text_box_and_says_why_once()
     {
         _voice.Loading = new();
         _settings.Set(_settings.Current with { VoiceEnabled = true });
-        _keys.Start(new(10, 10));
-        _keys.End(ActivationEnd.ReleasedWithoutDrawing);
-        await _conductor.Job;
-        Assert.Contains("Giọng nói chưa sẵn sàng", _overlay.Error);
-        Assert.Empty(_brain.Requests);
-        // Said once: from now on the box opens at once.
         await Type("gõ vậy");
+        Assert.Contains("Giọng nói chưa sẵn sàng", _overlay.Error);
         Assert.Equal("gõ vậy", Assert.Single(_brain.Requests).Text);
+        _overlay.Error = null;
+        await Type("gõ nữa");
+        Assert.Null(_overlay.Error);
     }
 
     [Fact]
