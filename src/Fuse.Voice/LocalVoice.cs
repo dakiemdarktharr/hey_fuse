@@ -260,6 +260,12 @@ public sealed class LocalVoice : IVoice
         return Task.CompletedTask;
     }
 
+    /// <summary>
+    /// Ends the listen and recognizes it. The audio is taken when this is called, not when the result is awaited:
+    /// a later <see cref="StartListeningAsync"/> never waits for the recognition and loses none of the words that
+    /// follow, so a caller may start the next listen at once without awaiting this one. Returns "" when nothing was
+    /// said; a recognition that is still running when voice is turned off throws <see cref="OperationCanceledException"/>.
+    /// </summary>
     public async Task<string> StopListeningAsync(CancellationToken ct = default)
     {
         Session session;
