@@ -85,21 +85,21 @@ public partial class OverlayTests
         var notes = new List<string>();
         desk.Overlay.Noted += notes.Add;
         desk.Stage.TakenElsewhere.Add((Key.D2, ModifierKeys.None));
-        desk.ClickTia();
+        desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
         Assert.Equal("Phím 2 đang bị ứng dụng khác dùng; bấm vào đảo để chọn.", island.Note);
         Assert.Equal(IslandView.MenuSize.Height + 22, island.Shape.Height);
         Assert.Contains(notes, n => n.Contains("Menu key 2 is registered by another app"));
         // Put away with the menu; not said again, but still logged.
-        desk.Stage.Borrowed(Key.Escape)!();
+        desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
         Assert.Null(island.Note);
-        desk.ClickTia();
+        desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
         Assert.Null(island.Note);
         Assert.Equal(IslandView.MenuSize, island.Shape);
         Assert.Equal(2, notes.Count(n => n.Contains("Menu key 2 ")));
-        desk.Stage.Borrowed(Key.Escape)!();
+        desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
 
         // While the keys are held, the line names the whole combination.
@@ -111,6 +111,50 @@ public partial class OverlayTests
         await Ui.Settle();
         Assert.Null(island.Note);
         Assert.Equal("Num 1", FuseOverlay.KeyName(Key.NumPad1, ModifierKeys.None));
+    });
+
+    [Fact]
+    public Task A_menu_opened_by_a_click_leaves_every_key_to_the_users_app() => OnUi(async desk =>
+    {
+        var island = desk.Overlay.Layer.Island;
+        desk.ClickTia();
+        await Ui.Settle();
+        Assert.Equal(IslandState.Menu, island.State);
+        foreach (var key in new[] { Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C, Key.Escape }) Assert.Null(desk.Stage.Borrowed(key));
+        // Calling Fuse with the menu open lends it the keys for as long as they are held, and a click made to circle does not end that.
+        desk.Overlay.SetCursorGlow(true);
+        await Ui.Settle();
+        desk.Stage.ClickElsewhere();
+        Assert.NotNull(desk.Stage.Borrowed(Key.D1));
+        desk.Overlay.SetCursorGlow(false);
+        await Ui.Settle();
+        Assert.Null(desk.Stage.Borrowed(Key.D1));
+        Assert.Equal(IslandState.Idle, island.State);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task A_panel_over_the_menu_takes_its_keys_and_keeps_the_islands_shape(bool held) => OnUi(async desk =>
+    {
+        var island = desk.Overlay.Layer.Island;
+        if (held) desk.Overlay.SetCursorGlow(true);
+        else desk.ClickTia();
+        await Ui.Settle();
+        Assert.Equal(IslandState.Menu, island.State);
+        desk.Overlay.ShowError("Hỏng.");
+        await Ui.Settle();
+        var shape = island.Shape;
+        Assert.Equal(IslandState.Panel, island.State);
+        Assert.Null(desk.Stage.Borrowed(Key.D1));
+        // What used to close the menu must not squash the panel into the pill.
+        if (held) desk.Overlay.SetCursorGlow(false);
+        else desk.Stage.ClickElsewhere();
+        await Ui.Settle();
+        Assert.Equal(IslandState.Panel, island.State);
+        Assert.Equal(shape, island.Shape);
+        Assert.NotNull(desk.Panel);
+        Assert.Empty(desk.Log);
     });
 
     [Fact]

@@ -39,6 +39,8 @@ internal sealed class PanelHost : IDisposable
     }
 
     public PanelView? Current { get; private set; }
+    /// <summary>A panel is about to show: whatever else hangs on the island, such as the menu, makes way for it.</summary>
+    public event Action? PanelShowing;
     /// <summary>Holds every panel, for whoever listens to what happens in them.</summary>
     internal UIElement Root => _root;
     public PanelPlace Placed { get; private set; }
@@ -66,6 +68,7 @@ internal sealed class PanelHost : IDisposable
         var ending = _ending;
         _ending = null;
         if (panel == Current) return;
+        if (panel is not null) PanelShowing?.Invoke();
         var lastBurn = ending is { } end && panel is not null && _stage.MotionEnabled && Current?.Cord is { } cord ? Where(cord, end) : null;
         Ending = null;
         var isSameKind = panel is not null && Current?.Kind == panel.Kind;
@@ -84,6 +87,8 @@ internal sealed class PanelHost : IDisposable
         }
         _root.Children.Add(panel);
         _opening = panel.Kind == PanelKind.Island;
+        // Shown again later, it must not be told twice.
+        panel.SizeChanged -= Resized;
         if (panel.Kind == PanelKind.Island) panel.SizeChanged += Resized;
         _surface.KeepsAppInFront = panel.BorrowedKeys is not null;
         if (panel.BorrowedKeys is { } keys)

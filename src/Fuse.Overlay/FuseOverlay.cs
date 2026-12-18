@@ -90,6 +90,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         Words.Use(settings.Current.Language);
         _layer = new(stage);
         _host = new(stage, _layer);
+        _host.PanelShowing += MenuMakesWay;
         _layer.TiaClicked += OnTiaClicked;
         _layer.Island.Chosen += Choose;
         _sounds = new(player ?? new NoSound(), () => new(_settings.Current.SoundEnabled, _settings.Current.SoundVolume));
@@ -178,7 +179,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }
         _layer.SetGlow(on);
         // The menu that opens while the keys are held answers 1, 2 and C with them still down. Letting go puts it away.
-        if (on && _layer.Island.State == IslandState.Menu) WatchMenuKeys(held: true, Summoned(_settings.Current.SummonKey));
+        if (on && _layer.Island.State == IslandState.Menu) WatchMenuKeys(Summoned(_settings.Current.SummonKey));
         else if (!on && _isMenuHeld) CloseMenu();
     });
 
@@ -981,33 +982,38 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private IDisposable? _menuKeys, _menuClicks;
     private bool _isMenuHeld;
 
-    /// <summary>The three keycaps, answered by a click or by their keys 1, 2 and C; Esc or a click elsewhere puts them away.</summary>
+    /// <summary>
+    /// The three keycaps, answered by a click; a click elsewhere puts them away. Opened by a click, the menu borrows no keys: the user
+    /// may go back to typing in their app, and its 1, 2, C and Esc stay theirs. Keys choose only while the keys that called Fuse are held.
+    /// </summary>
     private void OpenMenu()
     {
         CloseWelcome();
+        MenuMakesWay();
         _layer.Island.Show(IslandState.Menu);
-        WatchMenuKeys(held: false, ModifierKeys.None);
-        _menuClicks?.Dispose();
         _menuClicks = _stage.WatchClicksElsewhere(CloseMenu);
     }
 
-    /// <param name="held">The keys that called Fuse are still down, and letting go puts the menu away.</param>
-    /// <param name="with">The modifier keys among them, which 1, 2 and C come with.</param>
-    private void WatchMenuKeys(bool held, ModifierKeys with)
+    /// <summary>A panel takes the island: the menu's keys and clicks go, and the island keeps the panel's shape.</summary>
+    private void MenuMakesWay()
     {
         _menuKeys?.Dispose();
-        _isMenuHeld = held;
-        // Esc only when nothing is held: Ctrl+Esc and its kin belong to Windows.
-        Key[] keys = [Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C];
+        _menuClicks?.Dispose();
+        (_menuKeys, _menuClicks, _isMenuHeld) = (null, null, false);
+        _layer.Island.Note = null;
+    }
+
+    /// <summary>The menu's keys while the keys that called Fuse are down; letting go puts it away. Esc is not among them: Ctrl+Esc and its kin belong to Windows.</summary>
+    /// <param name="with">The modifier keys among those held, which 1, 2 and C come with.</param>
+    private void WatchMenuKeys(ModifierKeys with)
+    {
+        MenuMakesWay();
+        _isMenuHeld = true;
         var taken = new List<string>();
-        _menuKeys = _stage.WatchKeys(_isMenuHeld ? keys : [.. keys, Key.Escape], key =>
+        _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C], key =>
         {
-            if (key == Key.Escape) CloseMenu();
-            else
-            {
-                _sounds.Play(UiMoment.ButtonPressed);
-                Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
-            }
+            _sounds.Play(UiMoment.ButtonPressed);
+            Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
         }, with, (key, mods) =>
         {
             var name = KeyName(key, mods);
@@ -1037,11 +1043,9 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     private void CloseMenu()
     {
-        _menuKeys?.Dispose();
-        _menuClicks?.Dispose();
-        (_menuKeys, _menuClicks, _isMenuHeld) = (null, null, false);
-        _layer.Island.Note = null;
-        if (!_layer.IsGlowing) _layer.Island.Show(IslandState.Idle);
+        MenuMakesWay();
+        // Under a panel the island is the panel's; only the menu goes.
+        if (!_layer.IsGlowing && _host.Current is null) _layer.Island.Show(IslandState.Idle);
     }
 
     private readonly Sounds.Sounds _sounds;

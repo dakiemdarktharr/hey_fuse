@@ -766,14 +766,12 @@ public partial class OverlayTests
         Assert.NotNull(desk.Stage.Visible(SurfaceLayer.Tia));
         Assert.Equal(IslandState.Idle, island.State);
 
-        // Nothing open: a click opens the three keycaps; Esc puts them away, and so does a click elsewhere.
+        // Nothing open: a click opens the three keycaps, and a click elsewhere puts them away. Esc stays with the user's app.
         desk.ClickTia();
         await Ui.Settle();
         Assert.Equal(IslandState.Menu, island.State);
         Assert.Null(desk.Panel);
-        desk.Stage.Escape!();
-        Assert.Equal(IslandState.Idle, island.State);
-        desk.ClickTia();
+        Assert.Null(desk.Stage.Escape);
         desk.Stage.ClickElsewhere();
         Assert.Equal(IslandState.Idle, island.State);
         Assert.Empty(desk.Log);
@@ -813,11 +811,13 @@ public partial class OverlayTests
         Assert.Equal(["1", "2", "C"], island.Keys.Select(k => k.Key));
         foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region") })
         {
-            desk.ClickTia();
+            desk.Overlay.SetCursorGlow(true);
             await Ui.Settle();
             desk.Stage.Borrowed(key)!();
             await Ui.Settle();
             Assert.Equal("menu " + choice, desk.Log.Last());
+            desk.Overlay.SetCursorGlow(false);
+            await Ui.Settle();
             Assert.Equal(IslandState.Idle, island.State);
             Assert.Null(desk.Stage.Borrowed(key));
         }
