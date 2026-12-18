@@ -44,9 +44,9 @@ internal static class Desktop
         const int extendedStyle = -20, topmost = 0x8, toolWindow = 0x80, noActivate = 0x8000000, cloaked = 14;
         while ((window = GetWindow(window, next)) != 0)
         {
-            // Passed over: what floats above everything, helper windows, and windows of another virtual desktop.
+            // Passed over: what floats above everything, the taskbar included, helper windows, and windows of another virtual desktop.
             if (!IsWindowVisible(window) || IsIconic(window) || IsFuse(window)
-                || (GetWindowLong(window, extendedStyle) & (topmost | toolWindow | noActivate)) != 0 && !IsDesktop(window)
+                || (GetWindowLong(window, extendedStyle) & (topmost | toolWindow | noActivate)) != 0
                 || DwmGetWindowAttribute(window, cloaked, out int hidden, sizeof(int)) == 0 && hidden != 0) continue;
             return window;
         }

@@ -530,7 +530,7 @@ internal static class PanelFactory
         var log = new PaperButton(ButtonLook.Quiet, Words.Get("OpenLog"), openLog) { VerticalAlignment = VerticalAlignment.Center }.Id("OpenLog");
         var buttons = Paper.Row(16, copy, log);
         buttons.Margin = new(0, 14, 0, 0);
-        return new(PanelKind.Island, Words.Get("Diagnostics"), WithFooter(lines, buttons), close, showClose: false) { FirstFocus = copy };
+        return new(PanelKind.Island, Words.Get("Diagnostics"), WithFooter(lines, buttons, right: 24), close) { FirstFocus = copy };
 
         static string Upper(string id) => id.Length == 0 ? id : char.ToUpperInvariant(id[0]) + id[1..];
     }

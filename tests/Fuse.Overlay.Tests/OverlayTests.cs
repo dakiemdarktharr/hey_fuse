@@ -733,9 +733,9 @@ public partial class OverlayTests
         await Ui.Settle();
         var panel = desk.Panel!;
         Assert.Equal(PanelKind.Island, panel.Kind);
-        // Two buttons and no title: the lines are the content.
-        Assert.Equal(["CopyReport", "OpenLog"], All<PaperButton>(panel).Select(b => AutomationProperties.GetAutomationId(b)));
-        Assert.Equal("Fuse 0.3.0 | Claude Code chưa đăng nhập | Giọng nói: đang tải 41% | Micro: nói thử | Sao chép báo cáo | Mở nhật ký", desk.Words);
+        // Two buttons, a way out that can be seen, and no title: the lines are the content.
+        Assert.Equal(["CopyReport", "OpenLog", "Close"], All<PaperButton>(panel).Select(b => AutomationProperties.GetAutomationId(b)));
+        Assert.Equal("Fuse 0.3.0 | Claude Code chưa đăng nhập | Giọng nói: đang tải 41% | Micro: nói thử | Sao chép báo cáo | Mở nhật ký | Đóng", desk.Words);
         var lines = All<DiagnosticLine>(panel).ToArray();
         Assert.Equal(["DiagnosticVersion", "DiagnosticClaude", "DiagnosticVoice", "DiagnosticMic"], lines.Select(l => AutomationProperties.GetAutomationId(l)));
         Assert.Equal([false, true, false, true], lines.Select(l => l.IsActionable));
