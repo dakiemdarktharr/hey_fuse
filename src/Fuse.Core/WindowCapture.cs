@@ -127,32 +127,111 @@ internal static class WindowCapture
     /// Needs <see cref="Native.UsePhysicalPixels"/>.
     /// </summary>
     /// <exception cref="Win32Exception">Windows could not render the window.</exception>
-    /// <exception cref="InvalidOperationException">The window is not answering, or came out empty.</exception>
-    public static byte[] OwnPixels(nint window, PixelRect visible)
+    /// <exception cref="InvalidOperationException">The window came out empty.</exception>
+    /// <exception cref="TimeoutException">The window is not answering.</exception>
+    public static byte[] OwnPixels(nint window, PixelRect visible, TimeSpan patience, CancellationToken ct)
     {
-        // PrintWindow waits on the window's thread; a hung window would hang the capture.
-        if (Native.IsHungAppWindow(window)) throw new InvalidOperationException("The window is not responding.");
+        if (Native.IsHungAppWindow(window)) throw new TimeoutException("The window is not responding.");
         if (!Native.GetWindowRect(window, out var r)) throw new Win32Exception();
         var whole = new PixelRect(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
-        var pixels = Render(window, whole);
+        var pixels = WithPatience(() => RenderAtItsOwnScale(window, whole), patience, ct);
         var cut = Crop(pixels, whole, visible);
         return IsBlank(cut) ? throw new InvalidOperationException("The window rendered nothing.") : cut;
     }
 
-    private static byte[] Render(nint window, PixelRect whole)
+    /// <summary>
+    /// Runs work that waits on another program's window on a thread of its own, since nothing can interrupt that wait. When the
+    /// window does not answer in time the thread is left behind; it frees what it holds once the window answers or closes.
+    /// </summary>
+    private static T WithPatience<T>(Func<T> work, TimeSpan patience, CancellationToken ct)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        new Thread(() =>
+        {
+            try
+            {
+                done.SetResult(work());
+            }
+            catch (Exception e)
+            {
+                done.SetException(e);
+            }
+        }) { IsBackground = true, Name = "Fuse window capture" }.Start();
+        // Waits without throwing the work's own exception, which GetResult then throws as it was.
+        if (WaitHandle.WaitAny([((IAsyncResult)done.Task).AsyncWaitHandle, ct.WaitHandle], patience) != 0)
+        {
+            _ = done.Task.ContinueWith(t => t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+            ct.ThrowIfCancellationRequested();
+            throw new TimeoutException($"The window did not draw itself within {patience.TotalSeconds:0.#} s.");
+        }
+        return done.Task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>
+    /// Windows enlarges a window whose app does not know about the monitor's scale, but the app still draws at its own smaller
+    /// size, and so does PrintWindow. Such a window is drawn at that size and then enlarged, as on the screen.
+    /// </summary>
+    private static byte[] RenderAtItsOwnScale(nint window, PixelRect whole)
+    {
+        var previous = Native.SetThreadDpiAwarenessContext(Native.GetWindowDpiAwarenessContext(window));
+        if (previous == 0) throw new InvalidOperationException("The window's DPI awareness could not be read.");
+        try
+        {
+            if (!Native.GetWindowRect(window, out var r)) throw new Win32Exception();
+            int width = r.Right - r.Left, height = r.Bottom - r.Top;
+            if (width <= 0 || height <= 0) throw new InvalidOperationException("The window has no size.");
+            return Stretch(Render(window, width, height), width, height, whole.Width, whole.Height);
+        }
+        finally
+        {
+            Native.SetThreadDpiAwarenessContext(previous);
+        }
+    }
+
+    /// <summary>Resizes 32-bit pixels, blending neighbours. The same size gives the same pixels back.</summary>
+    internal static byte[] Stretch(byte[] pixels, int width, int height, int toWidth, int toHeight)
+    {
+        if ((width, height) == (toWidth, toHeight)) return pixels;
+        var result = new byte[toWidth * toHeight * 4];
+        for (var y = 0; y < toHeight; y++)
+        {
+            var (top, bottom, down) = Between(y, height, toHeight);
+            for (var x = 0; x < toWidth; x++)
+            {
+                var (left, right, across) = Between(x, width, toWidth);
+                for (var c = 0; c < 4; c++)
+                {
+                    var upper = pixels[(top * width + left) * 4 + c] * (1 - across) + pixels[(top * width + right) * 4 + c] * across;
+                    var lower = pixels[(bottom * width + left) * 4 + c] * (1 - across) + pixels[(bottom * width + right) * 4 + c] * across;
+                    result[(y * toWidth + x) * 4 + c] = (byte)Math.Round(upper * (1 - down) + lower * down);
+                }
+            }
+        }
+        return result;
+
+        // The two source pixels around the middle of a target pixel, and how far it is towards the second.
+        static (int First, int Second, double Share) Between(int at, int from, int to)
+        {
+            var exact = Math.Clamp((at + .5) * from / to - .5, 0, from - 1);
+            var first = (int)exact;
+            return (first, Math.Min(first + 1, from - 1), exact - first);
+        }
+    }
+
+    private static byte[] Render(nint window, int width, int height)
     {
         nint screen = Native.GetDC(0), memory = 0, bitmap = 0, old = 0;
         try
         {
             memory = Native.CreateCompatibleDC(screen);
             if (memory == 0) throw new Win32Exception();
-            var info = new Native.BitmapInfo { Size = 40, Width = whole.Width, Height = -whole.Height, Planes = 1, BitCount = 32 };
+            var info = new Native.BitmapInfo { Size = 40, Width = width, Height = -height, Planes = 1, BitCount = 32 };
             bitmap = Native.CreateDIBSection(memory, info, 0, out var bits, 0, 0);
             if (bitmap == 0) throw new Win32Exception();
             old = Native.SelectObject(memory, bitmap);
             // Full content takes DirectX and browser windows from the compositor, not only what GDI draws.
             if (!Native.PrintWindow(window, memory, RenderFullContent)) throw new Win32Exception();
-            var pixels = new byte[whole.Width * whole.Height * 4];
+            var pixels = new byte[width * height * 4];
             Marshal.Copy(bits, pixels, 0, pixels.Length);
             return pixels;
         }

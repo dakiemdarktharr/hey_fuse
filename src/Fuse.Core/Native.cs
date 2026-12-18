@@ -64,6 +64,7 @@ internal static class Native
     [DllImport("user32", SetLastError = true)] public static extern uint SendInput(uint count, Input[] inputs, int size);
     [DllImport("user32")] public static extern bool GetCursorPos(out Point point);
     [DllImport("user32")] public static extern nint SetThreadDpiAwarenessContext(nint context);
+    [DllImport("user32")] public static extern nint GetWindowDpiAwarenessContext(nint hwnd);
     [DllImport("user32")] public static extern nint MonitorFromPoint(Point point, uint flags);
     [DllImport("user32", EntryPoint = "GetMonitorInfoW")] public static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32")] public static extern int GetSystemMetrics(int index);

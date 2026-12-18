@@ -50,6 +50,65 @@ public class WindowCaptureTests
         Assert.False(WindowCapture.IsBlank([0, 0, 0, 255, 0, 1, 0, 255]));
     }
 
+    [Fact]
+    public void Stretching_fills_the_whole_target_and_keeps_places()
+    {
+        // Left half red, right half blue, at 100%; the screen shows the window at 150%.
+        var pixels = new byte[40 * 20 * 4];
+        for (var y = 0; y < 20; y++)
+            for (var x = 0; x < 40; x++) pixels[(y * 40 + x) * 4 + (x < 20 ? 2 : 0)] = 255;
+        var big = WindowCapture.Stretch(pixels, 40, 20, 60, 30);
+        Assert.Equal(60 * 30 * 4, big.Length);
+        foreach (var y in new[] { 0, 15, 29 })
+        {
+            Assert.Equal((0, 255), At(big, 60, 0, y));
+            Assert.Equal((0, 255), At(big, 60, 28, y));
+            Assert.Equal((255, 0), At(big, 60, 31, y));
+            Assert.Equal((255, 0), At(big, 60, 59, y));
+        }
+        Assert.Same(pixels, WindowCapture.Stretch(pixels, 40, 20, 40, 20));
+
+        static (int Blue, int Red) At(byte[] p, int width, int x, int y) => (p[(y * width + x) * 4], p[(y * width + x) * 4 + 2]);
+    }
+
+    /// <summary>On a monitor at 100% this only shows that such a window still renders; above that it covers the scaling too.</summary>
+    [Fact]
+    public async Task A_window_that_ignores_the_monitors_scale_fills_its_capture()
+    {
+        using var desktop = new HiddenDesktop();
+        var target = desktop.Window(Visible, Red, dpiContext: -1);
+        await desktop.Ready();
+        var shot = await new ScreenCapture(new TestSettings()) { OwnProcess = NotFuse }.CaptureWindowAsync(target);
+        Assert.Equal(shot.Width * shot.Height, Count(shot.Png).Red);
+    }
+
+    [Fact]
+    public async Task A_frozen_window_fails_in_time_and_later_captures_still_work()
+    {
+        using var desktop = new HiddenDesktop();
+        using var other = new HiddenDesktop();
+        var frozen = desktop.Window(Visible, Red);
+        var fine = other.Window(Visible, Red);
+        await desktop.Ready();
+        await other.Ready();
+        var capture = new ScreenCapture(new TestSettings(UiLanguage.English)) { OwnProcess = NotFuse, Patience = TimeSpan.FromSeconds(1) };
+        using (desktop.Freeze())
+        {
+            var e = await Assert.ThrowsAsync<WindowCaptureException>(() => capture.CaptureWindowAsync(frozen).WaitAsync(TimeSpan.FromSeconds(20)));
+            Assert.Contains("not responding", e.Message);
+            Assert.IsType<TimeoutException>(e.InnerException);
+
+            using var cancel = new CancellationTokenSource(100);
+            var patient = new ScreenCapture(new TestSettings()) { OwnProcess = NotFuse, Patience = TimeSpan.FromMinutes(1) };
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => patient.CaptureWindowAsync(frozen, cancel.Token).WaitAsync(TimeSpan.FromSeconds(20)));
+
+            var shot = await capture.CaptureWindowAsync(fine).WaitAsync(TimeSpan.FromSeconds(20));
+            Assert.Equal(Visible.Width * Visible.Height, Count(shot.Png).Red);
+        }
+        var later = await capture.CaptureWindowAsync(frozen).WaitAsync(TimeSpan.FromSeconds(20));
+        Assert.Equal(Visible.Width * Visible.Height, Count(later.Png).Red);
+    }
+
     /// <summary>
     /// Real windows on a desktop of their own, so nothing shows on the user's screen: a red one and a blue one partly over it.
     /// Only the covered path runs here; a screen copy would read the user's own desktop.
@@ -182,8 +241,9 @@ public class WindowCaptureTests
             _started.Task.Wait();
         }
 
-        public nint Window(PixelRect at, uint color, nint owner = 0, uint exStyle = 0) => _work.Call(() =>
+        public nint Window(PixelRect at, uint color, nint owner = 0, uint exStyle = 0, nint dpiContext = -4) => _work.Call(() =>
         {
+            SetThreadDpiAwarenessContext(dpiContext);
             var name = "FuseTest" + Guid.NewGuid().ToString("N");
             var type = new WndClass { Size = Marshal.SizeOf<WndClass>(), Proc = Marshal.GetFunctionPointerForDelegate(_proc), Background = CreateSolidBrush(color), Name = name };
             if (RegisterClassExW(ref type) == 0) throw new Win32Exception();
@@ -193,6 +253,26 @@ public class WindowCaptureTests
             if (!SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0001 | 0x0002 | 0x0010)) throw new Win32Exception();
             return hwnd;
         }, this);
+
+        /// <summary>Stops the windows' thread from answering until disposed.</summary>
+        public IDisposable Freeze()
+        {
+            var thaw = new ManualResetEventSlim();
+            var frozen = new ManualResetEventSlim();
+            _work.Post(() =>
+            {
+                frozen.Set();
+                thaw.Wait();
+                return 0;
+            }, this);
+            frozen.Wait();
+            return new Thaw(thaw);
+        }
+
+        private sealed class Thaw(ManualResetEventSlim signal) : IDisposable
+        {
+            public void Dispose() => signal.Set();
+        }
 
         /// <summary>Lets the windows paint once.</summary>
         public async Task Ready()
@@ -236,12 +316,14 @@ public class WindowCaptureTests
             private Func<nint>? _job;
             private TaskCompletionSource<nint>? _done;
 
-            public nint Call(Func<nint> job, HiddenDesktop owner)
+            public nint Call(Func<nint> job, HiddenDesktop owner) => Post(job, owner).GetAwaiter().GetResult();
+
+            public Task<nint> Post(Func<nint> job, HiddenDesktop owner)
             {
                 var done = new TaskCompletionSource<nint>(TaskCreationOptions.RunContinuationsAsynchronously);
                 lock (this) (_job, _done) = (job, done);
                 owner.Wake();
-                return done.Task.GetAwaiter().GetResult();
+                return done.Task;
             }
 
             public void RunOne()
@@ -273,6 +355,7 @@ public class WindowCaptureTests
         [StructLayout(LayoutKind.Sequential)] private struct Msg { public nint Hwnd; public uint Message; public nint WParam, LParam; public uint Time; public int X, Y; }
 
         [DllImport("user32", SetLastError = true, CharSet = CharSet.Unicode)] private static extern nint CreateDesktopW(string name, nint device, nint mode, uint flags, uint access, nint security);
+        [DllImport("user32")] private static extern nint SetThreadDpiAwarenessContext(nint context);
         [DllImport("user32")] private static extern bool CloseDesktop(nint desktop);
         [DllImport("user32", SetLastError = true)] private static extern bool SetThreadDesktop(nint desktop);
         [DllImport("user32", SetLastError = true, CharSet = CharSet.Unicode)] private static extern ushort RegisterClassExW(ref WndClass type);

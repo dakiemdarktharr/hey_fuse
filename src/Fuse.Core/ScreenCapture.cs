@@ -20,6 +20,9 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
     /// <summary>The process whose windows never count as covering a window. Tests that own the windows they capture change it.</summary>
     internal int OwnProcess { get; init; } = Environment.ProcessId;
 
+    /// <summary>How long a window may take to draw itself before the capture gives up on it.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(5);
+
     /// <summary>Where copies go when the user has not chosen a folder.</summary>
     public static string DefaultFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "Fuse");
 
@@ -34,8 +37,8 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
     /// what the user sees. When another window covers any of it, or what is behind it could show through, the window's own
     /// pixels are rendered instead, so another window never ends up in the image. Fuse's own windows are left out either way.
     /// </summary>
-    /// <exception cref="WindowCaptureException">The window is gone, or is covered and could not be rendered on its own. Never
-    /// replaced by a screen copy. The message is fit for the user.</exception>
+    /// <exception cref="WindowCaptureException">The window is gone, is not responding, or is covered and could not be rendered
+    /// on its own. Never replaced by a screen copy. The message is fit for the user.</exception>
     public Task<Screenshot> CaptureWindowAsync(nint window, CancellationToken ct = default) => CaptureAsync(() =>
     {
         if (WindowCapture.VisibleBounds(window) is not { } visible)
@@ -43,10 +46,16 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
                 "The window closed or was minimized before Fuse could capture it. Open it again and try again."));
         try
         {
-            if (!WindowCapture.ScreenShowsOnlyIt(window, visible, OwnProcess)) return (visible, WindowCapture.OwnPixels(window, visible));
+            if (!WindowCapture.ScreenShowsOnlyIt(window, visible, OwnProcess)) return Own();
             var copy = Screen(visible);
             // Something may have come over it while copying, such as a notification.
-            return WindowCapture.ScreenShowsOnlyIt(window, visible, OwnProcess) ? copy : (visible, WindowCapture.OwnPixels(window, visible));
+            return WindowCapture.ScreenShowsOnlyIt(window, visible, OwnProcess) ? copy : Own();
+        }
+        catch (TimeoutException e)
+        {
+            throw new WindowCaptureException(Say(
+                "Cửa sổ này đang không phản hồi nên Fuse không chụp được, và chưa gửi gì đi. Đợi ứng dụng đó chạy lại bình thường rồi thử lại.",
+                "This window is not responding, so Fuse couldn't capture it and nothing was sent. Wait until that app works again, then try again."), e);
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or ArgumentException)
         {
@@ -54,6 +63,8 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
                 "Có cửa sổ khác đang đè lên cửa sổ này và Fuse không chụp riêng được nó, nên chưa gửi gì đi. Thu nhỏ hoặc kéo cửa sổ kia ra chỗ khác rồi thử lại.",
                 "Another window is over this one and Fuse couldn't capture it on its own, so nothing was sent. Minimize or move the other window, then try again."), e);
         }
+
+        (PixelRect, byte[]) Own() => (visible, WindowCapture.OwnPixels(window, visible, Patience, ct));
     }, ct);
 
     private string Say(string vietnamese, string english) => settings.Current.Language == UiLanguage.English ? english : vietnamese;
