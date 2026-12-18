@@ -55,6 +55,34 @@ public sealed class IslandEdgeTests
         Assert.InRange(layer.TiaBody.Center.X, left.Bounds.Center.X - 1, left.Bounds.Center.X + 1);
     });
 
+    [Fact]
+    public void Called_on_one_screen_the_menu_stays_there_while_the_users_window_is_on_the_other() => Ui.Run(() =>
+    {
+        MonitorArea left = OffscreenStage.Screen(1920, 1080, 1.25, -1920, 0), right = OffscreenStage.Screen(2560, 1440, 1.5);
+        var stage = new OffscreenStage(left, right) { Cursor = new(1200, 700), WorkingWindow = new(1200, 700) };
+        using var layer = new ScreenLayer(stage);
+        layer.SetMood(MascotMood.Idle);
+        layer.FollowPointer();
+        bool On(MonitorArea monitor) => Math.Abs(layer.TiaBody.Center.X - monitor.Bounds.Center.X) <= 1;
+        Assert.True(On(right));
+        // The pointer is on the left screen as the keys go down; the window in front stays on the right one.
+        stage.Cursor = new(-500, 600);
+        layer.SetGlow(true);
+        layer.SetMood(MascotMood.Listening);
+        Assert.True(On(left));
+        layer.FollowPointer();
+        Assert.True(On(left));
+        // Let go, Fuse works out what was said; the panel to come opens where it was called.
+        layer.SetGlow(false);
+        layer.FollowPointer();
+        layer.SetMood(MascotMood.Thinking);
+        layer.FollowPointer();
+        Assert.True(On(left));
+        layer.SetMood(MascotMood.Idle);
+        layer.FollowPointer();
+        Assert.True(On(right));
+    });
+
     [Theory]
     [InlineData(150, 34)]
     [InlineData(520, 64)]

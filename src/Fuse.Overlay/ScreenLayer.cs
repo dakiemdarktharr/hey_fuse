@@ -135,10 +135,13 @@ internal sealed class ScreenLayer : IDisposable
     public static PixelPoint IslandSpot(MonitorArea monitor) =>
         new(monitor.Bounds.X + (monitor.Bounds.Width - Placement.Px(IslandView.IdleSize.Width, monitor)) / 2, monitor.Work.Y + Placement.Px(IslandView.Top, monitor));
 
-    /// <summary>To the screen of the window the user is working in, or of the pointer when there is none, unless something is open on this one.</summary>
+    /// <summary>
+    /// To the screen of the window the user is working in, or of the pointer when there is none, unless something is open on this one
+    /// or the user called Fuse here: from the moment the keys go down until what they asked for is done or let go.
+    /// </summary>
     internal void FollowPointer()
     {
-        if (!_hasPanel && _painted is null && (_stage.WorkingWindow ?? _stage.Cursor) is { } working) FollowMonitor(working);
+        if (!Busy && _mood is not (MascotMood.Listening or MascotMood.Thinking) && (_stage.WorkingWindow ?? _stage.Cursor) is { } working) FollowMonitor(working);
         if (!_placed) return;
         // A game, a video or a slideshow filling the screen hides the resting island; calling Fuse brings it back.
         var away = !Busy && _stage.IsFullscreenInFront(Monitor);
