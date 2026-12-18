@@ -390,6 +390,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     // ---- Connecting Claude Code
 
     private PanelView? _setup;
+    private ClaudeSetupStage _setupStage;
     private DispatcherTimer? _setupClosing;
     /// <summary>How long "connected" stays before the panel closes itself. Tests make it short.</summary>
     /// <summary>Long enough to read the line and the usage notice under it.</summary>
@@ -407,6 +408,14 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 return;
             }
             var before = _setup;
+            // More of the same install: the spark moves on in the panel already there, which would otherwise come in anew at every report.
+            if (before?.Cord is { } running && _setupStage == setup.Stage && setup.Done is { } more)
+            {
+                running.Measure(more, 0);
+                foreach (var fuse in before.Children.OfType<EdgeFuse>()) fuse.InvalidateVisual();
+                return;
+            }
+            _setupStage = setup.Stage;
             FuseCord? cord = null;
             if (SetupPanel.Waits(setup.Stage))
             {
@@ -419,7 +428,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             {
                 if (action == ClaudeSetupAction.Later) CloseSetup();
                 Raise(() => ClaudeSetupChosen?.Invoke(action));
-            }, _settings.Current.ShareUsage ? Words.Get("UsageNotice") : null);
+            }, CloseSetup, _settings.Current.ShareUsage ? Words.Get("UsageNotice") : null);
             Refresh(takeFocus: SetupPanel.Actions(setup.Stage).Main is not null);
             if (setup.Stage != ClaudeSetupStage.Ready) return;
             // Connected: said for a moment, then out of the way.

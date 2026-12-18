@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Fuse.Contracts;
 using Fuse.Overlay.Mockups;
 using Fuse.Overlay.Offscreen;
@@ -70,6 +71,55 @@ public partial class OverlayTests
             Assert.False(string.IsNullOrWhiteSpace(SetupPanel.Sentence(new(stage))), stage.ToString());
         }
     }
+
+    [Theory]
+    [InlineData(ClaudeSetupStage.Checking, false)]
+    [InlineData(ClaudeSetupStage.Installing, false)]
+    [InlineData(ClaudeSetupStage.SigningIn, true)]
+    [InlineData(ClaudeSetupStage.NotInstalled, true)]
+    public Task A_click_on_the_island_never_stops_the_setup_and_Esc_is_Later_only_where_Later_is(ClaudeSetupStage stage, bool later) => OnUi(async desk =>
+    {
+        var chosen = new List<ClaudeSetupAction>();
+        desk.Overlay.ClaudeSetupChosen += chosen.Add;
+        desk.Overlay.ShowClaudeSetup(new(stage));
+        await Ui.Settle();
+        Assert.Equal(PanelKind.Island, desk.Panel!.Kind);
+        Assert.Equal(Fuse.Overlay.Island.IslandState.Panel, desk.Overlay.Layer.Island.State);
+        desk.ClickTia();
+        await Ui.Settle();
+        Assert.Empty(chosen);
+        Assert.NotNull(desk.Panel);
+        desk.Key(Key.Escape);
+        await Ui.Settle();
+        Assert.Equal(later ? [ClaudeSetupAction.Later] : [], chosen);
+        Assert.Equal(later, desk.Panel is null);
+    });
+
+    [Fact]
+    public Task Esc_once_connected_puts_the_panel_away_and_says_nothing_to_the_app() => OnUi(async desk =>
+    {
+        var chosen = new List<ClaudeSetupAction>();
+        desk.Overlay.ClaudeSetupChosen += chosen.Add;
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Ready));
+        await Ui.Settle();
+        desk.Key(Key.Escape);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+        Assert.Empty(chosen);
+    });
+
+    [Fact]
+    public Task An_install_moving_on_keeps_its_panel_and_moves_its_spark() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Installing, Done: .2));
+        await Ui.Settle();
+        var panel = desk.Panel!;
+        Assert.Equal(.2, panel.Cord!.Burnt(), 2);
+        desk.Overlay.ShowClaudeSetup(new(ClaudeSetupStage.Installing, Done: .7));
+        await Ui.Settle();
+        Assert.Same(panel, desk.Panel);
+        Assert.Equal(.7, panel.Cord!.Burnt(), 2);
+    });
 
     [Fact]
     public Task Connected_says_the_version_then_closes_itself() => OnUi(async desk =>
