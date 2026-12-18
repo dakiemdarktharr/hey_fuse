@@ -17,6 +17,54 @@ public partial class OverlayTests
         : new("Được, giữ lỗi 2. Fuse sẽ không nhắc lại.", [2]);
 
     [Fact]
+    public Task An_objection_that_fails_or_is_cancelled_stops_saying_it_is_being_analyzed() => OnUi(async desk =>
+    {
+        desk.Overlay.BeginReply();
+        await Arrive(desk, Three);
+        var box = Objections(desk);
+        async Task Send(string text)
+        {
+            box.Input.Text = text;
+            desk.Press("Gửi");
+            desk.Overlay.SetMood(MascotMood.Thinking);
+            await Ui.Settle();
+            Assert.True(box.IsWaiting);
+        }
+
+        // The network is gone: the review says so, and nothing waits.
+        await Send("Lỗi 2 là cố ý");
+        desk.Overlay.ShowError("Mất mạng.");
+        desk.Overlay.SetMood(MascotMood.Confused);
+        await Ui.Settle();
+        Assert.False(box.IsWaiting);
+        Assert.Equal(["me: Lỗi 2 là cố ý"], box.Said);
+        Assert.Contains("Mất mạng.", Texts(desk.Panel!));
+
+        // A second message cancels the first: the line goes as the first ends and is back for the second, below both.
+        await Send("Một");
+        box.Input.Text = "Hai";
+        desk.Press("Gửi");
+        desk.Overlay.SetMood(MascotMood.Idle);
+        desk.Overlay.SetMood(MascotMood.Thinking);
+        await Ui.Settle();
+        Assert.Equal("fuse: Đang phân tích…", box.Said.Last());
+        Assert.Single(box.Said, s => s == "fuse: Đang phân tích…");
+
+        // Another job cancels it with no word: Fuse comes to rest, and so does the box.
+        desk.Overlay.SetMood(MascotMood.Idle);
+        await Ui.Settle();
+        Assert.False(box.IsWaiting);
+
+        // Once answered or failed, later work does not bring the line back.
+        await Send("Ba");
+        desk.Overlay.ShowObjectionReply(FakeAnswer("2"));
+        desk.Overlay.SetMood(MascotMood.Idle);
+        desk.Overlay.SetMood(MascotMood.Thinking);
+        await Ui.Settle();
+        Assert.False(box.IsWaiting);
+    });
+
+    [Fact]
     public Task An_objection_keeps_a_flaw_out_of_Fix_and_asks_Keep_or_Fix_for_one_it_still_wants_changed() => OnUi(async desk =>
     {
         var sent = new List<string>();

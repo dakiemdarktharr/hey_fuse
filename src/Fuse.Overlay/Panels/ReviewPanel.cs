@@ -162,6 +162,20 @@ internal sealed class ReviewPanel
 
     public ObjectionBox Objections => _objections;
 
+    /// <summary>Fuse started or stopped working while the review is open: the objection box says so only while an answer may still come.</summary>
+    public void Working(bool on)
+    {
+        Panel.KeepSlips();
+        _objections.Working(on);
+    }
+
+    /// <summary>What was asked for failed: said in the review, and nothing waits for it any more.</summary>
+    public void Fail(string error)
+    {
+        _objections.GiveUp();
+        Tell(error);
+    }
+
     /// <summary>Fuse's answer to an objection: the flaws it agrees may stay are kept, out of Fix from now on.</summary>
     public void Answer(ObjectionReply reply)
     {

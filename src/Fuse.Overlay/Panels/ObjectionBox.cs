@@ -23,6 +23,7 @@ internal sealed class ObjectionBox : StackPanel
     private readonly TextBox _input;
     private readonly TextBlock _hint;
     private StackPanel? _thinking;
+    private bool _isUnanswered;
 
     /// <param name="send">The user sent this text.</param>
     /// <param name="keep">The user chose Keep for this flaw, numbered from 1.</param>
@@ -72,19 +73,39 @@ internal sealed class ObjectionBox : StackPanel
         if (text.Length == 0) return;
         _input.Clear();
         Add(Mine(text));
-        // One thinking line, however many are on their way.
-        _thinking ??= Add(Fuses(Words.Get("Thinking") + "…", italic: true));
+        _isUnanswered = true;
+        Think(true);
         _send(text);
+    }
+
+    /// <summary>One thinking line, however many messages are on their way.</summary>
+    private void Think(bool on)
+    {
+        if (on) _thinking ??= Add(Fuses(Words.Get("Thinking") + "…", italic: true));
+        else if (_thinking is not null)
+        {
+            _thread.Children.Remove(_thinking);
+            _thinking = null;
+        }
+    }
+
+    /// <summary>
+    /// Fuse started or stopped working. Stopped without an answer, it was cancelled, and the thinking line goes. A second message cancels
+    /// the first and starts again at once, which brings the line back.
+    /// </summary>
+    public void Working(bool on) => Think(on && _isUnanswered);
+
+    /// <summary>No answer is coming: it failed.</summary>
+    public void GiveUp()
+    {
+        _isUnanswered = false;
+        Think(false);
     }
 
     /// <summary>Fuse's answer, below the user's message; with Keep and Fix for a flaw it still wants changed.</summary>
     public void Answer(ObjectionReply reply)
     {
-        if (_thinking is not null)
-        {
-            _thread.Children.Remove(_thinking);
-            _thinking = null;
-        }
+        GiveUp();
         var line = Fuses(reply.Text, italic: false);
         if (reply.Confirm is not { } number)
         {

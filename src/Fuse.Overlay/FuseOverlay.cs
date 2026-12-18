@@ -216,7 +216,12 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     public void ShowMissedLoop() => Post(() => _layer.MissTrail(Words.Get("MissedLoop")));
 
-    public void SetMood(MascotMood mood) => Post(() => _layer.SetMood(mood));
+    public void SetMood(MascotMood mood) => Post(() =>
+    {
+        _layer.SetMood(mood);
+        // Every job ends at rest or confused, also one that was cancelled and says nothing else.
+        if (mood is MascotMood.Idle or MascotMood.Confused or MascotMood.Thinking) _review?.Working(mood == MascotMood.Thinking);
+    });
 
     public Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default) => Call(async () =>
     {
@@ -769,7 +774,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         if (_setReplyText is null) _reply = null;
         if (_review is { } review && _result == review.Panel)
         {
-            review.Tell(userMessage);
+            review.Fail(userMessage);
             Refresh();
             return;
         }
