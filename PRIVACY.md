@@ -5,7 +5,7 @@
 ## What leaves this PC
 
 - **Screenshots and circled areas** go only to your own Claude Code, which you sign in to. Anthropic's terms and privacy policy apply to that. Fuse sends the image of the area or window you called it about, the text it read from that window, and what you typed or said.
-- **Pictures** are made by the Codex app, which you sign in to with ChatGPT. Codex receives your prompt and any reference pictures you chose. OpenAI's terms apply.
+- **Pictures** are made by the Codex app, which you sign in to with ChatGPT. Codex receives your prompt and any reference pictures you chose. When the picture should start from your screen, Fuse first shows you that picture and the exact prompt, and sends them only if you agree. OpenAI's terms apply.
 - **Web search** by Claude needs your approval each time. The exact search words are shown first. After a file you dropped in joins a conversation, Fuse refuses web search.
 - **Pinterest** opens only after you approve the search words. Fuse does not download from Pinterest.
 - **Voice recognition and speech run on your PC.** Turning voice on downloads the speech models once from Hugging Face (about 890 MB), and checks their SHA-256.
@@ -48,7 +48,7 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 ## Dữ liệu rời khỏi máy
 
 - **Ảnh chụp và vùng bạn khoanh** chỉ gửi tới Claude Code của chính bạn, nơi bạn đăng nhập. Điều khoản và chính sách của Anthropic áp dụng. Fuse gửi ảnh vùng hoặc cửa sổ bạn gọi Fuse, chữ Fuse đọc được từ cửa sổ đó, và những gì bạn gõ hoặc nói.
-- **Ảnh tạo mới** do app Codex làm, nơi bạn đăng nhập bằng ChatGPT. Codex nhận câu lệnh và ảnh tham khảo bạn chọn. Điều khoản của OpenAI áp dụng.
+- **Ảnh tạo mới** do app Codex làm, nơi bạn đăng nhập bằng ChatGPT. Codex nhận câu lệnh và ảnh tham khảo bạn chọn. Khi ảnh cần dựa trên màn hình, Fuse cho bạn xem đúng ảnh đó và câu lệnh trước, chỉ gửi khi bạn đồng ý. Điều khoản của OpenAI áp dụng.
 - **Tìm web** của Claude cần bạn duyệt mỗi lần. Câu tìm được hiện trước. Khi trong cuộc trò chuyện đã có file bạn thả vào, Fuse từ chối tìm web.
 - **Pinterest** chỉ mở sau khi bạn duyệt từ khóa. Fuse không tải gì từ Pinterest.
 - **Nhận dạng và đọc giọng nói chạy trên máy bạn.** Khi bật giọng nói, Fuse tải model một lần từ Hugging Face (khoảng 890 MB) và kiểm tra SHA-256.
