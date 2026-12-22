@@ -22,8 +22,9 @@ internal readonly record struct Control(string Kind, string Name, bool IsPasswor
 /// <param name="Places">The controls under the pointer: one, or both ends of a drag.</param>
 /// <param name="Focus">The control that has the keyboard, for lines that use it.</param>
 /// <param name="Site">In a browser, the one site the work is on; null in other apps.</param>
+/// <param name="IsEditor">In an app or on a site known for its design canvas, where a nameless surface is that canvas.</param>
 /// <param name="JustTyped">Whether the line before this one typed text, so a Backspace only corrects it.</param>
-internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false);
+internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false, bool IsEditor = false);
 
 /// <summary>
 /// The rules no plan can talk its way around, because text on the screen may have steered the plan: Fuse never pays, signs in, types
@@ -67,6 +68,14 @@ internal static partial class Gate
     public static Ruling WorkIn(string process, DesignApp app) =>
         Barred.Contains(process) ? Ruling.Refuse : app != DesignApp.Unknown || Design.Contains(process) ? Ruling.Allow : Ruling.Ask;
 
+    /// <summary>The web app a site is, by its address. A page's title can say anything.</summary>
+    public static DesignApp AppOn(string site)
+    {
+        var host = new Uri(site).Host;
+        return Is("figma.com") ? DesignApp.FigmaWeb : Is("canva.com") ? DesignApp.Canva : DesignApp.Unknown;
+        bool Is(string name) => host.Equals(name, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + name, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static Verdict Judge(Act act, Surroundings at)
     {
         var usesKeys = act is Act.Type or Act.Press or Act.Paste;
@@ -81,17 +90,18 @@ internal static partial class Gate
         return act switch
         {
             // The right button only opens a menu.
-            Act.Click click => click.Button == MouseButton.Right ? Verdict.Allow : Press(at.Places[0]),
+            Act.Click click => click.Button == MouseButton.Right ? Verdict.Allow : Press(at.Places[0], at.IsEditor),
             // Pressing and letting go on a button presses it, however the line calls it.
-            Act.Drag => at.Places.Select(Press).MaxBy(v => v.Ruling),
-            Act.Type type => Typing(type.Text, at.Focus),
+            Act.Drag => at.Places.Select(p => Press(p, at.IsEditor)).MaxBy(v => v.Ruling),
+            Act.Type type => Typing(type.Text, at),
             Act.Press press => Chord(press.Keys, at),
             _ => Verdict.Allow,
         };
     }
 
-    private static Verdict Press(Control on)
+    private static Verdict Press(Control on, bool isEditor)
     {
+        if (on.Kind == Controls.Surface) return isEditor ? Verdict.Allow : new(Ruling.Ask, "Press something that doesn't say what it does?");
         if (Content.Contains(on.Kind)) return Verdict.Allow;
         var name = on.Name.Normalize().ToLowerInvariant();
         var shown = Shown(on.Name);
@@ -102,15 +112,15 @@ internal static partial class Gate
     }
 
     /// <param name="text">Without line breaks and tabs: those are pressed, and judged, on their own.</param>
-    private static Verdict Typing(string text, Control into)
+    private static Verdict Typing(string text, Surroundings at)
     {
         if (HasCardNumber(text)) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
         // A space presses the button that has the keyboard.
-        return text.Contains(' ') ? Press(into) : Verdict.Allow;
+        return text.Contains(' ') ? Press(at.Focus, at.IsEditor) : Verdict.Allow;
     }
 
-    private static Verdict Enter(Control on) => Content.Contains(on.Kind) && Message().IsMatch(on.Name.Normalize().ToLowerInvariant())
-        ? new(Ruling.Ask, $"Send what is written in \"{Shown(on.Name)}\"?") : Press(on);
+    private static Verdict Enter(Control on, bool isEditor) => Content.Contains(on.Kind) && Message().IsMatch(on.Name.Normalize().ToLowerInvariant())
+        ? new(Ruling.Ask, $"Send what is written in \"{Shown(on.Name)}\"?") : Press(on, isEditor);
 
     private static Verdict Chord(IReadOnlyList<string> keys, Surroundings at)
     {
@@ -124,8 +134,8 @@ internal static partial class Gate
         return key switch
         {
             "enter" when keys.Count > 1 && !keys.Contains("shift") => new(Ruling.Ask, "Send this?"),
-            "enter" => Enter(at.Focus),
-            "space" => Press(at.Focus),
+            "enter" => Enter(at.Focus, at.IsEditor),
+            "space" => Press(at.Focus, at.IsEditor),
             "s" when chord == "alt+s" => new(Ruling.Ask, "Send this?"),
             "backspace" when at.JustTyped => Verdict.Allow,
             "delete" or "backspace" => new(Ruling.Ask, "Delete what is selected?"),

@@ -126,6 +126,22 @@ public class GateTests
     }
 
     [Fact]
+    public void Something_nameless_is_pressed_freely_only_in_an_editor()
+    {
+        var canvas = new Control(Controls.Surface, "", Site: Site);
+        Assert.Equal(Ruling.Allow, Judge("click 1 1", new([canvas], Site: Site, IsEditor: true)));
+        Assert.Equal(Ruling.Ask, Judge("click 1 1", new([canvas], Site: Site)));
+        Assert.Equal(Ruling.Ask, Judge("press space", new([], canvas, Site)));
+    }
+
+    [Theory]
+    [InlineData("https://www.figma.com", DesignApp.FigmaWeb)]
+    [InlineData("https://canva.com", DesignApp.Canva)]
+    [InlineData("https://figma.com.evil.example", DesignApp.Unknown)]
+    [InlineData("https://notfigma.com", DesignApp.Unknown)]
+    public void The_address_says_which_app_it_is(string site, DesignApp app) => Assert.Equal(app, Gate.AppOn(site));
+
+    [Fact]
     public void Another_site_is_not_the_page()
     {
         var other = Nothing with { Site = "https://accounts.example.com" };

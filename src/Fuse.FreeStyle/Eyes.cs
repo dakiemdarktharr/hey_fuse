@@ -28,6 +28,9 @@ internal readonly record struct Node(string Kind, string Name, bool IsPassword =
 /// <summary>Reads a chain of elements as the one control the rules are about.</summary>
 internal static class Controls
 {
+    /// <summary>The kind of something that can be pressed, has no words, and is not a button by itself.</summary>
+    public const string Surface = "Surface";
+
     /// <param name="upwards">The element itself, then what it is in.</param>
     /// <param name="isPointed">Take the nearest thing around it that can be pressed: the words on a button are often a text of their own
     /// inside it. The keyboard, though, is in one element only.</param>
@@ -56,10 +59,11 @@ internal static class Controls
     {
         "Button" or "Hyperlink" or "MenuItem" or "SplitButton" or "ListItem" or "TabItem" or "CheckBox" or "RadioButton" => node.Kind,
         "Document" or "Edit" => null,
-        // Pages make buttons out of anything. A canvas is such a thing too, but it has no words on it.
-        "Image" when node.CanInvoke => "Button",
-        "Group" or "Text" or "Custom" or "Pane" when node.CanInvoke && words.Length > 0 => "Button",
-        _ => node.CanInvoke && node.Kind is not ("Group" or "Text" or "Custom" or "Pane" or "Image") ? node.Kind : null,
+        _ when !node.CanInvoke => null,
+        // Pages make buttons out of anything. An editor's canvas is such a thing too, and it has no words on it.
+        "Group" or "Text" or "Custom" or "Pane" => words.Length > 0 ? "Button" : Surface,
+        "Image" => "Button",
+        _ => node.Kind,
     };
 
     /// <summary>Null for the browser's own pages and tools, and when the page does not say where it is.</summary>

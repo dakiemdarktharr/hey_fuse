@@ -70,7 +70,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
     private sealed class Run(FreeStyleRunner owner, FreeStyleJob job, Action<string> say, Func<string, CancellationToken, Task<bool>> ask, Takeover takeover)
     {
         private int _process, _refusals;
-        private bool _justTyped;
+        private bool _justTyped, _isEditor;
         /// <summary>In a browser, what the work was started, and perhaps agreed to, on: this window, this app, this site.</summary>
         private string? _site;
         private (nint Window, DesignApp App) _begunOn;
@@ -89,7 +89,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 Turns++;
                 var (screen, app, elements) = await LookAsync(ct);
                 if (Turns == 1) await SettleAsync(app, ct);
-                else if (app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || job.StaysOn is { } site && app.App != site
+                else if (app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || _site is null && job.StaysOn is { } site && app.App != site
                     || _site is not null && app.WindowHandle != 0 && (app.WindowHandle, app.App) != _begunOn)
                 {
                     // One look can catch a page while it loads.
@@ -160,18 +160,22 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         private async Task SettleAsync(ForegroundApp app, CancellationToken ct)
         {
             _process = owner.Eyes.ProcessOf(app.WindowHandle);
-            _begunOn = (app.WindowHandle, app.App);
             if (_process == 0 || app.WindowHandle == 0) throw new FreeStyleException("There's no window here to work in. Open your design, then ask again.", "No window at the starting point");
-            var may = Gate.WorkIn(app.ProcessName, app.App);
-            if (_process == Environment.ProcessId || may == Ruling.Refuse)
+            _begunOn = (app.WindowHandle, app.App);
+            if (_process == Environment.ProcessId || Gate.WorkIn(app.ProcessName, app.App) == Ruling.Refuse)
                 throw new FreeStyleException("FreeStyle works in design apps only. Click your design, then ask again.", $"Barred: {app.ProcessName}");
-            if (job.StaysOn is { } site && app.App != site)
-                throw new FreeStyleException($"Open {(site == DesignApp.FigmaWeb ? "a Figma file" : site.ToString())} first, then ask again.", $"Expected {site}, found {app.App} in {app.ProcessName}");
-            // A web editor in a program of an unknown name is still a page in a browser.
-            var isOwnApp = app.ProcessName.ToLowerInvariant() is "figma" or "canva";
-            if (Browsers.IsBrowser(app.ProcessName) || app.App is DesignApp.FigmaWeb or DesignApp.Canva && !isOwnApp)
-                _site = await SiteAsync(ct) ?? throw new FreeStyleException("Fuse couldn't read which page this is. Click inside the page, then ask again.", $"No page address at the starting point in {app.ProcessName}");
-            if (may == Ruling.Ask && !await AskAsync($"Let Fuse work in \"{(app.WindowTitle.Length <= 80 ? app.WindowTitle : app.WindowTitle[..80] + "…")}\"?", ct))
+            // A web editor in a program of an unknown name is still a page in a browser, and so is any program that shows a page.
+            var isBrowser = Browsers.IsBrowser(app.ProcessName) || app.App is DesignApp.FigmaWeb or DesignApp.Canva && app.ProcessName.ToLowerInvariant() is not ("figma" or "canva");
+            if (isBrowser || Gate.WorkIn(app.ProcessName, app.App) == Ruling.Ask) _site = await SiteAsync(ct);
+            if (isBrowser && _site is null)
+                throw new FreeStyleException("Fuse couldn't read which page this is. Click inside the page, then ask again.", $"No page address at the starting point in {app.ProcessName}");
+            // The address decides which app a page is, not its title.
+            var on = _site is null ? app.App : Gate.AppOn(_site);
+            _isEditor = on is DesignApp.FigmaWeb or DesignApp.Canva;
+            if (job.StaysOn is { } wanted && on != wanted)
+                throw new FreeStyleException($"Open {(wanted == DesignApp.FigmaWeb ? "a Figma file" : wanted.ToString())} first, then ask again.", $"Expected {wanted}, found {on} in {app.ProcessName}");
+            var name = app.WindowTitle.Length <= 80 ? app.WindowTitle : app.WindowTitle[..80] + "…";
+            if (Gate.WorkIn(app.ProcessName, on) == Ruling.Ask && !await AskAsync(_site is null ? $"Let Fuse work in \"{name}\"?" : $"Let Fuse work on {new Uri(_site).Host}?", ct))
                 throw new FreeStyleException("Fuse didn't touch this window. Open your design app, then ask again.", $"The user said no to {app.ProcessName}");
         }
 
@@ -297,12 +301,12 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                     controls.Add(control);
                 }
             }
-            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, Site: _site), default);
+            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, Site: _site, IsEditor: _isEditor), default);
             if (owner.Eyes.ProcessInFront() != _process) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
             // A browser's title names its page. Another page may be another site, so the keys wait for the next look.
             if (_site is not null && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
             if (await owner.Eyes.FocusAsync(ct) is not { } focus) return (null, (false, "Windows did not say where the keyboard is, so nothing was typed. Click the place first."));
-            return (new(controls, focus, _site, _justTyped), default);
+            return (new(controls, focus, _site, _justTyped, _isEditor), default);
         }
 
         private (bool, string) Refuse(string reason)

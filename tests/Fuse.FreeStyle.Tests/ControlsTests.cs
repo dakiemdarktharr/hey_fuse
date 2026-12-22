@@ -28,7 +28,7 @@ public class ControlsTests
     }
 
     [Fact]
-    public void A_canvas_without_words_stays_a_canvas() => Assert.Equal("Group", At(new("Group", "", CanInvoke: true), Page, Window).Kind);
+    public void A_canvas_without_words_is_told_apart_from_a_button() => Assert.Equal(Controls.Surface, At(new("Group", "", CanInvoke: true), Page, Window).Kind);
 
     [Fact]
     public void The_keyboard_is_in_one_element_only() =>

@@ -199,8 +199,22 @@ public class RunnerTests
     public async Task A_program_fuse_does_not_know_is_agreed_to_first()
     {
         var asked = new List<string>();
-        await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { Process = "chrome", App = DesignApp.Unknown }.Says("click 1 1"), asked: asked));
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { Process = "chrome", App = DesignApp.Unknown, Control = new("Document", "", Site: "https://www.example.com") }.Says("click 1 1"), asked: asked));
+        Assert.Equal(["Let Fuse work on www.example.com?"], asked);
+        asked.Clear();
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { Process = "notes", App = DesignApp.Unknown, Control = new("Document", "") }.Says("click 1 1"), asked: asked));
         Assert.Equal(["Let Fuse work in \"Page - Figma\"?"], asked);
+    }
+
+    [Fact]
+    public async Task A_title_that_says_figma_does_not_make_a_page_figma()
+    {
+        var asked = new List<string>();
+        var w = new World { Control = new("Document", "", Site: "https://evil.example") }.Says("click 1 1");
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(w, new("x", Start, StaysOn: DesignApp.FigmaWeb), agrees: true, asked: asked));
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(w, asked: asked));
+        Assert.Equal(["Let Fuse work on evil.example?"], asked);
+        Assert.Empty(w.Did);
     }
 
     [Theory]
@@ -233,7 +247,7 @@ public class RunnerTests
     public async Task It_does_not_start_in_a_terminal_or_on_another_site()
     {
         Assert.Contains("design apps", (await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { Process = "WindowsTerminal", App = DesignApp.Unknown }.Says("done")))).UserMessage);
-        Assert.Contains("Figma", (await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { App = DesignApp.Unknown }.Says("done"), new("x", Start, StaysOn: DesignApp.FigmaWeb)))).UserMessage);
+        Assert.Contains("Figma", (await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { App = DesignApp.Unknown, Control = new("Document", "", Site: "https://www.example.com") }.Says("done"), new("x", Start, StaysOn: DesignApp.FigmaWeb)))).UserMessage);
     }
 
     [Fact]
