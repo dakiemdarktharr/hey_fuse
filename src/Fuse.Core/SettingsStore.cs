@@ -55,12 +55,10 @@ public sealed class SettingsStore : ISettingsStore
                     continue;
                 }
                 // Used for now, but never written over the user's file. What the user chose is unknown, so nothing is shared or
-                // remembered, and this is not a first launch: no language question, no practice.
-                _current = _saved = new(CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "vi" ? UiLanguage.Vietnamese : UiLanguage.English,
+                // remembered, and this is not a first launch: no practice.
+                _current = _saved = new(UiLanguage.English,
                     KeepBrand: false, TutorialDone: true, ShareUsage: false);
-                ReadProblem = $"Fuse không đọc được tệp cài đặt {_path} ({e.Message}) nên đang dùng cài đặt mặc định và sẽ không lưu gì vào tệp đó. "
-                    + "Có thể OneDrive hoặc phần mềm diệt virus đang giữ tệp: đợi một lát rồi mở lại Fuse. / "
-                    + $"Fuse could not read its settings file {_path} ({e.Message}), so it is using default settings and will not save over that file. "
+                ReadProblem = $"Fuse could not read its settings file {_path} ({e.Message}), so it is using default settings and will not save over that file. "
                     + "OneDrive or antivirus software may be holding it: wait a moment, then open Fuse again.";
                 ReadFailure = e;
                 return;
@@ -77,7 +75,8 @@ public sealed class SettingsStore : ISettingsStore
             text = reader.ReadToEnd();
         try
         {
-            _current = _saved = JsonSerializer.Deserialize<FuseSettings>(text, Json) ?? throw new JsonException("The file holds null.");
+            var read = JsonSerializer.Deserialize<FuseSettings>(text, Json) ?? throw new JsonException("The file holds null.");
+            _current = _saved = read.Language is null ? read : read with { Language = UiLanguage.English };
         }
         catch (JsonException)
         {
@@ -96,8 +95,7 @@ public sealed class SettingsStore : ISettingsStore
     public string? UnreadableFile { get; private set; }
 
     /// <summary>
-    /// Set when the settings file exists but could not be read, even after waiting: a message in Vietnamese and English (the
-    /// language is in the file) saying what failed and what to do. Defaults are in use, with sharing and remembering off, and
+    /// Set when the settings file exists but could not be read, even after waiting: a message saying what failed and what to do. Defaults are in use, with sharing and remembering off, and
     /// saving is refused, so the user's own settings are never replaced. The app must show it, and must not act on these
     /// settings outside Fuse, such as turning starting with Windows on.
     /// </summary>
@@ -112,7 +110,7 @@ public sealed class SettingsStore : ISettingsStore
 
     /// <param name="ct">Only stops a save that has not begun: once <see cref="Current"/> has changed, the file follows.</param>
     /// <exception cref="IOException">The file could not be written even after trying for about 3 s, or could not be read at start (<see cref="ReadProblem"/>).
-    /// <see cref="Current"/> goes back to what is in the file, unless a newer save was asked for meanwhile. The message says in the user's language what to do.</exception>
+    /// <see cref="Current"/> goes back to what is in the file, unless a newer save was asked for meanwhile. The message says what to do.</exception>
     public async Task SaveAsync(FuseSettings settings, CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
@@ -134,7 +132,7 @@ public sealed class SettingsStore : ISettingsStore
                 {
                     // A newer save already wrote this one's change along with its own, or failed with it.
                     if (_written >= mine) return;
-                    if (_failed >= mine) throw NotSaved(settings, _failure);
+                    if (_failed >= mine) throw NotSaved(_failure);
                     (latest, number) = (_current, _wanted);
                 }
                 try
@@ -151,7 +149,7 @@ public sealed class SettingsStore : ISettingsStore
                         (_failed, _failure) = (number, e);
                         if (_wanted == number) _current = _saved;
                     }
-                    if (mayPass) throw NotSaved(latest, e);
+                    if (mayPass) throw NotSaved(e);
                     throw;
                 }
                 lock (_gate) (_saved, _written) = (latest, number);
@@ -166,17 +164,12 @@ public sealed class SettingsStore : ISettingsStore
     }
 
     /// <summary>Reads on from "Settings could not be saved:". The Windows error is the inner exception, for the log.</summary>
-    private IOException NotSaved(FuseSettings settings, Exception? cause)
+    private IOException NotSaved(Exception? cause)
     {
         const int diskFull = unchecked((int)0x80070070);
-        var english = settings.Language == UiLanguage.English;
         return new(cause?.HResult == diskFull
-            ? english
-                ? "the disk is full. Free some space, then make the change again."
-                : "ổ đĩa đã đầy. Dọn bớt chỗ trống rồi đổi lại cài đặt."
-            : english
-                ? $"Windows did not let Fuse write to {_path}. Wait a moment, then make the change again. If it still fails, restart the computer."
-                : $"Windows không cho Fuse ghi vào tệp {_path}. Đợi một lát rồi đổi lại cài đặt. Nếu vẫn lỗi, hãy khởi động lại máy.", cause);
+            ? "the disk is full. Free some space, then make the change again."
+            : $"Windows did not let Fuse write to {_path}. Wait a moment, then make the change again. If it still fails, restart the computer.", cause);
     }
 
     private void Write(FuseSettings settings)

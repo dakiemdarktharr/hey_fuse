@@ -137,8 +137,7 @@ internal sealed class MockupWindow : IDisposable
     private void Send(NoteBox note)
     {
         View.FinishRetyping();
-        var revision = new MockupRevision(Editor.State, MockupArt.Encode(Picture()), note.Note, Editor.Focus, Editor.FocusIds(), [.. note.References],
-            Words.Culture.TwoLetterISOLanguageName == "en" ? UiLanguage.English : UiLanguage.Vietnamese);
+        var revision = new MockupRevision(Editor.State, MockupArt.Encode(Picture()), note.Note, Editor.Focus, Editor.FocusIds(), [.. note.References]);
         note.Wait();
         _notes++;
         View.Tell(null);

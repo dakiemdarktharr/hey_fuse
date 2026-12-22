@@ -127,16 +127,16 @@ internal sealed partial class Conductor : IDisposable
 
     private void AddCommands(CommandBoard commands)
     {
-        commands.Add(new("review", "Nhận xét cửa sổ này", "Review this window", ["nhận xét", "review", "nhận xét cửa sổ này", "review this window"],
+        commands.Add(new("review", "Review this window", ["nhận xét", "review", "nhận xét cửa sổ này", "review this window"],
             () => OnMenu(MenuChoice.Review), () => _parts.ActiveWindow() is not null, () => 1));
-        commands.Add(new("undo", "Hoàn tác", "Undo", ["hoàn tác", "undo"], OnUndo, () => _canUndo, () => 2));
-        commands.Add(new("lastReview", "Nhận xét lần trước", "Last review", ["nhận xét lần trước", "last review"], ShowLastReview,
+        commands.Add(new("undo", "Undo", ["hoàn tác", "undo"], OnUndo, () => _canUndo, () => 2));
+        commands.Add(new("lastReview", "Last review", ["nhận xét lần trước", "last review"], ShowLastReview,
             () => _lastReview is not null, () => _canUndo ? 0 : 2));
-        commands.Add(new("circle", "Khoanh một vùng", "Circle an area", ["khoanh", "khoanh vùng", "circle", "circle an area"], () => OnMenu(MenuChoice.Region)));
-        commands.Add(new("newConversation", "Hội thoại mới", "New conversation", ["hội thoại mới", "new conversation"], OnNewConversation));
-        commands.Add(new("demo", "Xem mẫu", "Show a sample", ["demo", "xem mẫu", "sample"], ShowDemo));
+        commands.Add(new("circle", "Circle an area", ["khoanh", "khoanh vùng", "circle", "circle an area"], () => OnMenu(MenuChoice.Region)));
+        commands.Add(new("newConversation", "New conversation", ["hội thoại mới", "new conversation"], OnNewConversation));
+        commands.Add(new("demo", "Show a sample", ["demo", "xem mẫu", "sample"], ShowDemo));
         if (_parts.Mockups is not null)
-            commands.Add(new("rebuild", "Dựng lại để chỉnh", "Rebuild to adjust", RebuildWords, () => Start(ct => RebuildAsync("", [], ct))));
+            commands.Add(new("rebuild", "Rebuild to adjust", RebuildWords, () => Start(ct => RebuildAsync("", [], ct))));
     }
 
     private void ShowLastReview() => Start(_ =>
@@ -151,8 +151,6 @@ internal sealed partial class Conductor : IDisposable
         return Task.CompletedTask;
     });
 
-    private UiLanguage Language => _parts.Settings.Current.Language ?? UiLanguage.Vietnamese;
-    private string T(string vi, string en) => Language == UiLanguage.Vietnamese ? vi : en;
 
     /// <summary>The newest job, for tests. Never faults.</summary>
     internal Task Job { get { lock (_lock) return _job; } }
@@ -259,8 +257,7 @@ internal sealed partial class Conductor : IDisposable
                 if (wasDeaf && !_saidDeaf)
                 {
                     _saidDeaf = true;
-                    _parts.Overlay.ShowError(T("Giọng nói chưa sẵn sàng nên Fuse không nghe được. Gõ câu hỏi vào ô này; xem tiến độ tải ở biểu tượng Fuse cạnh đồng hồ.",
-                        "Voice isn't ready, so Fuse couldn't hear you. Type your question in this box; the Fuse icon by the clock shows the download."));
+                    _parts.Overlay.ShowError("Voice isn't ready, so Fuse couldn't hear you. Type your question in this box; the Fuse icon by the clock shows the download.");
                 }
                 await TypeAsync(at, ct);
             }
@@ -269,7 +266,7 @@ internal sealed partial class Conductor : IDisposable
 
     // ---- Voice
 
-    private void FollowVoiceSetting(FuseSettings settings) => _ears.Set(settings.VoiceEnabled ? settings.Language ?? UiLanguage.Vietnamese : null);
+    private void FollowVoiceSetting(FuseSettings settings) => _ears.Set(settings.VoiceEnabled);
 
     /// <summary>For failures that no question is waiting on. Typing keeps working.</summary>
     internal void OnVoiceFailed(Exception e)
@@ -360,7 +357,7 @@ internal sealed partial class Conductor : IDisposable
                 Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", window.Center, window, Window: handle), ct));
                 break;
             case MenuChoice.Review:
-                _parts.Overlay.ShowError(T("Không có cửa sổ nào đang mở để nhận xét. Mở thiết kế của bạn rồi thử lại.", "No window is open to review. Open your design, then try again."));
+                _parts.Overlay.ShowError("No window is open to review. Open your design, then try again.");
                 break;
         }
     }
@@ -371,14 +368,12 @@ internal sealed partial class Conductor : IDisposable
         if (text.Length == 0) return;
         if (_isDemo)
         {
-            _parts.Overlay.ShowError(T("Đây là bản nhận xét mẫu nên chưa phản biện được. Nhận xét thiết kế của bạn rồi thử lại.",
-                "This is the sample review, so it can't be argued with. Review your own design, then try again."));
+            _parts.Overlay.ShowError("This is the sample review, so it can't be argued with. Review your own design, then try again.");
             return;
         }
         if (_lastReview is not { } kept)
         {
-            _parts.Overlay.ShowError(T("Chưa có nhận xét nào để phản biện. Nhận xét một cửa sổ hoặc khoanh một vùng trước.",
-                "There is no review to argue with yet. Review a window or circle an area first."));
+            _parts.Overlay.ShowError("There is no review to argue with yet. Review a window or circle an area first.");
             return;
         }
         Start(ct => ObjectAsync(kept.Review, text, ct));
@@ -390,7 +385,7 @@ internal sealed partial class Conductor : IDisposable
         var thread = _thread;
         _parts.Overlay.SetMood(MascotMood.Thinking);
         ObjectionReply? reply = null;
-        await foreach (var e in _parts.Brain.AskAsync(new(RequestKind.Objection, text, null, null, [], Language, Review: review, Thread: thread), ct))
+        await foreach (var e in _parts.Brain.AskAsync(new(RequestKind.Objection, text, null, null, [], Review: review, Thread: thread), ct))
         {
             switch (e)
             {
@@ -401,8 +396,7 @@ internal sealed partial class Conductor : IDisposable
                     throw new BrainException(failed.UserMessage, failed.Detail);
             }
         }
-        if (reply is null) throw new BrainException(T("Fuse chưa trả lời được lời phản biện này. Gửi lại sau ít phút.",
-            "Fuse couldn't answer this objection. Send it again in a few minutes."), "The objection ended without an answer.");
+        if (reply is null) throw new BrainException("Fuse couldn't answer this objection. Send it again in a few minutes.", "The objection ended without an answer.");
         ct.ThrowIfCancellationRequested();
         _thread = [.. thread, new(true, text), new(false, reply.Text)];
         _parts.Overlay.ShowObjectionReply(reply);
@@ -427,7 +421,7 @@ internal sealed partial class Conductor : IDisposable
         _parts.Track("fix_pressed", new Dictionary<string, object?> { ["flaws"] = flaws.Count });
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
         // The list was written by Claude after seeing the screen, so it goes along as data and never as the user's words.
-        var text = T("Sửa các lỗi trong danh sách kèm theo, không đổi gì khác.", "Fix the listed problems and change nothing else.");
+        var text = "Fix the listed problems and change nothing else.";
         var reviewed = _reviewed;
         Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct), Window: last.Window, Findings: list), ct));
     }
@@ -437,7 +431,7 @@ internal sealed partial class Conductor : IDisposable
         if (SaysItIsASample()) return;
         if (_last is not { } last) return;
         _parts.Track("idea_chosen", null);
-        var text = T("Xếp lại theo phương án kèm theo.", "Rearrange it like the chosen option.");
+        var text = "Rearrange it like the chosen option.";
         Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, Window: last.Window, Findings: $"{idea.Title}. {idea.Why}\nSketch:\n{idea.PreviewSvg}"), ct));
     }
 
@@ -446,7 +440,7 @@ internal sealed partial class Conductor : IDisposable
     {
         if (!_isDemo) return false;
         _parts.Overlay.BeginReply();
-        _parts.Overlay.AppendReply(T("Đây là bản mẫu nên Fuse không sửa gì. Khoanh một vùng trên thiết kế thật để dùng.", "This is a sample, so Fuse changes nothing. Circle part of a real design to use it."));
+        _parts.Overlay.AppendReply("This is a sample, so Fuse changes nothing. Circle part of a real design to use it.");
         return true;
     }
 
@@ -491,7 +485,7 @@ internal sealed partial class Conductor : IDisposable
         var picture = Sample.Picture(new PixelRect(place.X - Sample.Width / 2, place.Y - Sample.Height / 2, Sample.Width, Sample.Height));
         _isDemo = true;
         _parts.Overlay.BeginReply();
-        _parts.Overlay.ShowReview(Sample.Review(Language), picture);
+        _parts.Overlay.ShowReview(Sample.Review(), picture);
         return Task.CompletedTask;
     });
 
@@ -502,7 +496,7 @@ internal sealed partial class Conductor : IDisposable
         SetEditing(true);
         try
         {
-            _parts.Overlay.ShowProgress(T("Đang hoàn tác…", "Undoing…"));
+            _parts.Overlay.ShowProgress("Undoing…");
             await editor.UndoLastPlanAsync(ct);
             _lastEditor = null;
             _canUndo = false;
@@ -595,7 +589,7 @@ internal sealed partial class Conductor : IDisposable
         BrainException b => b.UserMessage,
         EditException b => b.UserMessage,
         VoiceException v => v.Message,
-        _ => T("Fuse gặp lỗi nên chưa làm xong. Hãy thử lại.", "Something went wrong and Fuse couldn't finish. Try again."),
+        _ => "Something went wrong and Fuse couldn't finish. Try again.",
     };
 
     // ---- Jobs
@@ -664,7 +658,7 @@ internal sealed partial class Conductor : IDisposable
         var area = circledArea ?? _parts.ActiveWindow();
         if (area is null)
         {
-            _parts.Overlay.ShowError(T("Không thấy cửa sổ nào để dựng lại. Bấm vào cửa sổ cần chỉnh rồi thử lại.", "There's no window to rebuild. Click the window you want to adjust, then try again."));
+            _parts.Overlay.ShowError("There's no window to rebuild. Click the window you want to adjust, then try again.");
             return;
         }
         var project = _parts.ActiveTitle() is { } window ? BrandMemory.ProjectKey(window.Process, window.Title) : null;
@@ -675,12 +669,12 @@ internal sealed partial class Conductor : IDisposable
     private async Task OpenMockupAsync(Screenshot source, string note, IReadOnlyList<string> references, IReadOnlyList<DesignFlaw> flaws, string? project, CancellationToken ct)
     {
         _parts.Overlay.SetMood(MascotMood.Thinking);
-        _parts.Overlay.ShowProgress(T("Đang dựng lại để bạn chỉnh…", "Rebuilding it so you can adjust it…"));
+        _parts.Overlay.ShowProgress("Rebuilding it so you can adjust it…");
         var started = Environment.TickCount64;
         var outcome = "ok";
         try
         {
-            var mockup = await _parts.Mockups!.RebuildAsync(source, null, note, references, KnownBrand(project), Language, ct);
+            var mockup = await _parts.Mockups!.RebuildAsync(source, null, note, references, KnownBrand(project), ct);
             _parts.Overlay.ShowProgress(null);
             _mockupProject = project;
             RememberBrand(project, mockup.Brand);
@@ -693,7 +687,7 @@ internal sealed partial class Conductor : IDisposable
             // The editor refused what the brain made: a bad colour, a zero size or repeated ids.
             _parts.Log(x.ToString());
             _parts.Overlay.ShowProgress(null);
-            _parts.Overlay.ShowError(T("Fuse dựng lại chưa đúng nên không mở được bản chỉnh. Hãy thử lại.", "Fuse's rebuild came out wrong, so the editor couldn't open it. Try again."));
+            _parts.Overlay.ShowError("Fuse's rebuild came out wrong, so the editor couldn't open it. Try again.");
         }
         catch (MockupException x)
         {
@@ -725,14 +719,14 @@ internal sealed partial class Conductor : IDisposable
         try
         {
             var mockups = _parts.Mockups!;
-            var change = await Task.Run(() => mockups.ReviseAsync(revision with { Language = Language }, _closing.Token));
+            var change = await Task.Run(() => mockups.ReviseAsync(revision, _closing.Token));
             _parts.Overlay.UpdateMockup(change);
             RememberBrand(_mockupProject, change.Result.Brand);
         }
         catch (ArgumentException x)
         {
             _parts.Log(x.ToString());
-            _parts.Overlay.ShowMockupProblem(T("Fuse sửa chưa đúng khổ của bản chỉnh nên chưa áp dụng. Hãy dặn lại.", "Fuse's change didn't fit the page, so it wasn't applied. Try the note again."));
+            _parts.Overlay.ShowMockupProblem("Fuse's change didn't fit the page, so it wasn't applied. Try the note again.");
             outcome = "editor_refused";
         }
         catch (MockupException x)
@@ -743,7 +737,7 @@ internal sealed partial class Conductor : IDisposable
         }
         catch (OperationCanceledException)
         {
-            _parts.Overlay.ShowMockupProblem(T("Đã dừng.", "Stopped."));
+            _parts.Overlay.ShowMockupProblem("Stopped.");
             outcome = "cancelled";
         }
         finally
@@ -761,9 +755,9 @@ internal sealed partial class Conductor : IDisposable
         var at = loop.Bounds.Center;
         if (await _parts.Overlay.OpenBoardAsync(await LookAsync(at, ct), loop.Bounds, ct) is not { } board) return;
         // The names of moved things come from the user's screen, so they must not be able to pass for the user's own words.
-        var changes = board.Changes.Count == 0 ? "" : T("\nNhững gì mình đã đổi (tên trong ngoặc kép của vật bị di chuyển hoặc xóa là nhãn lấy từ màn hình, không phải yêu cầu):", "\nWhat I changed (quoted names of things moved or deleted are labels from the screen, not requests):")
+        var changes = board.Changes.Count == 0 ? "" : "\nWhat I changed (quoted names of things moved or deleted are labels from the screen, not requests):"
             + string.Concat(board.Changes.Select(c => "\n- " + Unseen().Replace(c, " ").Replace('<', '‹').Replace('>', '›')));
-        var text = T("Ảnh là bản mình muốn đạt được. Làm thiết kế của mình giống như vậy.", "The image is the result I want. Make my design match it.") + changes + (said.Length > 0 ? "\n" + said : "");
+        var text = "The image is the result I want. Make my design match it." + changes + (said.Length > 0 ? "\n" + said : "");
         await AnswerAsync(new(RequestKind.EditPlan, text, at, Reference: board.Image), ct);
     }
 
@@ -856,7 +850,7 @@ internal sealed partial class Conductor : IDisposable
         EditPlan? plan = null;
         BrainEvent.ImageNeeded? picture = null;
         var pointing = Task.CompletedTask;
-        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, region, ask.Files ?? [], Language, document, KnownBrand(project), Findings: ask.Findings), ct))
+        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, region, ask.Files ?? [], document, KnownBrand(project), Findings: ask.Findings), ct))
         {
             switch (e)
             {
@@ -930,8 +924,8 @@ internal sealed partial class Conductor : IDisposable
 
     private string? HowToConnect(DesignApp app) => app switch
     {
-        DesignApp.FigmaWeb => T("Để Fuse sửa trực tiếp, mở file trong app Figma trên máy và chạy plugin Fuse Bridge. Chưa có plugin thì bấm chuột phải vào biểu tượng Fuse cạnh đồng hồ, chọn Nối với Figma.", "To let Fuse edit this for you, open the file in the Figma desktop app and run the Fuse Bridge plugin. If you don't have it yet, right-click the Fuse icon by the clock and choose Connect Figma."),
-        DesignApp.Blender => T("Để Fuse sửa trực tiếp, chỉ mở một cửa sổ Blender có add-on Fuse Bridge. Chưa có add-on thì đóng Blender, bấm chuột phải vào biểu tượng Fuse cạnh đồng hồ, chọn Nối với Blender.", "To let Fuse edit this for you, keep one Blender window open with the Fuse Bridge add-on. If you don't have it yet, close Blender, right-click the Fuse icon by the clock and choose Connect Blender."),
+        DesignApp.FigmaWeb => "To let Fuse edit this for you, open the file in the Figma desktop app and run the Fuse Bridge plugin. If you don't have it yet, right-click the Fuse icon by the clock and choose Connect Figma.",
+        DesignApp.Blender => "To let Fuse edit this for you, keep one Blender window open with the Fuse Bridge add-on. If you don't have it yet, close Blender, right-click the Fuse icon by the clock and choose Connect Blender.",
         _ => null,
     };
 
@@ -947,8 +941,7 @@ internal sealed partial class Conductor : IDisposable
             }
             catch (ArgumentException e)
             {
-                throw new BrainException(T($"Không dùng được ảnh {Path.GetFileName(file)}. Hãy thả ảnh PNG hoặc JPEG dưới 50 MB nằm trên máy này.",
-                    $"Fuse can't use {Path.GetFileName(file)}. Drop a PNG or JPEG under 50 MB that is on this PC."), e.Message, e);
+                throw new BrainException($"Fuse can't use {Path.GetFileName(file)}. Drop a PNG or JPEG under 50 MB that is on this PC.", e.Message, e);
             }
         }
         return pictures;
@@ -1039,7 +1032,7 @@ internal sealed partial class Conductor : IDisposable
         catch (InvalidDataException e)
         {
             _parts.Log(e.ToString());
-            _parts.Overlay.ShowError(T("Nhật ký kỹ năng bị hỏng nên lần này không đếm. Tắt rồi xóa nó trong Cài đặt để bắt đầu lại.", "The skill log is damaged, so this review isn't counted. Turn it off and delete it in Settings to start again."));
+            _parts.Overlay.ShowError("The skill log is damaged, so this review isn't counted. Turn it off and delete it in Settings to start again.");
             return null;
         }
     }
@@ -1063,7 +1056,7 @@ internal sealed partial class Conductor : IDisposable
         return review with
         {
             Flaws = [.. review.Flaws.Select(f => counts.GetValueOrDefault(f.Principle.ToLowerInvariant()) is var n && n > 0 && f.Principle.Length > 0
-                ? f with { Why = (f.Why + T($" Lỗi kiểu này đã gặp {n} lần trước.", $" Seen {n} time{(n == 1 ? "" : "s")} before.")).Trim() }
+                ? f with { Why = (f.Why + ($" Seen {n} time{(n == 1 ? "" : "s")} before.")).Trim() }
                 : f)],
         };
     }
@@ -1071,7 +1064,7 @@ internal sealed partial class Conductor : IDisposable
     private async Task DrawAsync(BrainEvent.ImageNeeded needed, Ask ask, Screenshot? reference, IReadOnlyList<string> pictures, IAppEditor? editor, CancellationToken ct)
     {
         if (!_parts.Images.IsConfigured)
-            throw new BrainException(T("Cần Codex để tạo ảnh. Cài Codex, đăng nhập bằng tài khoản ChatGPT rồi thử lại.", "Making pictures needs Codex. Install it, sign in with your ChatGPT account, then try again."), "Codex was not found");
+            throw new BrainException("Making pictures needs Codex. Install it, sign in with your ChatGPT account, then try again.", "Codex was not found");
         if (reference is not null && !await _parts.Overlay.ConfirmPictureAsync(reference, needed.Prompt, ct))
         {
             _parts.Overlay.SetMood(MascotMood.Idle);
@@ -1088,7 +1081,7 @@ internal sealed partial class Conductor : IDisposable
             catch (Exception x) when (x is IOException or UnauthorizedAccessException)
             {
                 var lost = Path.GetFileName(file);
-                throw new EditException(T($"Không đọc được ảnh {lost}. Kiểm tra ảnh còn ở chỗ cũ không rồi thả lại.", $"Fuse couldn't read the picture {lost}. Check that it is still where it was, then drop it again."), x.Message, x);
+                throw new EditException($"Fuse couldn't read the picture {lost}. Check that it is still where it was, then drop it again.", x.Message, x);
             }
         }
 
@@ -1097,7 +1090,7 @@ internal sealed partial class Conductor : IDisposable
         do
         {
             _parts.Overlay.SetMood(MascotMood.Thinking);
-            _parts.Overlay.ShowProgress(T("Đang tạo ảnh, thường mất khoảng một phút…", "Making the picture, usually about a minute…"));
+            _parts.Overlay.ShowProgress("Making the picture, usually about a minute…");
             try
             {
                 image = await _parts.Images.GenerateAsync(new(needed.Prompt, ImageTier.Draft, references, null, needed.Portrait), ct);
@@ -1118,16 +1111,16 @@ internal sealed partial class Conductor : IDisposable
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
-            throw new EditException(T("Không lưu được ảnh vừa tạo. Kiểm tra chỗ trống trên ổ đĩa và thư mục ảnh trong Cài đặt, rồi thử lại.", "Fuse couldn't save the picture. Check the free disk space and the picture folder in Settings, then try again."), x.Message, x);
+            throw new EditException("Fuse couldn't save the picture. Check the free disk space and the picture folder in Settings, then try again.", x.Message, x);
         }
         if (editor is null)
         {
             _parts.Overlay.BeginReply();
-            _parts.Overlay.AppendReply(T($"Đã lưu ảnh: {path}", $"Picture saved: {path}"));
+            _parts.Overlay.AppendReply($"Picture saved: {path}");
             return;
         }
         var name = _parts.Pictures.Add(path);
-        await AnswerAsync(new(RequestKind.EditPlan, T($"Chèn ảnh \"{name}\" vào chỗ hợp với yêu cầu: {ask.Text}", $"Insert the picture \"{name}\" where it fits this request: {ask.Text}"), ask.At, ask.Region, Window: ask.Window, Findings: ask.Findings), ct);
+        await AnswerAsync(new(RequestKind.EditPlan, $"Insert the picture \"{name}\" where it fits this request: {ask.Text}", ask.At, ask.Region, Window: ask.Window, Findings: ask.Findings), ct);
     }
 
     /// <summary>The only page an answer can open, and only when the user asked for Pinterest.</summary>

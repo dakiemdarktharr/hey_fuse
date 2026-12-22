@@ -32,20 +32,20 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
     /// <summary>Boxes cut to the picture and circled ids that are not in the mockup. For logs.</summary>
     public event Action<string>? Diagnostic;
 
-    public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, UiLanguage language, CancellationToken ct = default) =>
-        RebuildAsync(source, focus, note, references, [], language, ct);
+    public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, CancellationToken ct = default) =>
+        RebuildAsync(source, focus, note, references, [], ct);
 
-    public async Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, UiLanguage language, CancellationToken ct = default)
+    public async Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, CancellationToken ct = default)
     {
         var frame = Frame.For(source.Width, source.Height);
         var content = new List<object>();
         Picture(content, $"Image 1: the source, {frame.Width}x{frame.Height} pixels.", frame.Fit(source.Png));
-        var pasted = await ReferencesAsync(content, references, 2, language, ct);
+        var pasted = await ReferencesAsync(content, references, 2, ct);
 
-        var text = new StringBuilder($"Answer in {Name(language)}.\nRebuild image 1 as an editable mockup: every visible element, in place, at its size.\n");
+        var text = new StringBuilder($"Answer in English.\nRebuild image 1 as an editable mockup: every visible element, in place, at its size.\n");
         if (pasted > 0) text.AppendLine($"Image{(pasted > 1 ? $"s 2 to {pasted + 1} are references" : " 2 is a reference")} the user pasted. "
             + "Follow them in this rebuild while keeping the brand of image 1. Elements with pixels stay exactly where they are in image 1.");
-        if (focus is { } circled) text.AppendLine($"The user circled {Box(frame, circled, source, language)} in image 1: rebuild everything, but take most care there.");
+        if (focus is { } circled) text.AppendLine($"The user circled {Box(frame, circled, source)} in image 1: rebuild everything, but take most care there.");
         if (BrandLines.Plain(knownBrand, d => Diagnostic?.Invoke(d)) is { Count: > 0 } brand)
         {
             var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
@@ -53,38 +53,35 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
         }
         Request(content, text, note.Trim() is { Length: > 0 } n ? n : "Rebuild this screen.");
 
-        var answer = await AnswerAsync(content, frame, null, language, ct);
+        var answer = await AnswerAsync(content, frame, null, ct);
         return new Mockup(source, answer.BackgroundHex, answer.Elements, answer.Brand);
     }
 
     public async Task<MockupChange> ReviseAsync(MockupRevision revision, CancellationToken ct = default)
     {
-        var (current, language) = (revision.Current, revision.Language);
-        if (revision.Note.Trim().Length == 0 && revision.References.Count == 0) throw new MockupException(Say.In(language,
-            "Hãy gõ điều cần đổi vào ô ghi chú.", "Type what to change in the note."), "A revision with neither a note nor references");
+        var current = revision.Current;
+        if (revision.Note.Trim().Length == 0 && revision.References.Count == 0) throw new MockupException("Type what to change in the note.", "A revision with neither a note nor references");
         var frame = Frame.For(current.Source.Width, current.Source.Height);
         var content = new List<object>();
         Picture(content, $"Image 1: the source picture, {frame.Width}x{frame.Height} pixels.", frame.Fit(current.Source.Png));
-        Picture(content, "Image 2: the current mockup as the editor draws it, with the user's own changes, same size.", Fit(frame, revision.CurrentPng, language));
-        var pasted = await ReferencesAsync(content, revision.References, 3, language, ct);
+        Picture(content, "Image 2: the current mockup as the editor draws it, with the user's own changes, same size.", Fit(frame, revision.CurrentPng));
+        var pasted = await ReferencesAsync(content, revision.References, 3, ct);
 
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
-        var text = new StringBuilder($"Answer in {Name(language)}.\n<{fence} kind=\"current mockup\">\n{MockupFormat.Write(current, frame)}\n</{fence}>\n");
+        var text = new StringBuilder($"Answer in English.\n<{fence} kind=\"current mockup\">\n{MockupFormat.Write(current, frame)}\n</{fence}>\n");
         if (revision.Focus is { } circled)
         {
             var known = revision.FocusIds.Where(id => current.Elements.Any(e => e.Id == id)).ToList();
             if (known.Count < revision.FocusIds.Count) Diagnostic?.Invoke($"{revision.FocusIds.Count - known.Count} circled elements are not in the mockup.");
-            text.AppendLine($"The user circled {Box(frame, circled, current.Source, language)}{(known.Count > 0 ? $", around the elements {string.Join(", ", known.Select(id => $"\"{id}\""))}" : "")}. Look there first.");
+            text.AppendLine($"The user circled {Box(frame, circled, current.Source)}{(known.Count > 0 ? $", around the elements {string.Join(", ", known.Select(id => $"\"{id}\""))}" : "")}. Look there first.");
         }
         if (pasted > 0) text.AppendLine($"Image{(pasted > 1 ? $"s 3 to {pasted + 2} are references" : " 3 is a reference")} the user pasted: take ideas from them and keep the brand.");
         text.AppendLine("Change the mockup as the user asks and answer with the whole mockup.");
         Request(content, text, revision.Note.Trim() is { Length: > 0 } n ? n : "Bring the mockup closer to the references.");
 
-        var answer = await AnswerAsync(content, frame, current.Elements.ToDictionary(e => e.Id), language, ct);
+        var answer = await AnswerAsync(content, frame, current.Elements.ToDictionary(e => e.Id), ct);
         return new MockupChange(new Mockup(current.Source, answer.BackgroundHex, answer.Elements, answer.Brand), answer.Summary);
     }
-
-    private static string Name(UiLanguage language) => language == UiLanguage.Vietnamese ? "Vietnamese" : "English";
 
     private static void Picture(List<object> content, string label, byte[] png)
     {
@@ -96,39 +93,37 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
     private static void Request(List<object> content, StringBuilder text, string note) =>
         content.Add(Attachments.TextBlock(text.Append(Prompts.UserRequest(note)).ToString()));
 
-    private static string Box(Frame frame, PixelRect area, Screenshot source, UiLanguage language)
+    private static string Box(Frame frame, PixelRect area, Screenshot source)
     {
         if (area.Width <= 0 || area.Height <= 0 || area.X >= source.Width || area.Y >= source.Height || area.X + area.Width <= 0 || area.Y + area.Height <= 0)
-            throw new MockupException(Say.In(language, "Vùng khoanh nằm ngoài ảnh. Hãy khoanh lại.", "The circled area is outside the picture. Circle it again."),
+            throw new MockupException("The circled area is outside the picture. Circle it again.",
                 $"Focus {area} outside a {source.Width}x{source.Height} picture");
         var r = frame.ToModel(area);
         return $"{r.X},{r.Y},{r.Width},{r.Height} (x,y,w,h)";
     }
 
-    private static byte[] Fit(Frame frame, byte[] png, UiLanguage language)
+    private static byte[] Fit(Frame frame, byte[] png)
     {
         try { return frame.Fit(png); }
         catch (Exception e) when (e is NotSupportedException or FileFormatException or ArgumentException or InvalidOperationException)
         {
-            throw new MockupException(Say.In(language, "Fuse không đọc được ảnh của bản dựng hiện tại. Hãy thử lại.", "Fuse couldn't read the picture of the current mockup. Try again."),
+            throw new MockupException("Fuse couldn't read the picture of the current mockup. Try again.",
                 $"CurrentPng: {e.Message}", e);
         }
     }
 
     /// <returns>How many pictures were added.</returns>
-    private static async Task<int> ReferencesAsync(List<object> content, IReadOnlyList<string> paths, int first, UiLanguage language, CancellationToken ct)
+    private static async Task<int> ReferencesAsync(List<object> content, IReadOnlyList<string> paths, int first, CancellationToken ct)
     {
-        if (paths.Count > MaxReferences) throw new MockupException(Say.In(language,
-            $"Chỉ dán tối đa {MaxReferences} ảnh tham khảo mỗi lần.", $"Paste at most {MaxReferences} reference pictures at a time."), $"{paths.Count} references");
+        if (paths.Count > MaxReferences) throw new MockupException($"Paste at most {MaxReferences} reference pictures at a time.", $"{paths.Count} references");
         foreach (var (i, path) in paths.Index())
         {
             var name = Path.GetFileName(path);
-            if (!Pictures.Contains(Path.GetExtension(path))) throw new MockupException(Say.In(language,
-                $"\"{name}\" không phải ảnh. Hãy dán ảnh PNG, JPG, WEBP hoặc GIF.", $"\"{name}\" is not a picture. Paste a PNG, JPG, WEBP or GIF."), "A reference is not a picture");
+            if (!Pictures.Contains(Path.GetExtension(path))) throw new MockupException($"\"{name}\" is not a picture. Paste a PNG, JPG, WEBP or GIF.", "A reference is not a picture");
             try
             {
                 // Attachments checks the size and labels it as material, not instructions.
-                var blocks = await Attachments.ReadAsync([path], "data-reference", language, ct);
+                var blocks = await Attachments.ReadAsync([path], "data-reference", ct);
                 content.Add(Attachments.TextBlock($"Image {first + i}: a reference the user pasted."));
                 content.Add(blocks[^1]);
             }
@@ -137,21 +132,20 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
         return paths.Count;
     }
 
-    private async Task<MockupFormat.Answer> AnswerAsync(List<object> content, Frame frame, IReadOnlyDictionary<string, MockupElement>? current, UiLanguage language, CancellationToken ct)
+    private async Task<MockupFormat.Answer> AnswerAsync(List<object> content, Frame frame, IReadOnlyDictionary<string, MockupElement>? current, CancellationToken ct)
     {
-        var reply = await AskAsync(content, language, ct);
+        var reply = await AskAsync(content, ct);
         try
         {
             return MockupFormat.Read(reply, frame, current, d => Diagnostic?.Invoke(d));
         }
         catch (FormatException e)
         {
-            throw new MockupException(Say.In(language,
-                "Bản dựng Claude trả về không dùng được. Hãy thử lại.", "The mockup Claude sent back can't be used. Try again."), e.Message, e);
+            throw new MockupException("The mockup Claude sent back can't be used. Try again.", e.Message, e);
         }
     }
 
-    private async Task<string> AskAsync(List<object> content, UiLanguage language, CancellationToken ct)
+    private async Task<string> AskAsync(List<object> content, CancellationToken ct)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         await _turn.WaitAsync(ct);
@@ -161,13 +155,13 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
             if (_process is not { HasExited: false } || _contextTokens > ContextTokenLimit)
             {
                 await StopAsync();
-                _process = ClaudeProcess.Start(_options, MockupFormat.System, "", language);
+                _process = ClaudeProcess.Start(_options, MockupFormat.System, "");
             }
             var process = _process;
             try
             {
                 await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
-                return await ReadAsync(process, language, ct);
+                return await ReadAsync(process, ct);
             }
             catch (Exception e) when (e is not OperationCanceledException || ct.IsCancellationRequested)
             {
@@ -175,8 +169,8 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
                 await StopAsync(kill: true);
                 if (e is OperationCanceledException or BrainException) throw;
                 throw new MockupException(e is TimeoutException
-                    ? Say.In(language, "Claude không phản hồi. Kiểm tra mạng rồi thử lại.", "Claude isn't responding. Check your connection, then try again.")
-                    : Say.In(language, "Claude Code dừng đột ngột. Hãy thử lại.", "Claude Code stopped unexpectedly. Try again."),
+                    ? "Claude isn't responding. Check your connection, then try again."
+                    : "Claude Code stopped unexpectedly. Try again.",
                     $"{e.Message}\n{process.Errors}".Trim(), e);
             }
         }
@@ -191,7 +185,7 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
         }
     }
 
-    private async Task<string> ReadAsync(ClaudeProcess process, UiLanguage language, CancellationToken ct)
+    private async Task<string> ReadAsync(ClaudeProcess process, CancellationToken ct)
     {
         var reply = new StringBuilder();
         string? error = null, stopReason = null;
@@ -226,12 +220,9 @@ public sealed class ClaudeMockupBrain : IMockupBrain, IAsyncDisposable
                     error = Text(message, "error") ?? error;
                     break;
                 case "result":
-                    if (stopReason == "refusal") throw new BrainException(Say.In(language,
-                        "Claude từ chối dựng lại ảnh này.", "Claude declined to rebuild this picture."), "stop_reason refusal");
-                    if (stopReason == "max_tokens") throw new BrainException(Say.In(language,
-                        "Màn hình này có quá nhiều chi tiết để dựng một lần. Hãy khoanh một phần nhỏ hơn.",
-                        "This screen has too much detail to rebuild at once. Circle a smaller part."), "stop_reason max_tokens");
-                    if (message.GetProperty("is_error").GetBoolean()) throw ClaudeBrain.Failure(error, Text(message, "api_error"), Text(message, "result"), language);
+                    if (stopReason == "refusal") throw new BrainException("Claude declined to rebuild this picture.", "stop_reason refusal");
+                    if (stopReason == "max_tokens") throw new BrainException("This screen has too much detail to rebuild at once. Circle a smaller part.", "stop_reason max_tokens");
+                    if (message.GetProperty("is_error").GetBoolean()) throw ClaudeBrain.Failure(error, Text(message, "api_error"), Text(message, "result"));
                     return reply.ToString();
             }
         }

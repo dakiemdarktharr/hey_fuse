@@ -72,9 +72,8 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
         }
     }
 
-    private string CannotListen => settings.Current.Language == UiLanguage.English
-        ? "Fuse could not listen for its shortcut keys. Restart Fuse; if that fails, check whether security software is blocking it."
-        : "Fuse không nhận được phím tắt. Hãy mở lại Fuse; nếu vẫn lỗi, kiểm tra xem phần mềm bảo mật có đang chặn không.";
+    private string CannotListen => 
+        "Fuse could not listen for its shortcut keys. Restart Fuse; if that fails, check whether security software is blocking it.";
 
     /// <exception cref="InvalidOperationException">The hooks could not be installed. The message is fit for the user.</exception>
     public void Start()

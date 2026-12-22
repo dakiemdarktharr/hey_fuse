@@ -22,7 +22,7 @@ internal static class Gallery
         Pointing(Path.Combine(folder, "pointing.png"));
         Brush(Path.Combine(folder, "brush.png"));
         IslandSheet(Path.Combine(folder, "island.png"));
-        foreach (var language in Enum.GetValues<UiLanguage>()) Panels(folder, language);
+        Panels(folder);
         Review(Path.Combine(folder, "review.png"));
         Flaws(Path.Combine(folder, "flaws.png"));
         Objections(Path.Combine(folder, "objections.png"));
@@ -30,8 +30,7 @@ internal static class Gallery
         Compare(Path.Combine(folder, "compare.png"));
         Fresh(Path.Combine(folder, "fresh.png"));
         Board(Path.Combine(folder, "board.png"));
-        Window(new LanguageWindow(new Samples.Settings(new())), Path.Combine(folder, "language.png"));
-        Window(new SettingsWindow(new Samples.Settings(new(UiLanguage.Vietnamese, SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
+        Window(new SettingsWindow(new Samples.Settings(new(SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
         Cards(Path.Combine(folder, "colour-cards.png"));
         Cord(Path.Combine(folder, "fuse-cord.png"));
         Mockup(Path.Combine(folder, "mockup.png"));
@@ -210,9 +209,8 @@ internal static class Gallery
     }
 
     /// <summary>The same states as the prototype, with Tia in the lower right corner.</summary>
-    private static void Panels(string folder, UiLanguage language)
+    private static void Panels(string folder)
     {
-        var suffix = language == UiLanguage.English ? "-en" : "";
         var states = new (string Name, Action<FuseOverlay> Show)[]
         {
             ("missed", o =>
@@ -221,7 +219,7 @@ internal static class Gallery
                 foreach (var i in Enumerable.Range(0, 60)) o.AddTrailPoint(new(380 + (int)(200 * Math.Cos(i / 14.0)), 560 + (int)(160 * Math.Sin(i / 14.0))));
                 o.ShowMissedLoop();
             }),
-            ("welcome", o => o.ShowWelcome([language == UiLanguage.English ? "Claude Code is not installed. Install it, then open Fuse again." : "Chưa cài Claude Code. Cài rồi mở lại Fuse."])),
+            ("welcome", o => o.ShowWelcome(["Claude Code is not installed. Install it, then open Fuse again."])),
             ("ask", o =>
             {
                 o.SetCommands(Samples.Commands);
@@ -232,7 +230,7 @@ internal static class Gallery
                 o.SetCommands(Samples.Commands);
                 _ = o.AskForTextAsync(new(330, 480));
                 Settle();
-                Find<System.Windows.Controls.TextBox>(o.Host.Current!).Single().Text = language == UiLanguage.English ? "undo" : "hoàn";
+                Find<System.Windows.Controls.TextBox>(o.Host.Current!).Single().Text = "undo";
             }),
             ("diagnostics", o => o.ShowDiagnostics(Samples.Checks)),
             ("thinking", o => { o.SetMood(MascotMood.Thinking); o.BeginReply(); }),
@@ -261,7 +259,7 @@ internal static class Gallery
             for (var i = 0; i < states.Length; i++)
             {
                 var stage = new OffscreenStage(monitor) { Cursor = new(560, 860) };
-                using var overlay = new FuseOverlay(new Samples.Settings(new(language)), null, stage) { Copy = _ => { } };
+                using var overlay = new FuseOverlay(new Samples.Settings(new()), null, stage) { Copy = _ => { } };
                 overlay.SetMood(MascotMood.Idle);
                 states[i].Show(overlay);
                 Settle();
@@ -271,7 +269,7 @@ internal static class Gallery
         }
         var image = new System.Windows.Media.Imaging.RenderTargetBitmap(columns * width, rows * height, 96, 96, PixelFormats.Pbgra32);
         image.Render(sheet);
-        OffscreenStage.Save(image, Path.Combine(folder, $"panels{suffix}.png"));
+        OffscreenStage.Save(image, Path.Combine(folder, $"panels.png"));
     }
 
     private static void Settle() => System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);

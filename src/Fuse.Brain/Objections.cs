@@ -17,7 +17,7 @@ internal static partial class Objections
     {
         var review = request.Review!;
         var text = new StringBuilder();
-        text.AppendLine($"The user disagrees with your review of their design. Answer in {(request.Language == UiLanguage.Vietnamese ? "Vietnamese" : "English")}. There is no picture this time, and do not search the web.");
+        text.AppendLine($"The user disagrees with your review of their design. Answer in English. There is no picture this time, and do not search the web.");
         text.AppendLine($"<{fence} kind=\"the review's flaws, numbered\">");
         for (var i = 0; i < review.Flaws.Count; i++)
         {

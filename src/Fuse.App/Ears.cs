@@ -11,7 +11,7 @@ internal sealed class Ears(IVoice voice, Action<Exception> onFailed)
     private readonly Lock _lock = new();
     private Task _queue = Task.CompletedTask;
     private CancellationTokenSource? _enabling;
-    private UiLanguage? _wanted;
+    private bool _wanted;
     private Listener? _listener;
     private volatile bool _isReady;
 
@@ -21,13 +21,12 @@ internal sealed class Ears(IVoice voice, Action<Exception> onFailed)
     /// <summary>The last queued call, for tests.</summary>
     internal Task Queue { get { lock (_lock) return _queue; } }
 
-    /// <param name="language">Null turns voice off.</param>
-    public void Set(UiLanguage? language)
+    public void Set(bool wanted)
     {
         lock (_lock)
         {
-            if (_wanted == language) return;
-            _wanted = language;
+            if (_wanted == wanted) return;
+            _wanted = wanted;
             _isReady = false;
             _listener = null;
             _enabling?.Cancel();
@@ -35,10 +34,10 @@ internal sealed class Ears(IVoice voice, Action<Exception> onFailed)
             Enqueue(async () =>
             {
                 await voice.DisableAsync();
-                if (language is null) return;
+                if (!wanted) return;
                 try
                 {
-                    await voice.EnableAsync(language.Value, stop.Token);
+                    await voice.EnableAsync(stop.Token);
                     lock (_lock) _isReady = !stop.IsCancellationRequested;
                 }
                 catch (OperationCanceledException) when (stop.IsCancellationRequested) { }

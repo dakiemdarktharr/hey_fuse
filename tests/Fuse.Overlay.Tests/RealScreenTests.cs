@@ -107,7 +107,7 @@ public partial class OverlayTests
         PixelRect text = new(400, 80, 36, 36), color = new(900, 80, 36, 36);
         await Step(desk, "Bấm công cụ Text", text);
         Assert.Equal(1, GuideStep(desk));
-        Assert.Equal(["Bấm công cụ Text", "Tiếp"], desk.Words.Split(" | ").Where(w => w.Length > 1 && w != "Đóng"));
+        Assert.Equal(["Bấm công cụ Text", "Next"], desk.Words.Split(" | ").Where(w => w.Length > 1 && w != "Close"));
         Assert.Equal(["NextStep"], PanelActions(desk).Where(id => id != "Close"));
         var canvas = Assert.Single(desk.Overlay.Layer.Canvases, c => !c.IsEmpty);
         Assert.Equal(1, canvas.Painted);
@@ -115,7 +115,7 @@ public partial class OverlayTests
         // Nothing but the stroke: no label beside it.
         Assert.Empty(canvas.Labels);
 
-        desk.Press("Tiếp");
+        desk.Press("Next");
         await Step(desk, "Chọn ô màu nâu", color);
         Assert.Equal(2, GuideStep(desk));
         Assert.True(Placement.Overlap(canvas.Stroke!.Value, color));
@@ -159,7 +159,7 @@ public partial class OverlayTests
             return panel.TranslatePoint(default, (UIElement)panel.Parent).Y;
         }
         var top = Top();
-        foreach (var tab in new[] { "Màu", "Bố cục", "Lỗi", "Màu" })
+        foreach (var tab in new[] { "Colors", "Layouts", "Issues", "Colors" })
         {
             desk.Press(tab);
             Assert.Equal(top, Top(), 1);

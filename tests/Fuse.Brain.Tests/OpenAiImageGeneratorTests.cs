@@ -16,7 +16,7 @@ public sealed class OpenAiImageGeneratorTests : IDisposable
     private OpenAiImageGenerator Generator(string env = "# note\nOPENAI_API_KEY=test-key\n")
     {
         File.WriteAllText(_env, env);
-        return new OpenAiImageGenerator(_env, new HttpClient(_web), () => UiLanguage.English);
+        return new OpenAiImageGenerator(_env, new HttpClient(_web));
     }
 
     private static ImageRequest Request(ImageTier tier = ImageTier.Draft, byte[]? reference = null, byte[]? mask = null) =>

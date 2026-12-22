@@ -51,9 +51,7 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
         }
         catch (TimeoutException e)
         {
-            throw new WindowCaptureException(Say(
-                "Cửa sổ này đang không phản hồi nên Fuse không chụp được, và chưa gửi gì đi. Đợi ứng dụng đó chạy lại bình thường rồi thử lại.",
-                "This window is not responding, so Fuse couldn't capture it and nothing was sent. Wait until that app works again, then try again."), e);
+            throw new WindowCaptureException("This window is not responding, so Fuse couldn't capture it and nothing was sent. Wait until that app works again, then try again.", e);
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException or ArgumentException)
         {
@@ -66,20 +64,13 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
 
     private string MessageFor(CaptureObstacle obstacle) => obstacle switch
     {
-        CaptureObstacle.ClosedOrMinimized => Say("Cửa sổ đã đóng hoặc thu nhỏ trước khi Fuse kịp chụp. Mở lại cửa sổ rồi thử lại.",
-            "The window closed or was minimized before Fuse could capture it. Open it again and try again."),
-        CaptureObstacle.OffScreen => Say("Cửa sổ này nằm ngoài mọi màn hình nên Fuse không chụp được. Kéo nó vào màn hình rồi thử lại.",
-            "This window is outside every screen, so Fuse couldn't capture it. Move it onto a screen, then try again."),
-        CaptureObstacle.Hidden => Say("Cửa sổ này đang ẩn hoặc ở màn hình ảo khác nên Fuse không chụp được, và chưa gửi gì đi. Chuyển sang cửa sổ đó rồi thử lại.",
-            "This window is hidden or on another virtual desktop, so Fuse couldn't capture it and nothing was sent. Switch to it, then try again."),
-        CaptureObstacle.Covered => Say(
-            "Có cửa sổ khác đang đè lên cửa sổ này và Fuse không chụp riêng được nó, nên chưa gửi gì đi. Thu nhỏ hoặc kéo cửa sổ kia ra chỗ khác rồi thử lại.",
-            "Another window is over this one and Fuse couldn't capture it on its own, so nothing was sent. Minimize or move the other window, then try again."),
-        _ => Say("Fuse không chụp được cửa sổ này nên chưa gửi gì đi. Hãy khoanh vùng cần xem thay vì chụp cả cửa sổ.",
-            "Fuse couldn't capture this window, so nothing was sent. Circle the part you want looked at instead."),
+        CaptureObstacle.ClosedOrMinimized => "The window closed or was minimized before Fuse could capture it. Open it again and try again.",
+        CaptureObstacle.OffScreen => "This window is outside every screen, so Fuse couldn't capture it. Move it onto a screen, then try again.",
+        CaptureObstacle.Hidden => "This window is hidden or on another virtual desktop, so Fuse couldn't capture it and nothing was sent. Switch to it, then try again.",
+        CaptureObstacle.Covered => "Another window is over this one and Fuse couldn't capture it on its own, so nothing was sent. Minimize or move the other window, then try again.",
+        _ => "Fuse couldn't capture this window, so nothing was sent. Circle the part you want looked at instead.",
     };
 
-    private string Say(string vietnamese, string english) => settings.Current.Language == UiLanguage.English ? english : vietnamese;
 
     private static (PixelRect, byte[]) Screen(PixelRect area) => (area, CopyWithoutFuse(area));
 
@@ -140,9 +131,7 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             if (Interlocked.Exchange(ref _saveFailing, 1) == 1) return;
-            SaveFailed?.Invoke(current.Language == UiLanguage.English
-                ? $"Could not save the screenshot to {folder}: {e.Message} Your question was still sent."
-                : $"Không lưu được ảnh chụp vào {folder}: {e.Message} Câu hỏi vẫn được gửi.", e);
+            SaveFailed?.Invoke($"Could not save the screenshot to {folder}: {e.Message} Your question was still sent.", e);
         }
     }
 

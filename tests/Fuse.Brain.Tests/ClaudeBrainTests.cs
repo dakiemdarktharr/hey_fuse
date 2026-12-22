@@ -28,7 +28,7 @@ public class ClaudeBrainTests
     public async Task One_process_serves_the_whole_conversation_and_closes_with_it()
     {
         var brain = TestData.Brain();
-        await brain.WarmUpAsync(UiLanguage.Vietnamese);
+        await brain.WarmUpAsync();
         var first = await WhoAsync(brain);
         var second = await WhoAsync(brain);
         Assert.Equal((first.Pid, 1, 2), (second.Pid, first.Turn, second.Turn));
@@ -239,15 +239,15 @@ public class ClaudeBrainTests
     }
 
     [Theory]
-    [InlineData("crash", "dừng đột ngột")]
-    [InlineData("garbage", "dừng đột ngột")]
-    [InlineData("silent", "không phản hồi")]
-    [InlineData("stop refusal", "từ chối")]
-    [InlineData("stop max_tokens", "bị cắt")]
-    [InlineData("error authentication_failed no_credential", "chưa đăng nhập")]
-    [InlineData("error rate_limit x", "hết lượt")]
-    [InlineData("error server_error connection_failed", "Không kết nối được")]
-    [InlineData("error unknown x", "báo lỗi")]
+    [InlineData("crash", "stopped unexpectedly")]
+    [InlineData("garbage", "stopped unexpectedly")]
+    [InlineData("silent", "isn't responding")]
+    [InlineData("stop refusal", "declined")]
+    [InlineData("stop max_tokens", "cut off")]
+    [InlineData("error authentication_failed no_credential", "isn't signed in")]
+    [InlineData("error rate_limit x", "usage limit")]
+    [InlineData("error server_error connection_failed", "Couldn't reach")]
+    [InlineData("error unknown x", "reported an error")]
     public async Task Failures_arrive_as_one_clear_event_and_the_next_question_works(string ask, string expected)
     {
         // Only silence needs a short limit: on a busy PC the program itself can take seconds to start.
@@ -263,7 +263,7 @@ public class ClaudeBrainTests
     public async Task Claude_that_cannot_start_is_a_failure_the_user_can_act_on()
     {
         await using var brain = TestData.Brain(o => o with { ClaudePath = Path.Combine(AppContext.BaseDirectory, "nowhere", "claude.exe") });
-        Assert.Contains("Cài lại Claude Code", Assert.IsType<BrainEvent.Failed>((await brain.AllAsync(TestData.Ask("who"))).Single()).UserMessage);
+        Assert.Contains("Reinstall it", Assert.IsType<BrainEvent.Failed>((await brain.AllAsync(TestData.Ask("who"))).Single()).UserMessage);
     }
 
     [Fact]
@@ -339,7 +339,7 @@ public class ClaudeBrainTests
         var prompt = LastPrompt(fix);
         Assert.Contains("cannot edit this app directly", prompt);
         Assert.Contains("Give only the first step", prompt);
-        Assert.Contains("Gõ mã màu 5E4B34", prompt);
+        Assert.Contains("Type the color 5E4B34", prompt);
 
         // "Bước tiếp" sends the same words as live guidance: the goal and the first step carry over.
         await brain.AllAsync(TestData.Ask(fix, RequestKind.LiveGuidance, TestData.Screen(DesignApp.Unknown)));
@@ -413,7 +413,7 @@ public class ClaudeBrainTests
     {
         await using var brain = TestData.Brain();
         var events = await brain.AllAsync(TestData.Ask(ask.Replace("\\n", "\n"), RequestKind.EditPlan, TestData.Screen(DesignApp.Unknown)));
-        Assert.Contains("chưa viết được bước ngắn gọn", ((BrainEvent.Failed)events.Single()).UserMessage);
+        Assert.Contains("couldn't write a short step", ((BrainEvent.Failed)events.Single()).UserMessage);
     }
 
     [Theory]
@@ -444,7 +444,7 @@ public class ClaudeBrainTests
     {
         await using var brain = TestData.Brain(o => o with { SilenceTimeout = TimeSpan.FromSeconds(3) });
         var events = await brain.AllAsync(TestData.Ask("offline")).WaitAsync(TimeSpan.FromSeconds(30));
-        Assert.Contains("không phản hồi", ((BrainEvent.Failed)events.Single()).UserMessage);
+        Assert.Contains("isn't responding", ((BrainEvent.Failed)events.Single()).UserMessage);
     }
 
     [Fact]
@@ -459,7 +459,7 @@ public class ClaudeBrainTests
     }
 
     [Theory]
-    [InlineData("Gõ mã màu 5E4B34", null)]
+    [InlineData("Type the color 5E4B34", null)]
     [InlineData("Một hai ba bốn năm sáu", null)]
     [InlineData("Một hai ba bốn năm sáu bảy", "it had 7 words")]
     [InlineData("Một\nhai", "it had 2 lines")]

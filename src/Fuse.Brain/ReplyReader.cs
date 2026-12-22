@@ -173,7 +173,5 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
     private static string Required(JsonElement json, string name) =>
         json.GetProperty(name).GetString() is { } s && !string.IsNullOrWhiteSpace(s) ? s : throw new FormatException($"\"{name}\" is empty.");
 
-    private BrainException Unusable(string detail, Exception? inner = null) => new(Say.In(request.Language,
-        "Câu trả lời bị lỗi nên Fuse không dùng được. Hãy hỏi lại.",
-        "The answer came back damaged, so Fuse can't use it. Ask again."), detail, inner);
+    private BrainException Unusable(string detail, Exception? inner = null) => new("The answer came back damaged, so Fuse can't use it. Ask again.", detail, inner);
 }

@@ -53,8 +53,6 @@ public partial class App : Application
     private static string LogPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "log.txt");
     private static string Version => typeof(App).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "?";
 
-    private UiLanguage Language => _settings.Current.Language ?? UiLanguage.Vietnamese;
-    private string T(string vi, string en) => Language == UiLanguage.Vietnamese ? vi : en;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -70,7 +68,7 @@ public partial class App : Application
             if (!Process.GetProcessesByName(me.ProcessName).Any(p => p.Id != me.Id && p.SessionId == me.SessionId))
             {
                 _log.Write("Fuse did not start: another program holds its start signal.");
-                System.Windows.MessageBox.Show("Một chương trình khác đang chặn Fuse khởi động. Khởi động lại Windows rồi mở lại Fuse.\n\nAnother program is keeping Fuse from starting. Restart Windows, then open Fuse again.", "Fuse");
+                System.Windows.MessageBox.Show("Another program is keeping Fuse from starting. Restart Windows, then open Fuse again.", "Fuse");
             }
             Shutdown();
             return;
@@ -100,7 +98,7 @@ public partial class App : Application
             _isReportingCrash = true;
             try
             {
-                _overlay.ShowError(T("Fuse gặp lỗi. Hãy thử lại.", "Something went wrong. Try again."));
+                _overlay.ShowError("Something went wrong. Try again.");
             }
             catch (Exception again)
             {
@@ -115,14 +113,9 @@ public partial class App : Application
         AppDomain.CurrentDomain.UnhandledException += (_, x) => _log.Write($"Fuse stopped: {x.ExceptionObject}");
         TaskScheduler.UnobservedTaskException += (_, x) => _log.Write($"An error nobody waited for: {x.Exception}");
         var isFirstLaunch = _settings.Current.Language is null;
-        if (isFirstLaunch) new LanguageWindow(_settings).ShowDialog();
-        if (_settings.Current.Language is null)
-        {
-            Shutdown();
-            return;
-        }
         ForgetPastedPictures();
         Compose();
+        if (isFirstLaunch) _ = MarkLaunched();
         TellFailedUpdate();
         // Without Claude Code its own panel opens and installs it; an error saying the same would still be there afterwards.
         var problems = (IReadOnlyList<string>)[.. _startMessages];
@@ -145,6 +138,20 @@ public partial class App : Application
             SayHelloAfterUpdate();
         }
         ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Dispatcher.BeginInvoke(ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
+    }
+
+    /// <summary>Not saved, the next start is a first launch again: worth telling, not worth stopping for.</summary>
+    private async Task MarkLaunched()
+    {
+        try
+        {
+            await _settings.SaveAsync(_settings.Current with { Language = UiLanguage.English });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            _log.Write($"The first launch was not saved: {e}");
+            _overlay!.ShowError($"Settings could not be saved: {e.Message}");
+        }
     }
 
     private bool _tutorialStarted;
@@ -197,8 +204,7 @@ public partial class App : Application
             Directory.CreateDirectory(Path.GetDirectoryName(SeenVersionPath)!);
             File.WriteAllText(SeenVersionPath, Version);
             if (seen is null && _settings.Current.TutorialDone) return; // version tracking began with this build; nothing to announce
-            _overlay!.ShowHello(T($"Fuse đã lên bản {Version}. Giữ Ctrl+Win+Alt để gọi; gõ chữ trong ô để xem mọi lệnh.",
-                $"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command."));
+            _overlay!.ShowHello($"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command.");
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
@@ -227,7 +233,7 @@ public partial class App : Application
         var folders = new List<string> { Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "bin") };
         folders.AddRange((Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
         if (!folders.Any(f => File.Exists(Path.Combine(f, "claude.exe"))))
-            problems.Add(T("Chưa có Claude Code nên Fuse chưa trả lời được. Cài Claude Code và đăng nhập, rồi mở lại Fuse.", "Claude Code isn't installed, so Fuse can't answer yet. Install Claude Code, sign in, then reopen Fuse."));
+            problems.Add("Claude Code isn't installed, so Fuse can't answer yet. Install Claude Code, sign in, then reopen Fuse.");
         return problems;
     }
 
@@ -242,18 +248,17 @@ public partial class App : Application
         {
             ["app_version"] = Version,
             ["os_build"] = Environment.OSVersion.Version.Build,
-            ["language"] = Language,
             ["screens"] = System.Windows.Forms.Screen.AllScreens.Length,
             ["scale_percent"] = (int)Math.Round(System.Windows.Forms.Screen.PrimaryScreen is { } screen ? 100.0 * screen.Bounds.Width / System.Windows.SystemParameters.PrimaryScreenWidth : 100),
         }, _log.Write);
         _owned.Add(_usage);
-        _setup = new AppSetup(() => Language);
+        _setup = new AppSetup();
         var pictures = new PictureShelf();
-        var figma = new FigmaEditor(() => Language, pictures);
+        var figma = new FigmaEditor(pictures);
         _owned.Add(figma);
         _figma = figma;
-        _powerPoint = new PowerPointEditor(() => Language, pictures);
-        _blender = new BlenderEditor(() => Language);
+        _powerPoint = new PowerPointEditor(pictures);
+        _blender = new BlenderEditor();
         IAppEditor[] editors = [_powerPoint, _blender, figma];
 
         var advisor = new DesignAdvisor();
@@ -262,7 +267,7 @@ public partial class App : Application
         brain.Diagnostic += _log.Write;
         var mockups = _mockups = new ClaudeMockupBrain();
         mockups.Diagnostic += _log.Write;
-        var images = new CodexImageGenerator(() => Language);
+        var images = new CodexImageGenerator();
         images.Diagnostic += _log.Write;
         var reader = new ScreenReader();
         reader.Diagnostic += _log.Write;
@@ -281,11 +286,11 @@ public partial class App : Application
         var voice = _voice = new LocalVoice(models, new Progress<VoiceDownload>(d =>
         {
             var percent = d.TotalBytes == 0 ? 0 : d.BytesDone * 100 / d.TotalBytes;
-            tray?.Describe(percent >= 100 ? T("Fuse: giữ Ctrl+Win+Alt", "Fuse: hold Ctrl+Win+Alt") : T($"Fuse · đang tải giọng nói {percent}%", $"Fuse · downloading voice {percent}%"));
+            tray?.Describe(percent >= 100 ? "Fuse: hold Ctrl+Win+Alt" : $"Fuse · downloading voice {percent}%");
             if (saidDownloading || percent >= 100) return;
             saidDownloading = true;
             overlay.BeginReply();
-            overlay.AppendReply(T($"Đang tải giọng nói, khoảng {d.TotalBytes / 1_000_000} MB. Bạn vẫn gõ chữ được. Rê chuột lên biểu tượng Fuse cạnh đồng hồ để xem tiến độ.", $"Downloading voice, about {d.TotalBytes / 1_000_000} MB. You can keep typing. Point at the Fuse icon by the clock to see the progress."));
+            overlay.AppendReply($"Downloading voice, about {d.TotalBytes / 1_000_000} MB. You can keep typing. Point at the Fuse icon by the clock to see the progress.");
         }));
         var capture = new ScreenCapture(_settings);
         capture.SaveFailed += (message, cause) =>
@@ -293,15 +298,15 @@ public partial class App : Application
             _log.Write($"Saving a screenshot copy failed: {cause}");
             Dispatcher.BeginInvoke(() => tray?.Notify(message));
         };
-        var commands = _commands = new CommandBoard(overlay, () => Language, _log.Write)
+        var commands = _commands = new CommandBoard(overlay, _log.Write)
         {
             ListAll = () => !_settings.Current.TutorialDone || ++_boxOpenings <= 20,
             Track = Track,
             OnUi = run => Dispatcher.BeginInvoke(run),
         };
-        var claudeSetup = new ClaudeCodeSetup(() => Language);
+        var claudeSetup = new ClaudeCodeSetup();
         claudeSetup.Output += line => _log.Write($"claude setup: {line}");
-        var connection = _connection = new ClaudeConnection(overlay, new OfficialClaudeSetup(claudeSetup), () => Language, _log.Write) { Track = Track };
+        var connection = _connection = new ClaudeConnection(overlay, new OfficialClaudeSetup(claudeSetup), _log.Write) { Track = Track };
         connection.Ready += status => _claude = status;
         _owned.Add(connection);
         overlay.DiagnosticAction += OnDiagnosticAction;
@@ -310,7 +315,7 @@ public partial class App : Application
         _figmaCode = () => figma.ConnectionCode;
         var conductor = new Conductor(new(
             _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
-            ct => brain.WarmUpAsync(Language, ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
+            ct => brain.WarmUpAsync(ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
             page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track,
                 ActiveHandle = Desktop.ActiveHandle, CaptureWindow = capture.CaptureWindowAsync, UserMessage = e => e is WindowCaptureException w ? w.Message : null });
         _owned.Add(conductor);
@@ -321,14 +326,12 @@ public partial class App : Application
         // Unread settings are guesses, and a guess must not switch on a start with Windows the user switched off.
         if (_settings.ReadProblem is null) ApplyStartWithWindows(_settings.Current.StartWithWindows);
         _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
-        var updater = _updater = new Updater(feed, () => conductor.Job, T, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()), tellNextStart: KeepFailedUpdate);
+        var updater = _updater = new Updater(feed, () => conductor.Job, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()), tellNextStart: KeepFailedUpdate);
         _owned.Add(updater);
-        _owned.Add(tray = new Tray(T, ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
-            () => NeedsAttention() ? T("Fuse cần chú ý", "Fuse needs attention") : null, ShowDiagnostics));
+        _owned.Add(tray = new Tray(ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
+            () => NeedsAttention() ? "Fuse needs attention" : null, ShowDiagnostics));
         AddCommands(commands, figma, updater);
-        updater.Ready += version => Dispatcher.BeginInvoke(() => tray?.Notify(T(
-            $"Fuse {version} đã sẵn sàng — bấm chuột phải vào biểu tượng để cập nhật.",
-            $"Fuse {version} is ready — right-click the icon to update."), problem: false));
+        updater.Ready += version => Dispatcher.BeginInvoke(() => tray?.Notify($"Fuse {version} is ready — right-click the icon to update.", problem: false));
         updater.Start();
         overlay.SetMood(MascotMood.Idle);
 
@@ -338,7 +341,7 @@ public partial class App : Application
             _startMessages.Add(unread);
         }
         if (_settings.UnreadableFile is { } damaged)
-            _startMessages.Add(T($"File cài đặt bị hỏng nên Fuse dùng cài đặt mặc định. Bản cũ được giữ ở {damaged}.", $"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}."));
+            _startMessages.Add($"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}.");
         try
         {
             figma.Start();
@@ -363,26 +366,26 @@ public partial class App : Application
 
     private void AddCommands(CommandBoard commands, FigmaEditor figma, Updater updater)
     {
-        commands.Add(new("settings", "Cài đặt", "Settings", ["cài đặt", "settings", "cai dat"], ShowSettings));
-        commands.Add(new("figma", "Nối với Figma", "Connect Figma", ["nối figma", "nối với figma", "connect figma", "figma"], ConnectFigma));
-        commands.Add(new("figmaCode", "Sao chép mã nối Figma", "Copy the Figma code", ["mã figma", "figma code"],
+        commands.Add(new("settings", "Settings", ["cài đặt", "settings", "cai dat"], ShowSettings));
+        commands.Add(new("figma", "Connect Figma", ["nối figma", "nối với figma", "connect figma", "figma"], ConnectFigma));
+        commands.Add(new("figmaCode", "Copy Figma code", ["mã figma", "figma code"],
             () => System.Windows.Clipboard.SetText(figma.ConnectionCode!), () => figma.ConnectionCode is { Length: > 0 }));
-        commands.Add(new("blender", "Nối với Blender", "Connect Blender", ["nối blender", "nối với blender", "connect blender", "blender"], ConnectBlender));
-        commands.Add(new("update", "Cập nhật", "Update", ["cập nhật", "update"], () => _ = UpdateNowAsync(updater)));
-        commands.Add(new("connectClaude", "Kết nối Claude", "Connect Claude", ["kết nối claude", "nối claude", "cài claude", "đăng nhập claude", "connect claude", "claude"],
+        commands.Add(new("blender", "Connect Blender", ["nối blender", "nối với blender", "connect blender", "blender"], ConnectBlender));
+        commands.Add(new("update", "Update", ["cập nhật", "update"], () => _ = UpdateNowAsync(updater)));
+        commands.Add(new("connectClaude", "Connect Claude", ["kết nối claude", "nối claude", "cài claude", "đăng nhập claude", "connect claude", "claude"],
             () => _connection!.Open()));
-        commands.Add(new("practice", "Tập dùng Fuse", "Practice", ["tập", "tập dùng", "luyện tập", "practice", "tutorial"], () =>
+        commands.Add(new("practice", "Practice", ["tập", "tập dùng", "luyện tập", "practice", "tutorial"], () =>
         {
             _tutorialStarted = true;
             _conductor!.StartTutorial();
         }));
-        commands.Add(new("help", "Cách gọi Fuse", "How to call Fuse", ["trợ giúp", "hướng dẫn", "help"], () => _overlay!.ShowWelcome(StartProblems())));
-        commands.Add(new("deleteSkillLog", "Xóa nhật ký kỹ năng", "Delete the skill log", ["xóa nhật ký", "delete skill log"], DeleteSkillLog));
-        commands.Add(new("showBrand", "Xem thương hiệu đã nhớ", "Show remembered brands", ["thương hiệu", "thương hiệu đã nhớ", "brand", "remembered brands"], ShowBrand));
-        commands.Add(new("deleteBrand", "Xóa thương hiệu đã nhớ", "Delete remembered brands", ["xóa thương hiệu", "delete brand", "delete remembered brands"], DeleteBrand));
-        commands.Add(new("diagnose", "Chẩn đoán", "Diagnose", ["chẩn đoán", "diagnose", "debug", "/debug"], ShowDiagnostics));
-        commands.Add(new("resetFirstLaunch", "Đặt lại lần đầu", "Reset first launch", ["đặt lại lần đầu", "reset first launch"], ResetFirstLaunch));
-        commands.Add(new("quit", "Thoát Fuse", "Quit Fuse", ["thoát", "quit", "exit"], Shutdown));
+        commands.Add(new("help", "How to call Fuse", ["trợ giúp", "hướng dẫn", "help"], () => _overlay!.ShowWelcome(StartProblems())));
+        commands.Add(new("deleteSkillLog", "Forget skill log", ["xóa nhật ký", "delete skill log"], DeleteSkillLog));
+        commands.Add(new("showBrand", "Brands", ["thương hiệu", "thương hiệu đã nhớ", "brand", "remembered brands"], ShowBrand));
+        commands.Add(new("deleteBrand", "Forget brands", ["xóa thương hiệu", "delete brand", "delete remembered brands"], DeleteBrand));
+        commands.Add(new("diagnose", "Diagnose", ["chẩn đoán", "diagnose", "debug", "/debug"], ShowDiagnostics));
+        commands.Add(new("resetFirstLaunch", "Reset first launch", ["đặt lại lần đầu", "reset first launch"], ResetFirstLaunch));
+        commands.Add(new("quit", "Quit Fuse", ["thoát", "quit", "exit"], Shutdown));
     }
 
     private async Task UpdateNowAsync(Updater updater)
@@ -393,7 +396,7 @@ public partial class App : Application
             return;
         }
         bool isChecked;
-        _overlay!.ShowProgress(T("Đang kiểm tra bản mới…", "Checking for a new version…"));
+        _overlay!.ShowProgress("Checking for a new version…");
         try
         {
             isChecked = await updater.CheckOnceAsync(CancellationToken.None);
@@ -404,14 +407,13 @@ public partial class App : Application
         }
         if (!isChecked)
         {
-            _overlay.ShowError(T("Không kiểm tra hoặc tải được bản cập nhật. Hãy kiểm tra mạng và chỗ trống trên ổ đĩa rồi gõ \"cập nhật\" lần nữa.",
-                "Couldn't check for or download an update. Check the internet connection and free disk space, then type \"update\" again."));
+            _overlay.ShowError("Couldn't check for or download an update. Check the internet connection and free disk space, then type \"update\" again.");
             return;
         }
         _overlay.BeginReply();
         _overlay.AppendReply(updater.ReadyVersion is { } ready
-            ? T($"Fuse {ready} đã sẵn sàng. Gõ \"cập nhật\" lần nữa để cài.", $"Fuse {ready} is ready. Type \"update\" again to install it.")
-            : T($"Fuse {Version} là bản mới nhất.", $"Fuse {Version} is the newest version."));
+            ? $"Fuse {ready} is ready. Type \"update\" again to install it."
+            : $"Fuse {Version} is the newest version.");
     }
 
     private void ShowBrand()
@@ -420,12 +422,12 @@ public partial class App : Application
         {
             var lines = new BrandMemory(BrandMemory.DefaultPath).ReadAll();
             _overlay!.BeginReply();
-            _overlay.AppendReply(lines.Count == 0 ? T("Fuse chưa nhớ thương hiệu nào.", "Fuse remembers no brand yet.") : string.Join("\n", lines.Select(l => "• " + l)));
+            _overlay.AppendReply(lines.Count == 0 ? "Fuse remembers no brand yet." : string.Join("\n", lines.Select(l => "• " + l)));
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _log.Write(x.ToString());
-            _overlay!.ShowError(T("Không đọc được phần thương hiệu đã nhớ. Gõ \"xóa thương hiệu\" để bắt đầu lại.", "Couldn't read the remembered brands. Type \"delete brand\" to start again."));
+            _overlay!.ShowError("Couldn't read the remembered brands. Type \"delete brand\" to start again.");
         }
     }
 
@@ -435,12 +437,12 @@ public partial class App : Application
         {
             new BrandMemory(BrandMemory.DefaultPath).Delete();
             _overlay!.BeginReply();
-            _overlay.AppendReply(T("Đã xóa thương hiệu đã nhớ.", "The remembered brands are deleted."));
+            _overlay.AppendReply("The remembered brands are deleted.");
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
             _log.Write(x.ToString());
-            _overlay!.ShowError(T($"Không xóa được thương hiệu đã nhớ: {x.Message}", $"Couldn't delete the remembered brands: {x.Message}"));
+            _overlay!.ShowError($"Couldn't delete the remembered brands: {x.Message}");
         }
     }
 
@@ -450,12 +452,12 @@ public partial class App : Application
         {
             new SkillLog(SkillLog.DefaultPath).Delete();
             _overlay!.BeginReply();
-            _overlay.AppendReply(T("Đã xóa nhật ký kỹ năng.", "The skill log is deleted."));
+            _overlay.AppendReply("The skill log is deleted.");
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
             _log.Write(x.ToString());
-            _overlay!.ShowError(T($"Không xóa được nhật ký kỹ năng: {x.Message}", $"Couldn't delete the skill log: {x.Message}"));
+            _overlay!.ShowError($"Couldn't delete the skill log: {x.Message}");
         }
     }
 
@@ -467,8 +469,7 @@ public partial class App : Application
         {
             _resetAskedAt = now;
             _overlay!.BeginReply();
-            _overlay.AppendReply(T("Lần mở sau Fuse sẽ hỏi lại ngôn ngữ và chỉ lại cách gọi. Gõ \"đặt lại lần đầu\" lần nữa để làm.",
-                "Next time Fuse starts it asks for the language and shows how to call it again. Type \"reset first launch\" again to do it."));
+            _overlay.AppendReply("Next time Fuse starts it asks for the language and shows how to call it again. Type \"reset first launch\" again to do it.");
             return;
         }
         _resetAskedAt = long.MinValue;
@@ -478,7 +479,7 @@ public partial class App : Application
         {
             await _settings.SaveAsync(_settings.Current with { Language = null, TutorialDone = false });
             _overlay!.BeginReply();
-            _overlay.AppendReply("Đã đặt lại. Thoát rồi mở lại Fuse. / Reset done. Quit and open Fuse again.");
+            _overlay.AppendReply("Reset done. Quit and open Fuse again.");
         }
     }
 
@@ -487,55 +488,55 @@ public partial class App : Application
     {
         List<DiagnosticRow> rows = [];
         rows.Add(_updater?.ReadyVersion is { } ready
-            ? new("version", T($"Fuse {Version}, có {ready} sẵn sàng: bấm để cập nhật", $"Fuse {Version}, {ready} is ready: click to update"), false, "update")
-            : new("version", T($"Fuse {Version}: bấm để tìm bản mới", $"Fuse {Version}: click to look for a new version"), false, "update"));
+            ? new("version", $"Fuse {Version}, {ready} is ready: click to update", false, "update")
+            : new("version", $"Fuse {Version}: click to look for a new version", false, "update"));
 
         if (Environment.GetEnvironmentVariable(VelopackFeed.FeedVariable) is { Length: > 0 } updates)
             rows.Add(new("feed", VelopackFeed.IsOnThisPc(updates)
-                ? T($"Bản cập nhật lấy từ một thư mục, không phải từ GitHub ({VelopackFeed.FeedVariable})", $"Updates come from a folder, not from GitHub ({VelopackFeed.FeedVariable})")
-                : T($"Bỏ qua thư mục cập nhật không nằm trên máy này ({VelopackFeed.FeedVariable})", $"Ignoring an update folder that is not on this PC ({VelopackFeed.FeedVariable})"), true));
+                ? $"Updates come from a folder, not from GitHub ({VelopackFeed.FeedVariable})"
+                : $"Ignoring an update folder that is not on this PC ({VelopackFeed.FeedVariable})", true));
         if (IsInstallOpen())
-            rows.Add(new("folder", T("Tài khoản khác trên máy này sửa được Fuse: bấm để khóa lại", "Other accounts on this PC can change Fuse: click to lock it"), true, "lockFolder"));
+            rows.Add(new("folder", "Other accounts on this PC can change Fuse: click to lock it", true, "lockFolder"));
 
         var keys = _activation!.Health;
         rows.Add(keys.HooksInstalled && keys.Problem is null
-            ? new("keys", T("Phím gọi Fuse đang nghe", "The keys that call Fuse are listening"), false)
-            : new("keys", T("Phím gọi Fuse không hoạt động: bấm để bật lại", "The keys that call Fuse aren't working: click to restart them"), true, "restartKeys"));
+            ? new("keys", "The keys that call Fuse are listening", false)
+            : new("keys", "The keys that call Fuse aren't working: click to restart them", true, "restartKeys"));
 
         rows.Add(_claude switch
         {
-            null => new("claude", T("Claude Code: đang kiểm tra…", "Claude Code: checking…"), false),
-            { Found: false } => new("claude", T("Chưa có Claude Code: bấm để cài", "Claude Code isn't installed: click to install it"), true, "claudePage"),
-            { SignedIn: false } => new("claude", T("Claude Code chưa đăng nhập: bấm để đăng nhập", "Claude Code isn't signed in: click to sign in"), true, "claudePage"),
-            { SignedIn: null } => new("claude", T($"Claude Code {_claude.Version}, không rõ đã đăng nhập chưa", $"Claude Code {_claude.Version}, sign-in unknown"), false),
-            _ => new("claude", T($"Claude Code {_claude.Version}, đã đăng nhập", $"Claude Code {_claude.Version}, signed in"), false),
+            null => new("claude", "Claude Code: checking…", false),
+            { Found: false } => new("claude", "Claude Code isn't installed: click to install it", true, "claudePage"),
+            { SignedIn: false } => new("claude", "Claude Code isn't signed in: click to sign in", true, "claudePage"),
+            { SignedIn: null } => new("claude", $"Claude Code {_claude.Version}, sign-in unknown", false),
+            _ => new("claude", $"Claude Code {_claude.Version}, signed in", false),
         });
 
         var voice = _voice!.Status;
         rows.Add(voice.State switch
         {
-            VoiceState.Off => new("voice", T("Giọng nói: tắt (bật trong Cài đặt)", "Voice: off (turn it on in Settings)"), false, "settings"),
-            VoiceState.Downloading => new("voice", T($"Giọng nói: đang tải {voice.Percent ?? 0:0}%", $"Voice: downloading {voice.Percent ?? 0:0}%"), false),
-            VoiceState.Loading => new("voice", T("Giọng nói: đang nạp", "Voice: loading"), false),
-            VoiceState.Ready => new("voice", T("Giọng nói: sẵn sàng", "Voice: ready"), false),
-            _ => new("voice", T($"Giọng nói lỗi: {voice.Problem}. Bấm để mở Cài đặt", $"Voice failed: {voice.Problem}. Click to open Settings"), true, "settings"),
+            VoiceState.Off => new("voice", "Voice: off (turn it on in Settings)", false, "settings"),
+            VoiceState.Downloading => new("voice", $"Voice: downloading {voice.Percent ?? 0:0}%", false),
+            VoiceState.Loading => new("voice", "Voice: loading", false),
+            VoiceState.Ready => new("voice", "Voice: ready", false),
+            _ => new("voice", $"Voice failed: {voice.Problem}. Click to open Settings", true, "settings"),
         });
         rows.Add(new("mic", _micLevel switch
         {
-            null => T("Micro: bấm rồi nói thử 2 giây", "Microphone: click, then speak for 2 seconds"),
-            var level when level >= LocalVoice.SpeechLevel => T($"Micro: nghe rõ ({level:P0})", $"Microphone: heard you ({level:P0})"),
-            var level => T($"Micro: gần như không nghe thấy ({level:P0}). Kiểm tra micro trong Windows", $"Microphone: almost nothing heard ({level:P0}). Check the microphone in Windows"),
+            null => "Microphone: click, then speak for 2 seconds",
+            var level when level >= LocalVoice.SpeechLevel => $"Microphone: heard you ({level:P0})",
+            var level => $"Microphone: almost nothing heard ({level:P0}). Check the microphone in Windows",
         }, _micLevel < LocalVoice.SpeechLevel, "micTest"));
 
-        rows.Add(new("powerpoint", _powerPoint!.IsRunning ? T("PowerPoint: đang mở", "PowerPoint: open") : T("PowerPoint: chưa mở", "PowerPoint: not open"), false));
+        rows.Add(new("powerpoint", _powerPoint!.IsRunning ? "PowerPoint: open" : "PowerPoint: not open", false));
         rows.Add(_figma!.IsConnected
-            ? new("figma", T("Figma: đã nối", "Figma: connected"), false)
-            : new("figma", T("Figma: chưa nối, bấm để nối", "Figma: not connected, click to connect"), false, "figma"));
+            ? new("figma", "Figma: connected", false)
+            : new("figma", "Figma: not connected, click to connect", false, "figma"));
         rows.Add(_blender!.IsConnected
-            ? new("blender", T("Blender: đã nối", "Blender: connected"), false)
-            : new("blender", T("Blender: chưa nối, bấm để nối", "Blender: not connected, click to connect"), false, "blender"));
+            ? new("blender", "Blender: connected", false)
+            : new("blender", "Blender: not connected, click to connect", false, "blender"));
         var screens = System.Windows.Forms.Screen.AllScreens.Length;
-        rows.Add(new("screens", T($"{screens} màn hình", $"{screens} screen(s)"), false));
+        rows.Add(new("screens", $"{screens} screen(s)", false));
         return rows;
     }
 
@@ -601,13 +602,13 @@ public partial class App : Application
                     catch (UnauthorizedAccessException x)
                     {
                         _log.Write(x.ToString());
-                        _overlay!.ShowError(T("Windows không cho Fuse khóa thư mục này. Nhờ quản trị viên của máy khóa giúp.", "Windows won't let Fuse lock this folder. Ask this PC's administrator to do it."));
+                        _overlay!.ShowError("Windows won't let Fuse lock this folder. Ask this PC's administrator to do it.");
                         return;
                     }
                     break;
                 case "micTest":
                     _micLevel = null;
-                    _overlay!.ShowDiagnostics([.. HealthRows().Select(r => r.Id == "mic" ? r with { Text = T("Micro: đang nghe…", "Microphone: listening…"), ActionId = null } : r)]);
+                    _overlay!.ShowDiagnostics([.. HealthRows().Select(r => r.Id == "mic" ? r with { Text = "Microphone: listening…", ActionId = null } : r)]);
                     _micLevel = await _voice!.MicLevelAsync(TimeSpan.FromSeconds(2));
                     break;
                 default:
@@ -636,7 +637,7 @@ public partial class App : Application
     {
         if (!File.Exists(LogPath))
         {
-            _overlay!.ShowError(T("Chưa có nhật ký nào.", "There is no log yet."));
+            _overlay!.ShowError("There is no log yet.");
             return;
         }
         Process.Start(new ProcessStartInfo(LogPath) { UseShellExecute = true })?.Dispose();
@@ -680,7 +681,7 @@ public partial class App : Application
 
     private async Task ConnectBlenderAsync(CancellationToken ct)
     {
-        _overlay!.ShowProgress(T("Đang cài add-on vào Blender…", "Adding the add-on to Blender…"));
+        _overlay!.ShowProgress("Adding the add-on to Blender…");
         try
         {
             var done = await _setup.InstallBlenderAddOnAsync(ct);
@@ -745,7 +746,7 @@ public partial class App : Application
         catch (Exception x) when (x is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
             _log.Write(x.ToString());
-            _startMessages.Add(T("Fuse không tự bật cùng Windows được vì Windows chặn ghi cài đặt khởi động. Mở lại Fuse bằng tay.", "Fuse couldn't set itself to start with Windows because Windows blocked it. Open Fuse yourself."));
+            _startMessages.Add("Fuse couldn't set itself to start with Windows because Windows blocked it. Open Fuse yourself.");
         }
     }
 

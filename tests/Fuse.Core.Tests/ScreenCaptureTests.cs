@@ -119,18 +119,18 @@ public class ScreenCaptureTests
 
         // A file where the folder should be.
         var blocked = folder.File("settings.json");
-        await settings.SaveAsync(new(UiLanguage.Vietnamese, SaveScreenshots: true, ScreenshotFolder: blocked));
+        await settings.SaveAsync(new(SaveScreenshots: true, ScreenshotFolder: blocked));
         capture.SaveIfEnabled([1]);
         capture.SaveIfEnabled([1]);
         var (message, cause) = Assert.Single(reports);
-        Assert.StartsWith($"Không lưu được ảnh chụp vào {blocked}: ", message);
-        Assert.EndsWith("Câu hỏi vẫn được gửi.", message);
+        Assert.StartsWith($"Could not save the screenshot to {blocked}: ", message);
+        Assert.EndsWith("Your question was still sent.", message);
         Assert.IsAssignableFrom<IOException>(cause);
 
         // Once saving works again, the next failure is news.
-        await settings.SaveAsync(new(UiLanguage.English, SaveScreenshots: true, ScreenshotFolder: folder.File("shots")));
+        await settings.SaveAsync(new(SaveScreenshots: true, ScreenshotFolder: folder.File("shots")));
         capture.SaveIfEnabled([1]);
-        await settings.SaveAsync(new(UiLanguage.English, SaveScreenshots: true, ScreenshotFolder: blocked));
+        await settings.SaveAsync(new(SaveScreenshots: true, ScreenshotFolder: blocked));
         capture.SaveIfEnabled([1]);
         Assert.Equal(2, reports.Count);
         Assert.EndsWith("Your question was still sent.", reports[1].Message);

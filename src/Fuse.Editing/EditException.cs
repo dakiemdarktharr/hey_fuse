@@ -8,9 +8,7 @@ public sealed class EditException(string userMessage, string detail, Exception? 
     public string UserMessage { get; } = userMessage;
 }
 
-internal sealed class Say(Func<UiLanguage> language)
+internal static class Say
 {
-    public bool English => language() == UiLanguage.English;
-    public string In(string vi, string en) => language() == UiLanguage.Vietnamese ? vi : en;
-    public EditException Fail(string vi, string en, string detail, Exception? inner = null) => new(In(vi, en), detail, inner);
+    public static EditException Fail(string message, string detail, Exception? inner = null) => new(message, detail, inner);
 }

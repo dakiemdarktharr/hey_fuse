@@ -89,7 +89,7 @@ public class ReplyTests
     [InlineData("[IMAGE]{\"prompt\":\"p\",\"portrait\":\"yes\",\"usesScreen\":false}[/IMAGE]")]
     [InlineData("[IMAGE][][/IMAGE]")]
     public void A_damaged_block_fails_instead_of_half_working(string answer) =>
-        Assert.Contains("Hãy hỏi lại", Assert.Throws<BrainException>(() => Read(answer)).UserMessage);
+        Assert.Contains("sk again", Assert.Throws<BrainException>(() => Read(answer)).UserMessage);
 
     [Fact]
     public void Image_requests_are_read() =>
@@ -286,7 +286,7 @@ public class ReplyTests
                 foreach (var piece in ("[REVIEW]{" + inside + "}").Chunk(chunk)) events.AddRange(reader.Push(new string(piece)));
                 events.AddRange(reader.Push("[/REVIEW]"));
             });
-            Assert.Contains("Hãy hỏi lại", refused.UserMessage);
+            Assert.Contains("sk again", refused.UserMessage);
             Assert.DoesNotContain(events.OfType<BrainEvent.Suggestions>(), s => s.Review.Flaws.Any(f => f.Title == "Khác"));
         }
     }

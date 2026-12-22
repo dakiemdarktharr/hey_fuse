@@ -13,7 +13,7 @@ public sealed class CodexImageGeneratorTests : IDisposable
     public void Dispose() => Directory.Delete(_home, recursive: true);
 
     private void SignIn(string status) => File.WriteAllText(Path.Combine(_home, "login.txt"), status);
-    private CodexImageGenerator Generator(TimeSpan? timeout = null) => new(() => UiLanguage.English, new CodexOptions
+    private CodexImageGenerator Generator(TimeSpan? timeout = null) => new(new CodexOptions
     {
         CodexPath = Path.Combine(AppContext.BaseDirectory, "FakeCodex.exe"), CodexHome = _home, Timeout = timeout ?? TimeSpan.FromSeconds(30),
     });
@@ -97,7 +97,7 @@ public sealed class CodexImageGeneratorTests : IDisposable
     [Fact]
     public async Task A_missing_program_is_reported()
     {
-        var missing = new CodexImageGenerator(() => UiLanguage.English, new CodexOptions { CodexPath = Path.Combine(_home, "codex.exe") });
+        var missing = new CodexImageGenerator(new CodexOptions { CodexPath = Path.Combine(_home, "codex.exe") });
         Assert.False(missing.IsConfigured);
         Assert.Contains("isn't installed", (await Assert.ThrowsAsync<BrainException>(() => missing.GenerateAsync(Request("picture")))).UserMessage);
     }

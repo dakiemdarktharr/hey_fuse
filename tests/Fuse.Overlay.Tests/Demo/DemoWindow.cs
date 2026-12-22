@@ -37,8 +37,6 @@ internal sealed class DemoWindow : Window
             Children =
             {
                 NewButton("Dọn màn hình", _scenes.Clear),
-                NewButton("Đổi Việt / Anh", () => _ = _scenes.Settings.SaveAsync(_scenes.Settings.Current with { Language = _scenes.Settings.Current.Language == UiLanguage.English ? UiLanguage.Vietnamese : UiLanguage.English })),
-                NewButton("Chọn ngôn ngữ", () => new LanguageWindow(_scenes.Settings).Show()),
                 NewButton("Cài đặt", () => new SettingsWindow(_scenes.Settings).Show()),
             },
         });

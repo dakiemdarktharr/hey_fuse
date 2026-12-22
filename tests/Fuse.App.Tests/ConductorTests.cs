@@ -13,7 +13,7 @@ namespace Fuse.App.Tests;
 public class ConductorTests
 {
     private static readonly PixelRect Monitor = new(0, 0, 400, 300), Circled = new(100, 50, 200, 100);
-    private static readonly EditPlan TwoSteps = new("Sửa", DesignApp.PowerPoint, [Step("a"), Step("b")]);
+    private static readonly EditPlan TwoSteps = new("Fix", DesignApp.PowerPoint, [Step("a"), Step("b")]);
     private static readonly DesignFlaw Flaw = new("Chữ nhỏ", "Tăng lên 24", FlawSeverity.Major, new(1, 2, 3, 4));
 
     private readonly FakeKeys _keys = new();
@@ -38,7 +38,7 @@ public class ConductorTests
     public ConductorTests()
     {
         var screen = _screen;
-        _commands = new(_overlay, () => UiLanguage.Vietnamese, m => { lock (_log) _log.Add(m); });
+        _commands = new(_overlay, m => { lock (_log) _log.Add(m); });
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
@@ -441,8 +441,8 @@ public class ConductorTests
     {
         var posted = new List<Action>();
         var runs = 0;
-        var board = new CommandBoard(_overlay, () => UiLanguage.Vietnamese, _ => { }) { OnUi = posted.Add };
-        board.Add(new("test", "Mở thử", "Try", ["mở thử"], () => runs++));
+        var board = new CommandBoard(_overlay, _ => { }) { OnUi = posted.Add };
+        board.Add(new("test", "Try", ["mở thử"], () => runs++));
 
         Assert.True(board.TryRunSpoken("Mở thử."));
         Assert.Equal(0, runs);
@@ -455,13 +455,13 @@ public class ConductorTests
     {
         var voice = new FakeVoice { Slow = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var ears = new Ears(voice, _ => { });
-        ears.Set(UiLanguage.Vietnamese);
+        ears.Set(true);
         await ears.Queue;
 
         var first = ears.EndAsync(ears.Begin());
         var second = ears.Begin();
         await ears.Queue.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(["on Vietnamese", "listen", "stop", "listen"], voice.Calls.Where(c => c != "off"));
+        Assert.Equal(["on", "listen", "stop", "listen"], voice.Calls.Where(c => c != "off"));
         Assert.False(first.IsCompleted);
 
         voice.Heard = "câu đầu";
@@ -477,7 +477,7 @@ public class ConductorTests
         var failures = new List<Exception>();
         var voice = new FakeVoice { Slow = new() };
         var ears = new Ears(voice, failures.Add);
-        ears.Set(UiLanguage.Vietnamese);
+        ears.Set(true);
         await ears.Queue;
         var heard = ears.EndAsync(ears.Begin());
         await ears.Queue;
@@ -512,7 +512,7 @@ public class ConductorTests
         _keys.End(ActivationEnd.ReleasedWithoutDrawing);
         await _conductor.Job;
         Assert.Equal("chữ này dùng font gì", Assert.Single(_brain.Requests).Text);
-        Assert.Equal(["off", "on Vietnamese", "listen", "stop", "say Segoe UI."], _voice.Calls);
+        Assert.Equal(["off", "on", "listen", "stop", "say Segoe UI."], _voice.Calls);
     }
 
     [Fact]
@@ -569,18 +569,17 @@ public class ConductorTests
     [Fact]
     public async Task When_voice_cannot_start_the_user_is_told_and_can_type()
     {
-        _voice.FailsToEnable = new VoiceException(UiLanguage.Vietnamese, "Không dùng được micro.", "No microphone.");
+        _voice.FailsToEnable = new VoiceException("No microphone.");
         await TurnVoiceOn();
-        Assert.Equal("Không dùng được micro.", _overlay.Error);
+        Assert.Equal("No microphone.", _overlay.Error);
         await Type("vẫn gõ được");
         Assert.Single(_brain.Requests);
     }
 
     [Fact]
-    public async Task Changing_the_language_reloads_voice_and_turning_it_off_stops_it()
+    public async Task Another_setting_leaves_voice_alone_and_turning_it_off_stops_it()
     {
         await TurnVoiceOn();
-        _settings.Set(_settings.Current with { Language = UiLanguage.English });
         _settings.Set(_settings.Current with { SaveScreenshots = true });
         _settings.Set(_settings.Current with { VoiceEnabled = false });
         await _conductor.Ears.Queue;
@@ -783,11 +782,10 @@ public class ConductorTests
     {
         _overlay.Command("rebuild");
         await _conductor.Job;
-        var revision = new MockupRevision(_mockups.Made, [], "nút to hơn", new(10, 10, 50, 20), ["b1"], [], UiLanguage.English);
+        var revision = new MockupRevision(_mockups.Made, [], "nút to hơn", new(10, 10, 50, 20), ["b1"], []);
         _overlay.Revise(revision);
         await _mockups.Revised;
         Assert.Equal("Bigger button.", _overlay.Change!.Summary);
-        Assert.Equal(UiLanguage.Vietnamese, Assert.Single(_mockups.Revisions).Language);
 
         _mockups.Fails = true;
         _mockups.ResetRevised();
@@ -808,7 +806,7 @@ public class ConductorTests
         _overlay.Command("rebuild");
         await _conductor.Job;
         _overlay.RefusesMockup = true;
-        _overlay.Revise(new(_mockups.Made, [], "x", null, [], [], UiLanguage.Vietnamese));
+        _overlay.Revise(new(_mockups.Made, [], "x", null, [], []));
         await _mockups.Revised;
         Assert.NotNull(_overlay.MockupProblem);
     }
@@ -892,7 +890,7 @@ public class ConductorTests
     public async Task Connecting_installs_then_signs_in_then_says_ready()
     {
         var setup = new FakeSetup { Status = new(false, null, null, null) };
-        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.Vietnamese, _ => { });
+        using var connection = new ClaudeConnection(_overlay, setup, _ => { });
         var finished = 0;
         connection.Finished += () => finished++;
 
@@ -916,7 +914,7 @@ public class ConductorTests
     public async Task A_failed_step_shows_what_to_do_and_retry_checks_again()
     {
         var setup = new FakeSetup { Status = new(false, null, null, null), InstallFails = true };
-        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.Vietnamese, _ => { });
+        using var connection = new ClaudeConnection(_overlay, setup, _ => { });
         connection.Open();
         await connection.Job;
         _overlay.ChooseSetup(ClaudeSetupAction.Install);
@@ -933,7 +931,7 @@ public class ConductorTests
     public async Task A_quiet_check_shows_nothing_when_ready_and_later_stops_a_sign_in()
     {
         var setup = new FakeSetup { Status = new(true, "2.3.0", true, null) };
-        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.English, _ => { });
+        using var connection = new ClaudeConnection(_overlay, setup, _ => { });
         connection.Open(quietIfReady: true);
         await connection.Job;
         Assert.DoesNotContain(_overlay.Calls, c => c.StartsWith("setup", StringComparison.Ordinal));
@@ -952,7 +950,7 @@ public class ConductorTests
     public async Task A_slow_sign_in_check_never_asks_to_sign_in_again()
     {
         var setup = new FakeSetup { Status = new(true, "2.3.0", null, null) };
-        using var connection = new ClaudeConnection(_overlay, setup, () => UiLanguage.English, _ => { });
+        using var connection = new ClaudeConnection(_overlay, setup, _ => { });
         connection.Open(quietIfReady: true);
         await connection.Job;
         Assert.Null(_overlay.Setup);
@@ -1052,7 +1050,7 @@ public class ConductorTests
         _voice.Loading = new();
         _settings.Set(_settings.Current with { VoiceEnabled = true });
         await Type("gõ vậy");
-        Assert.Contains("Giọng nói chưa sẵn sàng", _overlay.Error);
+        Assert.Contains("Voice isn't ready", _overlay.Error);
         Assert.Equal("gõ vậy", Assert.Single(_brain.Requests).Text);
         _overlay.Error = null;
         await Type("gõ nữa");
@@ -1075,7 +1073,7 @@ public class ConductorTests
             _brain.Answer(review);
             Circle();
             await _conductor.Job;
-            Assert.Equal("Mắt đọc theo cạnh. Lỗi kiểu này đã gặp 1 lần trước.", _overlay.Review!.Flaws[0].Why);
+            Assert.Equal("Mắt đọc theo cạnh. Seen 1 time before.", _overlay.Review!.Flaws[0].Why);
             Assert.Equal(2, new SkillLog(_skillFile).Read()["alignment"]);
 
             _settings.Set(_settings.Current with { KeepSkillLog = false });
@@ -1100,7 +1098,7 @@ public class ConductorTests
 
     private sealed class FakeSettings : ISettingsStore
     {
-        public FuseSettings Current { get; private set; } = new(UiLanguage.Vietnamese);
+        public FuseSettings Current { get; private set; } = new();
         public event Action<FuseSettings>? Changed;
         public void Set(FuseSettings settings) => Changed?.Invoke(Current = settings);
         public Task SaveAsync(FuseSettings settings, CancellationToken ct = default)
@@ -1116,10 +1114,10 @@ public class ConductorTests
         public readonly List<MockupRevision> Revisions = [];
         public readonly List<IReadOnlyList<string>> KnownBrands = [];
 
-        public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, UiLanguage language, CancellationToken ct = default)
+        public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, CancellationToken ct = default)
         {
             KnownBrands.Add(knownBrand);
-            return RebuildAsync(source, focus, note, references, language, ct);
+            return RebuildAsync(source, focus, note, references, ct);
         }
         public bool Fails;
         public Mockup Made = null!;
@@ -1127,7 +1125,7 @@ public class ConductorTests
         public Task Revised => _revised.Task;
         public void ResetRevised() => _revised = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, UiLanguage language, CancellationToken ct = default)
+        public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, CancellationToken ct = default)
         {
             Rebuilds.Add((source, focus, note, references));
             if (Fails) throw new MockupException("Không dựng được.", "test");
@@ -1166,7 +1164,7 @@ public class ConductorTests
         public bool HasListener => SpeechEnded is not null;
 
         private Task Note(string call) { lock (Calls) Calls.Add(call); return Task.CompletedTask; }
-        public Task EnableAsync(UiLanguage language, CancellationToken ct = default) => Loading is { } loading ? loading.Task : FailsToEnable is null ? Note($"on {language}") : Task.FromException(FailsToEnable);
+        public Task EnableAsync(CancellationToken ct = default) => Loading is { } loading ? loading.Task : FailsToEnable is null ? Note("on") : Task.FromException(FailsToEnable);
         public Task DisableAsync() => Note("off");
         public Task StartListeningAsync(CancellationToken ct = default) => Note("listen");
         public async Task<string> StopListeningAsync(CancellationToken ct = default) { await Note("stop"); if (Slow is { } slow) await slow.Task; return Heard; }

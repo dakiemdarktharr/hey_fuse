@@ -22,7 +22,7 @@ public sealed class SetupTests : IDisposable
     }
 
     private ClaudeCodeSetup Setup(string mode = "installed", long free = long.MaxValue, TimeSpan? install = null, TimeSpan? signIn = null, string? claude = null) =>
-        new(() => UiLanguage.Vietnamese, new BrainOptions { ClaudePath = claude, WorkingDirectory = _home },
+        new(new BrainOptions { ClaudePath = claude, WorkingDirectory = _home },
             new ClaudeCodeSetup.Installer(Fake, ["fake-install", _home, mode], _home, 1_000_000, _ => free,
                 install ?? TimeSpan.FromSeconds(30), signIn ?? TimeSpan.FromSeconds(30), TimeSpan.FromMilliseconds(100), SearchPath: false));
 
@@ -54,16 +54,16 @@ public sealed class SetupTests : IDisposable
     [Fact]
     public void Fuse_runs_the_command_from_Anthropics_setup_page_in_PowerShell()
     {
-        var command = new ClaudeCodeSetup(() => UiLanguage.English).InstallCommand;
+        var command = new ClaudeCodeSetup().InstallCommand;
         Assert.EndsWith("powershell.exe\" -NoProfile -NonInteractive -Command \"irm https://claude.ai/install.ps1 | iex\"", command);
         Assert.DoesNotContain("npm", command);
         Assert.DoesNotContain("RunAs", command);
     }
 
     [Theory]
-    [InlineData("region", "khu vực")]
-    [InlineData("broken", "không thành công")]
-    [InlineData("nothing", "không chạy được Claude Code")]
+    [InlineData("region", "region")]
+    [InlineData("broken", "didn't install")]
+    [InlineData("nothing", "can't run")]
     public async Task A_failed_install_says_what_to_do(string mode, string message)
     {
         var lines = new List<string>();
@@ -91,7 +91,7 @@ public sealed class SetupTests : IDisposable
         Assert.Empty(Directory.GetFiles(Path.Combine(_home, ".claude", "downloads")));
 
         var slow = await Assert.ThrowsAsync<BrainException>(() => Setup("hang", install: TimeSpan.FromSeconds(3)).InstallAsync(null));
-        Assert.Contains("quá lâu", slow.UserMessage);
+        Assert.Contains("too long", slow.UserMessage);
     }
 
     private void Answers(string probe, string login)
@@ -130,11 +130,11 @@ public sealed class SetupTests : IDisposable
     public async Task A_sign_in_that_fails_or_never_ends_says_what_to_do()
     {
         Answers("signed-out", "fail");
-        Assert.Contains("Bấm Đăng nhập để thử lại", (await Assert.ThrowsAsync<BrainException>(() => Setup(claude: Fake).SignInAsync())).UserMessage);
+        Assert.Contains("Press", (await Assert.ThrowsAsync<BrainException>(() => Setup(claude: Fake).SignInAsync())).UserMessage);
 
         Answers("signed-out", "wait");
         var clock = Stopwatch.StartNew();
-        Assert.Contains("5 phút", (await Assert.ThrowsAsync<BrainException>(() => Setup(claude: Fake, signIn: TimeSpan.FromSeconds(2)).SignInAsync())).UserMessage);
+        Assert.Contains("5 minutes", (await Assert.ThrowsAsync<BrainException>(() => Setup(claude: Fake, signIn: TimeSpan.FromSeconds(2)).SignInAsync())).UserMessage);
         Assert.InRange(clock.Elapsed.TotalSeconds, 1.5, 15);
 
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(1));
@@ -143,5 +143,5 @@ public sealed class SetupTests : IDisposable
 
     [Fact]
     public async Task Sign_in_without_Claude_Code_asks_to_install_first() =>
-        Assert.Contains("Cài đặt", (await Assert.ThrowsAsync<BrainException>(() => Setup().SignInAsync())).UserMessage);
+        Assert.Contains("Press Install", (await Assert.ThrowsAsync<BrainException>(() => Setup().SignInAsync())).UserMessage);
 }

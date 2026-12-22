@@ -24,10 +24,10 @@ public partial class OverlayTests
 {
     private sealed class Desk : IDisposable
     {
-        public Desk(UiLanguage? language = null, params MonitorArea[] monitors)
+        public Desk(params MonitorArea[] monitors)
         {
             Stage = new OffscreenStage(monitors);
-            Settings = new(new(language));
+            Settings = new(new());
             Overlay = new(Settings, null, Stage, Sound) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyForAi = (picture, brief) => (CopiedPicture, CopiedBrief) = (picture, brief), ExportFolder = Path.Combine(PasteFolder, "export") };
             Overlay.MockupRevisionRequested += Revisions.Add;
             Overlay.CancelRequested += () => Log.Add("cancel");
@@ -95,9 +95,9 @@ public partial class OverlayTests
     internal static IEnumerable<string> Texts(DependencyObject from) =>
         All<FrameworkElement>(from).Where(e => e.Visibility == Visibility.Visible).Select(e => e switch { PaperButton b => b.Text, TextBlock t => new System.Windows.Documents.TextRange(t.ContentStart, t.ContentEnd).Text, _ => "" }).Where(t => t.Length > 0);
 
-    private static Task OnUi(Func<Desk, Task> test, UiLanguage? language = null, params MonitorArea[] monitors) => Ui.RunAsync(async () =>
+    private static Task OnUi(Func<Desk, Task> test, params MonitorArea[] monitors) => Ui.RunAsync(async () =>
     {
-        using var desk = new Desk(language, monitors);
+        using var desk = new Desk(monitors);
         await test(desk);
     });
 
@@ -138,7 +138,7 @@ public partial class OverlayTests
         var (stroke, hint) = canvas.Missed.Single();
         Assert.True(stroke.Children.Count > 0);
         Assert.Equal(1, hint.Opacity);
-        Assert.Contains("Khép vòng lại để chọn vùng", Hints(hint));
+        Assert.Contains("Close the loop to pick an area", Hints(hint));
         Assert.False(Placement.Overlap(hint.ContentBounds is var b ? new PixelRect((int)b.X, (int)b.Y, (int)b.Width, (int)b.Height) : default, desk.Overlay.Layer.TiaBody));
 
         desk.Overlay.ClearTrail();
@@ -224,7 +224,7 @@ public partial class OverlayTests
         desk.Overlay.BeginReply();
         await Ui.Settle();
         Assert.NotNull(desk.Panel!.Cord);
-        desk.Press("Dừng");
+        desk.Press("Stop");
         desk.Overlay.AppendReply("muộn");
         await Ui.Settle();
         Assert.Null(desk.Panel);
@@ -246,10 +246,10 @@ public partial class OverlayTests
         Assert.Empty(desk.Log);
         switch (how)
         {
-            case "close": desk.Press("Đóng"); break;
+            case "close": desk.Press("Close"); break;
             case "esc": desk.Key(Key.Escape); break;
             case "tia": desk.ClickTia(); break;
-            default: desk.Press("Sửa 3 lỗi"); break;
+            default: desk.Press("Fix 3 issues"); break;
         }
         await Ui.Settle();
         Assert.Null(desk.Panel);
@@ -266,12 +266,12 @@ public partial class OverlayTests
         desk.Overlay.BeginReply();
         desk.Overlay.AppendReply("Bấm Align.");
         await Ui.Settle();
-        Assert.DoesNotContain("Tiếp", desk.Words.Split(" | "));
+        Assert.DoesNotContain("Next", desk.Words.Split(" | "));
         var target = new PixelRect(700, 500, 90, 30);
         await desk.Overlay.PointAtAsync(target, "Align");
-        Assert.Contains("Tiếp", desk.Words.Split(" | "));
+        Assert.Contains("Next", desk.Words.Split(" | "));
         Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, target));
-        desk.Press("Tiếp");
+        desk.Press("Next");
         Assert.Equal(["next"], desk.Log);
         desk.Overlay.BeginReply();
         await Ui.Settle();
@@ -286,7 +286,7 @@ public partial class OverlayTests
         // The Ask lies on the island, Tia inside it, as the review does: Esc, ✕ and a click elsewhere put it away.
         async Task Check<T>(Func<CancellationToken, Task<T>> ask, T dismissed, bool tia = true)
         {
-            foreach (var close in tia ? new Action[] { () => desk.Key(Key.Escape), () => desk.Press("Đóng"), desk.ClickTia } : [() => desk.Key(Key.Escape), () => desk.Press("Đóng")])
+            foreach (var close in tia ? new Action[] { () => desk.Key(Key.Escape), () => desk.Press("Close"), desk.ClickTia } : [() => desk.Key(Key.Escape), () => desk.Press("Close")])
             {
                 var answer = ask(default);
                 await Ui.Settle();
@@ -321,35 +321,34 @@ public partial class OverlayTests
         Assert.False(await plan);
         Assert.Contains("poster **hội** `sách`", desk.Words);
         // Each search is asked about: nothing here allows the next one too.
-        Assert.Equal(["Tìm", "Không"], All<PaperButton>(desk.Panel!).Select(b => b.Text).Where(t => t != "Đóng"));
-        desk.Press("Tìm");
+        Assert.Equal(["Search", "No"], All<PaperButton>(desk.Panel!).Select(b => b.Text).Where(t => t != "Close"));
+        desk.Press("Search");
         Assert.Equal(SearchPermission.Once, await search);
         search = desk.Overlay.ConfirmSearchAsync("poster");
         await Ui.Settle();
-        desk.Press("Không");
+        desk.Press("No");
         Assert.Equal(SearchPermission.Deny, await search);
         var image = desk.Overlay.ShowImageAsync(new(Samples.Picture(), .04m));
         await Ui.Settle();
         Assert.Contains("$0.04", desk.Words);
-        desk.Press("Tạo lại");
+        desk.Press("Try again");
         Assert.Equal(ImageChoice.TryAgain, await image);
         var broken = desk.Overlay.ShowImageAsync(new([1, 2, 3], null));
         await Ui.Settle();
-        Assert.Contains("hỏng", desk.Words);
-        Assert.DoesNotContain("Dùng ảnh này", desk.Words);
-        desk.Press("Tạo lại");
+        Assert.Contains("damaged", desk.Words);
+        Assert.DoesNotContain("Use this image", desk.Words);
+        desk.Press("Try again");
         Assert.Equal(ImageChoice.TryAgain, await broken);
         var again = desk.Overlay.ConfirmPlanAsync(Samples.Plan);
         await Ui.Settle();
         Assert.All(Samples.Plan.Steps, s => Assert.Contains(s.Description, desk.Words));
-        desk.Press("Thực hiện 2 bước");
+        desk.Press("Run 2 steps");
         Assert.True(await again);
     });
 
     [Theory]
-    [InlineData(UiLanguage.Vietnamese, "Xóa", "Đổi chữ", "chữ")]
-    [InlineData(UiLanguage.English, "Delete", "Change text", "text")]
-    public Task A_plan_shows_what_each_step_really_does(UiLanguage language, string delete, string change, string text) => OnUi(async desk =>
+    [InlineData("Delete", "Change text", "text")]
+    public Task A_plan_shows_what_each_step_really_does(string delete, string change, string text) => OnUi(async desk =>
     {
         EditStep Step(string said, string action, params (string Name, string Value)[] arguments) => new(said, action, arguments.ToDictionary(a => a.Name, a => a.Value));
         _ = desk.Overlay.ConfirmPlanAsync(new("", DesignApp.PowerPoint,
@@ -367,7 +366,7 @@ public partial class OverlayTests
         Assert.Equal(["brand_new_remove", "what", "everything"], Read(lines[2]));
         // Removal stands out: dark letters on a light patch, on the iron island.
         Assert.Equal([true, false, true], lines.Select(l => l.Inlines.FirstInline.Background == Ink.Paper));
-    }, language);
+    });
 
     [Fact]
     public void A_question_never_puts_the_keyboard_on_a_button() => Ui.Run(() =>
@@ -378,7 +377,7 @@ public partial class OverlayTests
                 Assert.Same(panel, PanelHost.FocusFor(panel, onPurpose));
                 Assert.True(panel.Focusable);
             }
-        var ask = PanelFactory.Ask(new(), _ => { }, () => { }, () => [], _ => { }, "Hỏi", new Pasting(() => null, "."));
+        var ask = PanelFactory.Ask(new(), _ => { }, () => { }, () => [], _ => { }, "Ask", new Pasting(() => null, "."));
         Assert.IsType<TextBox>(PanelHost.FocusFor(ask, true));
         Assert.Same(ask, PanelHost.FocusFor(ask, false));
     });
@@ -390,14 +389,14 @@ public partial class OverlayTests
         await Ui.Settle();
         var surface = desk.Stage.Visible(SurfaceLayer.Panel)!;
         Assert.True(surface.IsActive);
-        var send = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Gửi");
+        var send = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Send");
         Assert.False(send.IsEnabled);
         var box = All<TextBox>(desk.Panel!).Single();
         box.Text = "   ";
         Assert.False(send.IsEnabled);
         box.Text = " Làm chữ to hơn ";
         Assert.True(send.IsEnabled);
-        desk.Press("Gửi");
+        desk.Press("Send");
         var request = await answer;
         Assert.Equal("Làm chữ to hơn", request!.Text);
         Assert.Empty(request.Files);
@@ -437,20 +436,20 @@ public partial class OverlayTests
 
         box = await Open();
         Assert.Equal(("Làm chữ to hơn", 14), (box.Text, box.CaretIndex));
-        Assert.True(All<PaperButton>(desk.Panel!).Single(b => b.Text == "Gửi").IsEnabled);
+        Assert.True(All<PaperButton>(desk.Panel!).Single(b => b.Text == "Send").IsEnabled);
         // Esc with words in the box closes it, the words stay.
         desk.Key(Key.Escape);
         await Ui.Settle();
         box = await Open();
         Assert.Equal("Làm chữ to hơn", box.Text);
-        desk.Press("Gửi");
+        desk.Press("Send");
         await Ui.Settle();
         Assert.Equal("", (await Open()).Text);
 
         // Esc on an empty box lets the dropped files go too.
         var draft = new AskDraft { Text = "" };
         draft.Files.Add(@"D:\work\logo.svg");
-        var panel = PanelFactory.Ask(draft, _ => { }, () => { }, () => [], _ => { }, "Hỏi", new Pasting(() => null, "."));
+        var panel = PanelFactory.Ask(draft, _ => { }, () => { }, () => [], _ => { }, "Ask", new Pasting(() => null, "."));
         panel.Measure(new Size(400, 400));
         Assert.Contains(All<TextBlock>(panel), t => t.Text == "logo.svg");
         panel.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, new NoSource(), 0, Key.Escape) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
@@ -461,12 +460,12 @@ public partial class OverlayTests
 
     private static readonly CommandEntry[] SomeCommands =
     [
-        new("review", "Nhận xét cửa sổ này", ["nhận xét", "review"], 1),
-        new("undo", "Hoàn tác", ["hoàn tác", "undo"], 2),
-        new("lastReview", "Nhận xét lần trước", ["nhận xét lần trước", "last review"], 3),
-        new("settings", "Cài đặt", ["cài đặt", "settings"]),
-        new("figma", "Nối với Figma", ["nối figma", "connect figma"]),
-        new("diagnose", "Chẩn đoán", ["chẩn đoán", "diagnose", "debug"]),
+        new("review", "Review this window", ["nhận xét", "review"], 1),
+        new("undo", "Undo", ["hoàn tác", "undo"], 2),
+        new("lastReview", "Last review", ["nhận xét lần trước", "last review"], 3),
+        new("settings", "Settings", ["cài đặt", "settings"]),
+        new("figma", "Connect Figma", ["nối figma", "connect figma"]),
+        new("diagnose", "Diagnostics", ["chẩn đoán", "diagnose", "debug"]),
     ];
 
     [Theory]
@@ -515,7 +514,7 @@ public partial class OverlayTests
         Box(desk).Text = "hoan";
         Assert.Equal(Visibility.Collapsed, Fan(desk).Visibility);
         Assert.Equal(["Send", "CommandUndo"], Offered(desk));
-        Assert.Contains("Hoàn tác", desk.Words);
+        Assert.Contains("Undo", desk.Words);
         Box(desk).Text = "làm sao để căn giữa tiêu đề này cho đẹp hơn";
         Assert.Equal(["Send"], Offered(desk));
         // Tab takes the command; the words are let go.
@@ -564,12 +563,12 @@ public partial class OverlayTests
             else
             {
                 Box(desk).Text = "/xyz ";
-                desk.Press("Gửi");
+                desk.Press("Send");
             }
             await Ui.Settle();
             Assert.False(answer.IsCompleted);
             Assert.Equal("/xyz", Box(desk).Text.Trim());
-            Assert.Contains("Hiện không có lệnh /xyz", desk.Words);
+            Assert.Contains("There is no command /xyz", desk.Words);
             // Changed, the line no longer speaks of it.
             Box(desk).Text = "xyz" + byEnter;
             await Ui.Settle();
@@ -656,9 +655,9 @@ public partial class OverlayTests
             desk.Key(Key.Escape);
             await Ui.Settle();
         }
-        Assert.Contains("Hỏi hoặc yêu cầu chỉnh sửa", hints[0]);
-        Assert.Contains("chẩn đoán", hints[1]);
-        Assert.Contains("Thả file", hints[2]);
+        Assert.Contains("Ask or request an edit", hints[0]);
+        Assert.Contains("diagnose", hints[1]);
+        Assert.Contains("Drop files", hints[2]);
         Assert.Contains("Ctrl Win Alt", hints[3]);
     });
 
@@ -687,7 +686,7 @@ public partial class OverlayTests
         desk.Clip = new(null, [copied]);
         ApplicationCommands.Paste.Execute(null, Box(desk));
         Box(desk).Text = "Lấy ý từ ảnh này";
-        desk.Press("Gửi");
+        desk.Press("Send");
         var request = await answer;
         Assert.Equal([file, copied], request!.Files);
     });
@@ -706,7 +705,7 @@ public partial class OverlayTests
             await Ui.Settle();
             var panel = overlay.Host.Current!;
             ApplicationCommands.Paste.Execute(null, All<TextBox>(panel).Single());
-            Assert.Contains(Texts(panel), t => t.StartsWith("Không lưu được ảnh dán", StringComparison.Ordinal));
+            Assert.Contains(Texts(panel), t => t.StartsWith("Could not save the pasted picture", StringComparison.Ordinal));
             Assert.Empty(All<Image>(panel));
             overlay.Dispose();
         }
@@ -743,7 +742,7 @@ public partial class OverlayTests
         desk.Overlay.ShowPlanProgress(Samples.Plan, 0);
         desk.Overlay.ShowPlanProgress(Samples.Plan, Samples.Plan.Steps.Count);
         await Ui.Settle();
-        desk.Press("Hoàn tác");
+        desk.Press("Undo");
         await Ui.Settle();
         Assert.DoesNotContain("Mình sẽ đổi", desk.Words);
     });
@@ -755,7 +754,7 @@ public partial class OverlayTests
         new("version", "Fuse 0.3.0", false),
         new("claude", "Claude Code chưa đăng nhập", true, "openClaude"),
         new("voice", "Giọng nói: đang tải 41%", false),
-        new("mic", "Micro: nói thử", false, "testMic"),
+        new("mic", "Microphone: say something", false, "testMic"),
     ];
 
     [Fact]
@@ -767,14 +766,14 @@ public partial class OverlayTests
         Assert.Equal(PanelKind.Island, panel.Kind);
         // Two buttons, a way out that can be seen, and no title: the lines are the content.
         Assert.Equal(["CopyReport", "OpenLog", "Close"], All<PaperButton>(panel).Select(b => AutomationProperties.GetAutomationId(b)));
-        Assert.Equal("Fuse 0.3.0 | Claude Code chưa đăng nhập | Giọng nói: đang tải 41% | Micro: nói thử | Sao chép báo cáo | Mở nhật ký | Đóng", desk.Words);
+        Assert.Equal("Fuse 0.3.0 | Claude Code chưa đăng nhập | Giọng nói: đang tải 41% | Microphone: say something | Copy report | Open log | Close", desk.Words);
         var lines = All<DiagnosticLine>(panel).ToArray();
         Assert.Equal(["DiagnosticVersion", "DiagnosticClaude", "DiagnosticVoice", "DiagnosticMic"], lines.Select(l => AutomationProperties.GetAutomationId(l)));
         Assert.Equal([false, true, false, true], lines.Select(l => l.IsActionable));
         Assert.Equal([false, true, false, false], lines.Select(l => l.Row.IsProblem));
         foreach (var line in lines) line.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        desk.Press("Sao chép báo cáo");
-        desk.Press("Mở nhật ký");
+        desk.Press("Copy report");
+        desk.Press("Open log");
         Assert.Equal(["diagnostic openClaude", "diagnostic testMic", "copy report", "open log"], desk.Log);
         // Still open: what was fixed is seen fixed when the app sends the rows again.
         Assert.Same(panel, desk.Panel);
@@ -849,7 +848,7 @@ public partial class OverlayTests
         await Ui.Settle();
         Assert.Equal(IslandState.Panel, island.State);
         Assert.False(island.Click());
-        desk.Press("Dừng");
+        desk.Press("Stop");
         await Ui.Settle();
         Assert.Null(desk.Panel);
         Assert.Equal(IslandState.Idle, island.State);
@@ -863,7 +862,7 @@ public partial class OverlayTests
     public Task The_menu_keys_and_keycaps_each_say_what_was_chosen() => OnUi(async desk =>
     {
         var island = desk.Overlay.Layer.Island;
-        Assert.Equal(["Hỏi", "Nhận xét cửa sổ", "Khoanh"], island.Keys.Select(k => k.Word));
+        Assert.Equal(["Ask", "Review window", "Circle"], island.Keys.Select(k => k.Word));
         Assert.Equal(["1", "2", "C"], island.Keys.Select(k => k.Key));
         foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region") })
         {
@@ -930,23 +929,23 @@ public partial class OverlayTests
         Assert.False(Placement.Overlap(desk.Overlay.Host.Placed.Bounds, Samples.Region.ScreenBounds));
         Assert.False(Placement.Overlap(desk.Overlay.Layer.TiaBody, Samples.Region.ScreenBounds));
 
-        desk.Press("Bố cục");
+        desk.Press("Layouts");
         Assert.Empty(desk.Overlay.Layer.Marks);
         desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
         var cards = All<LayoutCard>(desk.Panel).ToArray();
         Assert.Equal([true, true, false], cards.Select(c => c.HasPreview));
         cards[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
 
-        desk.Press("Màu");
+        desk.Press("Colors");
         desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
         desk.Press("#373D36");
         Assert.Equal("#373D36", desk.Copied);
-        Assert.Contains("Đã chép", desk.Words);
+        Assert.Contains("Copied", desk.Words);
 
-        desk.Press("Lỗi");
+        desk.Press("Issues");
         Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
         desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
-        desk.Press("Sửa 2 lỗi");
+        desk.Press("Fix 2 issues");
         Assert.Equal(["fix 2"], desk.Log);
         Assert.Empty(desk.Overlay.Layer.Marks);
         // The words that came meanwhile were kept behind the review.
@@ -998,9 +997,9 @@ public partial class OverlayTests
 
         // Another tab marks nothing, and a row is still pointed at when the user comes back.
         await Arrive(desk, Three with { Palettes = Samples.Review.Palettes });
-        desk.Press("Màu");
+        desk.Press("Colors");
         Assert.Empty(Boxes(desk));
-        desk.Press("Lỗi");
+        desk.Press("Issues");
         Assert.Equal(["1", "2", "3"], Boxes(desk));
     });
 
@@ -1015,15 +1014,15 @@ public partial class OverlayTests
         Skip(rows[1]);
         Assert.True(rows[1].IsSkipped);
         Assert.Equal(["1", "3"], Boxes(desk));
-        Assert.Contains("Sửa 2 lỗi", desk.Words);
+        Assert.Contains("Fix 2 issues", desk.Words);
         Skip(rows[0]);
-        Assert.Contains("Sửa lỗi này", desk.Words);
+        Assert.Contains("Fix this issue", desk.Words);
         Skip(rows[2]);
-        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Sửa"));
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Fix"));
         Assert.Empty(Boxes(desk));
         Skip(rows[2]);
         Skip(rows[0]);
-        desk.Press("Sửa 2 lỗi");
+        desk.Press("Fix 2 issues");
         Assert.Equal([Three.Flaws[0], Three.Flaws[2]], sent);
         // Gone with the panel, even when the pointer leaves a row on the way.
         Point(rows[0], enter: false);
@@ -1045,7 +1044,7 @@ public partial class OverlayTests
         Draw(desk);
         Assert.DoesNotContain("Người xem", desk.Words);
         using var source = Attach(desk);
-        var fix = All<PaperButton>(desk.Panel!).Single(b => IsShown(b) && b.Text == "Sửa 2 lỗi");
+        var fix = All<PaperButton>(desk.Panel!).Single(b => IsShown(b) && b.Text == "Fix 2 issues");
         Assert.Same(fix, Keyboard.Focus(fix));
         Space(fix, down: true);
 
@@ -1067,7 +1066,7 @@ public partial class OverlayTests
     {
         await Arrive(desk, Three);
         Draw(desk);
-        Assert.Equal(["Nghiêm trọng", "Đáng kể", "Nhỏ"], Rows(desk).Select(AutomationProperties.GetItemStatus));
+        Assert.Equal(["Critical", "Major", "Minor"], Rows(desk).Select(AutomationProperties.GetItemStatus));
         // A dab is painted at its rim; the minor one is only an outline there.
         Assert.NotEqual(Ui.Pixels(Picture(All<SeverityDab>(desk.Panel!).First())), Ui.Pixels(Picture(All<SeverityDab>(desk.Panel!).ElementAt(1))));
         Assert.True(Ui.At(Picture(All<SeverityDab>(desk.Panel!).Last()), 6, 15).A < 40);
@@ -1098,7 +1097,7 @@ public partial class OverlayTests
         return All<FrameworkElement>(desk.Panel!).Where(e => e is PaperButton or TextBlock or Dab or SeverityDab && IsShown(e)).ToDictionary(e => e, e => e.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(e.RenderSize)));
     }
 
-    private static string[] Tabs(Desk desk) => [.. All<PaperButton>(desk.Panel!).Where(b => b.Visibility == Visibility.Visible && b.Text is "Lỗi" or "Bố cục" or "Màu" && IsShown(b)).Select(b => b.Text)];
+    private static string[] Tabs(Desk desk) => [.. All<PaperButton>(desk.Panel!).Where(b => b.Visibility == Visibility.Visible && b.Text is "Issues" or "Layouts" or "Colors" && IsShown(b)).Select(b => b.Text)];
 
     private static async Task Arrive(Desk desk, DesignReview review)
     {
@@ -1112,7 +1111,7 @@ public partial class OverlayTests
         desk.Overlay.BeginReply();
         desk.Overlay.AppendReply("Câu mở đầu.");
         await Arrive(desk, Early);
-        Assert.Equal(["Lỗi"], Tabs(desk));
+        Assert.Equal(["Issues"], Tabs(desk));
         var (panel, bounds, tia, marks) = (desk.Panel!, desk.Stage.Visible(SurfaceLayer.Panel)!.Bounds, desk.Overlay.Layer.TiaBody, desk.Overlay.Layer.Marks);
         var shown = desk.Stage.Surfaces.Sum(s => s.Shown);
         var before = Places(desk);
@@ -1123,15 +1122,15 @@ public partial class OverlayTests
         Assert.Equal((bounds, tia), (desk.Stage.Visible(SurfaceLayer.Panel)!.Bounds, desk.Overlay.Layer.TiaBody));
         Assert.Equal(shown, desk.Stage.Surfaces.Sum(s => s.Shown));
         Assert.Same(marks, desk.Overlay.Layer.Marks);
-        Assert.Equal(["Lỗi", "Màu", "Bố cục"], Tabs(desk));
+        Assert.Equal(["Issues", "Colors", "Layouts"], Tabs(desk));
         var after = Places(desk);
         Assert.All(before, p => Assert.Equal(p.Value, after[p.Key]));
 
         // The new tabs work, and what arrived behind the review is there when it is closed.
-        desk.Press("Màu");
+        desk.Press("Colors");
         Draw(desk);
         desk.Press("#373D36");
-        desk.Press("Đóng");
+        desk.Press("Close");
         Assert.Contains("Chữ giữa hai lần.", desk.Words);
     });
 
@@ -1143,7 +1142,7 @@ public partial class OverlayTests
         desk.Overlay.BeginReply();
         await Arrive(desk, Early);
         Draw(desk);
-        var fix = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Sửa 2 lỗi");
+        var fix = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Fix 2 issues");
         var first = All<FlawRow>(desk.Panel!).First();
         DesignFlaw[] final = [Early.Flaws[0], new("Lề quá hẹp", "Nới lề", FlawSeverity.Major, new(10, 10, 50, 50)), new("Ảnh mờ", "Thay ảnh", FlawSeverity.Major, new(90, 90, 50, 50))];
         await Arrive(desk, Samples.Review with { Flaws = final });
@@ -1153,36 +1152,36 @@ public partial class OverlayTests
         Assert.Same(first, All<FlawRow>(desk.Panel!).First());
         Assert.Equal(3, desk.Overlay.Layer.Marks.Count);
         // The same button, so it keeps the keyboard.
-        Assert.Equal("Sửa 3 lỗi", fix.Text);
-        Assert.Equal("Sửa 3 lỗi", System.Windows.Automation.AutomationProperties.GetName(fix));
+        Assert.Equal("Fix 3 issues", fix.Text);
+        Assert.Equal("Fix 3 issues", System.Windows.Automation.AutomationProperties.GetName(fix));
         // A press meant for the two flaws that were there a moment ago approves nothing.
-        desk.Press("Sửa 3 lỗi");
+        desk.Press("Fix 3 issues");
         Assert.Null(asked);
         Assert.True(fix.Opacity < 1);
         await Task.Delay(PaperButton.PauseLength + TimeSpan.FromSeconds(.3));
         Assert.Equal(1, fix.Opacity);
-        desk.Press("Sửa 3 lỗi");
+        desk.Press("Fix 3 issues");
         Assert.Equal(final, asked);
 
         // The usual case: the same flaws again, so there is nothing new to read and no pause.
         desk.Overlay.BeginReply();
         await Arrive(desk, Early);
         await Arrive(desk, Samples.Review with { Flaws = [.. Early.Flaws] });
-        desk.Press("Sửa 2 lỗi");
+        desk.Press("Fix 2 issues");
         Assert.Equal(Early.Flaws, asked);
 
         desk.Overlay.BeginReply();
         await Arrive(desk, Early);
         await Arrive(desk, Samples.Review with { Flaws = [] });
         Draw(desk);
-        Assert.Contains("Không tìm thấy lỗi nào.", desk.Words);
+        Assert.Contains("No issues found.", desk.Words);
         Assert.Empty(desk.Overlay.Layer.Marks);
-        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Sửa"));
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Fix"));
     });
 
     [Theory]
-    [InlineData("Sửa 2 lỗi", "fix 2")]
-    [InlineData("Đóng", "cancel")]
+    [InlineData("Fix 2 issues", "fix 2")]
+    [InlineData("Close", "cancel")]
     public Task A_press_between_the_two_parts_keeps_the_review_away(string button, string logged) => OnUi(async desk =>
     {
         desk.Overlay.BeginReply();
@@ -1207,7 +1206,7 @@ public partial class OverlayTests
         Draw(desk);
         // The update is on its way to the UI thread while the user clicks.
         desk.Overlay.ShowReview(Samples.Review, Samples.Region);
-        desk.Press("Sửa 2 lỗi");
+        desk.Press("Fix 2 issues");
         await Ui.Settle();
         Assert.Equal(["fix 2"], desk.Log);
         Assert.Null(desk.Panel);
@@ -1218,7 +1217,7 @@ public partial class OverlayTests
     {
         desk.Overlay.BeginReply();
         await Ui.Settle();
-        desk.Press("Dừng");
+        desk.Press("Stop");
         await Arrive(desk, Early);
         Assert.Null(desk.Panel);
     });
@@ -1234,19 +1233,19 @@ public partial class OverlayTests
         scroll.ScrollToVerticalOffset(200);
         Draw(desk);
         Assert.Equal(200, scroll.VerticalOffset);
-        await Arrive(desk, Samples.Review with { Flaws = [.. many, new("Thêm một lỗi", "Sửa", FlawSeverity.Minor, new(1, 1, 5, 5))] });
+        await Arrive(desk, Samples.Review with { Flaws = [.. many, new("Thêm một lỗi", "Fix", FlawSeverity.Minor, new(1, 1, 5, 5))] });
         Draw(desk);
         Assert.Equal(200, scroll.VerticalOffset);
         Assert.True(IsShown(scroll));
 
-        desk.Press("Bố cục");
+        desk.Press("Layouts");
         Draw(desk);
         All<LayoutCard>(desk.Panel!).ElementAt(1).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await Arrive(desk, Samples.Review with { Flaws = Early.Flaws, Ideas = [.. Samples.Review.Ideas] });
         Draw(desk);
         Assert.Contains("Tiêu đề là điểm nhìn đầu tiên.", desk.Words);
         Assert.Empty(desk.Overlay.Layer.Marks);
-        desk.Press("Áp dụng");
+        desk.Press("Apply");
         Assert.Equal(["idea Canh giữa"], desk.Log);
     });
 
@@ -1265,34 +1264,34 @@ public partial class OverlayTests
     {
         // New lists with equal contents, as they come from the reply.
         Flaws = [.. Samples.Review.Flaws.Select(f => f with { })],
-        Palettes = [.. Enumerable.Range(0, palettes).Select(i => new Palette("Bảng " + i, [new("#37" + i + "D36", "Chữ"), new("#EFEEE" + i, "Nền")], "Vì sao"))],
+        Palettes = [.. Enumerable.Range(0, palettes).Select(i => new Palette("Bảng " + i, [new("#37" + i + "D36", "Text"), new("#EFEEE" + i, "Nền")], "Vì sao"))],
         Ideas = [.. Samples.Review.Ideas.Append(new("Một tên dài hơn hẳn", "Vì sao", Samples.Review.Ideas[0].PreviewSvg)).Take(ideas).Select(i => i with { })],
     };
 
     [Theory]
-    [InlineData("Lỗi", "fix 2")]
-    [InlineData("Màu", null)]
-    [InlineData("Bố cục", "idea Hai cột")]
+    [InlineData("Issues", "fix 2")]
+    [InlineData("Colors", null)]
+    [InlineData("Layouts", "idea Hai cột")]
     public Task A_press_and_the_keyboard_survive_every_arriving_part(string tab, string? logged) => OnUi(async desk =>
     {
         desk.Overlay.BeginReply();
-        await Arrive(desk, tab == "Lỗi" ? Early : Grown(1, tab == "Bố cục" ? 1 : 0));
-        if (tab != "Lỗi") desk.Press(tab);
+        await Arrive(desk, tab == "Issues" ? Early : Grown(1, tab == "Layouts" ? 1 : 0));
+        if (tab != "Issues") desk.Press(tab);
         using var source = Attach(desk);
-        var button = All<PaperButton>(desk.Panel!).Single(b => IsShown(b) && b.Text == tab switch { "Lỗi" => "Sửa 2 lỗi", "Màu" => "#370D36", _ => "Áp dụng" });
+        var button = All<PaperButton>(desk.Panel!).Single(b => IsShown(b) && b.Text == tab switch { "Issues" => "Fix 2 issues", "Colors" => "#370D36", _ => "Apply" });
         Assert.Same(button, Keyboard.Focus(button));
         Space(button, down: true);
         Assert.True(button.IsPressed);
         var place = button.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(button.RenderSize));
 
-        foreach (var part in new[] { Grown(1, 0), Grown(2, 0), Grown(2, 1), Grown(2, 2), Grown(2, 3), Grown(2, 4), Grown(2, 4) }.Where(p => p.Ideas.Count > 0 || tab != "Bố cục"))
+        foreach (var part in new[] { Grown(1, 0), Grown(2, 0), Grown(2, 1), Grown(2, 2), Grown(2, 3), Grown(2, 4), Grown(2, 4) }.Where(p => p.Ideas.Count > 0 || tab != "Layouts"))
         {
             await Arrive(desk, part);
             desk.Panel!.UpdateLayout();
             Assert.True(button.IsPressed && button.IsKeyboardFocused && button.IsMouseCaptured);
             Assert.Equal(place, button.TransformToAncestor(desk.Panel).TransformBounds(new Rect(button.RenderSize)));
         }
-        Assert.Equal(["Lỗi", "Màu", "Bố cục"], Tabs(desk));
+        Assert.Equal(["Issues", "Colors", "Layouts"], Tabs(desk));
         Space(button, down: false);
         Assert.Equal(logged is null ? [] : [logged], desk.Log);
         if (logged is null) Assert.Equal("#370D36", desk.Copied);
@@ -1303,7 +1302,7 @@ public partial class OverlayTests
     {
         desk.Overlay.BeginReply();
         await Arrive(desk, Grown(1, 2));
-        desk.Press("Bố cục");
+        desk.Press("Layouts");
         using var source = Attach(desk);
         var cards = All<LayoutCard>(desk.Panel!).ToArray();
         Rect Place(LayoutCard c) => c.TransformToAncestor(desk.Panel!).TransformBounds(new Rect(c.RenderSize));
@@ -1323,7 +1322,7 @@ public partial class OverlayTests
         var list = All<ScrollViewer>(desk.Panel).Last(s => s.IsAncestorOf(cards[0]));
         Assert.True(list.ScrollableHeight > 50);
         await Arrive(desk, Grown(2, 4));
-        desk.Press("Áp dụng");
+        desk.Press("Apply");
         Assert.Equal(["idea Canh giữa"], desk.Log);
     });
 
@@ -1332,7 +1331,7 @@ public partial class OverlayTests
     {
         desk.Overlay.BeginReply();
         await Arrive(desk, Grown(1, 1));
-        desk.Press("Bố cục");
+        desk.Press("Layouts");
         Draw(desk);
         var before = new List<System.Windows.Media.Matrix>();
         for (var ideas = 1; ideas <= 4; ideas++)
@@ -1352,19 +1351,19 @@ public partial class OverlayTests
     {
         desk.Overlay.BeginReply();
         await Arrive(desk, Grown(1, 2));
-        desk.Press("Bố cục");
+        desk.Press("Layouts");
         using var source = Attach(desk);
-        var use = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Áp dụng");
+        var use = All<PaperButton>(desk.Panel!).Single(b => b.Text == "Apply");
         Keyboard.Focus(use);
         Space(use, down: true);
         var changed = Grown(1, 2);
         await Arrive(desk, changed with { Ideas = [changed.Ideas[0] with { Title = "Ba cột" }, changed.Ideas[1]] });
         Space(use, down: false);
-        desk.Press("Áp dụng");
+        desk.Press("Apply");
         Assert.Empty(desk.Log);
         Assert.True(use.IsKeyboardFocused);
         await Task.Delay(PaperButton.PauseLength + TimeSpan.FromSeconds(.3));
-        desk.Press("Áp dụng");
+        desk.Press("Apply");
         Assert.Equal(["idea Ba cột"], desk.Log);
     });
 
@@ -1373,7 +1372,7 @@ public partial class OverlayTests
     {
         desk.Overlay.BeginReply();
         await Arrive(desk, Grown(1, 2));
-        desk.Press("Bố cục");
+        desk.Press("Layouts");
         using var source = Attach(desk);
         Keyboard.Focus(All<LayoutCard>(desk.Panel!).Last());
         await Arrive(desk, Grown(1, 1));
@@ -1386,21 +1385,21 @@ public partial class OverlayTests
         // Zero flaws in any part means there are none.
         desk.Overlay.BeginReply();
         await Arrive(desk, new([], [], []));
-        Assert.Contains("Không tìm thấy lỗi nào.", desk.Words);
-        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Sửa"));
+        Assert.Contains("No issues found.", desk.Words);
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => IsShown(b) && b.Text.StartsWith("Fix"));
         foreach (var part in new[] { Grown(1, 0), Grown(1, 1), Grown(1, 3) }) await Arrive(desk, part with { Flaws = [] });
-        Assert.Equal("Lỗi", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
+        Assert.Equal("Issues", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
 
         // With something else to show it opens there, and stays there when the layouts come.
         desk.Overlay.BeginReply();
         await Arrive(desk, Grown(1, 0) with { Flaws = [] });
-        Assert.Equal("Màu", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
+        Assert.Equal("Colors", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
         await Arrive(desk, Grown(1, 2) with { Flaws = [] });
-        Assert.Equal("Màu", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
-        Assert.Equal(["Lỗi", "Màu", "Bố cục"], Tabs(desk));
-        desk.Press("Lỗi");
+        Assert.Equal("Colors", All<PaperButton>(desk.Panel!).Single(b => b.IsSelected).Text);
+        Assert.Equal(["Issues", "Colors", "Layouts"], Tabs(desk));
+        desk.Press("Issues");
         Draw(desk);
-        Assert.Contains("Không tìm thấy lỗi nào.", desk.Words);
+        Assert.Contains("No issues found.", desk.Words);
     });
 
     [Fact]
@@ -1416,7 +1415,7 @@ public partial class OverlayTests
         Assert.Contains("Claude ngắt giữa chừng. Hãy hỏi lại.", desk.Words);
         Assert.All(before.Keys, e => Assert.True(IsShown(e)));
         Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
-        desk.Press("Sửa 2 lỗi");
+        desk.Press("Fix 2 issues");
         Assert.Equal(["fix 2"], desk.Log);
 
         // With the review put away, the error has its own panel.
@@ -1433,7 +1432,7 @@ public partial class OverlayTests
         desk.Stage.Visible(SurfaceLayer.Panel)!.Picture(1);
         All<LayoutCard>(desk.Panel!).ElementAt(1).RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Assert.Contains("Tiêu đề là điểm nhìn đầu tiên.", desk.Words);
-        desk.Press("Áp dụng");
+        desk.Press("Apply");
         Assert.Equal(["idea Canh giữa"], desk.Log);
     });
 
@@ -1447,7 +1446,7 @@ public partial class OverlayTests
         stage.Visible(SurfaceLayer.Panel)!.Picture(1);
         var swatch = All<PaperButton>(overlay.Host.Current!).Single(b => b.Text == "#C7D27B");
         swatch.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Assert.Equal("Chưa chép được", swatch.Text);
+        Assert.Equal("Not copied", swatch.Text);
     });
 
     [Fact]
@@ -1488,7 +1487,7 @@ public partial class OverlayTests
         var search = desk.Overlay.ConfirmSearchAsync("q");
         await Ui.Settle();
         Assert.Null(desk.Stage.Escape);
-        desk.Press("Đóng");
+        desk.Press("Close");
         Assert.Equal(SearchPermission.Deny, await search);
         await Ui.Settle();
         Assert.NotNull(desk.Stage.Escape);
@@ -1508,7 +1507,7 @@ public partial class OverlayTests
         desk.Stage.Escape!();
         await Ui.Settle();
         Assert.Equal(["cancel"], desk.Log);
-        Assert.Contains("Đã dừng, xong 0/2", desk.Words);
+        Assert.Contains("Stopped, 0 of 2 done", desk.Words);
         Assert.Null(desk.Stage.Escape);
     });
 
@@ -1524,12 +1523,12 @@ public partial class OverlayTests
         desk.Stage.Escape!();
         Assert.Equal(["cancel"], desk.Log);
         Assert.Null(desk.Stage.Escape);
-        Assert.Contains("Đã dừng, xong 0/2", desk.Words);
+        Assert.Contains("Stopped, 0 of 2 done", desk.Words);
         // The step that was under way still finishes.
         desk.Overlay.ShowPlanProgress(Samples.Plan, 1);
         await Ui.Settle();
-        Assert.Contains("Đã dừng, xong 1/2", desk.Words);
-        desk.Press("Hoàn tác");
+        Assert.Contains("Stopped, 1 of 2 done", desk.Words);
+        desk.Press("Undo");
         Assert.Equal(["cancel", "undo"], desk.Log);
         Assert.Null(desk.Panel);
 
@@ -1537,7 +1536,7 @@ public partial class OverlayTests
         desk.Overlay.ShowPlanProgress(Samples.Plan, 2);
         await Ui.Settle();
         Assert.Null(desk.Stage.Escape);
-        Assert.Contains("Đã xong 2 bước", desk.Words);
+        Assert.Contains("2 steps done", desk.Words);
     });
 
     // ---- Colours
@@ -1551,13 +1550,13 @@ public partial class OverlayTests
 
         var strip = new PaintStrip(new("Biển", [new("#1F3A5F", "Chữ và nút chính"), new("#F2C94C", " ")], "Vì sao"), _ => "");
         var swatches = All<PaperButton>(strip).ToArray();
-        Assert.Equal("Chữ và nút chính. Chữ trắng 11,5:1. Chữ đen 1,8:1", AutomationProperties.GetHelpText(swatches[0]));
-        Assert.Equal("Chữ trắng 1,6:1. Chữ đen 13,2:1", AutomationProperties.GetHelpText(swatches[1]));
+        Assert.Equal("Chữ và nút chính. White text 11.5:1. Black text 1.8:1", AutomationProperties.GetHelpText(swatches[0]));
+        Assert.Equal("White text 1.6:1. Black text 13.2:1", AutomationProperties.GetHelpText(swatches[1]));
 
         var card = (StackPanel)((ToolTip)swatches[0].ToolTip).Content;
         Assert.Equal("Chữ và nút chính", ((TextBlock)card.Children[0]).Text);
         var samples = All<TextBlock>(card).SelectMany(t => t.Inlines.OfType<System.Windows.Documents.Run>()).Where(r => r.Text.EndsWith(":1")).ToArray();
-        Assert.Equal(["11,5:1", "1,8:1"], samples.Select(r => r.Text));
+        Assert.Equal(["11.5:1", "1.8:1"], samples.Select(r => r.Text));
         Assert.Equal([false, true], samples.Select(r => r.TextDecorations == TextDecorations.Strikethrough));
         // No role, no empty line.
         Assert.IsType<StackPanel>(((StackPanel)((ToolTip)swatches[1].ToolTip).Content).Children[0]);
@@ -1571,7 +1570,7 @@ public partial class OverlayTests
         desk.Overlay.ShowWelcome(["Chưa cài Claude Code. Cài rồi mở lại Fuse.", " "]);
         await Ui.Settle();
         Assert.Equal(["Ctrl", "Win", "Alt", "Menu"], All<KeyLabel>(desk.Panel!).Select(k => k.ToString()));
-        Assert.Contains("rồi nói, khoanh một vùng, hoặc chỉ vào thứ bạn muốn hỏi.", desk.Words);
+        Assert.Contains("then talk, circle an area, or point at what you mean.", desk.Words);
         Assert.Contains("Chưa cài Claude Code. Cài rồi mở lại Fuse.", desk.Words);
         Assert.False(desk.Stage.Visible(SurfaceLayer.Panel)!.IsActive);
         // Holding the keys is using it.
@@ -1581,7 +1580,7 @@ public partial class OverlayTests
 
         desk.Overlay.ShowWelcome([]);
         await Ui.Settle();
-        Assert.Single(Texts(desk.Panel!), t => t.StartsWith("rồi nói"));
+        Assert.Single(Texts(desk.Panel!), t => t.StartsWith("then talk"));
         desk.Panel!.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
         Assert.Null(desk.Panel);
 
@@ -1630,14 +1629,14 @@ public partial class OverlayTests
             Assert.Empty(desk.Overlay.Layer.Marks);
             Assert.False(canvas.IsEmpty);
         }
-        Assert.Equal(["Đen trắng", "Nhòe", "Thu nhỏ", "Lật ngang"], seen);
+        Assert.Equal(["Grayscale", "Blurred", "Thumbnail", "Mirrored"], seen);
         eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
         Assert.True(canvas.IsEmpty is false);
 
         // Gone with the panel.
         eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        desk.Press("Đóng");
+        desk.Press("Close");
         Assert.True(canvas.IsEmpty);
     });
 
@@ -1649,7 +1648,7 @@ public partial class OverlayTests
         var eyes = All<FreshEyesButton>(desk.Panel!).Single();
         eyes.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Assert.Equal(FreshView.Normal, eyes.View);
-        Assert.Contains("Không đọc được ảnh vùng này", desk.Words);
+        Assert.Contains("could not", desk.Words);
         Assert.Equal(2, desk.Overlay.Layer.Marks.Count);
     });
 
@@ -1679,20 +1678,20 @@ public partial class OverlayTests
         else
         {
             await Finish(desk);
-            Assert.DoesNotContain("So sánh", desk.Words);
+            Assert.DoesNotContain("Compare", desk.Words);
             desk.Overlay.OfferComparison(Crop(), Crop());
             await Ui.Settle();
         }
-        Assert.Equal(["Đã xong 2 bước", "So sánh", "Hoàn tác"], Texts(desk.Panel!).Take(3));
-        desk.Press("So sánh");
+        Assert.Equal(["2 steps done", "Compare", "Undo"], Texts(desk.Panel!).Take(3));
+        desk.Press("Compare");
         var picture = All<FlipPicture>(desk.Panel!).Single();
-        Assert.Contains("Giữ chuột trên ảnh để xem bản trước", desk.Words);
+        Assert.Contains("Hold the picture to see it before", desk.Words);
         Assert.False(picture.IsShowingBefore);
         picture.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent });
         Assert.True(picture.IsShowingBefore);
         picture.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonUpEvent });
         Assert.False(picture.IsShowingBefore);
-        desk.Press("Hoàn tác");
+        desk.Press("Undo");
         Assert.Equal(["undo"], desk.Log);
         Assert.Null(desk.Panel);
     });
@@ -1703,7 +1702,7 @@ public partial class OverlayTests
         await Finish(desk);
         desk.Overlay.OfferComparison(Crop(), Crop(1200, 400));
         await Ui.Settle();
-        desk.Press("So sánh");
+        desk.Press("Compare");
         using var source = Attach(desk);
         var picture = All<FlipPicture>(desk.Panel!).Single();
         // A wide crop is made smaller to fit, the same for both.
@@ -1721,10 +1720,10 @@ public partial class OverlayTests
         await Finish(desk);
         desk.Overlay.OfferComparison(Crop() with { Png = [1, 2, 3] }, Crop());
         await Ui.Settle();
-        desk.Press("So sánh");
-        Assert.Contains("Không đọc được ảnh trước và sau", desk.Words);
+        desk.Press("Compare");
+        Assert.Contains("before and after pictures could not b", desk.Words);
         Assert.Empty(All<FlipPicture>(desk.Panel!));
-        desk.Press("Hoàn tác");
+        desk.Press("Undo");
         Assert.Equal(["undo"], desk.Log);
     });
 
@@ -1734,7 +1733,7 @@ public partial class OverlayTests
         await Finish(desk);
         desk.Overlay.OfferComparison(Crop(), Crop());
         await Finish(desk);
-        Assert.DoesNotContain("So sánh", desk.Words);
+        Assert.DoesNotContain("Compare", desk.Words);
     });
 
     [Fact]
@@ -1745,11 +1744,11 @@ public partial class OverlayTests
         desk.Overlay.ShowError("PowerPoint đã đóng. Mở lại rồi thử lại.");
         await Ui.Settle();
         Assert.Null(desk.Stage.Escape);
-        desk.Press("Hoàn tác");
+        desk.Press("Undo");
         Assert.Equal(["undo"], desk.Log);
         desk.Overlay.ShowError("Mất mạng.");
         await Ui.Settle();
-        Assert.DoesNotContain("Hoàn tác", desk.Words);
+        Assert.DoesNotContain("Undo", desk.Words);
     });
 
     [Fact]
@@ -1768,24 +1767,7 @@ public partial class OverlayTests
     // ---- Text and layout in both languages
 
     [Fact]
-    public void Both_languages_have_the_same_texts_and_blanks()
-    {
-        var source = new ResourceManager("Fuse.Overlay.Strings", typeof(Words).Assembly);
-        Dictionary<string, string> Read(CultureInfo culture) => source.GetResourceSet(culture, true, false)!.Cast<DictionaryEntry>().ToDictionary(e => (string)e.Key, e => (string)e.Value!);
-        Dictionary<string, string> en = Read(CultureInfo.InvariantCulture), vi = Read(Words.Vietnamese);
-        Assert.Equal(en.Keys.Order(), vi.Keys.Order());
-        foreach (var (key, text) in en)
-        {
-            Assert.False(string.IsNullOrWhiteSpace(vi[key]), key);
-            static IEnumerable<string> Blanks(string t) => System.Text.RegularExpressions.Regex.Matches(t, @"\{\d\}").Select(m => m.Value).Distinct().Order();
-            Assert.Equal(Blanks(text), Blanks(vi[key]));
-        }
-    }
-
-    [Theory]
-    [InlineData(UiLanguage.Vietnamese)]
-    [InlineData(UiLanguage.English)]
-    public Task Long_text_wraps_and_scrolls_inside_the_paper(UiLanguage language) => OnUi(async desk =>
+    public Task Long_text_wraps_and_scrolls_inside_the_paper() => OnUi(async desk =>
     {
         var sentence = string.Concat(Enumerable.Repeat("Căn thẳng toàn bộ các dòng chữ ở chân trang theo mép trái của tiêu đề. ", 6)) + new string('w', 200);
         var plan = Samples.Plan with { Steps = [.. Enumerable.Repeat(new EditStep(sentence, "a", new Dictionary<string, string>()), 12)] };
@@ -1806,7 +1788,7 @@ public partial class OverlayTests
             }
             desk.Overlay.ShowProgress(null);
         }
-    }, language, OffscreenStage.Screen(1366, 768, 1.5));
+    }, OffscreenStage.Screen(1366, 768, 1.5));
 
     [Theory]
     [InlineData("poster hội sách 2026", "poster hội sách 2026")]
@@ -1859,7 +1841,7 @@ public partial class OverlayTests
             Assert.True(slot.Width - margin.Left - margin.Right >= desk.Panel.ActualWidth, $"{desk.Panel.Kind}: {desk.Panel.ActualWidth} in {slot.Width}");
             Assert.True(slot.Height - margin.Top - margin.Bottom >= desk.Panel.ActualHeight, $"{desk.Panel.Kind}: {desk.Panel.ActualHeight} in {slot.Height}");
         }
-    }, null, OffscreenStage.Screen(1920, 1200, scale));
+    }, OffscreenStage.Screen(1920, 1200, scale));
 
     [Fact]
     public Task Slips_stay_small_and_do_not_change_when_drawn_again() => OnUi(async desk =>
@@ -1897,10 +1879,10 @@ public partial class OverlayTests
     }
 
     /// <summary>Each panel as it looks, one list of ids per view.</summary>
-    private static async Task<List<List<string>>> EveryPanelsIds(UiLanguage language)
+    private static async Task<List<List<string>>> EveryPanelsIds()
     {
         var views = new List<List<string>>();
-        using var desk = new Desk(language);
+        using var desk = new Desk();
         void Look()
         {
             desk.Panel!.UpdateLayout();
@@ -1944,13 +1926,11 @@ public partial class OverlayTests
     }
 
     [Fact]
-    public Task Every_control_has_an_automation_id_that_is_the_same_in_both_languages() => Ui.RunAsync(async () =>
+    public Task Every_control_has_an_automation_id_() => Ui.RunAsync(async () =>
     {
-        var vietnamese = await EveryPanelsIds(UiLanguage.Vietnamese);
-        var english = await EveryPanelsIds(UiLanguage.English);
-        var all = vietnamese.SelectMany(v => v).ToArray();
+        var views = await EveryPanelsIds();
+        var all = views.SelectMany(v => v).ToArray();
         Assert.DoesNotContain(all, id => id.Contains("<no id>"));
-        Assert.Equal(all, english.SelectMany(v => v));
         Assert.Contains("Tia", all);
         Assert.Contains("Island/Palette1/Color1", all);
         Assert.Contains("Island/Flaw2/Flaw2Include", all);
@@ -1959,7 +1939,7 @@ public partial class OverlayTests
         Assert.Contains("Island/DiagnosticClaude", all);
         Assert.Contains("Island/CopyReport", all);
         // Never twice in one view.
-        Assert.All(vietnamese, view => Assert.Equal(view.Distinct(), view));
+        Assert.All(views, view => Assert.Equal(view.Distinct(), view));
     });
 
     // ---- The fuse cord
@@ -2107,7 +2087,7 @@ public partial class OverlayTests
         Assert.NotSame(cord, desk.Panel!.Cord);
         Assert.Equal(cord.Burnt(), desk.Panel.Cord!.Burnt(), 6);
         Assert.True(cord.Burnt() > .2);
-        desk.Press("Dừng");
+        desk.Press("Stop");
         await Ui.Settle();
         Assert.Null(desk.Panel);
         Assert.Null(desk.Overlay.Host.Ending);
@@ -2187,7 +2167,7 @@ public partial class OverlayTests
     [Fact]
     public void Settings_save_each_change_and_say_when_they_cannot() => Ui.Run(() =>
     {
-        var settings = new Samples.Settings(new(UiLanguage.English));
+        var settings = new Samples.Settings(new());
         var window = new SettingsWindow(settings);
         UIElement Content()
         {
@@ -2199,13 +2179,10 @@ public partial class OverlayTests
         var checks = All<PaperCheck>(Content()).ToArray();
         Assert.Equal(8, checks.Length);
         foreach (var check in checks) check.IsChecked = !check.IsChecked;
-        Assert.Equal(new FuseSettings(UiLanguage.English, true, true, null, false, false, true, KeepBrand: false, ShareUsage: false, SoundEnabled: false), settings.Current);
+        Assert.Equal(new FuseSettings(null, true, true, null, false, false, true, KeepBrand: false, ShareUsage: false, SoundEnabled: false), settings.Current);
         Assert.DoesNotContain(All<PaperButton>(Content()), b => b.Text == "Delete");
         Assert.Contains(Texts(Content()), t => t == "Choose folder");
 
-        All<PaperButton>(Content()).Single(b => b.Text == "Tiếng Việt").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Assert.Equal(UiLanguage.Vietnamese, settings.Current.Language);
-        Assert.Contains(Texts(Content()), t => t == "Chọn thư mục");
 
         settings.Failure = new IOException("ổ đĩa đầy");
         var voice = All<PaperCheck>(Content()).First();
@@ -2248,7 +2225,7 @@ public partial class OverlayTests
     [InlineData(true)]
     public Task Two_quick_changes_in_settings_both_stay(bool firstFails) => Ui.RunAsync(async () =>
     {
-        var settings = new SlowSettings(new(UiLanguage.Vietnamese));
+        var settings = new SlowSettings(new());
         var window = new SettingsWindow(settings);
         PaperCheck[] Checks()
         {
@@ -2281,7 +2258,7 @@ public partial class OverlayTests
     [Fact]
     public Task The_skill_log_can_be_deleted_from_settings_and_says_when_it_cannot() => Ui.RunAsync(async () =>
     {
-        var settings = new Samples.Settings(new(UiLanguage.Vietnamese, KeepSkillLog: true));
+        var settings = new Samples.Settings(new(KeepSkillLog: true));
         var deletes = 0;
         Exception? failure = new UnauthorizedAccessException("tệp đang mở");
         var window = new SettingsWindow(settings)
@@ -2301,15 +2278,15 @@ public partial class OverlayTests
             return content;
         }
         Assert.True(All<PaperCheck>(Content()).Last().IsChecked);
-        void Delete() => All<PaperButton>(Content()).Single(b => b.Text == "Xóa").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        void Delete() => All<PaperButton>(Content()).Single(b => b.Text == "Delete").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Delete();
         await Ui.Settle();
-        Assert.Contains(Texts(Content()), t => t == "Không xóa được: tệp đang mở");
+        Assert.Contains(Texts(Content()), t => t == "Could not delete it: tệp đang mở");
         failure = null;
         Delete();
         await Ui.Settle();
         Assert.Equal(2, deletes);
-        Assert.Contains(Texts(Content()), t => t == "Đã xóa");
+        Assert.Contains(Texts(Content()), t => t == "Deleted");
         Assert.DoesNotContain(Texts(Content()), t => t.StartsWith("Không xóa được"));
         // Deleting the log does not change whether one is kept.
         Assert.True(settings.Current.KeepSkillLog);
@@ -2317,26 +2294,10 @@ public partial class OverlayTests
     });
 
     [Fact]
-    public void The_windows_have_automation_ids_and_the_language_window_cannot_be_resized() => Ui.Run(() =>
+    public void The_windows_have_automation_ids() => Ui.Run(() =>
     {
-        var language = new LanguageWindow(new Samples.Settings(new()));
-        Assert.Equal(ResizeMode.NoResize, language.ResizeMode);
-        Assert.Equal(["/Vietnamese", "/English"], AutomationIds((DependencyObject)language.Content));
-        language.Close();
-        var settings = new SettingsWindow(new Samples.Settings(new(UiLanguage.English, SaveScreenshots: true))) { DeleteSkillLog = () => Task.CompletedTask };
-        Assert.Equal(["/LanguageVietnamese", "/LanguageEnglish", "/VoiceEnabled", "/MenuKeyEnabled", "/SummonKeyNone", "/SummonKeyCapsLock", "/SummonKeyRightCtrl", "/SummonKeyRightAlt", "/SummonKeyScrollLock", "/SummonKeyPause", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/SoundEnabled", "/SoundQuiet", "/SoundNormal", "/SoundLoud", "/KeepBrand", "/KeepSkillLog", "/DeleteSkillLog", "/ShareUsage"], AutomationIds((DependencyObject)settings.Content));
+        var settings = new SettingsWindow(new Samples.Settings(new(SaveScreenshots: true))) { DeleteSkillLog = () => Task.CompletedTask };
+        Assert.Equal(["/VoiceEnabled", "/MenuKeyEnabled", "/SummonKeyNone", "/SummonKeyCapsLock", "/SummonKeyRightCtrl", "/SummonKeyRightAlt", "/SummonKeyScrollLock", "/SummonKeyPause", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/SoundEnabled", "/SoundQuiet", "/SoundNormal", "/SoundLoud", "/KeepBrand", "/KeepSkillLog", "/DeleteSkillLog", "/ShareUsage"], AutomationIds((DependencyObject)settings.Content));
         settings.Close();
-    });
-
-    [Fact]
-    public void The_first_launch_window_saves_the_language() => Ui.Run(() =>
-    {
-        var settings = new Samples.Settings(new());
-        var window = new LanguageWindow(settings);
-        var content = (UIElement)window.Content;
-        content.Measure(new(500, 900));
-        content.Arrange(new(content.DesiredSize));
-        All<PaperButton>(content).Single(b => b.Text == "English").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
-        Assert.Equal(UiLanguage.English, settings.Current.Language);
     });
 }

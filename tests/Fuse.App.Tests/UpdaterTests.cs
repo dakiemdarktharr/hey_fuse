@@ -39,10 +39,9 @@ public class UpdaterTests
     private readonly List<string> _log = [], _warnings = [];
     private Task _job = Task.CompletedTask;
     private int _exits;
-    private bool _english;
 
     private Updater Create(Func<TimeSpan, CancellationToken, Task>? wait = null) => new(
-        _feed, () => _job, (vi, en) => _english ? en : vi, _log.Add, _warnings.Add, () => _exits++, wait);
+        _feed, () => _job, _log.Add, _warnings.Add, () => _exits++, wait);
 
     [Theory]
     [InlineData(@"C:\feed", true)]
@@ -66,8 +65,7 @@ public class UpdaterTests
         await updater.CheckOnceAsync(default);
 
         Assert.Equal((1, 1, 1), (_feed.Checks, _feed.Downloads, ready));
-        Assert.Equal("Cập nhật lên 1.2.3", updater.MenuItem);
-        _english = true;
+        Assert.Equal("Update to 1.2.3", updater.MenuItem);
         Assert.Equal("Update to 1.2.3", updater.MenuItem);
         Assert.Empty(_warnings);
     }
@@ -137,7 +135,7 @@ public class UpdaterTests
 
         _feed.DownloadFails = null;
         await updater.CheckOnceAsync(default);
-        Assert.Equal("Cập nhật lên 1.2.4", updater.MenuItem);
+        Assert.Equal("Update to 1.2.4", updater.MenuItem);
     }
 
     [Fact]
@@ -191,7 +189,7 @@ public class UpdaterTests
         using var updater = Create((_, ct) => gate.Task.WaitAsync(ct));
         updater.Start();
         await WaitUntil(() => _feed.Checks == 1);
-        Assert.Equal("Cập nhật lên 1.2.3", updater.MenuItem);
+        Assert.Equal("Update to 1.2.3", updater.MenuItem);
         Assert.Equal(0, _feed.Downloads);
     }
 
@@ -250,7 +248,7 @@ public class UpdaterTests
         _feed.Newest = "1.2.3";
         _feed.ApplyFails = new InvalidOperationException("Update.exe not found");
         List<string> next = [];
-        using var updater = new Updater(_feed, () => _job, (vi, _) => vi, _log.Add, _warnings.Add, () => _exits++, tellNextStart: next.Add);
+        using var updater = new Updater(_feed, () => _job, _log.Add, _warnings.Add, () => _exits++, tellNextStart: next.Add);
         await updater.CheckOnceAsync(default);
         updater.ApplyOnExit();
         Assert.Empty(_warnings);

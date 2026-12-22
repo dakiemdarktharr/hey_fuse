@@ -17,8 +17,8 @@ public sealed class AppSetupTests : IDisposable
 
     private static string Plugins([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, @"..\..\plugins"));
 
-    private AppSetup Setup(UiLanguage language = UiLanguage.English, bool open = false, string? blender = null, string? settings = null) =>
-        new(() => language, Path.Combine(_folder, "Đồ của tôi"), settings, () => open, () => blender);
+    private AppSetup Setup(bool open = false, string? blender = null, string? settings = null) =>
+        new(Path.Combine(_folder, "Đồ của tôi"), settings, () => open, () => blender);
 
     [Fact]
     public void The_figma_plugin_is_complete_and_can_be_written_again()
@@ -33,7 +33,7 @@ public sealed class AppSetupTests : IDisposable
         Assert.True(File.Exists(Path.Combine(folder, (string)manifest["main"]!)) && File.Exists(Path.Combine(folder, (string)manifest["ui"]!)));
         Assert.Equal($"http://localhost:{FigmaLink.Port}", (string)manifest["networkAccess"]!["allowedDomains"]![0]!);
         Assert.Contains(guide.Steps, s => s.EndsWith(guide.File));
-        Assert.Equal(guide.Steps.Count, Setup(UiLanguage.Vietnamese).WriteFigmaPlugin().Steps.Count);
+        Assert.Equal(guide.Steps.Count, Setup().WriteFigmaPlugin().Steps.Count);
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class AppSetupTests : IDisposable
         using var process = Process.Start(start)!;
         try
         {
-            var editor = new BlenderEditor(() => UiLanguage.English, TimeSpan.Zero, bridge);
+            var editor = new BlenderEditor(TimeSpan.Zero, bridge);
             for (var i = 0; !await editor.IsAvailableAsync(); i++)
             {
                 Assert.True(i < 300 && !process.HasExited, "The installed add-on did not start.");

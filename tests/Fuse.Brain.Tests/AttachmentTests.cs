@@ -18,7 +18,7 @@ public sealed class AttachmentTests : IDisposable
     }
 
     private static async Task<JsonElement> ReadAsync(string path) =>
-        JsonSerializer.SerializeToElement(await Attachments.ReadAsync([path], "data-1234", UiLanguage.English, default));
+        JsonSerializer.SerializeToElement(await Attachments.ReadAsync([path], "data-1234", default));
 
     [Fact]
     public async Task Text_files_stay_inside_a_fence_they_cannot_close()

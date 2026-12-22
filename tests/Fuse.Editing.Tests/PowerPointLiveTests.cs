@@ -14,7 +14,7 @@ public sealed class PowerPointLiveTests : IAsyncLifetime
     private string _file = "";
     private int _process;
 
-    public PowerPointLiveTests() => _editor = new PowerPointEditor(() => UiLanguage.English, _pictures, TimeSpan.FromMilliseconds(50));
+    public PowerPointLiveTests() => _editor = new PowerPointEditor(_pictures, TimeSpan.FromMilliseconds(50));
 
     public async Task InitializeAsync()
     {

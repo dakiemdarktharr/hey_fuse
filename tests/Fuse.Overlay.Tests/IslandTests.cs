@@ -87,7 +87,7 @@ public partial class OverlayTests
         desk.Stage.TakenElsewhere.Add((Key.D2, ModifierKeys.None));
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
-        Assert.Equal("Phím 2 đang bị ứng dụng khác dùng; bấm vào đảo để chọn.", island.Note);
+        Assert.Equal("Key 2 is taken by another app; click the island instead.", island.Note);
         Assert.Equal(IslandView.MenuHeight + 22, island.Shape.Height);
         Assert.Contains(notes, n => n.Contains("Menu key 2 is registered by another app"));
         // Put away with the menu; not said again, but still logged.
@@ -106,7 +106,7 @@ public partial class OverlayTests
         desk.Stage.TakenElsewhere.Add((Key.C, ModifierKeys.Control | ModifierKeys.Windows | ModifierKeys.Alt));
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
-        Assert.Equal("Phím Ctrl+Win+Alt+C đang bị ứng dụng khác dùng; bấm vào đảo để chọn.", island.Note);
+        Assert.Equal("Key Ctrl+Win+Alt+C is taken by another app; click the island instead.", island.Note);
         desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
         Assert.Null(island.Note);
@@ -300,7 +300,7 @@ public partial class OverlayTests
     {
         // A second screen above and left of the main one, so its top row is not at zero.
         MonitorArea main = OffscreenStage.Screen(), other = OffscreenStage.Screen(1600, 900, scale, -1600, -400);
-        using var desk = new Desk(null, main, other);
+        using var desk = new Desk(main, other);
         desk.Stage.Cursor = new(-800, 0);
         desk.Overlay.Layer.FollowPointer();
         await Ui.Settle();

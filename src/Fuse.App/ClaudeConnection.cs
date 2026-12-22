@@ -27,14 +27,13 @@ internal sealed class ClaudeConnection : IDisposable
     private readonly IOverlay _overlay;
     private readonly IClaudeSetup _setup;
     private readonly Action<string> _log;
-    private readonly Func<UiLanguage> _language;
     private readonly Lock _lock = new();
     private CancellationTokenSource? _running;
     private Task _job = Task.CompletedTask;
 
-    public ClaudeConnection(IOverlay overlay, IClaudeSetup setup, Func<UiLanguage> language, Action<string> log)
+    public ClaudeConnection(IOverlay overlay, IClaudeSetup setup, Action<string> log)
     {
-        (_overlay, _setup, _language, _log) = (overlay, setup, language, log);
+        (_overlay, _setup, _log) = (overlay, setup, log);
         overlay.ClaudeSetupChosen += OnChosen;
     }
 
@@ -105,9 +104,7 @@ internal sealed class ClaudeConnection : IDisposable
             // Claude Code did not answer in time. Asking someone who is signed in to sign in again would be wrong, and at start it is no news.
             _log("Claude Code did not say whether it is signed in.");
             if (quietIfReady) return;
-            _overlay.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: _language() == UiLanguage.Vietnamese
-                ? "Claude Code trả lời chậm nên chưa biết đã đăng nhập chưa. Bấm Thử lại."
-                : "Claude Code is slow to answer, so Fuse can't tell whether you're signed in. Press Retry."));
+            _overlay.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: "Claude Code is slow to answer, so Fuse can't tell whether you're signed in. Press Retry."));
         }
         else if (status.SignedIn == false) _overlay.ShowClaudeSetup(new(ClaudeSetupStage.NotSignedIn, Version: status.Version));
         else
@@ -150,9 +147,7 @@ internal sealed class ClaudeConnection : IDisposable
         catch (Exception x)
         {
             _log($"Connecting Claude Code failed: {x}");
-            _overlay.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: _language() == UiLanguage.Vietnamese
-                ? $"Không nối được Claude Code: {x.Message}. Bấm Thử lại; nếu vẫn lỗi, gõ \"chẩn đoán\" để chép báo cáo."
-                : $"Couldn't connect Claude Code: {x.Message}. Press Retry; if it fails again, type \"diagnose\" to copy a report."));
+            _overlay.ShowClaudeSetup(new(ClaudeSetupStage.Failed, Problem: $"Couldn't connect Claude Code: {x.Message}. Press Retry; if it fails again, type \"diagnose\" to copy a report."));
         }
     }
 

@@ -22,7 +22,7 @@ internal static class Samples
             new("Canh giữa", "Tiêu đề là điểm nhìn đầu tiên.", Svg("<g transform=\"translate(32 14)\"><rect width=\"96\" height=\"20\" fill=\"#414b3c\"/><circle cx=\"48\" cy=\"52\" r=\"20\" fill=\"#a6b66c\"/></g>")),
             new("Chữ lớn", "Hợp khi xem từ xa.", "<svg viewBox='0 0 10 10'><path d='M1 q'/></svg>"),
         ],
-        [new("Xanh lá", [new("#EFEEE5", "Nền"), new("#373D36", "Chữ"), new("#C7D27B", "Nhấn"), new("#A6B66C", "Phụ")], "Dịu, đủ tương phản.")],
+        [new("Xanh lá", [new("#EFEEE5", "Nền"), new("#373D36", "Text"), new("#C7D27B", "Nhấn"), new("#A6B66C", "Phụ")], "Dịu, đủ tương phản.")],
         [new("Chữ chân trang quá nhạt", "Tăng độ tương phản", FlawSeverity.Major, new(30, 240, 140, 24)), new("Hai dòng chân trang bị lệch", "Căn cùng một hàng", FlawSeverity.Minor, new(230, 236, 130, 24))]);
 
     /// <summary>One flaw of each severity, two with a reason.</summary>
@@ -42,10 +42,10 @@ internal static class Samples
 
     public static readonly CommandEntry[] Commands =
     [
-        new("review", "Nhận xét cửa sổ này", ["nhận xét", "review"], 1),
-        new("undo", "Hoàn tác", ["hoàn tác", "undo"], 2),
-        new("settings", "Cài đặt", ["cài đặt", "settings"]),
-        new("diagnose", "Chẩn đoán", ["chẩn đoán", "diagnose", "debug"]),
+        new("review", "Nhận xét cửa sổ này", ["review", "review"], 1),
+        new("undo", "Undo", ["undo", "undo"], 2),
+        new("settings", "Settings", ["settings", "settings"]),
+        new("diagnose", "Diagnostics", ["diagnose", "diagnose", "debug"]),
     ];
 
     public static readonly DiagnosticRow[] Checks =
@@ -54,7 +54,7 @@ internal static class Samples
         new("keys", "Phím tắt đang nghe", false),
         new("claude", "Claude Code chưa đăng nhập. Bấm để mở trang đăng nhập.", true, "openClaude"),
         new("voice", "Giọng nói: đang tải 41%", false),
-        new("mic", "Micro: nói thử", false, "testMic"),
+        new("mic", "Microphone: say something", false, "testMic"),
         new("screen", "1 màn hình, 100%", false),
     ];
 

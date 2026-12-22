@@ -24,7 +24,7 @@ public sealed record MockupElement(
 
 /// <summary>An editable copy of what Fuse saw: the user moves, resizes and retypes elements, and asks Fuse to change them.</summary>
 /// <param name="Source">The picture it was rebuilt from; element bounds are in its image pixels.</param>
-/// <param name="Brand">What makes the design theirs and must survive changes, in the user's language, such as "Logo xanh #1F6FEB, góc bo 12 px".</param>
+/// <param name="Brand">What makes the design theirs and must survive changes, in English, such as "Logo xanh #1F6FEB, góc bo 12 px".</param>
 public sealed record Mockup(Screenshot Source, string BackgroundHex, IReadOnlyList<MockupElement> Elements, IReadOnlyList<string> Brand);
 
 /// <summary>What the user asked to change in the editor.</summary>
@@ -35,9 +35,9 @@ public sealed record Mockup(Screenshot Source, string BackgroundHex, IReadOnlyLi
 /// <param name="FocusIds">Elements inside or touching the circled area.</param>
 /// <param name="References">Pictures they pasted or dropped, as file paths, to take ideas from.</param>
 public sealed record MockupRevision(
-    Mockup Current, byte[] CurrentPng, string Note, PixelRect? Focus, IReadOnlyList<string> FocusIds, IReadOnlyList<string> References, UiLanguage Language);
+    Mockup Current, byte[] CurrentPng, string Note, PixelRect? Focus, IReadOnlyList<string> FocusIds, IReadOnlyList<string> References);
 
-/// <param name="Summary">One or two sentences in the user's language saying what changed and what was kept for the brand.</param>
+/// <param name="Summary">One or two sentences in English saying what changed and what was kept for the brand.</param>
 public sealed record MockupChange(Mockup Result, string Summary);
 
 /// <summary>Turns a picture into an editable mockup and changes it on request. Failures throw <see cref="MockupException"/>.</summary>
@@ -45,11 +45,11 @@ public interface IMockupBrain
 {
     /// <param name="focus">The circled area in image pixels, if any: rebuild everything, but take most care there.</param>
     /// <param name="references">Pasted pictures: the first rebuild already follows them, keeping the brand.</param>
-    Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, UiLanguage language, CancellationToken ct = default);
+    Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, CancellationToken ct = default);
 
     /// <param name="knownBrand">The project's brand as remembered from earlier work; the rebuild's <see cref="Mockup.Brand"/> starts from it.</param>
-    Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, UiLanguage language, CancellationToken ct = default)
-        => RebuildAsync(source, focus, note, references, language, ct);
+    Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, IReadOnlyList<string> knownBrand, CancellationToken ct = default)
+        => RebuildAsync(source, focus, note, references, ct);
 
     Task<MockupChange> ReviseAsync(MockupRevision revision, CancellationToken ct = default);
 }

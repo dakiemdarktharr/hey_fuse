@@ -145,9 +145,9 @@ public partial class OverlayTests
         await desk.Overlay.PointAtAsync(new(100, 300, 40, 40), "Bấm công cụ Text");
         await Ui.Settle();
         Assert.Empty(heard.Played);
-        desk.Press("Tiếp");
+        desk.Press("Next");
         Assert.Empty(heard.Played);
-        All<PaperButton>(desk.Panel!).Single(b => b.Text == "Tiếp").RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent });
+        All<PaperButton>(desk.Panel!).Single(b => b.Text == "Next").RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = UIElement.PreviewMouseDownEvent });
         Assert.Equal([SoundId.MenuKey], heard.Ids);
         desk.Panel!.Closed!();
         await Ui.Settle();
@@ -176,7 +176,7 @@ public partial class OverlayTests
     [Fact]
     public void Settings_turn_sound_off_and_pick_how_loud() => Ui.Run(() =>
     {
-        var settings = new Samples.Settings(new(UiLanguage.Vietnamese));
+        var settings = new Samples.Settings(new());
         var window = new SettingsWindow(settings);
         UIElement Content()
         {

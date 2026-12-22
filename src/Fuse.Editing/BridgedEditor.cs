@@ -27,15 +27,14 @@ public abstract class BridgedEditor : IAppEditor
     private (string Bridge, string Document)? _described;
     private IBridge? _last;
 
-    private protected BridgedEditor(DesignApp app, ActionSet actions, Func<UiLanguage> language, TimeSpan? stepPause)
+    private protected BridgedEditor(DesignApp app, ActionSet actions, TimeSpan? stepPause)
     {
-        (App, _actions, Say) = (app, actions, new Say(language));
+        (App, _actions) = (app, actions);
         _pause = stepPause ?? TimeSpan.FromMilliseconds(350);
     }
 
     public DesignApp App { get; }
     public string ActionGuide => _actions.Guide;
-    private protected Say Say { get; }
 
     /// <summary>True when exactly one window is connected.</summary>
     public abstract Task<bool> IsAvailableAsync(CancellationToken ct = default);
@@ -46,7 +45,7 @@ public abstract class BridgedEditor : IAppEditor
     /// <summary>The connected window. Throws <see cref="EditException"/> when there is none or more than one.</summary>
     private protected abstract IBridge TheOne();
     /// <summary>Sentences for refusals only this app has.</summary>
-    private protected abstract (string Vi, string En)? Sentence(string code, string name);
+    private protected abstract string? Sentence(string code, string name);
     private protected virtual string DescriptionNote => "";
     private protected virtual JsonNode Value(string action, string name, object value) =>
         value switch { double d => JsonValue.Create(d), bool b => JsonValue.Create(b), _ => JsonValue.Create((string)value) };
@@ -61,7 +60,7 @@ public abstract class BridgedEditor : IAppEditor
 
     public async IAsyncEnumerable<EditStep> ApplyAsync(EditPlan plan, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var steps = _actions.Check(plan, Say);
+        var steps = _actions.Check(plan);
         var wire = steps.Select(Wire).ToList();
         await _one.WaitAsync(ct).ConfigureAwait(false);
         try
@@ -143,15 +142,14 @@ public abstract class BridgedEditor : IAppEditor
 
     private protected EditException Explain(string code, string name, string detail, Exception? inner = null)
     {
-        var (vi, en) = Sentence(code, name) ?? code switch
+        var message = Sentence(code, name) ?? code switch
         {
-            "missing" => ($"Không thấy \"{name}\" trong phần đang mở nên Fuse không sửa tiếp. Hãy yêu cầu lại.", $"\"{name}\" isn't in what you have open, so Fuse stopped. Ask again."),
-            "kind" => ($"\"{name}\" không thuộc loại sửa được theo cách này. Hãy chọn đối tượng khác.", $"\"{name}\" is not a kind of object that can be changed this way. Pick another one."),
-            "nothing" => ("Không có lượt sửa nào để hoàn tác.", "There is nothing to undo."),
-            "changed" => ("Đã có thay đổi khác sau lượt sửa của Fuse, nên Fuse không tự hoàn tác để khỏi mất phần đó. Hãy dùng Ctrl+Z trong app.",
-                "Something changed after Fuse's edit, so Fuse left it alone to keep those changes. Use Ctrl+Z in the app."),
-            _ => ($"{App} không làm được bước này. Các bước trước vẫn hoàn tác được.", $"{App} couldn't do this step. Earlier steps can still be undone."),
+            "missing" => $"\"{name}\" isn't in what you have open, so Fuse stopped. Ask again.",
+            "kind" => $"\"{name}\" is not a kind of object that can be changed this way. Pick another one.",
+            "nothing" => "There is nothing to undo.",
+            "changed" => "Something changed after Fuse's edit, so Fuse left it alone to keep those changes. Use Ctrl+Z in the app.",
+            _ => $"{App} couldn't do this step. Earlier steps can still be undone.",
         };
-        return Say.Fail(vi, en, detail, inner);
+        return Say.Fail(message, detail, inner);
     }
 }

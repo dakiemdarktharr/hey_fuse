@@ -51,8 +51,6 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
   const FUSE = "http://localhost:47811/figma/";
   const RETRY_MS = 2000;
   const CODE_LENGTH = 12;
-  const vietnamese = (navigator.language || "").toLowerCase().startsWith("vi");
-  const say = (vi, en) => (vietnamese ? vi : en);
   const status = document.getElementById("status");
   const form = document.getElementById("pair");
   const input = document.getElementById("code");
@@ -60,8 +58,8 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
   let key = null;
   let running = false;
 
-  document.getElementById("label").textContent = say("Mã kết nối trong Fuse", "Connection code from Fuse");
-  document.getElementById("connect").textContent = say("Kết nối", "Connect");
+  document.getElementById("label").textContent = "Connection code from Fuse";
+  document.getElementById("connect").textContent = "Connect";
 
   function show(text, askForCode) {
     if (status.textContent !== text) status.textContent = text;
@@ -126,7 +124,7 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
         if (!link) {
           link = await connect();
           parent.postMessage({ pluginMessage: { type: "save", key: toHex(key) } }, "*");
-          show(say("Đã kết nối với Fuse. Giữ cửa sổ này mở khi muốn Fuse sửa file.", "Connected to Fuse. Keep this window open while Fuse edits this file."), false);
+          show("Connected to Fuse. Keep this window open while Fuse edits this file.", false);
         }
         const job = await talk(link, "poll", {});
         // Fuse may have stopped waiting while this was on its way. Then it must not run any more.
@@ -135,12 +133,10 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
         link = null;
         if (error instanceof Stranger) {
           key = null;
-          show(say("Mã không khớp với Fuse. Hãy nhập lại mã đang hiện trong Fuse. Nếu mã đã đúng, một chương trình khác đang giả làm Fuse: hãy khởi động lại máy.",
-            "The code doesn't match Fuse. Enter the code Fuse shows now. If it is right, another program is posing as Fuse: restart this computer."), true);
+          show("The code doesn't match Fuse. Enter the code Fuse shows now. If it is right, another program is posing as Fuse: restart this computer.", true);
           break;
         }
-        show(say("Chưa thấy Fuse. Hãy mở Fuse trên máy này; nếu trình duyệt hỏi quyền truy cập thiết bị trong mạng cục bộ, hãy cho phép.",
-          "Can't reach Fuse. Open Fuse on this computer, and allow local network access if the browser asks."), false);
+        show("Can't reach Fuse. Open Fuse on this computer, and allow local network access if the browser asks.", false);
         await new Promise(resolve => setTimeout(resolve, RETRY_MS));
       }
     }
@@ -154,10 +150,10 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
   async function enter() {
     const code = input.value.toUpperCase().replace(/[^A-Z0-9]/g, "");
     if (code.length !== CODE_LENGTH) {
-      show(say("Mã có " + CODE_LENGTH + " ký tự. Hãy xem lại mã trong Fuse.", "The code has " + CODE_LENGTH + " characters. Check it in Fuse."), true);
+      show("The code has " + CODE_LENGTH + " characters. Check it in Fuse.", true);
       return;
     }
-    show(say("Đang kết nối", "Connecting"), false);
+    show("Connecting", false);
     key = await noble.pbkdf2Async(noble.sha256, bytes(code), bytes("fuse figma v1"), { c: 600000, dkLen: 32 });
     run();
   }
@@ -168,7 +164,7 @@ var noble=(()=>{var H=Object.defineProperty;var nt=Object.getOwnPropertyDescript
     if (message.type === "key") {
       key = isHex(message.key) ? fromHex(message.key) : null;
       if (key) run();
-      else show(say("Nhập mã đang hiện trong Fuse để kết nối.", "Enter the code shown in Fuse to connect."), true);
+      else show("Enter the code shown in Fuse to connect.", true);
     } else if (message.type === "reply" && waiting.has(message.id)) {
       waiting.get(message.id)(message.reply);
       waiting.delete(message.id);

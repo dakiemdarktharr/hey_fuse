@@ -21,7 +21,7 @@ public class DiagnosticsTests
             "2026-12-15 10:00:07 Step too long (9 words), asked again: your salary is 12",
             "2026-12-15 10:00:08 Web search: WebSearch {query: Project Falcon}",
         ];
-        var report = Diagnostics.Report("0.3.0", [new("keys", "Phím gọi Fuse đang nghe", false), new("claude", "Chưa có Claude Code", true, "claudePage")], log, ["AB12-CD34"]);
+        var report = Diagnostics.Report("0.3.0", [new("keys", "The keys that call Fuse are listening", false), new("claude", "Chưa có Claude Code", true, "claudePage")], log, ["AB12-CD34"]);
         Assert.Contains("Fuse 0.3.0", report);
         Assert.Contains("! claude: Chưa có Claude Code", report);
         Assert.Contains("Saving <path>", report);

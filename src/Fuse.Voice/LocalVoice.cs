@@ -27,7 +27,6 @@ public sealed class LocalVoice : IVoice
     private readonly SemaphoreSlim _speaking = new(1, 1);
     private readonly Lock _state = new();
     private Session? _session;
-    private UiLanguage _language;
     private VoiceStatus _status = new(VoiceState.Off, null, null);
 
     public event Action? WakeWordHeard;
@@ -64,19 +63,18 @@ public sealed class LocalVoice : IVoice
         _speaker = speaker;
     }
 
-    public async Task EnableAsync(UiLanguage language, CancellationToken ct = default)
+    public async Task EnableAsync(CancellationToken ct = default)
     {
         await _lifecycle.WaitAsync(ct);
         try
         {
-            _language = language;
             if (_session is not null) return;
             try
             {
                 Status = new(VoiceState.Downloading, null, null);
-                await _store.EnsureAsync(language, new Tracked(this, _progress), ct);
+                await _store.EnsureAsync(new Tracked(this, _progress), ct);
                 Status = new(VoiceState.Loading, null, null);
-                var session = await Task.Run(() => Load(language), ct);
+                var session = await Task.Run(() => Load(), ct);
                 try
                 {
                     var microphone = session.Microphone = _openMicrophone();
@@ -110,7 +108,7 @@ public sealed class LocalVoice : IVoice
         }
     }
 
-    private Session Load(UiLanguage language)
+    private Session Load()
     {
         try
         {
@@ -119,9 +117,7 @@ public sealed class LocalVoice : IVoice
         }
         catch (Exception e)
         {
-            throw new VoiceException(language,
-                "Không nạp được model giọng nói. Đóng bớt ứng dụng để có thêm bộ nhớ rồi bật lại. Bạn vẫn gõ chữ được.",
-                "Could not load the voice models. Close some apps to free memory and turn voice on again. You can still type.", e);
+            throw new VoiceException("Could not load the voice models. Close some apps to free memory and turn voice on again. You can still type.", e);
         }
     }
 
@@ -288,9 +284,8 @@ public sealed class LocalVoice : IVoice
             if (known is not null) return known;
             // Started here, under the lock, so turning voice off cannot slip in between and free the model.
             linked = CancellationTokenSource.CreateLinkedTokenSource(ct, session.Closing.Token);
-            var code = Code;
             var token = linked.Token;
-            work = session.Track(Task.Run(() => TranscribeAsync(session, audio, code, fromWake, token), token));
+            work = session.Track(Task.Run(() => TranscribeAsync(session, audio, fromWake, token), token));
         }
         try
         {
@@ -298,9 +293,7 @@ public sealed class LocalVoice : IVoice
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            throw new VoiceException(_language,
-                "Không nhận dạng được giọng nói. Thử nói lại hoặc gõ chữ.",
-                "Speech recognition failed. Say it again or type it.", e);
+            throw new VoiceException("Speech recognition failed. Say it again or type it.", e);
         }
         finally
         {
@@ -351,9 +344,7 @@ public sealed class LocalVoice : IVoice
         }
         catch (Exception e) when (e is not OperationCanceledException)
         {
-            throw new VoiceException(_language,
-                "Không đọc được câu trả lời. Kiểm tra loa hoặc tai nghe; chữ trên màn hình vẫn đầy đủ.",
-                "Could not read the answer aloud. Check your speakers or headphones; the full text is on screen.", e);
+            throw new VoiceException("Could not read the answer aloud. Check your speakers or headphones; the full text is on screen.", e);
         }
         finally
         {
@@ -425,10 +416,10 @@ public sealed class LocalVoice : IVoice
             session.PartialAt = recording.Count + Rate * 2;
             float[] audio = [.. recording];
             var token = session.Partial!.Token;
-            var (code, fromWake) = (Code, session.FromWake);
+            var fromWake = session.FromWake;
             session.PartialTask = Background(session, async () =>
             {
-                var text = await TranscribeAsync(session, audio, code, fromWake, token);
+                var text = await TranscribeAsync(session, audio, fromWake, token);
                 if (text.Length > 0 && !token.IsCancellationRequested) PartialTranscript?.Invoke(text);
             });
         }
@@ -445,10 +436,9 @@ public sealed class LocalVoice : IVoice
         session.Result = null;
         float[] audio = [.. recording];
         var token = session.Partial!.Token;
-        var code = Code;
         session.PartialTask = Background(session, async () =>
         {
-            var text = await TranscribeAsync(session, audio, code, true, token);
+            var text = await TranscribeAsync(session, audio, true, token);
             lock (_state)
             {
                 if (token.IsCancellationRequested || session.Recording != recording || session.Voiced != voiced) return;
@@ -460,9 +450,9 @@ public sealed class LocalVoice : IVoice
         });
     }
 
-    private static async Task<string> TranscribeAsync(Session session, float[] audio, string language, bool fromWake, CancellationToken ct)
+    private static async Task<string> TranscribeAsync(Session session, float[] audio, bool fromWake, CancellationToken ct)
     {
-        var text = await session.Accurate.TranscribeAsync(audio, language, ct, fromWake ? WakePrompt : null);
+        var text = await session.Accurate.TranscribeAsync(audio, Heard, ct, fromWake ? WakePrompt : null);
         return fromWake ? WakePhrase.Strip(text) : text;
     }
 
@@ -539,18 +529,16 @@ public sealed class LocalVoice : IVoice
     private static async Task<bool> HasWakePhrase(Session session, float[] audio) =>
         WakePhrase.Matches(await session.Quick.TranscribeAsync(audio, "en", session.Closing.Token));
 
-    private string Code => _language == UiLanguage.Vietnamese ? "vi" : "en";
+    /// <summary>Fuse speaks its own language, and hears whichever one the user speaks.</summary>
+    private const string Heard = "auto";
+    private const string Code = "en";
 
-    private Session Require() => _session ?? throw new VoiceException(_language,
-        "Giọng nói chưa bật. Bật trong Cài đặt, hoặc gõ chữ.",
-        "Voice is off. Turn it on in Settings, or type instead.");
+    private Session Require() => _session ?? throw new VoiceException("Voice is off. Turn it on in Settings, or type instead.");
 
-    private VoiceException NoMicrophone(Exception e) => new(_language,
-        "Không dùng được micro. Cắm micro và cho phép ứng dụng dùng micro trong Cài đặt Windows, rồi bật lại giọng nói.",
+    private VoiceException NoMicrophone(Exception e) => new(
         "The microphone is not available. Plug one in and allow microphone access in Windows Settings, then turn voice on again.", e);
 
-    private VoiceException Deaf(Exception e) => new(_language,
-        "Nhận dạng giọng nói bị lỗi. Tắt rồi bật lại giọng nói.",
+    private VoiceException Deaf(Exception e) => new(
         "Speech recognition stopped working. Turn voice off and on again.", e);
 
     public async ValueTask DisposeAsync() => await DisableAsync();

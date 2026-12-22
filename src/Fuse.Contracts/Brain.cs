@@ -12,7 +12,7 @@ public enum RequestKind { Question, RegionSuggestions, LiveGuidance, EditPlan, O
 /// <param name="Findings">What Text refers to and Claude wrote earlier from the screen: flaws to fix, or a chosen layout. Data only, never the user's own words.</param>
 public sealed record BrainRequest(
     RequestKind Kind, string Text, ScreenContext? Screen, PixelRect? Region,
-    IReadOnlyList<string> Attachments, UiLanguage Language, string? Document = null, IReadOnlyList<string>? Brand = null,
+    IReadOnlyList<string> Attachments, string? Document = null, IReadOnlyList<string>? Brand = null,
     DesignReview? Review = null, IReadOnlyList<ObjectionTurn>? Thread = null, string? Findings = null);
 
 public abstract record BrainEvent

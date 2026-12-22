@@ -42,12 +42,12 @@ public partial class OverlayTests
             Assert.InRange(at.Bottom, 0, desk.Panel!.ActualHeight);
             Assert.True(at.Height > 10);
         }
-        desk.Press("Gửi");
+        desk.Press("Send");
         Assert.True(await answer);
 
         answer = desk.Overlay.ConfirmPictureAsync(Shot, "lời");
         await Ui.Settle();
-        desk.Press("Không");
+        desk.Press("No");
         Assert.False(await answer);
         await Ui.Settle();
         Assert.Null(desk.Panel);
@@ -58,7 +58,7 @@ public partial class OverlayTests
     {
         var answer = desk.Overlay.ConfirmPictureAsync(Shot with { Png = [1, 2, 3] }, "lời");
         await Ui.Settle();
-        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => b.Text == "Gửi");
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => b.Text == "Send");
         Assert.Contains(Words.Get("PictureNotShown"), desk.Words);
         desk.Key(Key.Escape);
         Assert.False(await answer);
@@ -97,7 +97,7 @@ public partial class OverlayTests
         Assert.Contains("good.png", desk.Words);
         Assert.Single(All<DockPanel>(desk.Panel!), d => d.Children.OfType<PaperButton>().Any());
         // Closed and opened again, nothing of them is left.
-        desk.Press("Đóng");
+        desk.Press("Close");
         await Ui.Settle();
         var answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
@@ -146,10 +146,10 @@ public partial class OverlayTests
     // ---- Commands by name
 
     [Theory]
-    [InlineData("hoàn tác", "undo")]
+    [InlineData("undo", "undo")]
     [InlineData("  Hoan   TAC ", "undo")]
-    [InlineData("chẩn đoán", "diagnose")]
-    [InlineData("cài đặt", "settings")]
+    [InlineData("diagnose", "diagnose")]
+    [InlineData("settings", "settings")]
     // Four words and more, with and without a slash; with one, a part of the name is enough however long.
     [InlineData("Nhận xét lần trước", "lastReview")]
     [InlineData("/nhan xet lan truoc", "lastReview")]
@@ -163,7 +163,7 @@ public partial class OverlayTests
     [InlineData("cài", null)]
     public Task A_commands_whole_name_and_Enter_runs_it(string typed, string? command) => OnUi(async desk =>
     {
-        desk.Overlay.SetCommands([new("undo", "Hoàn tác", ["undo"], 2), new("settings", "Cài đặt", ["settings"]), new("diagnose", "Chẩn đoán", ["diagnose", "/debug"]), new("lastReview", "Nhận xét lần trước", ["last review"]), new("figmaCode", "Sao chép mã nối Figma", ["mã figma"])]);
+        desk.Overlay.SetCommands([new("undo", "Undo", ["hoàn tác"], 2), new("settings", "Settings", ["cài đặt"]), new("diagnose", "Diagnostics", ["diagnose", "/debug"]), new("lastReview", "Last review", ["nhận xét lần trước"]), new("figmaCode", "Copy Figma code", ["sao chép mã nối figma"])]);
         var answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
         Type(desk, typed, Key.Enter);
@@ -182,16 +182,16 @@ public partial class OverlayTests
         await Ui.Settle();
         desk.Clip = new(null, [file]);
         ApplicationCommands.Paste.Execute(null, Box(desk));
-        Type(desk, "nhận xét", Key.Enter);
-        Assert.Equal("nhận xét", (await answer)!.Text);
+        Type(desk, "review", Key.Enter);
+        Assert.Equal("review", (await answer)!.Text);
         Assert.Empty(desk.Log);
     });
 
     [Fact]
-    public Task Every_command_lies_whole_in_the_list_in_either_language() => OnUi(async desk =>
+    public Task Every_command_lies_whole_in_the_list() => OnUi(async desk =>
     {
         // The longest the app has, in each place of the list: each place has its own offset.
-        foreach (var label in new[] { "Sao chép mã nối Figma", "Nhận xét cửa sổ này", "Delete the skill log" })
+        foreach (var label in new[] { "Copy nối Figma", "Nhận xét cửa sổ này", "Delete the skill log" })
         {
             desk.Overlay.SetCommands([.. Enumerable.Range(0, 9).Select(i => new CommandEntry("c" + i, label, []))]);
             _ = desk.Overlay.AskForTextAsync(new(400, 400));
@@ -209,7 +209,7 @@ public partial class OverlayTests
                 Assert.Null(button.Clip);
                 Assert.Null(System.Windows.Controls.Primitives.LayoutInformation.GetLayoutClip(button));
             }
-            desk.Press("Đóng");
+            desk.Press("Close");
             await Ui.Settle();
         }
     });

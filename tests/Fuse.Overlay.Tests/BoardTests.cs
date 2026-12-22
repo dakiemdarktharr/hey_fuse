@@ -138,7 +138,7 @@ public class BoardTests
         Drag(editor, new(290, 160), new(290, 350));
         Assert.Equal(CardColor, At(editor, 280, 160));
         Assert.Equal(WordColor, At(editor, 280, 350));
-        Assert.Equal(["Di chuyển \"Thẻ giá\" sang phải 150 px và xuống dưới 20 px.", "Di chuyển \"Giá\" sang phải 150 px và xuống dưới 210 px."], editor.Describe());
+        Assert.Equal(["Moved \"Thẻ giá\" right 150 px and down 20 px.", "Moved \"Giá\" right 150 px and down 210 px."], editor.Describe());
     });
 
     [Fact]
@@ -166,7 +166,7 @@ public class BoardTests
         Assert.Equal(Page, At(editor, 250, 200));
         Assert.Equal(Page, At(editor, 130, 140));
         Assert.True(editor.Hit(new(130, 140)).IsNone);
-        Assert.Equal(["Xóa \"Thẻ giá\"."], editor.Describe());
+        Assert.Equal(["Deleted \"Thẻ giá\"."], editor.Describe());
         editor.Undo();
         Assert.Equal(WordColor, At(editor, 130, 140));
         Assert.Empty(editor.Describe());
@@ -183,7 +183,7 @@ public class BoardTests
         Assert.Equal(before, Ui.Pixels(editor.Art.Flatten(editor.State)));
         Drag(editor, new(70, 70), new(370, 270));
         Assert.Equal(CardColor, At(editor, 510, 310));
-        Assert.Equal(["Di chuyển phần tách ra tại (60, 60) sang phải 300 px và xuống dưới 200 px."], editor.Describe());
+        Assert.Equal(["Moved the piece cut out at (60, 60) right 300 px and down 200 px."], editor.Describe());
     });
 
     [Fact]
@@ -244,7 +244,7 @@ public class BoardTests
         editor.Press(new(250, 200));
         editor.Release();
         for (var i = 0; i < 20; i++) editor.Nudge(2, 0);
-        Assert.Equal(["Di chuyển \"Thẻ giá\" sang phải 40 px."], editor.Describe());
+        Assert.Equal(["Moved \"Thẻ giá\" right 40 px."], editor.Describe());
         editor.Undo();
         Assert.False(editor.CanUndo);
     });
@@ -259,22 +259,20 @@ public class BoardTests
         Drag(editor, new(400, 300), new(402, 301));
         Drag(editor, new(400, 300), new(500, 200));
         editor.Write(null, new(30, 330), " Đổi\r\nmàu ");
-        Words.Use(UiLanguage.English);
         try
         {
             Assert.Equal(["Drew by hand in the area (10, 20) to (90, 60).", "Drew an arrow from (400, 300) to (500, 200).", "Note at (30, 330): \"Đổi màu\""], editor.Describe());
         }
         finally
         {
-            Words.Use(null);
-        }
+            }
         // Drawings can be picked up again.
         editor.Use(BoardTool.Select);
         Drag(editor, new(450, 250), new(450, 260));
         editor.Press(new(40, 340));
         editor.Release();
         editor.Delete();
-        Assert.Equal(["Vẽ tay trong vùng (10, 20) đến (90, 60).", "Vẽ mũi tên từ (400, 310) đến (500, 210)."], editor.Describe());
+        Assert.Equal(["Drew by hand in the area (10, 20) to (90, 60).", "Drew an arrow from (400, 310) to (500, 210)."], editor.Describe());
     });
 
     // ---- The window
@@ -344,20 +342,20 @@ public class BoardTests
         _ = await desk.OpenAsync();
         Drag(desk.Editor, new(250, 200), new(290, 200));
         var left = desk.Editor.State;
-        desk.Press("Đóng");
+        desk.Press("Close");
         await Ui.Settle();
 
         // Nearly the same loop: the board as it was, one undo from clean.
         var again = desk.Overlay.OpenBoardAsync(desk.Context, desk.Region with { X = desk.Region.X + 30, Width = desk.Region.Width - 20 });
         await Ui.Settle();
         Assert.Same(left, desk.Editor.State);
-        Assert.Contains("Bảng lần trước đây. Hoàn tác để bắt đầu lại.", Said());
+        Assert.Contains("Here is the board from last time. Undo to start over.", Said());
         Drag(desk.Editor, new(250, 200), new(250, 260));
-        desk.Press("Hoàn tác");
-        desk.Press("Hoàn tác");
+        desk.Press("Undo");
+        desk.Press("Undo");
         Assert.Same(BoardState.Empty, desk.Editor.State);
         desk.Editor.Redo();
-        desk.Press("Dùng bản này");
+        desk.Press("Use this version");
         Assert.NotNull(await again);
         await Ui.Settle();
 
@@ -366,7 +364,7 @@ public class BoardTests
         Assert.Same(BoardState.Empty, desk.Editor.State);
         Assert.DoesNotContain("Bảng lần trước", Said());
         Drag(desk.Editor, new(250, 200), new(290, 200));
-        desk.Press("Đóng");
+        desk.Press("Close");
         await Ui.Settle();
         // Another area starts clean, and forgets the kept one.
         _ = desk.Overlay.OpenBoardAsync(desk.Context, desk.Region with { Width = desk.Region.Width / 2 });
@@ -386,7 +384,7 @@ public class BoardTests
         board.Panel.Measure(new(450, 900));
         board.Panel.Arrange(new(board.Panel.DesiredSize));
         Drag(board.Editor, new(250, 200), new(250, 260));
-        var use = OverlayTests.All<PaperButton>(board.Panel).Single(b => b.Text == "Dùng bản này");
+        var use = OverlayTests.All<PaperButton>(board.Panel).Single(b => b.Text == "Use this version");
         use.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         for (var i = 0; i < 100 && !use.IsEnabled; i++) await Task.Delay(20);
         Assert.True(use.IsEnabled);
@@ -435,7 +433,7 @@ public class BoardTests
         Assert.Equal(new PixelPoint(599, 0), desk.View.ToImage(new Point(5000, -5)));
 
         Drag(desk.Editor, new(250, 200), new(290, 200));
-        desk.Press("Dùng bản này");
+        desk.Press("Use this version");
         var board = await result;
         await Ui.Settle();
         Assert.Equal((600, 400, Desk.Left.Bounds), (board!.Image.Width, board.Image.Height, board.Image.ScreenBounds));
@@ -443,7 +441,7 @@ public class BoardTests
         Assert.Equal((600, 400), (picture.PixelWidth, picture.PixelHeight));
         Assert.Equal(Page, Ui.At(picture, 110, 110));
         Assert.Equal(CardColor, Ui.At(picture, 330, 200));
-        Assert.Equal(["Di chuyển \"Thẻ giá\" sang phải 40 px."], board.Changes);
+        Assert.Equal(["Moved \"Thẻ giá\" right 40 px."], board.Changes);
         Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
         Assert.Null(desk.Overlay.Host.Current);
     });
@@ -452,7 +450,7 @@ public class BoardTests
     public Task An_untouched_board_gives_back_the_screenshot_itself() => OnUi(async desk =>
     {
         var result = await desk.OpenAsync();
-        desk.Press("Dùng bản này");
+        desk.Press("Use this version");
         var board = await result;
         Assert.Same(desk.Context.Screenshot, board!.Image);
         Assert.Empty(board.Changes);
@@ -471,10 +469,10 @@ public class BoardTests
         desk.Overlay.Layer.Island.Click();
         await Ui.Settle();
         Assert.False(result.IsCompleted);
-        desk.Press("Hoàn tác");
+        desk.Press("Undo");
         Assert.False(desk.Editor.CanUndo);
         Drag(desk.Editor, new(250, 200), new(290, 200));
-        desk.Press("Đóng");
+        desk.Press("Close");
         Assert.Null(await result);
         await Ui.Settle();
         Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
@@ -520,7 +518,7 @@ public class BoardTests
         // Keys belong to the note while it is being written.
         Assert.False(desk.View.OnSharedKey(Key.Delete, ModifierKeys.None));
         desk.View.FinishWriting();
-        Assert.Equal(["Ghi chú tại (60, 300): \"Chữ to hơn\""], desk.Editor.Describe());
+        Assert.Equal(["Note at (60, 300): \"Chữ to hơn\""], desk.Editor.Describe());
         desk.View.StartWriting(new(65, 305));
         Assert.Equal("Chữ to hơn", desk.View.Writing!.Text);
         desk.View.Writing.Text = "";
@@ -549,11 +547,11 @@ public class BoardTests
     public Task Better_filling_is_offered_only_where_there_is_a_hole_and_a_generator() => OnUi(async desk =>
     {
         _ = await desk.OpenAsync();
-        Assert.False(desk.Offers("Lấp đẹp hơn"));
+        Assert.False(desk.Offers("Fill better"));
         Drag(desk.Editor, new(250, 200), new(290, 200));
-        Assert.True(desk.Offers("Lấp đẹp hơn"));
+        Assert.True(desk.Offers("Fill better"));
         desk.Editor.Use(BoardTool.Pen);
-        Assert.False(desk.Offers("Lấp đẹp hơn"));
+        Assert.False(desk.Offers("Fill better"));
     }, new());
 
     [Fact]
@@ -561,7 +559,7 @@ public class BoardTests
     {
         _ = await desk.OpenAsync();
         Drag(desk.Editor, new(250, 200), new(290, 200));
-        Assert.False(desk.Offers("Lấp đẹp hơn"));
+        Assert.False(desk.Offers("Fill better"));
     }, new() { IsConfigured = false });
 
     [Fact]
@@ -573,9 +571,9 @@ public class BoardTests
             _ = await desk.OpenAsync();
             Drag(desk.Editor, new(250, 200), new(250, 330));
             Assert.Empty(painter.Requests);
-            desk.Press("Lấp đẹp hơn");
+            desk.Press("Fill better");
             await Until(() => painter.Requests.Count == 1);
-            Assert.True(desk.Offers("Đang lấp nền"));
+            Assert.True(desk.Offers("Filling the background"));
             var request = painter.Requests[0];
             Assert.Null(request.Mask);
             Assert.False(request.Portrait);
@@ -587,7 +585,7 @@ public class BoardTests
 
             var before = Ui.Pixels(desk.Editor.Art.Flatten(desk.Editor.State));
             painter.Answer.SetResult(new(BoardArt.Encode(Paint(1536, 1024, dc => dc.DrawRectangle(Brushes.Teal, null, new Rect(0, 0, 1536, 1024)))), null));
-            await Until(() => desk.Offers("Lấp đẹp hơn"));
+            await Until(() => desk.Offers("Fill better"));
             Assert.Equal(Colors.Teal, At(desk.Editor, 110, 110));
             Assert.Equal(Page, At(desk.Editor, 98, 98));
             Assert.Equal(CardColor, At(desk.Editor, 250, 330));
@@ -604,23 +602,23 @@ public class BoardTests
         {
             var result = await desk.OpenAsync();
             Drag(desk.Editor, new(250, 200), new(250, 330));
-            desk.Press("Lấp đẹp hơn");
+            desk.Press("Fill better");
             await Until(() => painter.Requests.Count == 1);
             painter.Answer.SetException(new InvalidOperationException("Codex chưa đăng nhập."));
-            await Until(() => desk.Offers("Lấp đẹp hơn"));
+            await Until(() => desk.Offers("Fill better"));
             Assert.Contains(OverlayTests.Texts(desk.Panel), t => t.Contains("Codex chưa đăng nhập."));
 
             painter.Answer = new();
             painter.Answer.SetResult(new([1, 2, 3], null));
-            desk.Press("Lấp đẹp hơn");
-            await Until(() => painter.Requests.Count == 2 && desk.Offers("Lấp đẹp hơn"));
-            Assert.Contains(OverlayTests.Texts(desk.Panel), t => t.Contains("bị hỏng"));
+            desk.Press("Fill better");
+            await Until(() => painter.Requests.Count == 2 && desk.Offers("Fill better"));
+            Assert.Contains(OverlayTests.Texts(desk.Panel), t => t.Contains("could not be filled"));
 
             // Closing the board stops a picture that is still being made.
             painter.Answer = new();
-            desk.Press("Lấp đẹp hơn");
+            desk.Press("Fill better");
             await Until(() => painter.Requests.Count == 3);
-            desk.Press("Đóng");
+            desk.Press("Close");
             Assert.Null(await result);
             await Until(() => painter.Token.IsCancellationRequested);
         }, painter);
@@ -654,9 +652,8 @@ public class BoardTests
 
     [Theory]
     [MemberData(nameof(KeyCases))]
-    public void Every_tool_key_is_drawn_whole_with_room_for_its_word(UiLanguage language, double scale, bool hasEyes) => Ui.Run(() =>
+    public void Every_tool_key_is_drawn_whole_with_room_for_its_word(double scale, bool hasEyes) => Ui.Run(() =>
     {
-        Words.Use(language);
         try
         {
             var eyes = hasEyes ? new FreshEyesButton() : null;
@@ -712,8 +709,7 @@ public class BoardTests
         }
         finally
         {
-            Words.Use(null);
-        }
+            }
 
         static bool Holds(Rect outer, Rect inner)
         {
@@ -722,12 +718,11 @@ public class BoardTests
         }
     });
 
-    public static TheoryData<UiLanguage, double, bool> KeyCases()
+    public static TheoryData<double, bool> KeyCases()
     {
-        var cases = new TheoryData<UiLanguage, double, bool>();
-        foreach (var language in new[] { UiLanguage.Vietnamese, UiLanguage.English })
-            foreach (var scale in new[] { 1, 1.25, 1.5, 1.75 })
-                foreach (var hasEyes in new[] { false, true }) cases.Add(language, scale, hasEyes);
+        var cases = new TheoryData<double, bool>();
+        foreach (var scale in new[] { 1, 1.25, 1.5, 1.75 })
+            foreach (var hasEyes in new[] { false, true }) cases.Add(scale, hasEyes);
         return cases;
     }
 }

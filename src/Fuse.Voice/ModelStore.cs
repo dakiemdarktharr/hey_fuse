@@ -42,7 +42,7 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
 
     public string PathOf(string relative) => System.IO.Path.Combine(folder, relative);
 
-    public async Task EnsureAsync(UiLanguage language, IProgress<VoiceDownload>? progress, CancellationToken ct)
+    public async Task EnsureAsync(IProgress<VoiceDownload>? progress, CancellationToken ct)
     {
         var total = files.Sum(f => f.Size);
         long done = 0;
@@ -64,19 +64,17 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
             foreach (var file in missing)
             {
                 current = file.Path;
-                await DownloadAsync(http, file, language, done, total, progress, ct);
+                await DownloadAsync(http, file, done, total, progress, ct);
                 done += file.Size;
             }
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException)
         {
-            throw new VoiceException(language,
-                $"Không tải được model giọng nói ({current}). Kiểm tra mạng và dung lượng ổ đĩa, rồi bật giọng nói lại.",
-                $"Could not download a voice model ({current}). Check the network and disk space, then turn voice on again.", e);
+            throw new VoiceException($"Could not download a voice model ({current}). Check the network and disk space, then turn voice on again.", e);
         }
     }
 
-    private async Task DownloadAsync(HttpClient http, ModelFile file, UiLanguage language, long before, long total,
+    private async Task DownloadAsync(HttpClient http, ModelFile file, long before, long total,
         IProgress<VoiceDownload>? progress, CancellationToken ct)
     {
         var target = PathOf(file.Path);
@@ -114,17 +112,13 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
         }
         catch (OperationCanceledException) when (quiet.IsCancellationRequested && !ct.IsCancellationRequested)
         {
-            throw new VoiceException(language,
-                $"Mạng không gửi gì thêm nên việc tải model giọng nói ({file.Path}) dừng lại. Phần đã tải được giữ; kiểm tra mạng rồi bật giọng nói lại để tải tiếp.",
-                $"The network stopped sending, so the voice model download ({file.Path}) was stopped. What was downloaded is kept; check the network and turn voice on again to continue.");
+            throw new VoiceException($"The network stopped sending, so the voice model download ({file.Path}) was stopped. What was downloaded is kept; check the network and turn voice on again to continue.");
         }
 
         if (!await MatchesAsync(part, file, ct))
         {
             File.Delete(part);
-            throw new VoiceException(language,
-                $"File model giọng nói bị hỏng hoặc không đúng bản ({file.Path}). Bật giọng nói lại để tải lại.",
-                $"A voice model file is damaged or not the expected one ({file.Path}). Turn voice on again to download it again.");
+            throw new VoiceException($"A voice model file is damaged or not the expected one ({file.Path}). Turn voice on again to download it again.");
         }
         File.Move(part, target, overwrite: true);
     }

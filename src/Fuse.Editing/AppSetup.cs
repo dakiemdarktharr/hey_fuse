@@ -15,18 +15,17 @@ public sealed class AppSetup
 {
     private static readonly Version OldestBlender = new(5, 0); // same as blender_version_min
     private static readonly TimeSpan InstallTimeout = TimeSpan.FromMinutes(2);
-    private readonly Say _say;
     private readonly string _folder;
     private readonly string? _blenderSettings;
     private readonly Func<bool> _blenderIsOpen;
     private readonly Func<string?> _findBlender;
 
-    public AppSetup(Func<UiLanguage> language)
-        : this(language, Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "plugins"), null, BlenderIsOpen, FindBlender) { }
+    public AppSetup()
+        : this(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "plugins"), null, BlenderIsOpen, FindBlender) { }
 
     /// <param name="blenderSettings">Instead of the user's own Blender settings. Has to exist, or Blender reads the user's anyway.</param>
-    internal AppSetup(Func<UiLanguage> language, string folder, string? blenderSettings, Func<bool> blenderIsOpen, Func<string?> findBlender) =>
-        (_say, _folder, _blenderSettings, _blenderIsOpen, _findBlender) = (new Say(language), folder, blenderSettings, blenderIsOpen, findBlender);
+    internal AppSetup(string folder, string? blenderSettings, Func<bool> blenderIsOpen, Func<string?> findBlender) =>
+        (_folder, _blenderSettings, _blenderIsOpen, _findBlender) = (folder, blenderSettings, blenderIsOpen, findBlender);
 
     /// <summary>
     /// Writes the Figma plugin and says how to add it. Figma reads these files each time the plugin runs,
@@ -41,8 +40,7 @@ public sealed class AppSetup
             foreach (var (name, bytes) in Files("figma/")) File.WriteAllBytes(Path.Combine(folder, name), bytes);
         });
         var manifest = Path.Combine(folder, "manifest.json");
-        return new SetupGuide(manifest, _say.English
-            ?
+        return new SetupGuide(manifest,
             [
                 "Open the Figma desktop app and the design file to edit. Figma in a browser can't add this plugin.",
                 "Right-click the canvas, then choose Plugins > Development > Import plugin from manifest.",
@@ -50,15 +48,6 @@ public sealed class AppSetup
                 "Right-click again and choose Plugins > Development > Fuse Bridge.",
                 "Enter the Figma code from the Fuse icon by the clock. You only do this once.",
                 "Keep the Fuse Bridge window open while Fuse edits.",
-            ]
-            :
-            [
-                "Mở app Figma trên máy và file thiết kế cần sửa. Figma trong trình duyệt không thêm được plugin này.",
-                "Bấm chuột phải vào vùng vẽ, chọn Plugins > Development > Import plugin from manifest.",
-                $"Trong cửa sổ chọn file, dán đường dẫn này rồi bấm Enter: {manifest}",
-                "Bấm chuột phải lần nữa, chọn Plugins > Development > Fuse Bridge.",
-                "Nhập mã Figma lấy từ biểu tượng Fuse cạnh đồng hồ. Chỉ cần nhập một lần.",
-                "Giữ cửa sổ Fuse Bridge mở trong lúc Fuse sửa.",
             ]);
     }
 
@@ -76,22 +65,13 @@ public sealed class AppSetup
                 entry.Write(bytes);
             }
         });
-        return new SetupGuide(zip, _say.English
-            ?
+        return new SetupGuide(zip,
             [
                 "Open Blender 5.0 or newer.",
                 "Open Edit > Preferences > Add-ons.",
                 "Click the arrow at the top right and choose Install from Disk.",
                 $"Paste this path and confirm: {zip}",
                 "Check that Fuse Bridge is ticked in the list.",
-            ]
-            :
-            [
-                "Mở Blender 5.0 trở lên.",
-                "Mở Edit > Preferences > Add-ons.",
-                "Bấm mũi tên ở góc trên bên phải, chọn Install from Disk.",
-                $"Dán đường dẫn này rồi xác nhận: {zip}",
-                "Kiểm tra Fuse Bridge đã được đánh dấu trong danh sách.",
             ]);
     }
 
@@ -102,11 +82,10 @@ public sealed class AppSetup
     public async Task<SetupGuide> InstallBlenderAddOnAsync(CancellationToken ct = default)
     {
         if (_findBlender() is not { } blender)
-            throw _say.Fail("Fuse không tìm thấy Blender 5.0 trở lên trên máy này. Hãy cài Blender, hoặc cài add-on bằng tay.",
-                "Fuse can't find Blender 5.0 or newer on this PC. Install Blender, or add the add-on by hand.", "No suitable blender.exe.");
+            throw Say.Fail("Fuse can't find Blender 5.0 or newer on this PC. Install Blender, or add the add-on by hand.", "No suitable blender.exe.");
         // An open Blender can write its old preferences over the new ones when it closes.
         if (_blenderIsOpen())
-            throw _say.Fail("Blender đang mở. Hãy lưu file, đóng Blender rồi thử lại.", "Blender is open. Save your file, close Blender and try again.", "blender.exe is running.");
+            throw Say.Fail("Blender is open. Save your file, close Blender and try again.", "blender.exe is running.");
 
         var zip = WriteBlenderAddOn().File;
         var start = new ProcessStartInfo(blender) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
@@ -134,10 +113,9 @@ public sealed class AppSetup
             if (ct.IsCancellationRequested) throw;
             throw Failed("Blender did not finish in time.", e);
         }
-        return new SetupGuide(zip, [_say.In("Đã cài xong. Mở Blender và bắt đầu yêu cầu Fuse sửa.", "Installed. Open Blender and start asking Fuse for changes.")]);
+        return new SetupGuide(zip, ["Installed. Open Blender and start asking Fuse for changes."]);
 
-        EditException Failed(string detail, Exception? inner = null) => _say.Fail("Blender không cài được add-on Fuse Bridge. Hãy cài bằng tay theo hướng dẫn.",
-            "Blender couldn't install the Fuse Bridge add-on. Follow the steps to add it by hand.", detail, inner);
+        EditException Failed(string detail, Exception? inner = null) => Say.Fail("Blender couldn't install the Fuse Bridge add-on. Follow the steps to add it by hand.", detail, inner);
     }
 
     /// <summary>Shows the written file in Explorer.</summary>
@@ -161,7 +139,7 @@ public sealed class AppSetup
         try { write(); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw _say.Fail($"Fuse không ghi được vào {_folder}. Hãy kiểm tra dung lượng ổ đĩa rồi thử lại.", $"Fuse couldn't write to {_folder}. Check the free disk space and try again.", e.Message, e);
+            throw Say.Fail($"Fuse couldn't write to {_folder}. Check the free disk space and try again.", e.Message, e);
         }
     }
 

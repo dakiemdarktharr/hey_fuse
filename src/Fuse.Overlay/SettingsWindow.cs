@@ -10,23 +10,6 @@ using Microsoft.Win32;
 
 namespace Fuse.Overlay;
 
-/// <summary>Shown once, on first launch. Two buttons, each in its own language. Closing it without choosing leaves the language unset.</summary>
-public sealed class LanguageWindow : Window
-{
-    public LanguageWindow(ISettingsStore settings)
-    {
-        var error = SettingsWindow.NewError();
-        async void Choose(UiLanguage language)
-        {
-            if (await SettingsWindow.SaveAsync(settings, settings.Current with { Language = language }, error)) Close();
-        }
-        PaperButton Option(string name, UiLanguage language) => new PaperButton(ButtonLook.Main, name, () => Choose(language)) { MinWidth = 120 }.Id(language.ToString());
-        SettingsWindow.Dress(this, "Fuse", Paper.Column(14, Paper.Row(16, Option("Tiếng Việt", UiLanguage.Vietnamese), Option("English", UiLanguage.English)), error));
-        // One choice to make, nothing to shrink or grow.
-        ResizeMode = ResizeMode.NoResize;
-    }
-}
-
 /// <summary>Every setting in <see cref="FuseSettings"/>, saved as soon as it is changed.</summary>
 public sealed class SettingsWindow : Window
 {
@@ -38,7 +21,6 @@ public sealed class SettingsWindow : Window
     public SettingsWindow(ISettingsStore settings)
     {
         _settings = settings;
-        Words.Use(settings.Current.Language);
         Build();
     }
 
@@ -56,8 +38,6 @@ public sealed class SettingsWindow : Window
     private void Build()
     {
         var now = _settings.Current;
-        PaperButton Language(string name, UiLanguage language) => new PaperButton(ButtonLook.Tab, name, () => Save(s => s with { Language = language }, rebuild: true)) { IsSelected = (now.Language ?? UiLanguage.Vietnamese) == language }.Id("Language" + language);
-        var label = new TextBlock { Text = Words.Get("Language"), FontSize = 13.5, VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 8, 0) };
         PaperCheck Check(string key, bool on, Func<FuseSettings, bool, FuseSettings> change, bool rebuild = false) => new PaperCheck(Words.Get(key), on, value => Save(s => change(s, value), rebuild)).Id(key);
 
         UIElement? folder = null;
@@ -68,7 +48,6 @@ public sealed class SettingsWindow : Window
             ((FrameworkElement)folder).Margin = new(34, -6, 0, 0);
         }
         Dress(this, Words.Get("Settings"), Paper.Column(10,
-            Paper.Row(4, label, Language("Tiếng Việt", UiLanguage.Vietnamese), Language("English", UiLanguage.English)),
             Check("VoiceEnabled", now.VoiceEnabled, (s, on) => s with { VoiceEnabled = on }),
             Check("MenuKeyEnabled", now.MenuKeyEnabled, (s, on) => s with { MenuKeyEnabled = on }),
             SummonKeys(now.SummonKey),
@@ -187,7 +166,6 @@ public sealed class SettingsWindow : Window
         try
         {
             await settings.SaveAsync(changed);
-            Words.Use(changed.Language);
             return true;
         }
         // The store refuses with InvalidOperationException, and says why, when it could not read the file it would replace.

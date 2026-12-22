@@ -60,7 +60,7 @@ public sealed class BackToBackTests : IAsyncLifetime
     public BackToBackTests() =>
         _voice = new(new ModelStore(Path.GetTempPath(), []), null, () => _mic, null!, () => (_slow, new Idle(), new NoVoice()));
 
-    public Task InitializeAsync() => _voice.EnableAsync(UiLanguage.English);
+    public Task InitializeAsync() => _voice.EnableAsync();
 
     public async Task DisposeAsync()
     {
@@ -167,7 +167,7 @@ public sealed class DisableDuringRecognitionTests
     {
         var mic = new Mic();
         var voice = new LocalVoice(new ModelStore(Path.GetTempPath(), []), null, () => mic, null!, () => (model, new Idle(), new NoVoice()));
-        await voice.EnableAsync(UiLanguage.English);
+        await voice.EnableAsync();
         await voice.StartListeningAsync();
         mic.Feed(0.2f, 1);
         var stop = voice.StopListeningAsync();

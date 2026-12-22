@@ -91,7 +91,7 @@ public sealed class StatusTests : IDisposable
         });
         Assert.Equal(new VoiceStatus(VoiceState.Off, null, null), voice.Status);
 
-        var enabling = voice.EnableAsync(UiLanguage.English);
+        var enabling = voice.EnableAsync();
         await server.Asked.Task;
         var downloading = voice.Status;
         Assert.Equal(VoiceState.Downloading, downloading.State);
@@ -113,10 +113,10 @@ public sealed class StatusTests : IDisposable
     public async Task AFailedDownloadIsReportedWithTheUsersMessage()
     {
         await using var voice = Voice(new Server(_small, _large) { Fail = true }, new Mic(0));
-        var e = await Assert.ThrowsAsync<VoiceException>(() => voice.EnableAsync(UiLanguage.Vietnamese));
+        var e = await Assert.ThrowsAsync<VoiceException>(() => voice.EnableAsync());
 
         Assert.Equal(VoiceState.Failed, voice.Status.State);
-        Assert.Equal(e.Vietnamese, voice.Status.Problem);
+        Assert.Equal(e.Message, voice.Status.Problem);
         Assert.Contains("large.bin", voice.Status.Problem);
     }
 
@@ -126,7 +126,7 @@ public sealed class StatusTests : IDisposable
         var server = new Server(_small, _large);
         await using var voice = Voice(server, new Mic(0));
         using var cancel = new CancellationTokenSource();
-        var enabling = voice.EnableAsync(UiLanguage.English, cancel.Token);
+        var enabling = voice.EnableAsync(cancel.Token);
         await server.Asked.Task;
         cancel.Cancel();
 
@@ -169,7 +169,7 @@ public sealed class StatusTests : IDisposable
         var server = new Server(_small, _large);
         server.Release.SetResult();
         await using var voice = Voice(server, mic);
-        await voice.EnableAsync(UiLanguage.English);
+        await voice.EnableAsync();
 
         var testing = voice.MicLevelAsync(TimeSpan.FromMilliseconds(300));
         await Task.Delay(50);
@@ -185,7 +185,7 @@ public sealed class StatusTests : IDisposable
     {
         await using var voice = Voice(new Server(_small, _large), new Mic(0) { Refuse = true });
         var e = await Assert.ThrowsAsync<VoiceException>(() => voice.MicLevelAsync(TimeSpan.FromSeconds(2)));
-        Assert.Contains("microphone", e.English);
+        Assert.Contains("microphone", e.Message);
     }
 
     [Fact]

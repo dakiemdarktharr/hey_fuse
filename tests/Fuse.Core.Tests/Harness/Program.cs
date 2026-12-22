@@ -102,7 +102,7 @@ static class Control
 
 sealed class MemorySettings : ISettingsStore
 {
-    public FuseSettings Current { get; private set; } = new(UiLanguage.Vietnamese);
+    public FuseSettings Current { get; private set; } = new();
     public event Action<FuseSettings>? Changed;
 
     public Task SaveAsync(FuseSettings settings, CancellationToken ct = default)

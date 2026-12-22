@@ -102,7 +102,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     internal FuseOverlay(ISettingsStore settings, IImageGenerator? images, IStage stage, ISoundPlayer? player = null)
     {
         (_settings, _images, _stage) = (settings, images, stage);
-        Words.Use(settings.Current.Language);
         _layer = new(stage);
         _host = new(stage, _layer);
         _host.PanelShowing += MenuMakesWay;
@@ -190,7 +189,6 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private void OnSettingsChanged(FuseSettings settings) => Post(() =>
     {
         var before = Words.Culture;
-        Words.Use(settings.Language);
         _layer.Island.Relabel();
         _layer.Settle(settings.IslandEdge, settings.IslandAt);
         if (!Equals(before, Words.Culture)) Retell();

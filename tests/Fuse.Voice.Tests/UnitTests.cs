@@ -93,7 +93,7 @@ public sealed class WakeCarryOverTests : IAsyncLifetime
         _voice.SpeechEnded += () => Interlocked.Increment(ref _ends);
     }
 
-    public Task InitializeAsync() => _voice.EnableAsync(UiLanguage.English);
+    public Task InitializeAsync() => _voice.EnableAsync();
     public async Task DisposeAsync() => await _voice.DisposeAsync();
 
     private static async Task Until(Func<bool> done)
@@ -237,8 +237,8 @@ public sealed class ModelStoreTests : IDisposable
         var server = Serving();
         var seen = new List<VoiceDownload>();
         var store = new ModelStore(_folder, [File()], server);
-        await store.EnsureAsync(UiLanguage.English, new Collect(seen), default);
-        await store.EnsureAsync(UiLanguage.English, null, default);
+        await store.EnsureAsync(new Collect(seen), default);
+        await store.EnsureAsync(null, default);
         Assert.Equal(1, server.Requests);
         Assert.Equal(_content.Length, seen[^1].BytesDone);
         Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
@@ -254,7 +254,7 @@ public sealed class ModelStoreTests : IDisposable
         }));
         Directory.CreateDirectory(Path.Combine(_folder, "m"));
         System.IO.File.WriteAllBytes(store.PathOf("m/model.bin") + ".part", _content[..2000]);
-        await store.EnsureAsync(UiLanguage.English, null, default);
+        await store.EnsureAsync(null, default);
         Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
     }
 
@@ -291,9 +291,8 @@ public sealed class ModelStoreTests : IDisposable
     {
         var stalled = new Server(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new Stalls(_content[..2000])) });
         var store = new ModelStore(_folder, [File()], stalled, TimeSpan.FromMilliseconds(300));
-        var error = await Assert.ThrowsAsync<VoiceException>(() => store.EnsureAsync(UiLanguage.Vietnamese, null, default)).WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Contains("Mạng", error.Message);
-        Assert.Contains("network", error.English);
+        var error = await Assert.ThrowsAsync<VoiceException>(() => store.EnsureAsync(null, default)).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.Contains("network", error.Message);
         Assert.Equal(2000, new FileInfo(store.PathOf("m/model.bin") + ".part").Length);
 
         var from = -1L;
@@ -302,7 +301,7 @@ public sealed class ModelStoreTests : IDisposable
             from = request.Headers.Range!.Ranges.Single().From!.Value;
             return new(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(_content[(int)from..]) };
         }));
-        await healthy.EnsureAsync(UiLanguage.English, null, default);
+        await healthy.EnsureAsync(null, default);
         Assert.Equal(2000, from);
         Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
     }
@@ -312,15 +311,15 @@ public sealed class ModelStoreTests : IDisposable
     {
         var store = new ModelStore(_folder, [File()], new Server(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new Stalls([])) }), TimeSpan.FromSeconds(30));
         using var cancel = new CancellationTokenSource(200);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.EnsureAsync(UiLanguage.English, null, cancel.Token));
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => store.EnsureAsync(null, cancel.Token));
     }
 
     [Fact]
     public async Task WrongHashIsRejectedAndRemoved()
     {
         var store = new ModelStore(_folder, [File(new string('0', 64))], Serving());
-        var error = await Assert.ThrowsAsync<VoiceException>(() => store.EnsureAsync(UiLanguage.Vietnamese, null, default));
-        Assert.Equal(error.Vietnamese, error.Message);
+        var error = await Assert.ThrowsAsync<VoiceException>(() => store.EnsureAsync(null, default));
+        Assert.Contains("damaged", error.Message);
         Assert.False(System.IO.File.Exists(store.PathOf("m/model.bin")));
         Assert.False(System.IO.File.Exists(store.PathOf("m/model.bin") + ".part"));
     }
@@ -329,8 +328,8 @@ public sealed class ModelStoreTests : IDisposable
     public async Task NetworkFailureGivesAPlainMessage()
     {
         var store = new ModelStore(_folder, [File()], new Server(_ => throw new HttpRequestException("offline")));
-        var error = await Assert.ThrowsAsync<VoiceException>(() => store.EnsureAsync(UiLanguage.English, null, default));
-        Assert.Equal(error.English, error.Message);
+        var error = await Assert.ThrowsAsync<VoiceException>(() => store.EnsureAsync(null, default));
+        Assert.Contains("Check the network", error.Message);
     }
 
     [Fact]

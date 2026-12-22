@@ -39,10 +39,9 @@ internal sealed partial class ActionSet(DesignApp app, string introduction, para
 
     public string Guide { get; } = WriteGuide(introduction, actions);
 
-    public IReadOnlyList<CheckedStep> Check(EditPlan plan, Say say)
+    public IReadOnlyList<CheckedStep> Check(EditPlan plan)
     {
-        EditException Reject(string detail) => say.Fail(
-            "Kế hoạch sửa có bước Fuse không chạy được nên chưa thay đổi gì. Hãy yêu cầu lại.",
+        EditException Reject(string detail) => Say.Fail(
             "The edit plan has a step Fuse can't run, so nothing was changed. Ask again.", detail);
 
         if (plan.App != app) throw Reject($"The plan is for {plan.App}, this editor is for {app}.");

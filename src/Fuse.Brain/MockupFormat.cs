@@ -71,8 +71,8 @@ internal static partial class MockupFormat
         - motion is fade, slideUp, slideLeft, scale or pop, only when the user asks for motion.
         - id is short and unique, such as "title", "cta" or "nav-3".
         - At most 80 elements. Keep every visible element; if there are too many, group small repeated details, such as table rows, into one box with their text.
-        - brand: one to six lines in the user's language, only for the brand colours, the typefaces and the logo. Besides colour codes a line has at most 8 words. A colour has its hex, such as "Xanh #1D4ED8 là màu chính". A typeface starts with the word for it, such as "Chữ Inter đậm" or "Font: Inter bold". A logo line starts with "Logo". No other facts and no sentences.
-        - summary: one or two sentences in the user's language saying what changed and what was kept for the brand. Leave it out for a first rebuild.
+        - brand: one to six lines in English, only for the brand colours, the typefaces and the logo. Besides colour codes a line has at most 8 words. A colour has its hex, such as "Blue #1D4ED8 is the main color". A typeface starts with the word for it, such as "Chữ Inter đậm" or "Font: Inter bold". A logo line starts with "Logo". No other facts and no sentences.
+        - summary: one or two sentences in English saying what changed and what was kept for the brand. Leave it out for a first rebuild.
 
         CHANGES
         - Keep every element's id. New elements get new ids. Remove an element only when the user asks.

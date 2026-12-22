@@ -11,7 +11,7 @@ public sealed class UsageTests : IDisposable
     private readonly string _folder = Path.Combine(Path.GetTempPath(), $"fuse-usage-{Guid.NewGuid():N}");
     private readonly Recorder _http = new();
     private bool _on = true;
-    private static readonly Dictionary<string, object> Common = new() { ["app_version"] = "0.5.1", ["language"] = UiLanguage.Vietnamese };
+    private static readonly Dictionary<string, object> Common = new() { ["app_version"] = "0.5.1" };
 
     private Usage Make(string? key = "phc_test") => new(_folder, () => _on, key, Common, _ => { }, _http, timer: false);
 
@@ -47,7 +47,6 @@ public sealed class UsageTests : IDisposable
         Assert.Equal("edit_plan", properties.GetProperty("kind").GetString());
         Assert.False(properties.TryGetProperty("question", out _));
         Assert.False(properties.GetProperty("$process_person_profile").GetBoolean());
-        Assert.Equal("vietnamese", properties.GetProperty("language").GetString());
         Assert.Equal(usage.InstallId, properties.GetProperty("distinct_id").GetString());
         Assert.DoesNotContain("fix my logo", sent);
     }

@@ -22,7 +22,7 @@ internal static class TestData
     }
 
     public static BrainRequest Ask(string text, RequestKind kind = RequestKind.Question, ScreenContext? screen = null, PixelRect? region = null, params string[] files) =>
-        new(kind, text, screen, region, files, UiLanguage.Vietnamese);
+        new(kind, text, screen, region, files);
 
     /// <summary>A 400x300 picture of an 800x600 area left of the primary monitor, so image and screen pixels never coincide.</summary>
     public static ScreenContext Screen(DesignApp app = DesignApp.PowerPoint, params UiElement[] elements) =>

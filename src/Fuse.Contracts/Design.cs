@@ -21,7 +21,7 @@ public sealed record Objection(string Text);
 /// <summary>One message of the objection thread under a review, oldest first.</summary>
 public sealed record ObjectionTurn(bool FromUser, string Text);
 
-/// <param name="Text">Fuse's answer: one or two short sentences in the user's language.</param>
+/// <param name="Text">Fuse's answer: one or two short sentences in English.</param>
 /// <param name="Kept">Flaws the user may keep, numbered from 1 in the review's order. Fix leaves them out from now on.</param>
 /// <param name="Confirm">A flaw Fuse still thinks should change; the box asks Keep or Fix for it, and the user's choice stays in the box.</param>
 public sealed record ObjectionReply(string Text, IReadOnlyList<int> Kept, int? Confirm = null);

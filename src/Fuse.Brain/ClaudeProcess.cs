@@ -35,11 +35,9 @@ internal sealed class ClaudeProcess : IAsyncDisposable
     public string Errors { get { lock (_errors) return _errors.ToString().Trim(); } }
 
     /// <param name="tools">Built-in tools the model may ask for, space-separated; empty for none.</param>
-    public static ClaudeProcess Start(BrainOptions options, string systemPrompt, string tools, UiLanguage language)
+    public static ClaudeProcess Start(BrainOptions options, string systemPrompt, string tools)
     {
-        var path = options.ClaudePath ?? Find() ?? throw new BrainException(Say.In(language,
-            "Không tìm thấy Claude Code trên máy. Cài Claude Code, đăng nhập rồi thử lại.",
-            "Claude Code isn't installed. Install it, sign in, then try again."), "claude.exe was not found in ~/.local/bin or PATH");
+        var path = options.ClaudePath ?? Find() ?? throw new BrainException("Claude Code isn't installed. Install it, sign in, then try again.", "claude.exe was not found in ~/.local/bin or PATH");
         Directory.CreateDirectory(options.WorkingDirectory);
         var utf8 = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         var start = new ProcessStartInfo(path)
@@ -67,9 +65,7 @@ internal sealed class ClaudeProcess : IAsyncDisposable
         }
         catch (System.ComponentModel.Win32Exception e)
         {
-            throw new BrainException(Say.In(language,
-                "Không khởi động được Claude Code. Cài lại Claude Code rồi thử lại.",
-                "Claude Code couldn't start. Reinstall it, then try again."), $"{path}: {e.Message}", e);
+            throw new BrainException("Claude Code couldn't start. Reinstall it, then try again.", $"{path}: {e.Message}", e);
         }
     }
 

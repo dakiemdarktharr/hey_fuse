@@ -8,10 +8,9 @@ internal sealed class Tray : IDisposable
 {
     private readonly NotifyIcon _icon;
 
-    /// <param name="text">Picks the Vietnamese or the English text.</param>
     /// <param name="updateItem">The text of the item that installs a downloaded update, or null when none is waiting.</param>
     /// <param name="attentionItem">The text of the item that opens diagnostics, or null while nothing is wrong.</param>
-    public Tray(Func<string, string, string> text, Action openSettings, Action quit, Func<string?> updateItem, Action update,
+    public Tray(Action openSettings, Action quit, Func<string?> updateItem, Action update,
         Func<string?> attentionItem, Action openDiagnostics)
     {
         var menu = new ContextMenuStrip();
@@ -24,11 +23,11 @@ internal sealed class Tray : IDisposable
             var attention = attentionItem();
             // Shift shows it too, for whoever is helping the user.
             if (attention is not null || Control.ModifierKeys.HasFlag(Keys.Shift))
-                menu.Items.Add(attention ?? text("Chẩn đoán", "Diagnose"), null, (_, _) => openDiagnostics());
-            menu.Items.Add(text("Cài đặt", "Settings"), null, (_, _) => openSettings());
-            menu.Items.Add(text("Thoát Fuse", "Quit Fuse"), null, (_, _) => quit());
+                menu.Items.Add(attention ?? "Diagnose", null, (_, _) => openDiagnostics());
+            menu.Items.Add("Settings", null, (_, _) => openSettings());
+            menu.Items.Add("Quit Fuse", null, (_, _) => quit());
         };
-        _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = text("Fuse: giữ Ctrl+Win+Alt", "Fuse: hold Ctrl+Win+Alt"), ContextMenuStrip = menu, Visible = true };
+        _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "Fuse: hold Ctrl+Win+Alt", ContextMenuStrip = menu, Visible = true };
         _icon.DoubleClick += (_, _) => openSettings();
     }
 

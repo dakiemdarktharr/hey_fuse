@@ -5,7 +5,7 @@ namespace Fuse.Editing.PowerPoint;
 
 /// <summary>Edits the presentation open in Microsoft PowerPoint. A whole plan becomes one entry in PowerPoint's own undo list.</summary>
 /// <param name="stepPause">How long each step stays visible before the next one.</param>
-public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pictures, TimeSpan? stepPause = null) : IAppEditor
+public sealed class PowerPointEditor(PictureShelf pictures, TimeSpan? stepPause = null) : IAppEditor
 {
     /// <param name="Before">What each changed slide looked like. Slides the plan added are not in it.</param>
     /// <param name="After">What every visited slide looked like when the plan ended. Null when PowerPoint refused to say, for example because of an open dialog.</param>
@@ -13,7 +13,6 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
         IReadOnlyList<string> UndoBefore, IReadOnlyList<string> UndoAfter);
 
     private static readonly TimeSpan UndoTimeout = TimeSpan.FromSeconds(5);
-    private readonly Say _say = new(language);
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly TimeSpan _pause = stepPause ?? TimeSpan.FromMilliseconds(350);
     private (string File, int Slide)? _described;
@@ -43,7 +42,7 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
     /// </summary>
     public Task<string> DescribeAsync(CancellationToken ct = default) => Once(() =>
     {
-        var session = PowerPointSession.OpenActive(_say, pictures);
+        var session = PowerPointSession.OpenActive(pictures);
         var text = session.Describe();
         _described = (session.File, session.SlideId);
         return text;
@@ -51,7 +50,7 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
 
     public async IAsyncEnumerable<EditStep> ApplyAsync(EditPlan plan, [EnumeratorCancellation] CancellationToken ct = default)
     {
-        var steps = PowerPointActions.All.Check(plan, _say);
+        var steps = PowerPointActions.All.Check(plan);
         await _one.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -63,9 +62,8 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
             var visited = new HashSet<int>();
             await Run(thread, () =>
             {
-                session = _described is not { } d ? PowerPointSession.OpenActive(_say, pictures)
-                    : PowerPointSession.Find(d.File, d.Slide, _say, pictures) ?? throw _say.Fail(
-                        "Bài PowerPoint đó đã đóng hoặc đổi tên nên Fuse chưa sửa gì. Hãy yêu cầu lại trên bài đang mở.",
+                session = _described is not { } d ? PowerPointSession.OpenActive(pictures)
+                    : PowerPointSession.Find(d.File, d.Slide, pictures) ?? throw Say.Fail(
                         "That presentation was closed or renamed, so Fuse changed nothing. Ask again on the one you have open.", $"{d.File} is not open.");
                 session.CheckTargets(steps);
                 session.Activate();
@@ -122,15 +120,14 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
     public Task UndoLastPlanAsync(CancellationToken ct = default) => Once(() =>
     {
         if (_last is not { } plan)
-            throw _say.Fail("Không có lượt sửa nào để hoàn tác.", "There is nothing to undo.", "No plan was applied.");
+            throw Say.Fail("There is nothing to undo.", "No plan was applied.");
         // After "Save As" the name differs. The checks below still make sure the open presentation is the edited one.
-        var session = PowerPointSession.Find(plan.File, null, _say, pictures) ?? PowerPointSession.OpenActive(_say, pictures);
+        var session = PowerPointSession.Find(plan.File, null, pictures) ?? PowerPointSession.OpenActive(pictures);
         session.Activate();
         if (plan.UndoAfter.SequenceEqual(plan.UndoBefore) && Matches(session, plan.Before)) { _last = null; return true; }
         // PowerPoint can only undo the newest entry. If that is not Fuse's, undoing would throw away the user's own work.
         if (!session.UndoList().SequenceEqual(plan.UndoAfter) || plan.After is { } after && !Matches(session, after))
-            throw _say.Fail("Bài đã có thay đổi khác sau lượt sửa của Fuse, nên Fuse không tự hoàn tác để khỏi mất phần đó. Hãy dùng Ctrl+Z trong PowerPoint.",
-                "The presentation changed after Fuse's edit, so Fuse left it alone to keep those changes. Use Ctrl+Z in PowerPoint.", "The newest undo entry is not the plan's.");
+            throw Say.Fail("The presentation changed after Fuse's edit, so Fuse left it alone to keep those changes. Use Ctrl+Z in PowerPoint.", "The newest undo entry is not the plan's.");
 
         bool Restored() => session.SlideIds().SequenceEqual(plan.Slides) && Matches(session, plan.Before);
         var entries = AddedEntries(plan.UndoBefore, plan.UndoAfter);
@@ -141,8 +138,7 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
             while (!session.UndoList().SequenceEqual(plan.UndoAfter.Skip(undone)) && Environment.TickCount64 < deadline) Thread.Sleep(50);
         }
         if (!Restored())
-            throw _say.Fail("PowerPoint chưa hoàn tác hết lượt sửa. Hãy kiểm tra slide và dùng Ctrl+Z nếu còn sót.",
-                "PowerPoint did not undo everything. Check the slide and use Ctrl+Z for anything left.",
+            throw Say.Fail("PowerPoint did not undo everything. Check the slide and use Ctrl+Z for anything left.",
                 $"The slides differ from before the plan after {entries} undo entries.");
         _last = null;
         return true;
@@ -183,10 +179,8 @@ public sealed class PowerPointEditor(Func<UiLanguage> language, PictureShelf pic
         catch (Exception e) when (e is not EditException)
         {
             if (session is not null && await thread.Run(session.IsClosed).ConfigureAwait(false))
-                throw _say.Fail("Bài PowerPoint đã đóng giữa chừng nên Fuse dừng lại. Hãy mở lại bài, xem các bước đã làm còn không, rồi yêu cầu lại.",
-                    "The presentation was closed partway, so Fuse stopped. Open it again, check which steps it kept, then ask again.", e.Message, e);
-            throw _say.Fail("PowerPoint không nhận thay đổi này. Hãy đóng hộp thoại đang mở trong PowerPoint, kiểm tra file có bị khóa không rồi thử lại.",
-                "PowerPoint did not accept the change. Close any open dialog in PowerPoint, check that the file isn't locked, then try again.", e.Message, e);
+                throw Say.Fail("The presentation was closed partway, so Fuse stopped. Open it again, check which steps it kept, then ask again.", e.Message, e);
+            throw Say.Fail("PowerPoint did not accept the change. Close any open dialog in PowerPoint, check that the file isn't locked, then try again.", e.Message, e);
         }
     }
 }

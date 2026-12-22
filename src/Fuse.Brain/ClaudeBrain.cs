@@ -61,12 +61,12 @@ public sealed class ClaudeBrain : IBrain
 
     /// <summary>Starts Claude Code ahead of the question. Call when activation starts; it hides the process start from the first answer.</summary>
     /// <exception cref="BrainException">Claude Code is missing or cannot start.</exception>
-    public async Task WarmUpAsync(UiLanguage language, CancellationToken ct = default)
+    public async Task WarmUpAsync(CancellationToken ct = default)
     {
         await _turn.WaitAsync(ct);
         try
         {
-            await EnsureProcessAsync(language);
+            await EnsureProcessAsync();
             _idle.Change(_options.IdleTimeout, Timeout.InfiniteTimeSpan);
         }
         finally { _turn.Release(); }
@@ -125,8 +125,7 @@ public sealed class ClaudeBrain : IBrain
         catch (Exception e)
         {
             // The contract promises that only cancellation throws.
-            events.TryWrite(new BrainEvent.Failed(Say.In(request.Language,
-                "Fuse gặp lỗi khi hỏi Claude. Hãy thử lại.", "Something went wrong while asking Claude. Try again."), e.ToString()));
+            events.TryWrite(new BrainEvent.Failed("Something went wrong while asking Claude. Try again.", e.ToString()));
         }
         finally
         {
@@ -148,13 +147,11 @@ public sealed class ClaudeBrain : IBrain
         }
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
         if (request.Brand is { Count: > 0 } brand) request = request with { Brand = BrandLines.Plain(brand, d => Diagnostic?.Invoke(d)) };
-        var content = await Attachments.ReadAsync(request.Attachments, fence, request.Language, ct);
+        var content = await Attachments.ReadAsync(request.Attachments, fence, ct);
 
         var image = request.Screen?.Screenshot;
         var isReview = request.Kind == RequestKind.RegionSuggestions;
-        if (isReview && image is null) throw new BrainException(Say.In(request.Language,
-            "Fuse không có ảnh màn hình để nhận xét. Hãy khoanh lại vùng cần xem.",
-            "Fuse has no screenshot to review. Circle the area again."), "RegionSuggestions without a screenshot");
+        if (isReview && image is null) throw new BrainException("Fuse has no screenshot to review. Circle the area again.", "RegionSuggestions without a screenshot");
         if (isReview && request.Region is { } region) image = RegionImage.Crop(image!, region);
         var measured = isReview ? await _advisor.MeasureAsync(image!, ct) : null;
 
@@ -169,8 +166,7 @@ public sealed class ClaudeBrain : IBrain
                 _guidanceFindings = request.Text == _asked.Text ? _asked.Findings : null;
                 _guidanceSteps.Clear();
             }
-            if (_guidanceGoal is null) throw new BrainException(Say.In(request.Language,
-                "Hãy nói bạn muốn làm gì để Fuse hướng dẫn từng bước.", "Say what you want to do so Fuse can guide you step by step."), "LiveGuidance without a goal");
+            if (_guidanceGoal is null) throw new BrainException("Say what you want to do so Fuse can guide you step by step.", "LiveGuidance without a goal");
             request = request with { Findings = _guidanceFindings = request.Findings ?? _guidanceFindings };
         }
         else
@@ -185,7 +181,7 @@ public sealed class ClaudeBrain : IBrain
         var isByHand = request.Kind == RequestKind.EditPlan && actionGuide is null;
         var isStep = isByHand || request.Kind == RequestKind.LiveGuidance;
 
-        await EnsureProcessAsync(request.Language);
+        await EnsureProcessAsync();
         var knowsNothing = _contextTokens == 0;
         content.Add(Attachments.TextBlock(Prompts.Message(new Prompts.Context(
             request, image, controls, visible.Count - controls.Count, fence, measured, actionGuide,
@@ -216,7 +212,7 @@ public sealed class ClaudeBrain : IBrain
         try
         {
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
-            await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
+            await ReadAnswerAsync(process, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
             Emit(reader.Finish());
             if (isStep && Problem() is { } problem)
             {
@@ -226,11 +222,10 @@ public sealed class ClaudeBrain : IBrain
                 await process.SendAsync(new { type = "user", message = new { role = "user", content = new[] { Attachments.TextBlock(
                     $"That step broke the rule: {problem}. Write the same step again as one line of fewer than 7 words with exactly one [POINT] tag, and nothing else.{(isByHand ? "" : $" If the goal is already reached, answer {GuideStep.Done} and a line that short.")}") } } },
                     _options.SilenceTimeout, ct);
-                await ReadAnswerAsync(process, request.Language, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
+                await ReadAnswerAsync(process, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
                 Emit(reader.Finish());
                 if (Problem() is { } again)
-                    throw new BrainException(Say.In(request.Language,
-                        "Fuse chưa viết được bước ngắn gọn. Bấm Bước tiếp để thử lại.", "Fuse couldn't write a short step. Press Next step to try again."),
+                    throw new BrainException("Fuse couldn't write a short step. Press Next step to try again.",
                         $"A step still breaks the rule after one retry ({again}).");
             }
             if (isStep && GuideStep.IsDone(said.ToString()))
@@ -254,8 +249,8 @@ public sealed class ClaudeBrain : IBrain
             if (e is BrainException) throw;
             throw new BrainException(
                 e is TimeoutException
-                    ? Say.In(request.Language, "Claude không phản hồi. Kiểm tra mạng rồi thử lại.", "Claude isn't responding. Check your connection, then try again.")
-                    : Say.In(request.Language, "Claude Code dừng đột ngột. Hãy hỏi lại.", "Claude Code stopped unexpectedly. Ask again."),
+                    ? "Claude isn't responding. Check your connection, then try again."
+                    : "Claude Code stopped unexpectedly. Ask again.",
                 $"{e.Message}\n{process.Errors}".Trim(), e);
         }
 
@@ -275,11 +270,9 @@ public sealed class ClaudeBrain : IBrain
     private async Task<ObjectionReply> ObjectAsync(BrainRequest request, CancellationToken ct)
     {
         if (request.Review is not { } review || review.Flaws.Count == 0 || string.IsNullOrWhiteSpace(request.Text))
-            throw new BrainException(Say.In(request.Language,
-                "Fuse không biết bạn đang phản đối nhận xét nào. Hãy nhận xét lại rồi viết vào ô bên dưới.",
-                "Fuse doesn't know which review you're answering. Review again, then write in the box below it."), "Objection without a review, flaws or text");
+            throw new BrainException("Fuse doesn't know which review you're answering. Review again, then write in the box below it.", "Objection without a review, flaws or text");
 
-        await EnsureProcessAsync(request.Language);
+        await EnsureProcessAsync();
         var process = _process!;
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
         var message = Objections.Message(request, fence);
@@ -292,7 +285,7 @@ public sealed class ClaudeBrain : IBrain
             {
                 await process.SendAsync(new { type = "user", message = new { role = "user", content = new[] { Attachments.TextBlock(message) } } }, _options.SilenceTimeout, ct);
                 var said = new StringBuilder();
-                await ReadAnswerAsync(process, request.Language, text => said.Append(text), _ => { }, ct);
+                await ReadAnswerAsync(process, text => said.Append(text), _ => { }, ct);
                 try
                 {
                     var reply = Objections.Read(said.ToString(), review.Flaws.Count, d => Diagnostic?.Invoke(d));
@@ -319,20 +312,19 @@ public sealed class ClaudeBrain : IBrain
             await StopProcessAsync(kill: true);
             throw new BrainException(
                 e is TimeoutException
-                    ? Say.In(request.Language, "Claude không phản hồi. Kiểm tra mạng rồi thử lại.", "Claude isn't responding. Check your connection, then try again.")
-                    : Say.In(request.Language, "Claude Code dừng đột ngột. Hãy hỏi lại.", "Claude Code stopped unexpectedly. Ask again."),
+                    ? "Claude isn't responding. Check your connection, then try again."
+                    : "Claude Code stopped unexpectedly. Ask again.",
                 $"{e.Message}\n{process.Errors}".Trim(), e);
         }
         finally
         {
             _textOnly = false;
         }
-        throw new BrainException(Say.In(request.Language,
-            "Fuse chưa đọc được câu trả lời của Claude. Hãy gửi lại ý kiến của bạn.", "Fuse couldn't read Claude's answer. Send your reply again."),
+        throw new BrainException("Fuse couldn't read Claude's answer. Send your reply again.",
             $"Objection reply unreadable after one retry: {problem}");
     }
 
-    private async Task ReadAnswerAsync(ClaudeProcess process, UiLanguage language, Action<string> onText, Action<BrainEvent> onApproval, CancellationToken ct)
+    private async Task ReadAnswerAsync(ClaudeProcess process, Action<string> onText, Action<BrainEvent> onApproval, CancellationToken ct)
     {
         string? error = null, stopReason = null;
         var hasText = false;
@@ -368,11 +360,9 @@ public sealed class ClaudeBrain : IBrain
                     error = Text(message, "error") ?? error;
                     break;
                 case "result":
-                    if (stopReason == "refusal") throw new BrainException(Say.In(language,
-                        "Claude từ chối yêu cầu này. Hãy diễn đạt lại hoặc hỏi việc khác.", "Claude declined this request. Rephrase it or ask something else."), "stop_reason refusal");
-                    if (stopReason == "max_tokens") throw new BrainException(Say.In(language,
-                        "Câu trả lời dài quá nên bị cắt. Hãy hỏi hẹp hơn.", "The answer was too long and got cut off. Ask for less at once."), "stop_reason max_tokens");
-                    if (message.GetProperty("is_error").GetBoolean()) throw Failure(error, Text(message, "api_error"), Text(message, "result"), language);
+                    if (stopReason == "refusal") throw new BrainException("Claude declined this request. Rephrase it or ask something else.", "stop_reason refusal");
+                    if (stopReason == "max_tokens") throw new BrainException("The answer was too long and got cut off. Ask for less at once.", "stop_reason max_tokens");
+                    if (message.GetProperty("is_error").GetBoolean()) throw Failure(error, Text(message, "api_error"), Text(message, "result"));
                     return;
             }
         }
@@ -409,36 +399,26 @@ public sealed class ClaudeBrain : IBrain
         await process.SendAsync(new { type = "control_response", response = new { subtype = "success", request_id = id, response = answer } }, _options.SilenceTimeout, ct);
     }
 
-    internal static BrainException Failure(string? error, string? apiError, string? result, UiLanguage language)
+    internal static BrainException Failure(string? error, string? apiError, string? result)
     {
         var message = (error, apiError) switch
         {
-            ("authentication_failed" or "oauth_org_not_allowed", _) => Say.In(language,
-                "Claude Code chưa đăng nhập. Mở Terminal, gõ claude, đăng nhập rồi thử lại.",
-                "Claude Code isn't signed in. Open Terminal, run claude, sign in, then try again."),
-            ("rate_limit" or "billing_error", _) => Say.In(language,
-                "Bạn đã dùng hết lượt Claude trong lúc này. Chờ hạn mức được làm mới rồi thử lại.",
-                "You've reached your Claude usage limit. Wait for it to reset, then try again."),
-            (_, "connection_failed") => Say.In(language,
-                "Không kết nối được tới Claude. Kiểm tra mạng rồi thử lại.",
-                "Couldn't reach Claude. Check your connection, then try again."),
-            ("model_not_found", _) => Say.In(language,
-                "Tài khoản Claude này không dùng được model Fuse cần. Cập nhật Claude Code hoặc đổi tài khoản.",
-                "This Claude account can't use the model Fuse needs. Update Claude Code or switch accounts."),
-            ("overloaded" or "server_error", _) => Say.In(language,
-                "Claude đang quá tải hoặc gặp sự cố. Thử lại sau ít phút.",
-                "Claude is overloaded or having trouble. Try again in a few minutes."),
-            _ => Say.In(language, "Claude báo lỗi nên chưa trả lời được. Hãy thử lại.", "Claude reported an error and couldn't answer. Try again."),
+            ("authentication_failed" or "oauth_org_not_allowed", _) => "Claude Code isn't signed in. Open Terminal, run claude, sign in, then try again.",
+            ("rate_limit" or "billing_error", _) => "You've reached your Claude usage limit. Wait for it to reset, then try again.",
+            (_, "connection_failed") => "Couldn't reach Claude. Check your connection, then try again.",
+            ("model_not_found", _) => "This Claude account can't use the model Fuse needs. Update Claude Code or switch accounts.",
+            ("overloaded" or "server_error", _) => "Claude is overloaded or having trouble. Try again in a few minutes.",
+            _ => "Claude reported an error and couldn't answer. Try again.",
         };
         return new BrainException(message, $"{error}/{apiError}: {result}");
     }
 
-    private async Task EnsureProcessAsync(UiLanguage language)
+    private async Task EnsureProcessAsync()
     {
         ObjectDisposedException.ThrowIf(_disposed.IsCancellationRequested, this);
         if (_process is { HasExited: false }) return;
         await StopProcessAsync();
-        _process = ClaudeProcess.Start(_options, Prompts.System(_designGuide), "WebSearch", language);
+        _process = ClaudeProcess.Start(_options, Prompts.System(_designGuide), "WebSearch");
     }
 
     /// <summary>Stops the running answer but keeps the conversation; a process that does not stop is killed.</summary>

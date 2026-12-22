@@ -149,12 +149,12 @@ internal sealed class SamplePoster : FrameworkElement
         dc.DrawGeometry(Ink.Solid(Color.FromRgb(0x0B, 0x29, 0x31)), null, hills);
         dc.Pop();
 
-        Write(dc, "ĐÊM NHẠC", 34, 46, 22, FontWeights.Bold, Sun);
-        Write(dc, "Mùa Thu", 34, 74, 68, FontWeights.Black, Cream);
-        Write(dc, "Trên Đồi", 36, 150, 40, FontWeights.Light, Cream);
-        Write(dc, "Thứ Bảy, 26 tháng 9", 36, 420, 19, FontWeights.SemiBold, Cream);
+        Write(dc, "LIVE MUSIC", 34, 46, 22, FontWeights.Bold, Sun);
+        Write(dc, "Autumn", 34, 74, 68, FontWeights.Black, Cream);
+        Write(dc, "On the Hill", 36, 150, 40, FontWeights.Light, Cream);
+        Write(dc, "Saturday, September 26", 36, 420, 19, FontWeights.SemiBold, Cream);
         // The flaw: small, faint, and hard to read on the dark ground.
-        Write(dc, "Vé bán tại cửa từ 18:30, Nhà Văn hoá Thanh Niên, 4 Phạm Ngọc Thạch", 38, 494, 11, FontWeights.Normal, Faint, 340);
+        Write(dc, "Tickets at the door from 6:30 pm, Hillside Culture House, 4 Garden Street", 38, 494, 11, FontWeights.Normal, Faint, 340);
 
         if (!_showsTarget) return;
         var ring = Footer;

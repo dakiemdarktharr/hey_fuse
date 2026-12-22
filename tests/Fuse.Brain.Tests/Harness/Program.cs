@@ -19,7 +19,7 @@ switch (args)
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) })
         {
             var clock = Stopwatch.StartNew();
-            IImageGenerator generator = args[1] != "api" ? new CodexImageGenerator(() => UiLanguage.English) : new OpenAiImageGenerator(".env.local", http, () => UiLanguage.English);
+            IImageGenerator generator = args[1] != "api" ? new CodexImageGenerator() : new OpenAiImageGenerator(".env.local", http);
             if (generator is CodexImageGenerator codex) codex.Diagnostic += Console.WriteLine;
             using var cancel = new CancellationTokenSource();
             if (args[1] == "codex-cancel") cancel.CancelAfter(TimeSpan.FromSeconds(12));
@@ -52,7 +52,7 @@ static async Task AskAsync()
         PixelRect? region = parts[3].Length > 0 && parts[3].Split(',').Select(int.Parse).ToArray() is [var x, var y, var w, var h] ? new PixelRect(x, y, w, h) : null;
         var kind = parts[0] is "route" or "cancel" ? RequestRouter.Route(parts[5], region is not null) : Enum.Parse<RequestKind>(parts[0], ignoreCase: true);
         var request = new BrainRequest(kind, parts[5], parts[2].Length > 0 ? Load(parts[2], Enum.Parse<DesignApp>(parts[1])) : null, region,
-            parts[4].Split(';', StringSplitOptions.RemoveEmptyEntries), UiLanguage.Vietnamese);
+            parts[4].Split(';', StringSplitOptions.RemoveEmptyEntries));
 
         Console.WriteLine($"\n== {kind}: {parts[5]}");
         var clock = Stopwatch.StartNew();
@@ -124,10 +124,10 @@ static async Task MockupAsync(string sourcePath, string folder, string note, str
     }
 
     var clock = Stopwatch.StartNew();
-    var first = await brain.RebuildAsync(source, null, "", [], UiLanguage.Vietnamese);
+    var first = await brain.RebuildAsync(source, null, "", []);
     Show("rebuild", first, clock.Elapsed.TotalSeconds);
     clock.Restart();
-    var change = await brain.ReviseAsync(new MockupRevision(first, png, note, null, [], references, UiLanguage.Vietnamese));
+    var change = await brain.ReviseAsync(new MockupRevision(first, png, note, null, [], references));
     Show("revision", change.Result, clock.Elapsed.TotalSeconds);
     Console.WriteLine($"  summary: {change.Summary}");
     var before = first.Elements.ToDictionary(e => e.Id);

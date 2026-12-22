@@ -1,5 +1,6 @@
 namespace Fuse.Contracts;
 
+/// <summary>Fuse speaks English only, and understands what is typed or said in Vietnamese too. Kept so older settings files still read.</summary>
 public enum UiLanguage { Vietnamese, English }
 
 /// <summary>A single key that summons Fuse like Ctrl+Win+Alt, for hands that can't hold three keys or keyboards without a Menu key.</summary>
@@ -10,7 +11,7 @@ public enum ScreenEdge { Top, Bottom, Left, Right }
 
 /// <param name="IslandEdge">Where the user dragged the island to.</param>
 /// <param name="IslandAt">How far along that edge it sits, 0 to 1 from the left or the top.</param>
-/// <param name="Language">Null until the user picks one on first launch.</param>
+/// <param name="Language">Null until the first launch. Fuse speaks English; a file from before that says Vietnamese is read as English.</param>
 /// <param name="SummonKey">Held alone, it works like holding Ctrl+Win+Alt; the key's own job is suppressed only while Fuse uses it.</param>
 /// <param name="KeepBrand">Remembers each project's brand (colours, fonts, logos as words, never pictures) on this PC so reviews and rebuilds keep it.</param>
 /// <param name="TutorialDone">The first-launch practice was finished or skipped.</param>

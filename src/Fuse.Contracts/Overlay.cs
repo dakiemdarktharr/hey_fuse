@@ -120,12 +120,12 @@ public enum ImageChoice { Use, TryAgain, Discard }
 /// <param name="Changes">Plain-language list of what was moved, deleted or noted.</param>
 public sealed record ReferenceBoardResult(Screenshot Image, IReadOnlyList<string> Changes);
 
-/// <param name="Label">Shown on the chip, in the user's language.</param>
+/// <param name="Label">Shown on the chip.</param>
 /// <param name="Words">What the user may type for it, Vietnamese and English; matched accent- and case-blind from the start of a word.</param>
 /// <param name="EmptyBoxRank">Offered in an empty box when greater than 0, lower first, at most two. 0 means only when typed.</param>
 public sealed record CommandEntry(string Id, string Label, IReadOnlyList<string> Words, int EmptyBoxRank = 0);
 
-/// <param name="Text">One plain line in the user's language, such as "Claude Code 2.1, đã đăng nhập".</param>
+/// <param name="Text">One plain line, such as "Claude Code 2.1, signed in".</param>
 /// <param name="ActionId">Raised by <see cref="IOverlay.DiagnosticAction"/> when the row is clicked; null for a row that only informs.</param>
 public sealed record DiagnosticRow(string Id, string Text, bool IsProblem, string? ActionId = null);
 
@@ -133,7 +133,7 @@ public enum ClaudeSetupStage { Checking, NotInstalled, Installing, NotSignedIn, 
 
 /// <summary>What the setup panel shows: one stage, its one action, and for <see cref="ClaudeSetupStage.Failed"/> what went wrong.</summary>
 /// <param name="Done">Share of an install that is done, 0 to 1, when known.</param>
-/// <param name="Problem">In the user's language: what failed and what to do.</param>
+/// <param name="Problem">What failed and what to do.</param>
 /// <param name="Version">Claude Code's version once found.</param>
 public sealed record ClaudeSetup(ClaudeSetupStage Stage, double? Done = null, string? Problem = null, string? Version = null);
 

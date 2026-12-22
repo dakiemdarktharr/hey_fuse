@@ -26,7 +26,7 @@ internal interface IUpdateFeed
 /// chooses the tray item or quits. Never while a job runs. A check that fails is only logged, because being offline is normal.
 /// </summary>
 internal sealed class Updater(
-    IUpdateFeed feed, Func<Task> currentJob, Func<string, string, string> text, Action<string> log, Action<string> warn, Action exit,
+    IUpdateFeed feed, Func<Task> currentJob, Action<string> log, Action<string> warn, Action exit,
     Func<TimeSpan, CancellationToken, Task>? wait = null, Action<string>? tellNextStart = null) : IDisposable
 {
     public static readonly TimeSpan Interval = TimeSpan.FromHours(6);
@@ -41,7 +41,7 @@ internal sealed class Updater(
     public string? ReadyVersion => _ready;
 
     /// <summary>The tray item that installs it, or null when there is none.</summary>
-    public string? MenuItem => _ready is { } v ? text($"Cập nhật lên {v}", $"Update to {v}") : null;
+    public string? MenuItem => _ready is { } v ? $"Update to {v}" : null;
 
     /// <summary>Raised once for each version that becomes ready, from a background thread.</summary>
     public event Action<string>? Ready;
@@ -94,9 +94,7 @@ internal sealed class Updater(
         catch (Exception e) when (e is not OperationCanceledException)
         {
             log($"Updates: downloading {version} failed. {e}");
-            WarnOnce("download " + version, text(
-                $"Fuse không tải được bản cập nhật {version}. Fuse sẽ tự thử lại sau; nếu vẫn lỗi, hãy kiểm tra mạng và chỗ trống trên ổ đĩa.",
-                $"Fuse could not download update {version}. It will try again later; if this keeps happening, check the internet connection and free disk space."));
+            WarnOnce("download " + version, $"Fuse could not download update {version}. It will try again later; if this keeps happening, check the internet connection and free disk space.");
             return false;
         }
         MarkReady(version);
@@ -131,9 +129,7 @@ internal sealed class Updater(
         {
             _applying = 0;
             log($"Updates: installing {_ready} failed. {e}");
-            var message = text(
-                $"Fuse không cài được bản cập nhật {_ready}. Hãy thoát Fuse rồi mở lại để thử lần nữa.",
-                $"Fuse could not install update {_ready}. Quit Fuse and open it again to retry.");
+            var message = $"Fuse could not install update {_ready}. Quit Fuse and open it again to retry.";
             // Each click deserves an answer. While quitting nothing can be shown any more, so the next start says it.
             if (restart) warn(message);
             else tellNextStart?.Invoke(message);

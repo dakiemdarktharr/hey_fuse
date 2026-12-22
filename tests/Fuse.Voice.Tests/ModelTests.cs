@@ -88,7 +88,7 @@ public class ModelTests(ITestOutputHelper output)
         await using var voice = new LocalVoice(new ModelStore(folder, Models.All), null, () => microphone, speaker);
 
         var clock = Stopwatch.StartNew();
-        await voice.EnableAsync(UiLanguage.Vietnamese);
+        await voice.EnableAsync();
         Log($"enable (hash check + load): {clock.ElapsedMilliseconds} ms, private MB={Memory()}");
 
         // Text to speech, both languages, two voices.
@@ -112,11 +112,10 @@ public class ModelTests(ITestOutputHelper output)
                 clips.Add((name, id, language, text, Load(Path.Combine(samples, $"sapi-{name}-{id}.wav"))));
 
         // Speech to text through the same calls the app uses.
-        foreach (var language in new[] { UiLanguage.Vietnamese, UiLanguage.English })
+        foreach (var code in new[] { "vi", "en" })
         {
             await voice.DisableAsync();
-            await voice.EnableAsync(language);
-            var code = language == UiLanguage.Vietnamese ? "vi" : "en";
+            await voice.EnableAsync();
             foreach (var noise in new[] { 0f, 10f })
             {
                 int errors = 0, words = 0;
@@ -200,7 +199,7 @@ public class ModelTests(ITestOutputHelper output)
 
         {
             await voice.DisableAsync();
-            await voice.EnableAsync(UiLanguage.Vietnamese);
+            await voice.EnableAsync();
             var before = woke;
             static float[] Trim(float[] a) => a[Array.FindIndex(a, x => Math.Abs(x) > 0.02f)..(Array.FindLastIndex(a, x => Math.Abs(x) > 0.02f) + 1)];
             microphone.Feed([.. Trim(Load(Path.Combine(samples, "sapi-David-wake1.wav"))), .. Trim(Load(Path.Combine(samples, "tts-F1-vi2.wav")))], silenceFrames: 20);
@@ -246,7 +245,7 @@ public class ModelTests(ITestOutputHelper output)
         var folder = ModelFactAttribute.Folder!;
         var microphone = new FileMicrophone();
         await using var voice = new LocalVoice(new ModelStore(folder, Models.All), null, () => microphone, new SilentSpeaker());
-        await voice.EnableAsync(UiLanguage.English);
+        await voice.EnableAsync();
         await voice.StartListeningAsync();
         microphone.Feed(Load(Path.Combine(folder, "samples", "sapi-David-en1.wav")), silenceFrames: 10);
         var stop = voice.StopListeningAsync();

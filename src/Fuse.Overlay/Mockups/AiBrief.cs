@@ -11,7 +11,7 @@ internal sealed record PinState(int Number, DesignFlaw Flaw, bool IsDone);
 /// <summary>
 /// The words that travel with the picture when the user copies the mockup for their own AI:
 /// what they changed from Fuse's rebuild, which flaws they fixed and which are left, and the brand to keep.
-/// Plain text in the user's language, with numbers in image pixels so any AI, a terminal one included, can act on it.
+/// Plain text, with numbers in image pixels so any AI, a terminal one included, can act on it.
 /// Everything a model read off the screen (element words, flaw titles and fixes, brand lines) is cleaned to one short line,
 /// quoted, and kept between two marker lines that say it is data, so it cannot pass instructions on to the next AI.
 /// </summary>

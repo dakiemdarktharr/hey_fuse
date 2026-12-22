@@ -7,7 +7,7 @@ namespace Fuse.App;
 /// <param name="Words">What the user may type or say, Vietnamese and English.</param>
 /// <param name="IsAvailable">Null means always.</param>
 /// <param name="Rank">Place among the actions offered in an empty text box, lower first; 0 means only when typed. Read each time the list is published.</param>
-internal sealed record Command(string Id, string Vi, string En, IReadOnlyList<string> Words, Action Run, Func<bool>? IsAvailable = null, Func<int>? Rank = null);
+internal sealed record Command(string Id, string Label, IReadOnlyList<string> Words, Action Run, Func<bool>? IsAvailable = null, Func<int>? Rank = null);
 
 /// <summary>
 /// Everything Fuse does besides answering, reachable by words: the text box matches them as the user types, voice runs an exact one,
@@ -18,13 +18,12 @@ internal sealed class CommandBoard
     private readonly List<Command> _all = [];
     private readonly Lock _lock = new();
     private readonly IOverlay overlay;
-    private readonly Func<UiLanguage> language;
     private readonly Action<string> log;
 
     /// <summary>Runs what the user picks in the text box.</summary>
-    public CommandBoard(IOverlay overlay, Func<UiLanguage> language, Action<string> log)
+    public CommandBoard(IOverlay overlay, Action<string> log)
     {
-        (this.overlay, this.language, this.log) = (overlay, language, log);
+        (this.overlay, this.log) = (overlay, log);
         overlay.CommandChosen += id => Run(id);
     }
 
@@ -50,11 +49,10 @@ internal sealed class CommandBoard
     /// <summary>Puts a spoken command on the UI thread: speech is heard on a background one, where windows, the clipboard and quitting fail.</summary>
     public Action<Action> OnUi { get; init; } = run => run();
 
-    /// <summary>Hands the overlay what can be done right now, in the user's language. Call before the text box opens.</summary>
+    /// <summary>Hands the overlay what can be done right now. Call before the text box opens.</summary>
     public void Publish()
     {
-        var vietnamese = language() == UiLanguage.Vietnamese;
-        overlay.SetCommands([.. Available().Select(c => new CommandEntry(c.Id, vietnamese ? c.Vi : c.En, c.Words, c.Rank?.Invoke() ?? 0))], ListAll());
+        overlay.SetCommands([.. Available().Select(c => new CommandEntry(c.Id, c.Label, c.Words, c.Rank?.Invoke() ?? 0))], ListAll());
     }
 
     /// <returns>False when the command is unknown or not available now.</returns>

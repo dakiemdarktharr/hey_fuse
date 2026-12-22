@@ -16,7 +16,7 @@ public sealed class BlenderLiveTests : IAsyncLifetime
     private readonly BlenderEditor _editor;
     private Process? _blender;
 
-    public BlenderLiveTests() => _editor = new BlenderEditor(() => UiLanguage.English, TimeSpan.FromMilliseconds(20), _folder);
+    public BlenderLiveTests() => _editor = new BlenderEditor(TimeSpan.FromMilliseconds(20), _folder);
 
     private static string Here([CallerFilePath] string file = "") => Path.GetDirectoryName(file)!;
 

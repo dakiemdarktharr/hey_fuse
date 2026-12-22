@@ -25,7 +25,7 @@ public partial class OverlayTests
         async Task Send(string text)
         {
             box.Input.Text = text;
-            desk.Press("Gửi");
+            desk.Press("Send");
             desk.Overlay.SetMood(MascotMood.Thinking);
             await Ui.Settle();
             Assert.True(box.IsWaiting);
@@ -43,12 +43,12 @@ public partial class OverlayTests
         // A second message cancels the first: the line goes as the first ends and is back for the second, below both.
         await Send("Một");
         box.Input.Text = "Hai";
-        desk.Press("Gửi");
+        desk.Press("Send");
         desk.Overlay.SetMood(MascotMood.Idle);
         desk.Overlay.SetMood(MascotMood.Thinking);
         await Ui.Settle();
-        Assert.Equal("fuse: Đang phân tích…", box.Said.Last());
-        Assert.Single(box.Said, s => s == "fuse: Đang phân tích…");
+        Assert.Equal("fuse: Analyzing…", box.Said.Last());
+        Assert.Single(box.Said, s => s == "fuse: Analyzing…");
 
         // Another job cancels it with no word: Fuse comes to rest, and so does the box.
         desk.Overlay.SetMood(MascotMood.Idle);
@@ -73,21 +73,21 @@ public partial class OverlayTests
         await Arrive(desk, Three);
         var box = Objections(desk);
         Assert.Empty(box.Said);
-        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa 3 lỗi");
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Fix 3 issues");
 
         // Sent with the button: the thread shows it, Fuse thinks, the box stays usable.
         desk.Sound.Played.Clear();
         box.Input.Text = "  Lỗi 2 là cố ý  ";
-        desk.Press("Gửi");
+        desk.Press("Send");
         await Ui.Settle();
         Assert.Equal(["Lỗi 2 là cố ý"], sent);
         Assert.Equal([SoundId.ChatSend], desk.Sound.Ids);
         Assert.True(box.IsWaiting);
         Assert.Equal("", box.Input.Text);
         Assert.True(box.Input.IsEnabled);
-        Assert.Equal(["me: Lỗi 2 là cố ý", "fuse: Đang phân tích…"], box.Said);
+        Assert.Equal(["me: Lỗi 2 là cố ý", "fuse: Analyzing…"], box.Said);
         // Nothing is sent for an empty box.
-        desk.Press("Gửi");
+        desk.Press("Send");
         Assert.Single(sent);
 
         desk.Overlay.ShowObjectionReply(FakeAnswer(sent[^1]));
@@ -97,9 +97,9 @@ public partial class OverlayTests
         Assert.Equal(SoundId.ChatReply, desk.Sound.Ids.Last());
         var rows = Rows(desk);
         Assert.Equal([false, true, false], rows.Select(r => r.IsKept));
-        Assert.Equal("Giữ", System.Windows.Automation.AutomationProperties.GetItemStatus(rows[1]));
+        Assert.Equal("Kept", System.Windows.Automation.AutomationProperties.GetItemStatus(rows[1]));
         Assert.Equal(Visibility.Visible, All<FrameworkElement>(rows[1]).Single(e => System.Windows.Automation.AutomationProperties.GetAutomationId(e) == "Flaw2Kept").Visibility);
-        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa 2 lỗi");
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Fix 2 issues");
         // A kept flaw is not marked on the screen as one to fix.
         Assert.Equal(["1", "3"], Boxes(desk));
 
@@ -111,14 +111,14 @@ public partial class OverlayTests
         desk.Overlay.ShowObjectionReply(FakeAnswer(sent[^1]));
         await Ui.Settle();
         Assert.False(Rows(desk)[2].IsKept);
-        desk.Press("Giữ");
+        desk.Press("Keep");
         await Ui.Settle();
         Assert.True(Rows(desk)[2].IsKept);
         Assert.Equal(2, sent.Count);
-        Assert.Equal("fuse: Đã giữ lỗi 3.", box.Said.Last());
-        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => b.Text is "Giữ" or "Sửa");
-        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa lỗi này");
-        desk.Press("Sửa lỗi này");
+        Assert.Equal("fuse: Kept flaw 3.", box.Said.Last());
+        Assert.DoesNotContain(All<PaperButton>(desk.Panel!), b => b.Text is "Keep" or "Fix");
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Fix this issue");
+        desk.Press("Fix this issue");
         await Ui.Settle();
         Assert.Equal("fix 1", desk.Log.Last());
     });
@@ -129,21 +129,21 @@ public partial class OverlayTests
         desk.Overlay.BeginReply();
         await Arrive(desk, Three);
         Objections(desk).Input.Text = "Giữ lỗi 3";
-        desk.Press("Gửi");
+        desk.Press("Send");
         desk.Overlay.ShowObjectionReply(FakeAnswer("3"));
         await Ui.Settle();
-        desk.Press("Sửa");
+        desk.Press("Fix");
         await Ui.Settle();
         Assert.False(Rows(desk)[2].IsKept);
-        Assert.Equal("fuse: Được, lỗi 3 vẫn trong danh sách sửa.", Objections(desk).Said.Last());
-        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Sửa 3 lỗi");
+        Assert.Equal("fuse: OK, flaw 3 stays in the fix.", Objections(desk).Said.Last());
+        Assert.Contains(All<PaperButton>(desk.Panel!), b => b.Text == "Fix 3 issues");
 
         // A number the review does not have is left alone.
         desk.Overlay.ShowObjectionReply(new("Lỗi 9 không có.", [9]));
         await Ui.Settle();
         Assert.All(Rows(desk), r => Assert.False(r.IsKept));
 
-        desk.Press("Đóng");
+        desk.Press("Close");
         await Ui.Settle();
         var notes = new List<string>();
         desk.Overlay.Noted += notes.Add;
@@ -172,7 +172,7 @@ public partial class OverlayTests
         Assert.Equal(panel.RenderSize.Height, island.Shape.Height, 3);
         Assert.Equal([SoundId.AnalyzeDone, SoundId.IslandExpand], desk.Sound.Ids);
         // The tabs start right of Tia, who sits at the island's left edge.
-        var tabs = All<PaperButton>(panel).First(b => b.Text == "Lỗi");
+        var tabs = All<PaperButton>(panel).First(b => b.Text == "Issues");
         Assert.InRange(tabs.TranslatePoint(default, panel).X, 50, 60);
     });
 }

@@ -167,7 +167,6 @@
   <data name="ImageBroken" xml:space="preserve"><value>The image arrived damaged. Select Try again.</value></data>
   <data name="Error" xml:space="preserve"><value>Error</value></data>
   <data name="Settings" xml:space="preserve"><value>Settings</value></data>
-  <data name="Language" xml:space="preserve"><value>Language</value></data>
   <data name="VoiceEnabled" xml:space="preserve"><value>Talk by voice and call "Hey Fuse"</value></data>
   <data name="SaveScreenshots" xml:space="preserve"><value>Save screenshots</value></data>
   <data name="KeepSkillLog" xml:space="preserve"><value>Keep a count of repeated mistakes on this PC</value></data>

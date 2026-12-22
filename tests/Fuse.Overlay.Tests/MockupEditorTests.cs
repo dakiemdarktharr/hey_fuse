@@ -278,10 +278,10 @@ public partial class OverlayTests
         var window = await OpenMockup(desk);
         window.Editor.Select("button");
         var chip = All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Motion");
-        Assert.Equal("Đứng yên", chip.Text);
+        Assert.Equal("Still", chip.Text);
         chip.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         Assert.Equal(MockupMotion.Fade, window.Editor.Find("button")!.Motion);
-        Assert.Equal("Hiện dần", chip.Text);
+        Assert.Equal("Fade in", chip.Text);
         Assert.True(window.View.IsPlaying);
         // Halfway through a fade the button is half there; at the end it is whole.
         var e = window.Editor.Find("button")!;
@@ -306,7 +306,7 @@ public partial class OverlayTests
         var source = PanelFactory.ReadImage(Samples.Pricing().Source.Png);
         Color expected = PixelAt(source, 600, 250), drawn = PixelAt(picture, 500, 250);
         Assert.True(Math.Abs(expected.R - drawn.R) + Math.Abs(expected.G - drawn.G) + Math.Abs(expected.B - drawn.B) <= 6, $"Expected {expected} from the capture, drew {drawn}.");
-        Assert.Equal("Đã chép ảnh và lời dặn. Dán vào AI của bạn.", window.View.Told);
+        Assert.Equal("Picture and brief copied. Paste them into your AI.", window.View.Told);
     });
 
     [Fact]
@@ -322,7 +322,7 @@ public partial class OverlayTests
         var note = window.View.Note!;
         Assert.NotNull(note);
         Assert.Equal("", note.Box.Text);
-        Assert.Contains("Dặn Fuse…", Texts(note));
+        Assert.Contains("Tell Fuse…", Texts(note));
         // A picture to take ideas from, pasted; a file that is not a picture is left out, and said so.
         desk.Clip = new(PanelFactory.ReadImage(Samples.Picture(64, 48)), []);
         ApplicationCommands.Paste.Execute(null, note.Box);
@@ -331,7 +331,7 @@ public partial class OverlayTests
         File.WriteAllText(notes, "notes");
         desk.Clip = new(null, [notes]);
         ApplicationCommands.Paste.Execute(null, note.Box);
-        Assert.Contains(Texts(note), t => t.StartsWith("notes.txt không phải ảnh", StringComparison.Ordinal));
+        Assert.Contains(Texts(note), t => t.StartsWith("notes.txt is not a picture", StringComparison.Ordinal));
         Assert.Single(note.References);
         Assert.Single(All<Image>(note));
         note.Box.Text = "Nút này to hơn, giống ảnh mẫu";
@@ -341,7 +341,6 @@ public partial class OverlayTests
         Assert.Equal(new PixelRect(60, 325, 180, 57), revision.Focus);
         Assert.Equal(["button"], revision.FocusIds);
         Assert.Equal(note.References, revision.References);
-        Assert.Equal(UiLanguage.Vietnamese, revision.Language);
         Assert.Equal(74, revision.Current.Elements.Single(e => e.Id == "button").Bounds.X);
         var sent = PanelFactory.ReadImage(revision.CurrentPng);
         Assert.Equal((800, 500), (sent.PixelWidth, sent.PixelHeight));
@@ -362,7 +361,7 @@ public partial class OverlayTests
         // Undo gives back what the user had before Fuse changed it.
         window.Editor.Undo();
         Assert.Equal(new PixelRect(74, 330, 160, 48), window.Editor.Find("button")!.Bounds);
-    }, UiLanguage.Vietnamese);
+    });
 
     [Fact]
     public Task A_failed_revision_keeps_the_words_and_says_why() => OnUi(async desk =>
@@ -417,7 +416,7 @@ public partial class OverlayTests
         await Ui.Settle();
         // Two actions at most: Fix, and the rebuild beside it.
         Assert.Equal(["Fix", "Rebuild"], Ids(other.Panel!).Where(id => id is "Fix" or "Rebuild" or "UseLayout"));
-        var rebuild = All<PaperButton>(other.Panel!).Single(b => b.Text == "Chỉnh trong bản dựng" && IsShown(b));
+        var rebuild = All<PaperButton>(other.Panel!).Single(b => b.Text == "Adjust in a rebuild" && IsShown(b));
         Click(rebuild);
         await Ui.Settle();
         Assert.Equal(["command rebuild"], other.Log);
@@ -552,9 +551,9 @@ public partial class OverlayTests
         await Ui.Settle();
         Assert.Null(desk.Overlay.Mockup);
         Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
-        Assert.Contains("không vẽ được", desk.Words);
+        Assert.Contains("cannot draw", desk.Words);
         // An answer after the editor was closed is dropped.
-        desk.Overlay.UpdateMockup(new(Samples.Pricing(), "Xong"));
+        desk.Overlay.UpdateMockup(new(Samples.Pricing(), "Done"));
         await Ui.Settle();
         Assert.Null(desk.Overlay.Mockup);
     });

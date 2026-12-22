@@ -27,7 +27,7 @@ public sealed class FigmaTests : IAsyncLifetime
     private Process? _edge;
     private int _call;
 
-    public FigmaTests() => _editor = new FigmaEditor(() => UiLanguage.English, _pictures, TimeSpan.FromMilliseconds(10), Path.Combine(_folder, "code.txt")) { Port = _port };
+    public FigmaTests() => _editor = new FigmaEditor(_pictures, TimeSpan.FromMilliseconds(10), Path.Combine(_folder, "code.txt")) { Port = _port };
 
     private static string Root([CallerFilePath] string file = "") => Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file)!, @"..\.."));
 

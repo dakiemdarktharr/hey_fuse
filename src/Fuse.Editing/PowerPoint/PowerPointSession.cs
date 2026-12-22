@@ -17,21 +17,18 @@ internal sealed class PowerPointSession
     private readonly dynamic _app;
     private readonly dynamic _window;
     private readonly dynamic _presentation;
-    private readonly Say _say;
     private readonly PictureShelf _pictures;
     private dynamic _slide;
 
-    private PowerPointSession(object app, object window, Say say, PictureShelf pictures, int? slideId)
+    private PowerPointSession(object app, object window, PictureShelf pictures, int? slideId)
     {
-        (_app, _window, _say, _pictures) = (app, window, say, pictures);
+        (_app, _window, _pictures) = (app, window, pictures);
         _presentation = _window.Presentation;
         File = (string)_presentation.FullName;
         if ((bool)_presentation.Final)
-            throw say.Fail("Bài này đang được đánh dấu là bản cuối. Hãy bấm Edit Anyway trong PowerPoint rồi thử lại.",
-                "This presentation is marked as final. Choose Edit Anyway in PowerPoint, then try again.", "Presentation.Final is set.");
+            throw Say.Fail("This presentation is marked as final. Choose Edit Anyway in PowerPoint, then try again.", "Presentation.Final is set.");
         if ((int)_presentation.Slides.Count == 0)
-            throw say.Fail("Bài này chưa có slide nào. Hãy thêm một slide rồi thử lại.",
-                "This presentation has no slides. Add one, then try again.", "No slides.");
+            throw Say.Fail("This presentation has no slides. Add one, then try again.", "No slides.");
         _slide = slideId is { } id ? FindSlide(id) : CurrentSlide();
     }
 
@@ -43,25 +40,24 @@ internal sealed class PowerPointSession
 
     public static bool IsOpen() => Connect() is { } app && (int)((dynamic)app).Windows.Count > 0;
 
-    public static PowerPointSession OpenActive(Say say, PictureShelf pictures)
+    public static PowerPointSession OpenActive(PictureShelf pictures)
     {
-        dynamic app = Connect() ?? throw NotOpen(say);
-        if ((int)app.Windows.Count == 0) throw NotOpen(say);
-        return new PowerPointSession((object)app, (object)app.ActiveWindow, say, pictures, null);
+        dynamic app = Connect() ?? throw NotOpen();
+        if ((int)app.Windows.Count == 0) throw NotOpen();
+        return new PowerPointSession((object)app, (object)app.ActiveWindow, pictures, null);
     }
 
-    public static PowerPointSession? Find(string file, int? slideId, Say say, PictureShelf pictures)
+    public static PowerPointSession? Find(string file, int? slideId, PictureShelf pictures)
     {
         dynamic? app = Connect();
         if (app is null) return null;
         for (var i = 1; i <= (int)app.Windows.Count; i++)
             if ((string)app.Windows.Item(i).Presentation.FullName == file)
-                return new PowerPointSession((object)app, (object)app.Windows.Item(i), say, pictures, slideId);
+                return new PowerPointSession((object)app, (object)app.Windows.Item(i), pictures, slideId);
         return null;
     }
 
-    private static EditException NotOpen(Say say) => say.Fail(
-        "Chưa có bài PowerPoint nào đang mở để sửa. Nếu bài đang ở Protected View, hãy bấm Enable Editing.",
+    private static EditException NotOpen() => Say.Fail(
         "No presentation is open for editing. If yours is in Protected View, choose Enable Editing.", "PowerPoint has no document window.");
 
     /// <summary>Joins the running PowerPoint. Never starts one, and never accepts WPS, which can answer to PowerPoint's name.</summary>
@@ -305,8 +301,7 @@ internal sealed class PowerPointSession
                 var number = (int)step.Number("number");
                 int count = (int)_presentation.Slides.Count;
                 if (number > count)
-                    throw _say.Fail($"Bài này không có slide {number} nên Fuse dừng ở đó. Hãy yêu cầu lại.",
-                        $"There is no slide {number}, so Fuse stopped there. Ask again.", $"Slide {number} of {count}.");
+                    throw Say.Fail($"There is no slide {number}, so Fuse stopped there. Ask again.", $"Slide {number} of {count}.");
                 _slide = _presentation.Slides.Item(number);
                 break;
             default: throw new InvalidOperationException($"Unhandled action {step.Action}");
@@ -321,8 +316,7 @@ internal sealed class PowerPointSession
         {
             if (step.NumberOrNull("row") is not { } row || step.NumberOrNull("column") is not { } column
                 || row > (int)shape.Table.Rows.Count || column > (int)shape.Table.Columns.Count)
-                throw _say.Fail("Kế hoạch không chỉ đúng ô nào trong bảng cần sửa. Hãy nói rõ ô đó rồi thử lại.",
-                    "The plan doesn't name an existing table cell. Say which cell to change and try again.", "No such table cell.");
+                throw Say.Fail("The plan doesn't name an existing table cell. Say which cell to change and try again.", "No such table cell.");
             range = shape.Table.Cell((int)row, (int)column).Shape.TextFrame.TextRange;
         }
         else
@@ -423,10 +417,8 @@ internal sealed class PowerPointSession
         return found.Count switch
         {
             1 => found[0],
-            0 => throw _say.Fail($"Không thấy \"{wanted}\" trên slide này nên Fuse không sửa tiếp. Hãy mở đúng slide rồi yêu cầu lại.",
-                $"\"{wanted}\" isn't on this slide, so Fuse stopped. Open the right slide and ask again.", $"No shape matches {wanted}."),
-            _ => throw _say.Fail($"Có {found.Count} đối tượng khớp với \"{wanted}\" trên slide. Hãy chọn đối tượng cần sửa rồi yêu cầu lại.",
-                $"{found.Count} shapes on this slide match \"{wanted}\". Select the one you mean and ask again.", $"{found.Count} shapes match {wanted}."),
+            0 => throw Say.Fail($"\"{wanted}\" isn't on this slide, so Fuse stopped. Open the right slide and ask again.", $"No shape matches {wanted}."),
+            _ => throw Say.Fail($"{found.Count} shapes on this slide match \"{wanted}\". Select the one you mean and ask again.", $"{found.Count} shapes match {wanted}."),
         };
     }
 
@@ -443,8 +435,7 @@ internal sealed class PowerPointSession
         try { return _window.View.Slide; }
         catch (COMException e)
         {
-            throw _say.Fail("Fuse chưa biết bạn muốn sửa slide nào. Hãy mở slide đó ở chế độ Normal rồi thử lại.",
-                "Fuse can't tell which slide to change. Open it in Normal view, then try again.", e.Message, e);
+            throw Say.Fail("Fuse can't tell which slide to change. Open it in Normal view, then try again.", e.Message, e);
         }
     }
 
@@ -452,8 +443,7 @@ internal sealed class PowerPointSession
     {
         for (var i = 1; i <= (int)_presentation.Slides.Count; i++)
             if ((int)_presentation.Slides.Item(i).SlideID == id) return _presentation.Slides.Item(i);
-        throw _say.Fail("Slide cần sửa không còn nữa. Hãy yêu cầu lại trên slide đang mở.",
-            "The slide to change is gone. Ask again on the slide you have open.", $"No slide with id {id}.");
+        throw Say.Fail("The slide to change is gone. Ask again on the slide you have open.", $"No slide with id {id}.");
     }
 
     private List<object> Layouts()
@@ -466,34 +456,29 @@ internal sealed class PowerPointSession
 
     private object FindLayout(string name) =>
         Layouts().FirstOrDefault(l => string.Equals((string)((dynamic)l).Name, name, StringComparison.OrdinalIgnoreCase))
-        ?? throw _say.Fail($"Bài này không có bố cục \"{name}\". Hãy yêu cầu lại với bố cục khác.",
-            $"This presentation has no layout \"{name}\". Ask again with another layout.", $"No layout {name}.");
+        ?? throw Say.Fail($"This presentation has no layout \"{name}\". Ask again with another layout.", $"No layout {name}.");
 
     private string FindPicture(string name) => _pictures.Find(name) is { } path && System.IO.File.Exists(path) ? path
-        : throw _say.Fail($"Fuse không có ảnh \"{name}\" để chèn. Hãy thả ảnh đó vào Fuse rồi thử lại.",
-            $"Fuse has no picture \"{name}\" to insert. Drop it into Fuse and try again.", $"No picture {name}.");
+        : throw Say.Fail($"Fuse has no picture \"{name}\" to insert. Drop it into Fuse and try again.", $"No picture {name}.");
 
     private void CheckFont(string name)
     {
         for (var i = 1; i <= (int)_presentation.Fonts.Count; i++)
             if (string.Equals((string)_presentation.Fonts.Item(i).Name, name, StringComparison.OrdinalIgnoreCase)) return;
         if (!InstalledFonts.Has(name))
-            throw _say.Fail($"Máy này chưa có font \"{name}\" nên Fuse chưa thay đổi gì. Hãy cài font đó hoặc chọn font khác.",
-                $"The font \"{name}\" isn't installed, so Fuse changed nothing. Install it or pick another font.", $"Font {name} is missing.");
+            throw Say.Fail($"The font \"{name}\" isn't installed, so Fuse changed nothing. Install it or pick another font.", $"Font {name} is missing.");
     }
 
     private EditException NoText(dynamic shape)
     {
         var name = (string)shape.Name;
-        return _say.Fail($"\"{name}\" không có chữ để sửa. Fuse chưa sửa được chữ trong biểu đồ, SmartArt hay ảnh.",
-            $"\"{name}\" has no text to change. Fuse can't edit text inside charts, SmartArt or pictures yet.", "The shape has no text.");
+        return Say.Fail($"\"{name}\" has no text to change. Fuse can't edit text inside charts, SmartArt or pictures yet.", "The shape has no text.");
     }
 
     private EditException NoFill(dynamic shape)
     {
         var name = (string)shape.Name;
-        return _say.Fail($"Fuse chưa đổi được màu của cả bảng hay cả nhóm \"{name}\". Với nhóm, hãy chọn từng phần bên trong rồi yêu cầu lại.",
-            $"Fuse can't recolor \"{name}\" because it is a table or a group. For a group, select a part inside it and ask again.", "Tables and groups have no fill.");
+        return Say.Fail($"Fuse can't recolor \"{name}\" because it is a table or a group. For a group, select a part inside it and ask again.", "Tables and groups have no fill.");
     }
 
     private static string Paragraphs(string text) => text.ReplaceLineEndings("\r");

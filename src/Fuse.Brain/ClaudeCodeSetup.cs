@@ -20,7 +20,6 @@ public sealed partial class ClaudeCodeSetup
 
     private readonly BrainOptions _options;
     private readonly Installer _installer;
-    private readonly Func<UiLanguage> _language;
 
     /// <summary>How the installer is run. Tests swap the program; Fuse uses <see cref="Official"/>.</summary>
     /// <param name="SearchPath">Also look for claude.exe on PATH, as Fuse does; tests look only in <paramref name="Home"/>.</param>
@@ -35,12 +34,10 @@ public sealed partial class ClaudeCodeSetup
             TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(5), TimeSpan.FromSeconds(2));
     }
 
-    /// <param name="language">The language of the messages in the exceptions, read when each call starts.</param>
-    public ClaudeCodeSetup(Func<UiLanguage> language, BrainOptions? options = null) : this(language, options, Installer.Official) { }
+    public ClaudeCodeSetup(BrainOptions? options = null) : this(options, Installer.Official) { }
 
-    internal ClaudeCodeSetup(Func<UiLanguage> language, BrainOptions? options, Installer installer)
+    internal ClaudeCodeSetup(BrainOptions? options, Installer installer)
     {
-        _language = language;
         _options = options ?? new BrainOptions();
         _installer = installer;
     }
@@ -63,11 +60,8 @@ public sealed partial class ClaudeCodeSetup
     /// <exception cref="BrainException">With a message that says what to do; the installer's output went to <see cref="Output"/>.</exception>
     public async Task<ClaudeCodeStatus> InstallAsync(IProgress<double>? progress, CancellationToken ct = default)
     {
-        var language = _language();
         var free = _installer.FreeBytes(_installer.Home);
-        if (free < NeededBytes) throw new BrainException(Say.In(language,
-            $"Ổ đĩa chứa thư mục người dùng chỉ còn {free / 1048576} MB trống; Claude Code cần khoảng {NeededBytes / 1048576} MB. Dọn bớt rồi bấm Thử lại.",
-            $"The drive with your user folder has only {free / 1048576} MB free; Claude Code needs about {NeededBytes / 1048576} MB. Free some space, then press Retry."),
+        if (free < NeededBytes) throw new BrainException($"The drive with your user folder has only {free / 1048576} MB free; Claude Code needs about {NeededBytes / 1048576} MB. Free some space, then press Retry.",
             $"{free} bytes free on {Path.GetPathRoot(_installer.Home)}");
 
         Output?.Invoke($"> {InstallCommand}");
@@ -87,7 +81,7 @@ public sealed partial class ClaudeCodeSetup
                 lines.Add(line);
                 Output?.Invoke(line);
                 if (line.StartsWith("Setting up Claude Code", StringComparison.Ordinal)) progress?.Report(0.95);
-            }, null, _installer.InstallTimeout, language, ct);
+            }, null, _installer.InstallTimeout, ct);
         }
         finally
         {
@@ -102,24 +96,15 @@ public sealed partial class ClaudeCodeSetup
             Output?.Invoke(code is null ? "The installer did not finish in time and was stopped." : $"The installer ended with exit code {code}.");
             throw new BrainException(said switch
             {
-                _ when said.Contains("supported-countries", StringComparison.Ordinal) => Say.In(language,
-                    "Không tải được Claude Code: dịch vụ không truy cập được hoặc chưa có ở khu vực của bạn. Kiểm tra mạng rồi bấm Thử lại.",
-                    "Couldn't download Claude Code: the service can't be reached or isn't available in your region. Check your connection, then press Retry."),
-                _ when said.Contains("32-bit", StringComparison.Ordinal) => Say.In(language,
-                    "Claude Code cần Windows 64-bit.", "Claude Code needs 64-bit Windows."),
-                _ when code is null => Say.In(language,
-                    "Cài Claude Code quá lâu nên Fuse đã dừng. Kiểm tra mạng rồi bấm Thử lại.",
-                    "Installing Claude Code took too long, so Fuse stopped it. Check your connection, then press Retry."),
-                _ => Say.In(language,
-                    "Cài Claude Code không thành công. Kiểm tra mạng rồi bấm Thử lại; chi tiết có trong nhật ký.",
-                    "Claude Code didn't install. Check your connection, then press Retry; the details are in the log."),
+                _ when said.Contains("supported-countries", StringComparison.Ordinal) => "Couldn't download Claude Code: the service can't be reached or isn't available in your region. Check your connection, then press Retry.",
+                _ when said.Contains("32-bit", StringComparison.Ordinal) => "Claude Code needs 64-bit Windows.",
+                _ when code is null => "Installing Claude Code took too long, so Fuse stopped it. Check your connection, then press Retry.",
+                _ => "Claude Code didn't install. Check your connection, then press Retry; the details are in the log.",
             }, $"{InstallCommand} -> {(code is null ? "timed out" : $"exit code {code}")}\n{said}".Trim());
         }
 
         var status = await CheckAsync(ct);
-        if (!status.Found || status.Version is null) throw new BrainException(Say.In(language,
-            "Trình cài báo xong nhưng Fuse không chạy được Claude Code. Bấm Thử lại; nếu vẫn lỗi, gửi báo cáo chẩn đoán.",
-            "The installer finished but Fuse can't run Claude Code. Press Retry; if it still fails, send the diagnostics report."),
+        if (!status.Found || status.Version is null) throw new BrainException("The installer finished but Fuse can't run Claude Code. Press Retry; if it still fails, send the diagnostics report.",
             $"{InstallCommand} -> exit code 0, then {status}\n{said}".Trim());
         progress?.Report(1);
         return status;
@@ -132,11 +117,9 @@ public sealed partial class ClaudeCodeSetup
     /// <exception cref="BrainException">Claude Code is missing, the sign-in failed, or it was not finished within five minutes.</exception>
     public async Task<ClaudeCodeStatus> SignInAsync(CancellationToken ct = default)
     {
-        var language = _language();
         var status = await CheckAsync(ct);
         var path = _options.ClaudePath ?? ClaudeProcess.Find(_installer.Home, _installer.SearchPath);
-        if (!status.Found || path is null) throw new BrainException(Say.In(language,
-            "Chưa có Claude Code trên máy. Bấm Cài đặt trước.", "Claude Code isn't installed yet. Press Install first."), "Sign-in without claude.exe");
+        if (!status.Found || path is null) throw new BrainException("Claude Code isn't installed yet. Press Install first.", "Sign-in without claude.exe");
         if (status.SignedIn == true) return status;
 
         Directory.CreateDirectory(_options.WorkingDirectory);
@@ -145,7 +128,7 @@ public sealed partial class ClaudeCodeSetup
         {
             Output?.Invoke(line);
             if (Link().Match(line) is { Success: true } link && Uri.TryCreate(link.Value, UriKind.Absolute, out var page)) SignInPageShown?.Invoke(page);
-        }, _options.WorkingDirectory, _installer.SignInTimeout, language, stop.Token);
+        }, _options.WorkingDirectory, _installer.SignInTimeout, stop.Token);
 
         var limit = Stopwatch.StartNew();
         try
@@ -159,14 +142,10 @@ public sealed partial class ClaudeCodeSetup
                 if (signedIn == true) return await CheckAsync(ct);
                 if (done == login && await login is var code && code is not null)
                 {
-                    throw new BrainException(Say.In(language,
-                        "Chưa đăng nhập được Claude. Bấm Đăng nhập để thử lại; cần một gói Claude (Pro hoặc Max).",
-                        "Signing in to Claude didn't finish. Press Sign in to try again; you need a Claude plan (Pro or Max)."),
+                    throw new BrainException("Signing in to Claude didn't finish. Press Sign in to try again; you need a Claude plan (Pro or Max).",
                         $"claude auth login ended with exit code {code} while not signed in. {problem}".Trim());
                 }
-                if (done == login || limit.Elapsed > _installer.SignInTimeout) throw new BrainException(Say.In(language,
-                    "Chưa đăng nhập xong sau 5 phút. Bấm Đăng nhập để mở lại trang đăng nhập.",
-                    "Sign-in wasn't finished within 5 minutes. Press Sign in to open the page again."), "Sign-in timed out");
+                if (done == login || limit.Elapsed > _installer.SignInTimeout) throw new BrainException("Sign-in wasn't finished within 5 minutes. Press Sign in to open the page again.", "Sign-in timed out");
             }
         }
         finally
@@ -213,7 +192,7 @@ public sealed partial class ClaudeCodeSetup
 
     /// <returns>The exit code, or null when it ran past <paramref name="timeout"/> and was stopped.</returns>
     /// <exception cref="OperationCanceledException">Cancelled; the program and its children are stopped.</exception>
-    private static async Task<int?> RunAsync(string program, IReadOnlyList<string> arguments, Action<string> onLine, string? folder, TimeSpan timeout, UiLanguage language, CancellationToken ct)
+    private static async Task<int?> RunAsync(string program, IReadOnlyList<string> arguments, Action<string> onLine, string? folder, TimeSpan timeout, CancellationToken ct)
     {
         var start = new ProcessStartInfo(program)
         {
@@ -231,8 +210,7 @@ public sealed partial class ClaudeCodeSetup
         try { process.Start(); }
         catch (System.ComponentModel.Win32Exception e)
         {
-            throw new BrainException(Say.In(language, "Windows không cho Fuse chạy chương trình này. Bấm Thử lại; nếu vẫn lỗi, gửi báo cáo chẩn đoán.",
-                "Windows didn't let Fuse run this program. Press Retry; if it still fails, send the diagnostics report."), $"{program}: {e.Message}", e);
+            throw new BrainException("Windows didn't let Fuse run this program. Press Retry; if it still fails, send the diagnostics report.", $"{program}: {e.Message}", e);
         }
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();

@@ -38,7 +38,7 @@ public sealed class StatusTests : IDisposable
     [Fact]
     public void Blender_counts_bridges_of_live_processes_only()
     {
-        var editor = new BlenderEditor(() => UiLanguage.English, TimeSpan.Zero, _folder) { ProcessName = Self };
+        var editor = new BlenderEditor(TimeSpan.Zero, _folder) { ProcessName = Self };
         Assert.Equal(0, editor.Connections);
         Assert.False(editor.IsConnected);
 
@@ -57,7 +57,7 @@ public sealed class StatusTests : IDisposable
     [Fact]
     public void Blender_without_its_folder_is_not_connected()
     {
-        var editor = new BlenderEditor(() => UiLanguage.English, TimeSpan.Zero, Path.Combine(_folder, "missing"));
+        var editor = new BlenderEditor(TimeSpan.Zero, Path.Combine(_folder, "missing"));
         Assert.False(editor.IsConnected);
     }
 
@@ -68,7 +68,7 @@ public sealed class StatusTests : IDisposable
         var codeFile = Path.Combine(_folder, "code.txt");
         File.WriteAllText(codeFile, code);
         var port = FigmaLinkTests.FreePort();
-        using var editor = new FigmaEditor(() => UiLanguage.English, new PictureShelf(), TimeSpan.Zero, codeFile) { Port = port };
+        using var editor = new FigmaEditor(new PictureShelf(), TimeSpan.Zero, codeFile) { Port = port };
         Assert.Equal(0, editor.Connections);
 
         editor.Start();

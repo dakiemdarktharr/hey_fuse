@@ -45,25 +45,23 @@ internal static class Sample
         }
     }
 
-    public static DesignReview Review(UiLanguage language)
+    public static DesignReview Review()
     {
-        var vi = language == UiLanguage.Vietnamese;
-        string T(string v, string e) => vi ? v : e;
         DesignFlaw[] flaws =
         [
-            new(T("Chữ chân trang gần như cùng màu nền", "Footer text is almost the background colour"), T("Đổi sang #55584F", "Change it to #55584F"),
-                FlawSeverity.Major, new(36, 274, 208, 24), T("Tương phản: người đọc trên màn hình sáng không thấy chữ.", "Contrast: on a bright screen nobody can read it."), "contrast"),
-            new(T("Dòng thứ hai lệch phải 7 px", "The second line sits 7 px to the right"), T("Căn trái cùng các dòng khác", "Align it left with the other lines"),
-                FlawSeverity.Minor, new(36, 120, 216, 22), T("Căn lề: mắt đọc theo một cạnh thẳng, chỗ lệch trông như lỗi.", "Alignment: eyes follow one straight edge, a step looks like a mistake."), "alignment"),
+            new("Footer text is almost the background colour", "Change it to #55584F",
+                FlawSeverity.Major, new(36, 274, 208, 24), "Contrast: on a bright screen nobody can read it.", "contrast"),
+            new("The second line sits 7 px to the right", "Align it left with the other lines",
+                FlawSeverity.Minor, new(36, 120, 216, 22), "Alignment: eyes follow one straight edge, a step looks like a mistake.", "alignment"),
         ];
         Palette[] palettes =
         [
-            new(T("Rêu", "Moss"), [new("#EFEEE5", T("nền", "background")), new("#373D36", T("chữ", "text")), new("#A6B66C", T("điểm nhấn", "accent")), new("#C7D27B", T("phụ", "secondary"))],
-                T("Giữ màu ảnh, tăng tương phản chữ.", "Keeps the picture's colour, raises text contrast.")),
+            new("Moss", [new("#EFEEE5", "background"), new("#373D36", "text"), new("#A6B66C", "accent"), new("#C7D27B", "secondary")],
+                "Keeps the picture's colour, raises text contrast."),
         ];
         LayoutIdea[] ideas =
         [
-            new(T("Ảnh trên, chữ dưới", "Picture on top, text below"), T("Ảnh dẫn mắt trước, chữ đọc một lượt.", "The picture leads, the text reads in one pass."),
+            new("Picture on top, text below", "The picture leads, the text reads in one pass.",
                 "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 120 80\"><rect width=\"120\" height=\"80\" fill=\"#EFEEE5\"/><rect x=\"10\" y=\"8\" width=\"100\" height=\"38\" fill=\"#A6B66C\"/><rect x=\"10\" y=\"52\" width=\"70\" height=\"8\" fill=\"#373D36\"/><rect x=\"10\" y=\"64\" width=\"50\" height=\"4\" fill=\"#55584F\"/></svg>"),
         ];
         return new(ideas, palettes, flaws);

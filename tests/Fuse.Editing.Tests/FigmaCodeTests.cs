@@ -12,7 +12,7 @@ public sealed class FigmaCodeTests : IDisposable
 
     private string Code()
     {
-        using var editor = new FigmaEditor(() => UiLanguage.English, new PictureShelf(), codeFile: CodeFile) { Port = FigmaLinkTests.FreePort() };
+        using var editor = new FigmaEditor(new PictureShelf(), codeFile: CodeFile) { Port = FigmaLinkTests.FreePort() };
         editor.Start();
         return editor.ConnectionCode.Replace("-", "");
     }

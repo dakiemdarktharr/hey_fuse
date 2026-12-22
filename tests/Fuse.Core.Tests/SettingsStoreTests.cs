@@ -22,12 +22,20 @@ public class SettingsStoreTests
         FuseSettings? announced = null;
         store.Changed += s => announced = s;
 
-        var changed = new FuseSettings(UiLanguage.Vietnamese, VoiceEnabled: true, ScreenshotFolder: @"D:\Ảnh chụp", MenuKeyEnabled: false);
+        var changed = new FuseSettings(UiLanguage.English, VoiceEnabled: true, ScreenshotFolder: @"D:\Ảnh chụp", MenuKeyEnabled: false);
         await store.SaveAsync(changed);
 
         Assert.Equal(changed, announced);
         Assert.Equal(changed, new SettingsStore(path).Current);
         Assert.Equal([path], Directory.GetFiles(Path.GetDirectoryName(path)!));
+    }
+
+    [Fact]
+    public void Someone_who_used_Fuse_in_Vietnamese_keeps_their_settings_and_gets_English()
+    {
+        using var folder = new TempFolder();
+        File.WriteAllText(folder.File("settings.json"), """{ "Language": "Vietnamese", "VoiceEnabled": true }""");
+        Assert.Equal(new FuseSettings(UiLanguage.English, VoiceEnabled: true), new SettingsStore(folder.File("settings.json")).Current);
     }
 
     [Fact]
@@ -139,7 +147,7 @@ public class SettingsStoreTests
         Assert.False(store.Current.KeepBrand);
         Assert.True(store.Current.TutorialDone);
         Assert.NotNull(store.Current.Language);
-        Assert.Contains("không đọc được tệp cài đặt", store.ReadProblem);
+        Assert.Contains("could not read its settings file", store.ReadProblem);
         Assert.Contains("could not read its settings file", store.ReadProblem);
         Assert.IsAssignableFrom<IOException>(store.ReadFailure);
         Assert.Null(store.UnreadableFile);
@@ -168,7 +176,7 @@ public class SettingsStoreTests
         }, patienceMs: 30_000);
         var announced = new List<FuseSettings>();
         store.Changed += announced.Add;
-        var changed = new FuseSettings(UiLanguage.Vietnamese, VoiceEnabled: true);
+        var changed = new FuseSettings(UiLanguage.English, VoiceEnabled: true);
         await store.SaveAsync(changed);
         Assert.Equal(4, tries);
         Assert.Equal((changed, changed), (written, store.Current));
@@ -176,11 +184,9 @@ public class SettingsStoreTests
     }
 
     [Theory]
-    [InlineData(UiLanguage.Vietnamese, 0x80071770, "Windows không cho Fuse ghi vào tệp")]
-    [InlineData(UiLanguage.English, 0x80071770, "Windows did not let Fuse write to")]
-    [InlineData(UiLanguage.Vietnamese, 0x80070070, "ổ đĩa đã đầy")]
-    [InlineData(UiLanguage.English, 0x80070070, "the disk is full")]
-    public async Task A_write_that_always_fails_says_what_to_do_and_keeps_the_old_settings(UiLanguage language, uint error, string says)
+    [InlineData(0x80071770, "Windows did not let Fuse write to")]
+    [InlineData(0x80070070, "the disk is full")]
+    public async Task A_write_that_always_fails_says_what_to_do_and_keeps_the_old_settings(uint error, string says)
     {
         using var folder = new TempFolder();
         var tries = 0;
@@ -191,7 +197,7 @@ public class SettingsStoreTests
         }, patienceMs: 100);
         var before = store.Current;
         store.Changed += _ => Assert.Fail("Nothing was saved.");
-        var e = await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new(language)));
+        var e = await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new(UiLanguage.English)));
         Assert.StartsWith(says, e.Message);
         Assert.DoesNotContain(EncryptionError, e.Message);
         Assert.Equal(EncryptionError, e.InnerException!.Message);

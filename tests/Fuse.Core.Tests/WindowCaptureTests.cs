@@ -91,7 +91,7 @@ public class WindowCaptureTests
         var fine = other.Window(Visible, Red);
         await desktop.Ready();
         await other.Ready();
-        var capture = new ScreenCapture(new TestSettings(UiLanguage.English)) { OwnProcess = NotFuse, Patience = TimeSpan.FromSeconds(1) };
+        var capture = new ScreenCapture(new TestSettings()) { OwnProcess = NotFuse, Patience = TimeSpan.FromSeconds(1) };
         using (desktop.Freeze())
         {
             var e = await Assert.ThrowsAsync<WindowCaptureException>(() => capture.CaptureWindowAsync(frozen).WaitAsync(TimeSpan.FromSeconds(20)));
@@ -191,7 +191,7 @@ public class WindowCaptureTests
             await desktop.Ready();
         }
         var e = await Assert.ThrowsAsync<WindowCaptureException>(() =>
-            new ScreenCapture(new TestSettings(UiLanguage.English)).CaptureWindowAsync(gone));
+            new ScreenCapture(new TestSettings()).CaptureWindowAsync(gone));
         Assert.Contains("closed", e.Message);
     }
 
@@ -214,7 +214,7 @@ public class WindowCaptureTests
         Assert.Contains("Another window is over", await Message(covered));
 
         static async Task<string> Message(nint window) => (await Assert.ThrowsAsync<WindowCaptureException>(() =>
-            new ScreenCapture(new TestSettings(UiLanguage.English)) { OwnProcess = NotFuse }.CaptureWindowAsync(window))).Message;
+            new ScreenCapture(new TestSettings()) { OwnProcess = NotFuse }.CaptureWindowAsync(window))).Message;
     }
 
     private const uint Red = 0x0000FF, Blue = 0xFF0000, Black = 0;
@@ -236,9 +236,9 @@ public class WindowCaptureTests
         return (red, blue);
     }
 
-    private sealed class TestSettings(UiLanguage language = UiLanguage.Vietnamese) : ISettingsStore
+    private sealed class TestSettings() : ISettingsStore
     {
-        public FuseSettings Current { get; } = new(language);
+        public FuseSettings Current { get; } = new();
         public event Action<FuseSettings>? Changed { add { } remove { } }
         public Task SaveAsync(FuseSettings settings, CancellationToken ct = default) => Task.CompletedTask;
     }

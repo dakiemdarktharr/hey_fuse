@@ -13,7 +13,7 @@ public sealed class FigmaLiveTests
     [LiveFact("figma")]
     public async Task Edits_and_undoes_in_the_real_figma()
     {
-        using var editor = new FigmaEditor(() => UiLanguage.English, new PictureShelf(), codeFile: @"D:\heyfuse\.tools\tmp\figma-code.txt");
+        using var editor = new FigmaEditor(new PictureShelf(), codeFile: @"D:\heyfuse\.tools\tmp\figma-code.txt");
         editor.Start();
         File.WriteAllText(@"D:\heyfuse\.tools\tmp\figma-code-to-type.txt", editor.ConnectionCode); // the other file is protected
         for (var i = 0; !await editor.IsAvailableAsync(); i++)

@@ -103,7 +103,7 @@ public class StackingTests
         }
     });
 
-    private static readonly CommandEntry[] SomeCommands = [new("review", "Nhận xét cửa sổ này", ["nhận xét"], 1), new("undo", "Hoàn tác", ["hoàn tác"], 2), new("settings", "Cài đặt", ["cài đặt"]), new("diagnose", "Chẩn đoán", ["chẩn đoán"])];
+    private static readonly CommandEntry[] SomeCommands = [new("review", "Nhận xét cửa sổ này", ["review"], 1), new("undo", "Undo", ["undo"], 2), new("settings", "Settings", ["settings"]), new("diagnose", "Diagnostics", ["diagnose"])];
 
     /// <summary>Every panel that lies on the island.</summary>
     private static readonly (string Name, Action<FuseOverlay> Show)[] Panels =

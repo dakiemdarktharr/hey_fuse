@@ -24,7 +24,7 @@ internal static class Attachments
     public static bool IsPicture(string path) => Images.ContainsKey(Path.GetExtension(path));
 
     /// <returns>Content blocks for the message, and how to wrap text so it reads as data.</returns>
-    public static async Task<List<object>> ReadAsync(IReadOnlyList<string> paths, string fence, UiLanguage language, CancellationToken ct)
+    public static async Task<List<object>> ReadAsync(IReadOnlyList<string> paths, string fence, CancellationToken ct)
     {
         var blocks = new List<object>();
         var characters = 0;
@@ -36,33 +36,29 @@ internal static class Attachments
             {
                 if (Images.TryGetValue(kind, out var mediaType))
                 {
-                    var bytes = await ReadLimitedAsync(path, name, MaxImageBytes, language, ct);
+                    var bytes = await ReadLimitedAsync(path, name, MaxImageBytes, ct);
                     blocks.Add(TextBlock($"<{fence} kind=\"attached image\" name=\"{name}\"/>"));
                     blocks.Add(ImageBlock(mediaType, bytes));
                 }
                 else if (kind.Equals(".pdf", StringComparison.OrdinalIgnoreCase))
                 {
-                    var bytes = await ReadLimitedAsync(path, name, MaxPdfBytes, language, ct);
+                    var bytes = await ReadLimitedAsync(path, name, MaxPdfBytes, ct);
                     blocks.Add(new { type = "document", title = name, source = new { type = "base64", media_type = "application/pdf", data = Convert.ToBase64String(bytes) } });
                 }
                 else
                 {
                     string text;
-                    if (kind.Equals(".docx", StringComparison.OrdinalIgnoreCase)) text = ReadWord(path, name, language, ct);
-                    else if (TextFiles.Contains(kind)) text = new FileInfo(path).Length <= MaxCharacters * 4L ? await File.ReadAllTextAsync(path, ct) : throw TooLong(name, language);
-                    else throw new BrainException(Say.In(language,
-                        $"Fuse chưa đọc được loại file của \"{name}\". Hãy lưu lại thành PDF, DOCX, TXT hoặc ảnh.",
-                        $"Fuse can't read this type of file: \"{name}\". Save it as PDF, DOCX, TXT or an image."), $"Unsupported attachment type {kind}");
+                    if (kind.Equals(".docx", StringComparison.OrdinalIgnoreCase)) text = ReadWord(path, name, ct);
+                    else if (TextFiles.Contains(kind)) text = new FileInfo(path).Length <= MaxCharacters * 4L ? await File.ReadAllTextAsync(path, ct) : throw TooLong(name);
+                    else throw new BrainException($"Fuse can't read this type of file: \"{name}\". Save it as PDF, DOCX, TXT or an image.", $"Unsupported attachment type {kind}");
                     characters += text.Length;
-                    if (characters > MaxCharacters) throw TooLong(name, language);
+                    if (characters > MaxCharacters) throw TooLong(name);
                     blocks.Add(TextBlock($"<{fence} kind=\"attached file\" name=\"{name}\">\n{text}\n</{fence}>"));
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidDataException or XmlException or NotSupportedException)
             {
-                throw new BrainException(Say.In(language,
-                    $"Không mở được \"{name}\". Kiểm tra file còn ở đó và không bị app khác khóa.",
-                    $"Couldn't open \"{name}\". Check that it still exists and isn't locked by another app."), e.Message, e);
+                throw new BrainException($"Couldn't open \"{name}\". Check that it still exists and isn't locked by another app.", e.Message, e);
             }
         }
         return blocks;
@@ -72,20 +68,16 @@ internal static class Attachments
     public static object ImageBlock(string mediaType, byte[] bytes) =>
         new { type = "image", source = new { type = "base64", media_type = mediaType, data = Convert.ToBase64String(bytes) } };
 
-    private static BrainException TooLong(string name, UiLanguage language) => new(Say.In(language,
-        $"\"{name}\" quá dài để đọc một lần. Hãy chia nhỏ file rồi thử lại.",
-        $"\"{name}\" is too long to read at once. Split the file and try again."), $"Attachments exceed {MaxCharacters} characters");
+    private static BrainException TooLong(string name) => new($"\"{name}\" is too long to read at once. Split the file and try again.", $"Attachments exceed {MaxCharacters} characters");
 
-    private static async Task<byte[]> ReadLimitedAsync(string path, string name, int limit, UiLanguage language, CancellationToken ct)
+    private static async Task<byte[]> ReadLimitedAsync(string path, string name, int limit, CancellationToken ct)
     {
-        if (new FileInfo(path).Length > limit) throw new BrainException(Say.In(language,
-            $"\"{name}\" quá lớn. Giới hạn là {limit / 1_000_000.0:0.#} MB.",
-            $"\"{name}\" is too large. The limit is {limit / 1_000_000.0:0.#} MB."), $"Attachment over {limit} bytes");
+        if (new FileInfo(path).Length > limit) throw new BrainException($"\"{name}\" is too large. The limit is {limit / 1_000_000.0:0.#} MB.", $"Attachment over {limit} bytes");
         return await File.ReadAllBytesAsync(path, ct);
     }
 
     /// <summary>Reads as a stream and stops at the limit, so no document can fill memory.</summary>
-    private static string ReadWord(string path, string name, UiLanguage language, CancellationToken ct)
+    private static string ReadWord(string path, string name, CancellationToken ct)
     {
         const string W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
         using var zip = ZipFile.OpenRead(path);
@@ -108,7 +100,7 @@ internal static class Attachments
                 else if (opens && xml.LocalName == "br") text.Append('\n');
             }
             else if (inText && xml.NodeType is (XmlNodeType.Text or XmlNodeType.SignificantWhitespace or XmlNodeType.Whitespace or XmlNodeType.CDATA)) text.Append(xml.Value);
-            if (text.Length > MaxCharacters) throw TooLong(name, language);
+            if (text.Length > MaxCharacters) throw TooLong(name);
         }
         return text.ToString();
     }

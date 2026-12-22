@@ -5,10 +5,8 @@ namespace Fuse.Editing.Tests;
 
 public class ActionSetTests
 {
-    private static readonly Say English = new(() => UiLanguage.English);
-
     private static IReadOnlyList<CheckedStep> Check(params EditStep[] steps) =>
-        PowerPointActions.All.Check(new EditPlan("s", DesignApp.PowerPoint, steps), English);
+        PowerPointActions.All.Check(new EditPlan("s", DesignApp.PowerPoint, steps));
 
     internal static EditStep Step(string action, params (string Name, string Value)[] arguments) =>
         new(action, action, arguments.ToDictionary(a => a.Name, a => a.Value));
@@ -60,7 +58,7 @@ public class ActionSetTests
     public void Rejects_plans_for_another_app_and_plans_of_the_wrong_length()
     {
         var step = Step("delete", ("shape", "#4"));
-        Assert.Throws<EditException>(() => PowerPointActions.All.Check(new EditPlan("s", DesignApp.Blender, [step]), English));
+        Assert.Throws<EditException>(() => PowerPointActions.All.Check(new EditPlan("s", DesignApp.Blender, [step])));
         Assert.Throws<EditException>(() => Check());
         Assert.Throws<EditException>(() => Check([.. Enumerable.Repeat(step, ActionSet.MaxSteps + 1)]));
     }
