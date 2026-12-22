@@ -47,7 +47,8 @@ internal static class Controls
             var words = node.Name.Length > 0 ? node.Name : found?.Name ?? "";
             var pressable = PressedAs(node, words);
             if (found is null || pressable is not null) found = new(pressable ?? node.Kind, words, node.IsPassword || found?.IsPassword == true);
-            isPressed = pressable is not null;
+            // A nameless layer may lie over the button it belongs to, so the way up goes on.
+            isPressed = pressable is not null and not Surface;
             // What lies around a whole page is not a button the page is on.
             if (node.Kind == "Document") isPressed = true;
         }

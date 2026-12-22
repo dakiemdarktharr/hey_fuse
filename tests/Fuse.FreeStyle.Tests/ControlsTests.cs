@@ -31,6 +31,15 @@ public class ControlsTests
     public void A_canvas_without_words_is_told_apart_from_a_button() => Assert.Equal(Controls.Surface, At(new("Group", "", CanInvoke: true), Page, Window).Kind);
 
     [Fact]
+    public void A_nameless_layer_over_a_button_is_that_button()
+    {
+        var layer = new Node("Group", "", CanInvoke: true);
+        Assert.Equal(new("Button", "Publish", Site: "https://www.figma.com"), At(layer, new("Button", "Publish"), Page, Window));
+        Assert.Equal(new("Button", "Delete", Site: "https://www.figma.com"), At(layer, new("Group", ""), layer, new("Group", "Delete", CanInvoke: true), Page, Window));
+        Assert.Equal(Controls.Surface, At(layer, new("Group", "Toolbar"), Page, Window).Kind);
+    }
+
+    [Fact]
     public void The_keyboard_is_in_one_element_only() =>
         Assert.Equal("Edit", Controls.Describe([new("Edit", "Name"), new("Button", "Pay"), Page], isPointed: false)!.Value.Kind);
 
