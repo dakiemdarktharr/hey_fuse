@@ -10,7 +10,7 @@ using Fuse.Voice;
 
 namespace Fuse.App.Tests;
 
-public class ConductorTests
+public partial class ConductorTests
 {
     private static readonly PixelRect Monitor = new(0, 0, 400, 300), Circled = new(100, 50, 200, 100);
     private static readonly EditPlan TwoSteps = new("Fix", DesignApp.PowerPoint, [Step("a"), Step("b")]);
@@ -42,7 +42,7 @@ public class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name),
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), Studio = Studio(), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name),
             ActiveHandle = () => 42, UserMessage = e => e is WindowCaptureException w ? w.Message : null,
             CaptureWindow = async (window, ct) =>
             {
@@ -1191,6 +1191,7 @@ public class ConductorTests
     private sealed class FakeScreen : IScreenCapture, IScreenReader, IPointResolver
     {
         public byte Shade;
+        public DesignApp App = DesignApp.PowerPoint;
         public int Captures;
         public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default)
         {
@@ -1199,7 +1200,7 @@ public class ConductorTests
         }
         public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct = default) =>
-            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, "POWERPNT", "Deck", DesignApp.PowerPoint, null), []));
+            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, App == DesignApp.PowerPoint ? "POWERPNT" : "chrome", "Deck", App, null), []));
         public PixelRect Resolve(ScreenContext context, PointTarget target) => new(1, 1, 1, 1);
     }
 
@@ -1298,7 +1299,8 @@ public class ConductorTests
         public void AddTrailPoint(PixelPoint point) => Add("trail");
         public void ClearTrail() { }
         public MascotMood Mood;
-        public void SetMood(MascotMood mood) => Mood = mood;
+        public List<MascotMood> Moods { get; } = [];
+        public void SetMood(MascotMood mood) { Mood = mood; lock (Moods) Moods.Add(mood); }
         public Task PointAtAsync(PixelRect target, string label, CancellationToken ct = default) => Task.CompletedTask;
         public void ShowMarks(Screenshot source, IReadOnlyList<ScreenMark> marks) { }
         public void ClearMarks() { }

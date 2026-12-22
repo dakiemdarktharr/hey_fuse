@@ -1,6 +1,6 @@
 namespace Fuse.Contracts;
 
-public enum MascotMood { Hidden, Idle, Listening, Thinking, Talking, Pointing, Happy, Confused }
+public enum MascotMood { Hidden, Idle, Listening, Thinking, Talking, Pointing, Happy, Confused, Wink, Surprised }
 
 /// <summary>Ask opens the text box, Review looks at the window the user is working in, and Region lets them draw a loop without holding keys.</summary>
 public enum MenuChoice { Ask, Review, Region }
@@ -43,6 +43,8 @@ public interface IOverlay
     /// sent with it. Dismissing means no. An overlay that cannot ask never lets it go.
     /// </summary>
     Task<bool> ConfirmPictureAsync(Screenshot picture, string prompt, CancellationToken ct = default) => Task.FromResult(false);
+    /// <summary>One plain question before Fuse does something that reaches other people or loses something. Dismissing means no; an overlay that cannot ask never agrees.</summary>
+    Task<bool> ConfirmAsync(string question, CancellationToken ct = default) => Task.FromResult(false);
     /// <summary>Dismissing means Discard.</summary>
     Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default);
     /// <summary>The recreate-and-annotate board for large loops. Null when dismissed.</summary>

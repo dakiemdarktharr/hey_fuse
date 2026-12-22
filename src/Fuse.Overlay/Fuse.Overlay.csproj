@@ -7,6 +7,10 @@
     <ProjectReference Include="..\Fuse.Contracts\Fuse.Contracts.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Shows design sites in the ideas window, with the Edge engine Windows already has. -->
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Tia is drawn from the same SVG files the prototype uses, so there is one source for her shape. -->
     <EmbeddedResource Include="..\..\design\mascots\tia\*.svg" LogicalName="tia.%(Filename).svg" />
     <!-- Kenney CC0 sounds; where each came from is in Sounds/SOURCES.txt. -->

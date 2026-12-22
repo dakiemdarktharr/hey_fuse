@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96" role="img"><title>tia surprised</title><style>
+@media (prefers-reduced-motion: no-preference){
+.bob{animation:bob 2.4s ease-in-out infinite}
+.pulse{animation:pulse 1s ease-in-out infinite;transform-box:fill-box;transform-origin:center}
+.chew{animation:chew .42s ease-in-out infinite alternate;transform-box:fill-box;transform-origin:top}
+.look{animation:look 2.2s ease-in-out infinite}
+.hop{animation:hop .7s ease-in-out infinite alternate}
+.run{animation:run .9s linear infinite}
+@keyframes bob{50%{transform:translateY(-2px)}}
+@keyframes pulse{50%{transform:scale(1.06)}}
+@keyframes chew{to{transform:scaleY(.45)}}
+@keyframes look{50%{transform:translateX(-4px)}}
+@keyframes hop{to{transform:translateY(-5px)}}
+@keyframes run{to{stroke-dashoffset:-9}}
+}</style><path d="M50 66C46 84 26 72 20 80C16 87 24 92 31 88" fill="none" stroke="#43160A" stroke-width="12" stroke-linecap="round" stroke-linejoin="round" /><path d="M50 66C46 84 26 72 20 80C16 87 24 92 31 88" fill="none" stroke="#F3E9DC" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" /><path d="M50 66C46 84 26 72 20 80C16 87 24 92 31 88" fill="none" stroke="#B4552A" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2.5 6.5" style="stroke-linecap:butt"/><g class="hop"><path d="M33.0 57.0L26.0 31.0L43.1 36.0L51.0 9.0L62.8 34.0L80.0 26.0L75.0 57.0C75.0 74.0 33.0 74.0 33.0 57.0Z" fill="#43160A" stroke="#43160A" stroke-width="12" stroke-linejoin="round"/><path d="M33.0 57.0L26.0 31.0L43.1 36.0L51.0 9.0L62.8 34.0L80.0 26.0L75.0 57.0C75.0 74.0 33.0 74.0 33.0 57.0Z" fill="#FF7417" stroke="#FF7417" stroke-width="6" stroke-linejoin="round"/><path d="M40.1 57.3L35.5 40.1L46.8 43.4L52.0 25.6L59.8 42.1L71.2 36.8L67.9 57.3C67.9 68.5 40.1 68.5 40.1 57.3Z" fill="#FFC93C" stroke="#FFC93C" stroke-width="5" stroke-linejoin="round"/><circle cx="45" cy="47" r="7.4" fill="#43160A"/><circle cx="47.4" cy="44" r="2.7" fill="#fff"/><circle cx="62.6" cy="47" r="7.4" fill="#43160A"/><circle cx="65" cy="44" r="2.7" fill="#fff"/><ellipse cx="54" cy="61" rx="3.6" ry="4.4" fill="#43160A"/></g></svg>

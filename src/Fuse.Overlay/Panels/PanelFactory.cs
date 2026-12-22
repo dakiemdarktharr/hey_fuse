@@ -419,6 +419,15 @@ internal static class PanelFactory
             YesOrNo(Words.Get("SearchOnce"), "SearchOnce", () => answer(SearchPermission.Once), () => answer(SearchPermission.Deny))), () => answer(SearchPermission.Deny));
     }
 
+    /// <param name="question">May quote a name from the screen, so it is shown word for word.</param>
+    public static PanelView Confirm(string question, Action<bool> answer)
+    {
+        var words = Paper.Text("");
+        words.Inlines.Add(new Run(Plain(question)));
+        words.Margin = new(0, 0, 22, 12);
+        return new(PanelKind.Island, Plain(question), Paper.Column(0, words, YesOrNo(Words.Get("Yes"), "Yes", () => answer(true), () => answer(false))), () => answer(false));
+    }
+
     private static UIElement YesOrNo(string yes, string id, Action agree, Action refuse) => Paper.Row(16,
         new PaperButton(ButtonLook.Main, yes, agree).Id(id),
         new PaperButton(ButtonLook.Quiet, Words.Get("No"), refuse) { VerticalAlignment = VerticalAlignment.Center }.Id("No"));

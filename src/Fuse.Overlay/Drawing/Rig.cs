@@ -2,7 +2,7 @@ using Fuse.Contracts;
 
 namespace Fuse.Overlay.Drawing;
 
-internal enum TiaMotion { Still, Idle, Hop, Splat, Stretch, Thinking, Point, Confused, Talk }
+internal enum TiaMotion { Still, Idle, Hop, Splat, Stretch, Thinking, Point, Confused, Talk, Wink, Startle }
 
 /// <summary>Scale is applied first, then angle, then the shift. Shifts are in Tia's 96-unit box for the head and in WPF units for the whole figure.</summary>
 internal readonly record struct Pose(double X, double Y, double Angle, double ScaleX, double ScaleY)
@@ -44,6 +44,11 @@ internal static class Rig
             [(0, 0), (.35, -7), (.7, 6), (1, 0)]),
         [TiaMotion.Confused] = new(1200, None, [K(0), K(.25, angle: -9), K(.52, angle: 7), K(.78, angle: -3), K(1)], [(0, 0), (.38, 6), (.64, -7), (1, 0)]),
         [TiaMotion.Talk] = new(900, None, [K(0), K(.2, sx: 1.03, sy: .97), K(.5, sx: .98, sy: 1.02), K(.8, sx: 1.03, sy: .97), K(1)], [(0, 0), (.5, 4), (1, 0)]),
+        [TiaMotion.Wink] = new(1100, None, [K(0), K(.18, angle: 5, sx: 1.04, sy: .96), K(.42, y: -3, angle: -11, sx: .97, sy: 1.04), K(.72, y: -2, angle: -9), K(1)], [(0, 0), (.42, 10), (.72, 7), (1, 0)]),
+        [TiaMotion.Startle] = new(1000,
+            [K(0), K(.14, y: 2), K(.32, y: -26), K(.5, y: -30), K(.72), K(.84, y: -3), K(1)],
+            [K(0), K(.14, sx: 1.16, sy: .82), K(.32, sx: .82, sy: 1.22), K(.5, sx: .9, sy: 1.12), K(.72, sx: 1.18, sy: .84), K(.86, sx: .97, sy: 1.03), K(1)],
+            [(0, 0), (.32, -20), (.6, 12), (.85, -5), (1, 0)]),
     };
 
     public static TimeSpan Duration(TiaMotion motion) => TimeSpan.FromMilliseconds(motion == TiaMotion.Still ? 0 : Motions[motion].Duration);
@@ -59,6 +64,8 @@ internal static class Rig
         MascotMood.Pointing => TiaMotion.Point,
         MascotMood.Happy => TiaMotion.Hop,
         MascotMood.Confused => TiaMotion.Confused,
+        MascotMood.Wink => TiaMotion.Wink,
+        MascotMood.Surprised => TiaMotion.Startle,
         _ => TiaMotion.Idle,
     };
 

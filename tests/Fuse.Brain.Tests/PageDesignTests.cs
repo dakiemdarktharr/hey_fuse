@@ -18,13 +18,14 @@ public class PageDesignTests
     private static readonly PageDirection Picture = new(null, TestData.Png(20, 20), true);
 
     [Fact]
-    public async Task The_search_comes_first_and_each_layout_as_soon_as_it_is_whole()
+    public async Task The_search_words_and_each_layout_arrive_as_soon_as_it_is_whole()
     {
         await using var designer = Designer(s => s.Contains("bad") ? throw new FormatException("no") : s);
         var ideas = new List<PageIdea>();
         await foreach (var i in designer.IdeasAsync(Brief("draw SEARCH: design tool landing page\nIDEA: Big Claim | It is bold.\n<svg>1</svg>\nIDEA: Broken | x\n<svg>bad</svg>\n\nIDEA: Split | Shows it.\n<svg>2</svg>"))) ideas.Add(i);
-        Assert.Equal(new PageIdea.Search("design tool landing page"), ideas[0]);
-        Assert.Equal([new("Big Claim", "It is bold.", "<svg>1</svg>"), new("Split", "Shows it.", "<svg>2</svg>")], ideas.Skip(1).Select(i => ((PageIdea.Layout)i).Idea));
+        // Two questions at the same time, so either may be first.
+        Assert.Equal(new PageIdea.Search("design tool landing page"), Assert.Single(ideas.OfType<PageIdea.Search>()));
+        Assert.Equal([new("Big Claim", "It is bold.", "<svg>1</svg>"), new("Split", "Shows it.", "<svg>2</svg>")], ideas.OfType<PageIdea.Layout>().Select(i => i.Idea));
     }
 
     [Fact]
@@ -46,6 +47,19 @@ public class PageDesignTests
         await using var designer = Designer();
         Assert.NotEmpty((await Assert.ThrowsAsync<PageDesignException>(() => designer.DrawAsync(Brief(request), Picture))).UserMessage);
         Assert.Equal(3000, (await designer.DrawAsync(Brief($"draw {Page}"), Picture)).Height);
+    }
+
+    [Fact]
+    public async Task Without_search_words_the_sites_still_open()
+    {
+        await using var designer = Designer();
+        var said = new List<string>();
+        designer.Diagnostic += said.Add;
+        var ideas = new List<PageIdea>();
+        await foreach (var i in designer.IdeasAsync(Brief("draw IDEA: One | x\n<svg>1</svg>"))) ideas.Add(i);
+        Assert.Contains(new PageIdea.Search("landing page"), ideas);
+        Assert.Single(ideas.OfType<PageIdea.Layout>());
+        Assert.Contains(said, s => s.StartsWith("No search words", StringComparison.Ordinal));
     }
 
     [Fact]

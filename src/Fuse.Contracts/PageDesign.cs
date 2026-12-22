@@ -2,7 +2,8 @@ namespace Fuse.Contracts;
 
 /// <param name="Request">What the page is for, as the user said it.</param>
 /// <param name="Guidelines">What the user said about how it should be, such as "don't make it slop", oldest first.</param>
-public sealed record PageBrief(string Request, IReadOnlyList<string> Guidelines);
+/// <param name="Open">A PNG of the window the user had in front, when the request is about it.</param>
+public sealed record PageBrief(string Request, IReadOnlyList<string> Guidelines, byte[]? Open = null);
 
 public abstract record PageIdea
 {
@@ -41,4 +42,29 @@ public interface IPageDesigner
 public sealed class PageDesignException(string userMessage, string detail, Exception? inner = null) : Exception(detail, inner)
 {
     public string UserMessage { get; } = userMessage;
+}
+
+/// <summary>
+/// The window with design ideas, three fifths of the screen wide and high: Fuse's own layouts, and design sites opened for what the user
+/// is making. Safe to call from any thread.
+/// </summary>
+public interface IIdeasWindow
+{
+    /// <summary>Opens it empty, over the monitor at this place, or empties the one that is open.</summary>
+    void Open(PixelPoint near);
+    void AddLayout(LayoutIdea idea);
+    /// <summary>Opens the design sites on these words.</summary>
+    void Search(string query);
+    /// <summary>No more layouts will come. Null when all went well.</summary>
+    void EndLayouts(string? problem);
+    void Close();
+    /// <summary>Picks what lies in this part of the screen, as if the user had pasted a picture from there.</summary>
+    void Pick(PixelRect region);
+    /// <summary>Where it is on the screen, or null while it is closed: a loop drawn in there picks what is in it.</summary>
+    PixelRect? Bounds { get; }
+
+    /// <summary>The user picked a layout, the page they were looking at, or a picture of their own. The window has closed.</summary>
+    event Action<PageDirection>? Chosen;
+    /// <summary>The user closed it without choosing.</summary>
+    event Action? Dismissed;
 }

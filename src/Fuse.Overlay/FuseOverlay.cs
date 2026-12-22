@@ -991,6 +991,9 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public Task<bool> ConfirmPictureAsync(Screenshot picture, string prompt, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.SendPicture(picture, prompt, answer), false, ct);
 
+    public Task<bool> ConfirmAsync(string question, CancellationToken ct = default) =>
+        AskAsync(answer => PanelFactory.Confirm(question, answer), false, ct);
+
     public Task<ImageChoice> ShowImageAsync(GeneratedImage image, CancellationToken ct = default) =>
         AskAsync(answer => PanelFactory.Image(image, answer), ImageChoice.Discard, ct);
 

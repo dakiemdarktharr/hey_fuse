@@ -37,6 +37,8 @@ internal sealed record Parts(
     public CommandBoard? Commands { get; init; }
     /// <summary>Rebuilds a screen as an editable mockup; without it the rebuild command is not offered.</summary>
     public IMockupBrain? Mockups { get; init; }
+    /// <summary>Designs whole pages and builds them in Figma; without it such requests are answered like any other.</summary>
+    public StudioParts? Studio { get; init; }
     /// <summary>Each project's brand, used while the user keeps <see cref="FuseSettings.KeepBrand"/> on.</summary>
     public BrandMemory? Brand { get; init; }
     /// <summary>The foreground window's process and title, to know which project a rebuild is about.</summary>
@@ -92,6 +94,7 @@ internal sealed partial class Conductor : IDisposable
     private bool _isHolding, _choseDuringHold;
     private object? _listening;
     private readonly Ears _ears;
+    private readonly PageStudio? _studio;
     /// <summary>The first-launch practice's step, or null when it isn't running. Advanced by the activation events above.</summary>
     private TutorialStep? _tutorial;
     private long _heldSince;
@@ -99,6 +102,7 @@ internal sealed partial class Conductor : IDisposable
     public Conductor(Parts parts)
     {
         _parts = parts;
+        if (parts.Studio is { } studio) _studio = new(studio, parts, MessageFor);
         _ears = new(parts.Voice, e => OnVoiceFailed(e));
         parts.Voice.WakeWordHeard += OnWakeWord;
         parts.Settings.Changed += FollowVoiceSetting;
@@ -154,6 +158,7 @@ internal sealed partial class Conductor : IDisposable
 
     /// <summary>The newest job, for tests. Never faults.</summary>
     internal Task Job { get { lock (_lock) return _job; } }
+    internal Task StudioWork => _studio?.Work ?? Task.CompletedTask;
     internal Ears Ears => _ears;
 
     // ---- What the user does
@@ -244,6 +249,19 @@ internal sealed partial class Conductor : IDisposable
         {
             _parts.Overlay.SetMood(MascotMood.Thinking);
             var said = await heard.WaitAsync(ct);
+            // Circling in the ideas window picks what is in it; circling a page Fuse made is a note about that place.
+            if (loop is not null && _studio?.IdeasBounds is { } ideas && Contains(ideas, loop.Bounds.Center))
+            {
+                if (said.Length > 0) await _studio.TakeAsync(said, loop.Bounds.Center, null, [], ct);
+                _studio.PickIdea(loop.Bounds);
+                return;
+            }
+            if (loop is not null && said.Length == 0 && _studio is not null && await _studio.WantsNoteAsync(loop.Bounds.Center, ct))
+            {
+                if (await _parts.Overlay.AskForTextAsync(loop.Bounds.Center, ct) is { } note && note.Text.Trim().Length > 0)
+                    await AnswerAsync(new(RequestRouter.Route(note.Text, hasRegion: true), note.Text, loop.Bounds.Center, loop.Bounds, note.Files), ct);
+                return;
+            }
             // What the user said decides; the board is for a large loop drawn in silence.
             if (loop is { IsLarge: true } && said.Length == 0) await ArrangeAsync(loop, said, ct);
             else if (loop is not null) await AnswerAsync(new(RequestRouter.Route(said, hasRegion: true), said, loop.Bounds.Center, loop.Bounds), ct);
@@ -509,8 +527,11 @@ internal sealed partial class Conductor : IDisposable
         }
     });
 
+    private static bool Contains(PixelRect area, PixelPoint p) => p.X >= area.X && p.Y >= area.Y && p.X < area.X + area.Width && p.Y < area.Y + area.Height;
+
     private void OnNewConversation() => Start(async _ =>
     {
+        _studio?.Forget();
         _last = null;
         await _parts.ForgetConversation();
     });
@@ -519,6 +540,7 @@ internal sealed partial class Conductor : IDisposable
 
     private void Cancel()
     {
+        _studio?.Stop();
         lock (_lock) _stop?.Cancel();
     }
 
@@ -545,7 +567,7 @@ internal sealed partial class Conductor : IDisposable
         try
         {
             stop.Token.ThrowIfCancellationRequested();
-            if (await Succeeds()) _parts.Overlay.SetMood(MascotMood.Idle);
+            if (await Succeeds()) _parts.Overlay.SetMood(_studio?.IsWorking == true ? MascotMood.Thinking : MascotMood.Idle);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
@@ -589,6 +611,8 @@ internal sealed partial class Conductor : IDisposable
         BrainException b => b.UserMessage,
         EditException b => b.UserMessage,
         VoiceException v => v.Message,
+        PageDesignException p => p.UserMessage,
+        FreeStyleException f => f.UserMessage,
         _ => "Something went wrong and Fuse couldn't finish. Try again.",
     };
 
@@ -800,6 +824,8 @@ internal sealed partial class Conductor : IDisposable
 
     private async Task AnswerCoreAsync(Ask ask, CancellationToken ct)
     {
+        if (_studio is not null && ask is { Kind: not RequestKind.LiveGuidance, Reference: null, Findings: null, ApprovedFor: null, Window: 0 }
+            && await _studio.TakeAsync(ask.Text, ask.At, ask.Region, [.. (ask.Files ?? []).Where(IsPicture)], ct)) return;
         _isDemo = false;
         _last = ask;
         var overlay = _parts.Overlay;
@@ -1144,6 +1170,7 @@ internal sealed partial class Conductor : IDisposable
         _parts.Settings.Changed -= FollowVoiceSetting;
         _parts.Overlay.MockupRevisionRequested -= OnRevision;
         _closing.Cancel();
+        _studio?.Dispose();
         lock (_lock)
         {
             _isDisposed = true;

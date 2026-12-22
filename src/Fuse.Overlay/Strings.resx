@@ -156,6 +156,7 @@
   <data name="PlanStopped" xml:space="preserve"><value>Stopped, {0} of {1} done</value></data>
   <data name="SearchAsk" xml:space="preserve"><value>Search the web for this?</value></data>
   <data name="SearchOnce" xml:space="preserve"><value>Search</value></data>
+  <data name="Yes" xml:space="preserve"><value>Yes</value></data>
   <data name="No" xml:space="preserve"><value>No</value></data>
   <data name="NoSuchCommand" xml:space="preserve"><value>There is no command {0} right now. Remove the / to ask it as a question.</value></data>
   <data name="PictureAsk" xml:space="preserve"><value>Send this picture of your screen and the words below to ChatGPT, through Codex?</value></data>
@@ -270,4 +271,11 @@
   <data name="Arg_gap" xml:space="preserve"><value>gap</value></data>
   <data name="Arg_padding" xml:space="preserve"><value>padding</value></data>
   <data name="Arg_parent" xml:space="preserve"><value>inside</value></data>
+  <data name="IdeasLayouts" xml:space="preserve"><value>Layouts</value></data>
+  <data name="IdeasUse" xml:space="preserve"><value>Use this</value></data>
+  <data name="IdeasClose" xml:space="preserve"><value>Close</value></data>
+  <data name="IdeasDrawing" xml:space="preserve"><value>Drawing layouts…</value></data>
+  <data name="IdeasHint" xml:space="preserve"><value>Pick one, circle a part you like, or paste a picture.</value></data>
+  <data name="IdeasNoBrowser" xml:space="preserve"><value>This tab couldn't open here, so the page is in your browser. Copy or circle what you like there. ({0})</value></data>
+  <data name="IdeasNoPicture" xml:space="preserve"><value>Fuse couldn't take a picture of this page. Circle the part you like instead. ({0})</value></data>
 </root>

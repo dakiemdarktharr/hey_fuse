@@ -1,0 +1,120 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Fuse.Contracts;
+using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Ideas;
+
+namespace Fuse.Overlay.Tests;
+
+public class IdeasTests
+{
+    private static readonly string? Pictures = Environment.GetEnvironmentVariable("FUSE_TEST_PICTURES");
+    private const string Svg = """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 450"><rect x="0" y="0" width="720" height="450" fill="#F4F0E6"/><text x="48" y="190" font-family="Georgia" font-size="64" fill="#000000">Your right hand.</text><rect x="48" y="240" width="150" height="44" fill="#FF5C00"/></svg>""";
+
+    private static IdeasView View(out Border web)
+    {
+        web = new Border { Background = Brushes.DimGray };
+        return new(web, () => { });
+    }
+
+    private static void Keep(FrameworkElement view, string name)
+    {
+        view.Measure(new(1152, 720));
+        view.Arrange(new(0, 0, 1152, 720));
+        view.UpdateLayout();
+        if (Pictures is not { } folder) return;
+        var bitmap = new RenderTargetBitmap(1152, 720, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(view);
+        var png = new PngBitmapEncoder { Frames = { BitmapFrame.Create(bitmap) } };
+        using var file = File.Create(Path.Combine(folder, name + ".png"));
+        png.Save(file);
+    }
+
+    [Theory]
+    [InlineData(0, 0, 1920, 1200, 384, 240, 1152, 720)]
+    [InlineData(-2560, 100, 2560, 1440, -2048, 388, 1536, 864)]
+    public void The_window_is_three_fifths_of_the_screen_in_its_middle(int x, int y, int w, int h, int left, int top, int width, int height) =>
+        Assert.Equal(new(left, top, width, height), IdeasWindow.Place(new(new(x, y, w, h), new(x, y, w, h), 1.5)));
+
+    [Fact]
+    public void Layouts_arrive_one_by_one_and_one_can_be_used() => Ui.Run(() =>
+    {
+        var view = View(out var web);
+        Assert.False(view.Use.IsEnabled);
+        Assert.Equal("Drawing layouts…", view.Note);
+        for (var i = 1; i < 5; i++) view.Add(new("Layout " + i, "Shows the tool at work before it says a word", Svg));
+        view.EndLayouts(null);
+        Keep(view, "ideas-layouts");
+        Assert.Equal(Visibility.Hidden, web.Visibility);
+        Assert.False(view.Use.IsEnabled);
+        view.Cards[2].RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Equal("Layout 3", view.Chosen!.Title);
+        Assert.True(view.Use.IsEnabled);
+        Keep(view, "ideas-chosen");
+        view.Clear();
+        Assert.Null(view.Chosen);
+        Assert.Empty(view.Cards);
+    });
+
+    [Fact]
+    public void A_site_opens_while_the_layouts_are_drawn_and_nobody_is_pulled_away_later() => Ui.Run(() =>
+    {
+        var view = View(out var web);
+        var wanted = new List<string>();
+        view.SiteWanted += s => wanted.Add(s.For(view.Query).AbsoluteUri);
+        view.Search("design tool & more");
+        Assert.Equal(["https://dribbble.com/search/design%20tool%20%26%20more"], wanted);
+        Assert.True(view.Use.IsEnabled);
+        Keep(view, "ideas-site");
+        view.Add(new("One", "why", Svg));
+        Assert.Equal(1, view.Tab);
+        Assert.Equal(Visibility.Visible, web.Visibility);
+    });
+
+    [Theory]
+    [InlineData("https://dribbble.com/x", true)]
+    [InlineData("http://a.example", true)]
+    [InlineData("file:///C:/Windows/win.ini", false)]
+    [InlineData("javascript:alert(1)", false)]
+    [InlineData("ms-settings:", false)]
+    [InlineData("", false)]
+    public void Only_web_pages_open(string address, bool opens) => Assert.Equal(opens, IdeasWindow.IsWeb(address));
+
+    [Fact]
+    public void A_loop_takes_only_its_part_of_the_page() => Ui.Run(() =>
+    {
+        var page = PagePicture.Render(Svg);
+        // Shown at twice its size, from 100,100.
+        var part = IdeasWindow.Part(page, new(100, 100, 1440, 900), new(196, 580, 300, 88))!;
+        var image = BitmapFrame.Create(new MemoryStream(part), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        Assert.Equal((150, 44), (image.PixelWidth, image.PixelHeight));
+        Assert.Equal(Color.FromRgb(0xFF, 0x5C, 0), Ui.At(image, 75, 22));
+        Assert.Null(IdeasWindow.Part(page, new(100, 100, 1440, 900), new(0, 0, 50, 50)));
+    });
+
+    [Fact]
+    public void A_page_is_drawn_at_its_own_size() => Ui.Run(() =>
+    {
+        var image = BitmapFrame.Create(new MemoryStream(PagePicture.Render(Svg)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad);
+        Assert.Equal((720, 450), (image.PixelWidth, image.PixelHeight));
+        Assert.Equal(Color.FromRgb(0xFF, 0x5C, 0), Ui.At(image, 100, 260));
+    });
+
+    [Fact]
+    public void Fuses_artwork_is_plain_shapes_in_the_approved_colours() => Ui.Run(() =>
+    {
+        foreach (var (name, svg) in new[] { ("mascot", PagePicture.Mascot), ("logo", PagePicture.Logo), ("wink", PagePicture.Plain("tia.wink.svg")), ("surprised", PagePicture.Plain("tia.surprised.svg")) })
+        {
+            Assert.DoesNotContain("style", svg);
+            Assert.DoesNotContain("class", svg);
+            Assert.DoesNotContain("<text", svg);
+            foreach (var old in new[] { "#43160A", "#FF7417", "#FFC93C", "#F3E9DC", "#B4552A" }) Assert.DoesNotContain(old, svg);
+            Assert.Contains("#FF5C00", svg);
+            var png = PagePicture.Render(svg);
+            if (Pictures is { } folder) File.WriteAllBytes(Path.Combine(folder, $"fuse-{name}.png"), png);
+        }
+    });
+}

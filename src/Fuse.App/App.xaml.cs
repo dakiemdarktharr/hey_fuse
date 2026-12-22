@@ -9,7 +9,10 @@ using Fuse.Editing;
 using Fuse.Editing.Blender;
 using Fuse.Editing.Figma;
 using Fuse.Editing.PowerPoint;
+using Fuse.FreeStyle;
 using Fuse.Overlay;
+using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Ideas;
 using Fuse.Pointing;
 using Fuse.Voice;
 using Microsoft.Win32;
@@ -28,6 +31,8 @@ public partial class App : Application
     private ClaudeBrain? _brain;
     private LocalVoice? _voice;
     private ClaudeMockupBrain? _mockups;
+    private ClaudePageDesigner? _designer;
+    private ClaudeFreeStyleBrain? _hands;
     private FuseOverlay? _overlay;
     private AppSetup _setup = null!;
     private SettingsWindow? _settingsWindow;
@@ -298,6 +303,17 @@ public partial class App : Application
             _log.Write($"Saving a screenshot copy failed: {cause}");
             Dispatcher.BeginInvoke(() => tray?.Notify(message));
         };
+        var designer = _designer = new ClaudePageDesigner(svg => PageSvg.Clean(svg, _log.Write));
+        designer.Diagnostic += _log.Write;
+        var hands = _hands = new ClaudeFreeStyleBrain();
+        hands.Diagnostic += _log.Write;
+        var freeStyle = new FreeStyleRunner(hands, capture, reader, activation);
+        freeStyle.Diagnostic += _log.Write;
+        var ideas = new IdeasWindow(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "ideas"), OpenPage);
+        ideas.Noted += _log.Write;
+        _owned.Add(ideas);
+        var studio = new StudioParts(designer, ideas, freeStyle.RunAsync, svg => Dispatcher.Invoke(() => PagePicture.Render(svg)),
+            svg => PageSvg.Fill(svg, PagePicture.Mascot, PagePicture.Logo).Svg);
         var commands = _commands = new CommandBoard(overlay, _log.Write)
         {
             ListAll = () => !_settings.Current.TutorialDone || ++_boxOpenings <= 20,
@@ -316,7 +332,7 @@ public partial class App : Application
         var conductor = new Conductor(new(
             _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            page => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose(), _log.Write) { Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track,
+            OpenPage, _log.Write) { Studio = studio, Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track,
                 ActiveHandle = Desktop.ActiveHandle, CaptureWindow = capture.CaptureWindowAsync, UserMessage = e => e is WindowCaptureException w ? w.Message : null });
         _owned.Add(conductor);
         _conductor = conductor;
@@ -363,6 +379,8 @@ public partial class App : Application
             _startMessages.Add(x.Message); // written for the user, see ActivationSource.Start
         }
     }
+
+    private static void OpenPage(Uri page) => Process.Start(new ProcessStartInfo(page.AbsoluteUri) { UseShellExecute = true })?.Dispose();
 
     private void AddCommands(CommandBoard commands, FigmaEditor figma, Updater updater)
     {
@@ -764,7 +782,7 @@ public partial class App : Application
         if (_overlay is not null) ForgetPastedPictures();
         foreach (var part in Enumerable.Reverse(_owned)) part.Dispose();
         // Windows frees whatever does not close in time.
-        Task.Run(() => Task.WhenAll(_brain?.DisposeAsync().AsTask() ?? Task.CompletedTask, _mockups?.DisposeAsync().AsTask() ?? Task.CompletedTask, _voice?.DisposeAsync().AsTask() ?? Task.CompletedTask)).Wait(TimeSpan.FromSeconds(5));
+        Task.Run(() => Task.WhenAll(_brain?.DisposeAsync().AsTask() ?? Task.CompletedTask, _mockups?.DisposeAsync().AsTask() ?? Task.CompletedTask, _designer?.DisposeAsync().AsTask() ?? Task.CompletedTask, _hands?.DisposeAsync().AsTask() ?? Task.CompletedTask, _voice?.DisposeAsync().AsTask() ?? Task.CompletedTask)).Wait(TimeSpan.FromSeconds(5));
         base.OnExit(e);
     }
 }
