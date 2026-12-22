@@ -131,6 +131,10 @@ while (Console.In.ReadLine() is { } line)
             End();
             break;
         case "blocks": Begin(); Delta(string.Join(",", content.EnumerateArray().Select(b => b.GetProperty("type").GetString()))); End(); break;
+        case "pictures": // how many it was sent, as search words and as a layout
+            var pictures = content.EnumerateArray().Count(b => b.GetProperty("type").GetString() == "image");
+            Begin(); Delta($"SEARCH: {pictures} pictures\nIDEA: {pictures} pictures | x\n<svg>1</svg>"); End();
+            break;
         case "start":
             Begin();
             // Encoded, because the arguments hold the system prompt and its example tags.

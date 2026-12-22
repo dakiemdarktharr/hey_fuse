@@ -79,8 +79,8 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
     {
         try
         {
+            // These words go to other websites, so they come only from what the user said, never from the picture of their screen.
             var content = new List<object>();
-            AddOpen(content, brief);
             content.Add(Attachments.TextBlock("Write one line \"SEARCH: \" and 2 to 5 plain English words to look up on design gallery sites: the kind of page and product, no names.\n" + Prompts.UserRequest(brief.Request)));
             var reply = new StringBuilder();
             await foreach (var part in AskAsync(_words, content, ct)) reply.Append(part);

@@ -63,6 +63,16 @@ public class PageDesignTests
     }
 
     [Fact]
+    public async Task The_search_words_never_come_from_the_picture_of_the_screen()
+    {
+        await using var designer = Designer();
+        var ideas = new List<PageIdea>();
+        await foreach (var i in designer.IdeasAsync(new("pictures", [], TestData.Png(20, 20)))) ideas.Add(i);
+        Assert.Equal("0 pictures", Assert.Single(ideas.OfType<PageIdea.Search>()).Query);
+        Assert.Equal("1 pictures", Assert.Single(ideas.OfType<PageIdea.Layout>()).Idea.Title);
+    }
+
+    [Fact]
     public async Task No_layout_at_all_is_a_failure()
     {
         await using var designer = Designer();

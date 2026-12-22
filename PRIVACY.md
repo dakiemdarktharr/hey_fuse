@@ -7,7 +7,9 @@
 - **Screenshots and circled areas** go only to your own Claude Code, which you sign in to. Anthropic's terms and privacy policy apply to that. A review sends only the area you circled or the window you chose. A question, or a request to change something, sends a picture of the whole screen you are working on, including any other windows visible there, so that Fuse can point at things. Fuse also sends the text it read from that window and what you typed or said.
 - **Pictures** are made by the Codex app, which you sign in to with ChatGPT. Codex receives your prompt and any reference pictures you chose. When the picture should start from your screen, Fuse first shows you that picture and the exact prompt, and sends them only if you agree. OpenAI's terms apply.
 - **Web search** by Claude needs your approval each time. The exact search words are shown first. After a file you dropped in joins a conversation, Fuse refuses web search.
-- **Pinterest** opens only after you approve the search words. Fuse does not download from Pinterest.
+- **Design ideas.** When you ask for a page or for ideas, Fuse opens a window with Dribbble, Behance, Awwwards, Land-book and Pinterest, and searches them for a few words made from what you said, never from your screen. These are the real sites: they see your visit as in any browser, and their terms apply. Fuse does not download from them. If you choose or circle something there, a picture of it goes to your Claude Code.
+- **FreeStyle.** While Fuse builds a page for you, it sends pictures of the whole screen that page is on to your Claude Code, including any other windows visible there, again after each few steps. It stops when you press Esc or move the mouse, and asks before it sends, publishes or deletes anything.
+- **Pinterest** opens from a review only after you approve the search words. Fuse does not download from Pinterest.
 - **Voice recognition and speech run on your PC.** Turning voice on downloads the speech models once from Hugging Face (about 890 MB), and checks their SHA-256.
 - **Claude Code installation** (only if you press Install): Fuse runs Anthropic's official installer, `irm https://claude.ai/install.ps1`.
 - **Updates** come from GitHub Releases of `dakiemdarktharr/hey_fuse`. Fuse checks when it starts and every 6 hours.
@@ -26,6 +28,7 @@
 | Pictures you keep | Your Pictures folder, `Fuse\Generated` (or the folder in Settings) | Kept only when you choose | Delete the files |
 | Screenshots | Your Pictures folder, `Fuse` | Off (save screenshots is off by default) | Delete the files |
 | Fuse's Claude working folder | `%APPDATA%\Fuse\brain` | On | Delete the folder. What Claude Code itself keeps follows Anthropic's terms and privacy policy (https://www.anthropic.com/legal/privacy). |
+| Cookies and cache of the design sites in the ideas window | `%LOCALAPPDATA%\Fuse\ideas` | On while in use | Delete the folder |
 | Codex pictures | Codex's own folder; Fuse reads the picture and deletes that folder's files | Temporary | Nothing to do |
 | Start with Windows | Registry, `HKCU\...\Run` | On (default) | Settings, or turn off |
 
@@ -50,7 +53,9 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 - **Ảnh chụp và vùng bạn khoanh** chỉ gửi tới Claude Code của chính bạn, nơi bạn đăng nhập. Điều khoản và chính sách của Anthropic áp dụng. Nhận xét chỉ gửi vùng bạn khoanh hoặc cửa sổ bạn chọn. Câu hỏi hoặc yêu cầu chỉnh sửa gửi ảnh cả màn hình bạn đang làm việc, gồm cả các cửa sổ khác đang hiện trên đó, để Fuse chỉ được đúng chỗ. Fuse cũng gửi chữ đọc được từ cửa sổ đó và những gì bạn gõ hoặc nói.
 - **Ảnh tạo mới** do app Codex làm, nơi bạn đăng nhập bằng ChatGPT. Codex nhận câu lệnh và ảnh tham khảo bạn chọn. Khi ảnh cần dựa trên màn hình, Fuse cho bạn xem đúng ảnh đó và câu lệnh trước, chỉ gửi khi bạn đồng ý. Điều khoản của OpenAI áp dụng.
 - **Tìm web** của Claude cần bạn duyệt mỗi lần. Câu tìm được hiện trước. Khi trong cuộc trò chuyện đã có file bạn thả vào, Fuse từ chối tìm web.
-- **Pinterest** chỉ mở sau khi bạn duyệt từ khóa. Fuse không tải gì từ Pinterest.
+- **Ý tưởng thiết kế.** Khi bạn nhờ làm trang hoặc tìm ý tưởng, Fuse mở một cửa sổ có Dribbble, Behance, Awwwards, Land-book và Pinterest, rồi tìm bằng vài từ lấy từ lời bạn nói, không bao giờ lấy từ màn hình. Đây là trang thật: họ thấy lượt ghé như trong mọi trình duyệt, và điều khoản của họ áp dụng. Fuse không tải gì từ đó. Nếu bạn chọn hoặc khoanh một phần, ảnh phần đó gửi tới Claude Code của bạn.
+- **FreeStyle.** Khi dựng trang cho bạn, Fuse gửi ảnh cả màn hình đang chứa trang đó tới Claude Code của bạn, gồm cả các cửa sổ khác đang hiện, lặp lại sau mỗi vài bước. Fuse dừng khi bạn nhấn Esc hoặc di chuột, và hỏi trước khi gửi, đăng hoặc xóa.
+- **Pinterest** từ bảng nhận xét chỉ mở sau khi bạn duyệt từ khóa. Fuse không tải gì từ Pinterest.
 - **Nhận dạng và đọc giọng nói chạy trên máy bạn.** Khi bật giọng nói, Fuse tải model một lần từ Hugging Face (khoảng 890 MB) và kiểm tra SHA-256.
 - **Cài Claude Code** (chỉ khi bạn bấm Cài): Fuse chạy trình cài đặt chính thức của Anthropic, `irm https://claude.ai/install.ps1`.
 - **Cập nhật** lấy từ GitHub Releases của `dakiemdarktharr/hey_fuse`. Fuse kiểm tra khi mở và mỗi 6 giờ.
@@ -69,6 +74,7 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 | Ảnh bạn giữ lại | Thư mục Pictures, `Fuse\Generated` (hoặc thư mục trong Cài đặt) | Chỉ khi bạn chọn giữ | Xóa file |
 | Ảnh chụp màn hình | Thư mục Pictures, `Fuse` | Tắt (lưu ảnh chụp mặc định tắt) | Xóa file |
 | Thư mục làm việc của Fuse với Claude | `%APPDATA%\Fuse\brain` | Bật | Xóa thư mục. Phần Claude Code tự giữ theo điều khoản và chính sách riêng tư của Anthropic (https://www.anthropic.com/legal/privacy). |
+| Cookie và bộ nhớ đệm của các trang design trong cửa sổ ý tưởng | `%LOCALAPPDATA%\Fuse\ideas` | Khi đang dùng | Xóa thư mục |
 | Ảnh của Codex | Thư mục của Codex; Fuse đọc ảnh rồi xóa file trong thư mục đó | Tạm thời | Không cần làm gì |
 | Khởi động cùng Windows | Registry, `HKCU\...\Run` | Bật (mặc định) | Cài đặt, hoặc tắt |
 
