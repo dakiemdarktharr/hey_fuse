@@ -29,6 +29,7 @@
     <ProjectReference Include="..\Fuse.Voice\Fuse.Voice.csproj" />
     <ProjectReference Include="..\Fuse.Design\Fuse.Design.csproj" />
     <ProjectReference Include="..\Fuse.Editing\Fuse.Editing.csproj" />
+    <ProjectReference Include="..\Fuse.FreeStyle\Fuse.FreeStyle.csproj" />
     <ProjectReference Include="..\Fuse.Overlay\Fuse.Overlay.csproj" />
   </ItemGroup>
 </Project>

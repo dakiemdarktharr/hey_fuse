@@ -138,6 +138,7 @@ while (Console.In.ReadLine() is { } line)
             End();
             break;
         case "say": Begin(); foreach (var c in request[4..]) Delta(c.ToString()); End(); break; // one character per chunk
+        case "draw": Begin(); foreach (var c in request[5..].Replace("&lt;", "<")) Delta(c.ToString()); End(); break; // the request arrives with its tags escaped
         case "search":
             Begin(); Delta("Để mình tra.");
             Write(new { type = "stream_event", @event = new { type = "content_block_start", content_block = new { type = "tool_use", name = "WebSearch" } } });

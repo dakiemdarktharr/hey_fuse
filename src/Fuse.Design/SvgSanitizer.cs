@@ -12,7 +12,14 @@ namespace Fuse.Design;
 /// </summary>
 internal static partial class SvgSanitizer
 {
-    private const int MaxChars = 20_000, MaxElements = 80, MaxDepth = 8;
+    private const int MaxDepth = 8;
+    /// <summary>For a thumbnail, and for a whole page.</summary>
+    public static readonly Limits Preview = new(20_000, 80), Page = new(200_000, 390);
+
+    /// <summary>Places a page leaves for Fuse's own artwork.</summary>
+    private static readonly HashSet<string> Places = [PageSvg.Logo, PageSvg.Mascot];
+
+    internal sealed record Limits(int Chars, int Elements);
     private static readonly XNamespace Svg = "http://www.w3.org/2000/svg";
 
     private static readonly HashSet<string> Shapes = ["rect", "circle", "ellipse", "line", "path", "polygon", "polyline", "text"];
@@ -20,28 +27,29 @@ internal static partial class SvgSanitizer
         ["x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "dx", "dy", "width", "height", "font-size",
          "stroke-width", "opacity", "fill-opacity", "stroke-opacity", "letter-spacing"];
 
-    public static string Clean(string svg, Action<string> report)
+    public static string Clean(string svg, Action<string> report, Limits? limits = null)
     {
+        var most = limits ?? Preview;
         if (string.IsNullOrWhiteSpace(svg)) throw new FormatException("The preview is empty.");
-        if (svg.Length > MaxChars) throw new FormatException("The preview is too large.");
-        var source = Load(svg);
+        if (svg.Length > most.Chars) throw new FormatException("The preview is too large.");
+        var source = Load(svg, most.Chars);
         if (source.Name.LocalName != "svg" || (source.Name.Namespace != XNamespace.None && source.Name.Namespace != Svg))
             throw new FormatException("The preview is not an SVG.");
 
         var root = new XElement(Svg + "svg", new XAttribute("viewBox", ViewBox(source)));
         var count = 0;
         var removed = new SortedSet<string>(StringComparer.Ordinal);
-        Copy(source, root, ref count, removed);
+        Copy(source, root, ref count, most.Elements, removed);
         if (removed.Count > 0) report($"Removed from a preview: {string.Join(", ", removed)}.");
         if (!root.Descendants().Any(e => Shapes.Contains(e.Name.LocalName))) throw new FormatException("The preview draws nothing.");
         return root.ToString(SaveOptions.DisableFormatting);
     }
 
-    private static XElement Load(string svg)
+    private static XElement Load(string svg, int maxChars)
     {
         // A bare "&" in a label is the model's most common XML mistake.
         var text = BareAmpersand().Replace(svg.Trim(), "&amp;");
-        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = MaxChars * 6 };
+        var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, MaxCharactersInDocument = maxChars * 6 };
         try
         {
             // Depth is checked before building the tree, so deep nesting cannot exhaust the stack.
@@ -72,7 +80,7 @@ internal static partial class SvgSanitizer
         return string.Join(' ', n.Select(v => v.ToString(CultureInfo.InvariantCulture)));
     }
 
-    private static void Copy(XElement from, XElement to, ref int count, SortedSet<string> removed)
+    private static void Copy(XElement from, XElement to, ref int count, int maxElements, SortedSet<string> removed)
     {
         var inText = to.Name.LocalName is "text" or "tspan";
         foreach (var node in from.Nodes())
@@ -91,11 +99,11 @@ internal static partial class SvgSanitizer
                 removed.Add($"<{name}>");
                 continue;
             }
-            if (++count > MaxElements) throw new FormatException("The preview has too many elements.");
+            if (++count > maxElements) throw new FormatException("The preview has too many elements.");
             var copy = new XElement(Svg + name);
             Attributes(child, copy, removed);
             to.Add(copy);
-            Copy(child, copy, ref count, removed);
+            Copy(child, copy, ref count, maxElements, removed);
         }
     }
 
@@ -127,6 +135,7 @@ internal static partial class SvgSanitizer
     private static bool Allowed(string name, string value) => value.Length <= 4_000 && name switch
     {
         _ when Numeric.Contains(name) => Number().IsMatch(value),
+        "id" => Places.Contains(value),
         "fill" or "stroke" => Color().IsMatch(value),
         "d" => PathData().IsMatch(value),
         "points" or "stroke-dasharray" => NumberList().IsMatch(value) || value == "none",

@@ -10,7 +10,7 @@ namespace Fuse.Core;
 /// Global keyboard and mouse hooks around <see cref="ActivationMachine"/>. Events are raised in order on one background thread,
 /// never inside the hook, because Windows drops hooks that answer slowly.
 /// </summary>
-public sealed class ActivationSource(ISettingsStore settings) : IActivationSource, IActivationHost
+public sealed class ActivationSource(ISettingsStore settings) : IActivationSource, IActivationHost, IUserInputWatch
 {
     /// <summary>
     /// How long a single key (Menu, or the summon key) must be held alone to summon Fuse. A Caps Lock tap is about 100 ms;
@@ -19,7 +19,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     internal const uint HoldMs = 350;
     private const uint HeldCheckMs = 100, WatchdogMs = 5000;
     /// <summary>Marks our own injected keys so the hook lets them through.</summary>
-    private const nint InjectedMarker = 0x46555345;
+    private const nint InjectedMarker = OwnInput.Marker;
 
     private readonly BlockingCollection<Action> _events = [];
     private ActivationMachine _machine = null!;
@@ -46,6 +46,7 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
     /// Cancelled can still follow <see cref="LassoCompleted"/> when the user presses Esc.
     /// </summary>
     public event Action<ActivationEnd>? Ended;
+    public event Action<UserInput>? UserActed;
 
     /// <summary>How the hooks are doing. Safe to read from any thread.</summary>
     public ActivationHealth Health => _keeper?.Health ?? new(false, null, 0, _hookThread is null ? "Not started." : null);
@@ -216,6 +217,8 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
             var data = Marshal.PtrToStructure<Native.KeyboardHookData>(lParam);
             if (data.ExtraInfo != InjectedMarker)
             {
+                const int escape = 0x1B;
+                if ((data.Flags & Native.LlkhfUp) == 0) Tell(data.Vk == escape ? UserInputKind.Escape : UserInputKind.Key, default);
                 var hide = _machine.OnKey(new(data.Vk, data.Scan, (data.Flags & Native.LlkhfExtended) != 0, (data.Flags & Native.LlkhfUp) != 0));
                 SyncTimers();
                 if (hide) return 1;
@@ -234,6 +237,8 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
             if (data.ExtraInfo == InjectedMarker) return Native.CallNextHookEx(0, code, wParam, lParam);
             _mouse = ((int)wParam, data);
             var at = new PixelPoint(data.Pt.X, data.Pt.Y);
+            if ((int)wParam != Native.WmLButtonUp)
+                Tell((int)wParam switch { Native.WmMouseMove => UserInputKind.Move, Native.WmMouseWheel or Native.WmMouseHWheel => UserInputKind.Wheel, _ => UserInputKind.Button }, at);
             var hide = (int)wParam switch
             {
                 Native.WmMouseMove => Move(at),
@@ -245,6 +250,12 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
             if (hide) return 1;
         }
         return Native.CallNextHookEx(0, code, wParam, lParam);
+    }
+
+    /// <summary>Costs the hook nothing while nobody listens.</summary>
+    private void Tell(UserInputKind kind, PixelPoint at)
+    {
+        if (UserActed is not null) _events.Add(() => UserActed?.Invoke(new(kind, at)));
     }
 
     private bool Move(PixelPoint at)

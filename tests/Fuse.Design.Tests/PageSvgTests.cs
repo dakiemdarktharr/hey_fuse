@@ -1,0 +1,26 @@
+namespace Fuse.Design.Tests;
+
+public class PageSvgTests
+{
+    private const string Art = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><circle r=\"5\" fill=\"#FF5C00\"/></svg>";
+
+    [Fact]
+    public void Fuse_artwork_fills_the_places_left_for_it()
+    {
+        var page = PageSvg.Clean("""<svg viewBox="0 0 1440 900"><rect id="hero" width="10" height="10"/><g><rect id="fuse-mascot" x="100" y="100" width="200" height="200"/></g><rect id="fuse-logo" x="80" y="20" width="400" height="50"/></svg>""", _ => { });
+        Assert.DoesNotContain("hero", page);
+        var (svg, filled) = PageSvg.Fill(page, Art, Art);
+        Assert.Equal(2, filled);
+        Assert.Contains("translate(100 150) scale(2)", svg);
+        Assert.Contains("translate(80 20) scale(1)", svg);
+        Assert.DoesNotContain("fuse-", svg);
+    }
+
+    [Fact]
+    public void A_page_may_be_larger_than_a_thumbnail_but_not_endless()
+    {
+        string With(int n) => $"<svg viewBox=\"0 0 1440 900\">{string.Concat(Enumerable.Repeat("<rect width=\"1\" height=\"1\"/>", n))}</svg>";
+        PageSvg.Clean(With(300), _ => { });
+        Assert.Throws<FormatException>(() => PageSvg.Clean(With(500), _ => { }));
+    }
+}

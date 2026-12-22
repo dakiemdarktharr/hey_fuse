@@ -1,0 +1,257 @@
+using System.Security.Cryptography;
+using Fuse.Contracts;
+
+namespace Fuse.FreeStyle;
+
+/// <param name="Goal">What to reach.</param>
+/// <param name="At">A place in the window to work in. FreeStyle stays in that program.</param>
+/// <param name="Target">What the result should look like, as a PNG.</param>
+/// <param name="Paste">A finished design to put on the canvas when Claude writes "paste".</param>
+/// <param name="StaysOn">For a browser: the web app to stay on. Leaving it ends the work.</param>
+public sealed record FreeStyleJob(string Goal, PixelPoint At, byte[]? Target = null, string? Paste = null, DesignApp? StaysOn = null);
+
+/// <summary>TookOver: the user moved the mouse, clicked, or pressed a key.</summary>
+public enum FreeStyleEnd { Done, Stuck, TookOver }
+
+/// <param name="Text">What Claude said at the end, or why it stopped.</param>
+/// <param name="Actions">How many lines acted on the app.</param>
+public sealed record FreeStyleResult(FreeStyleEnd End, string Text, int Turns, int Actions);
+
+/// <summary>
+/// Look, plan, act, look again: Claude sees the screen and writes one command per line, each line passes the <see cref="Gate"/> and is
+/// done with the real mouse and keyboard, and the next look shows what came of it. Adapted for design work from freefall
+/// (MIT, walidboulanouar/freefall); see THIRD_PARTY_NOTICES.md.
+/// </summary>
+public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture capture, IScreenReader reader, IUserInputWatch watch)
+{
+    internal const int MaxTurns = 40, MaxRefusals = 6, MaxSameTurns = 3;
+    private static readonly TimeSpan ReadBudget = TimeSpan.FromMilliseconds(800);
+    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase) { "chrome", "msedge", "brave", "opera", "vivaldi", "firefox", "arc", "chromium", "zen", "librewolf" };
+
+    internal IEyes Eyes { get; init; } = new WindowsEyes();
+    internal IHand Hand { get; init; } = new WindowsHand();
+    /// <summary>After a line, for the app to react; after the last one, for it to redraw before the next look.</summary>
+    internal (int Line, int Turn) SettleMs { get; init; } = (140, 500);
+
+    /// <summary>Every line and what became of it. For the log; typed text is left out.</summary>
+    public event Action<string>? Diagnostic;
+
+    /// <param name="say">A few words about what is happening, for the user.</param>
+    /// <param name="ask">Puts a question to the user before something is sent, published or deleted.</param>
+    /// <exception cref="FreeStyleException">It could not start or go on.</exception>
+    /// <exception cref="OperationCanceledException"><paramref name="ct"/> was cancelled.</exception>
+    public async Task<FreeStyleResult> RunAsync(FreeStyleJob job, Action<string> say, Func<string, CancellationToken, Task<bool>> ask, CancellationToken ct = default)
+    {
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        string? takenBy = null;
+        using var takeover = new Takeover(watch, why =>
+        {
+            takenBy ??= why;
+            try { stop.Cancel(); } catch (ObjectDisposedException) { } // it had just finished
+        });
+        var run = new Run(this, job, say, ask, takeover);
+        try
+        {
+            return await run.LoopAsync(stop.Token);
+        }
+        catch (OperationCanceledException) when (takenBy is not null && !ct.IsCancellationRequested)
+        {
+            Diagnostic?.Invoke($"FreeStyle stopped: the user used {takenBy}.");
+            return new(FreeStyleEnd.TookOver, takenBy, run.Turns, run.Actions);
+        }
+        finally
+        {
+            Hand.LetGo();
+        }
+    }
+
+    private sealed class Run(FreeStyleRunner owner, FreeStyleJob job, Action<string> say, Func<string, CancellationToken, Task<bool>> ask, Takeover takeover)
+    {
+        private int _process, _refusals;
+        private bool _isBrowser, _justTyped;
+        private string? _question;
+
+        public int Turns { get; private set; }
+        public int Actions { get; private set; }
+
+        public async Task<FreeStyleResult> LoopAsync(CancellationToken ct)
+        {
+            IReadOnlyList<string> results = [];
+            string? lastTurn = null;
+            int same = 0, away = 0;
+            while (Turns < MaxTurns)
+            {
+                Turns++;
+                var (screen, app, elements) = await LookAsync(ct);
+                if (Turns == 1) Settle(app);
+                else if (app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || job.StaysOn is { } site && app.App != site)
+                {
+                    // One look can catch a page while it loads.
+                    if (++away >= 2) throw new FreeStyleException("The window Fuse was working in is no longer in front, so it stopped. Bring it back, then ask again.", $"Now in front: {app.ProcessName}, {app.App}");
+                    await Task.Delay(owner.SettleMs.Turn, ct);
+                    continue;
+                }
+                away = 0;
+
+                var said = new List<string>();
+                var outcome = new List<string>();
+                var acted = false;
+                var skip = false;
+                Act? end = null;
+                await foreach (var line in owner.Plan(new(job.Goal, screen, app, elements, results, Turns == 1 ? job.Target : null, job.Paste is not null, Turns), ct))
+                {
+                    if (Lines.Parse(line, screen.Width, screen.Height) is not { } act || end is not null) continue;
+                    said.Add(act.Line);
+                    if (act is Act.Done or Act.Stuck)
+                    {
+                        // Success is something seen, not something hoped for: the last action needs one more look.
+                        if (act is Act.Stuck || !acted && !skip) end = act;
+                        else outcome.Add("done: not yet. Look at the new picture first, then say done if it is right");
+                        continue;
+                    }
+                    if (skip)
+                    {
+                        outcome.Add($"{Shown(act)}: skipped, because an earlier line did not work");
+                        continue;
+                    }
+                    var (ok, text) = await DoAsync(act, screen, elements, ct);
+                    if (text.Length > 0)
+                    {
+                        outcome.Add($"{Shown(act)}: {text}");
+                        owner.Diagnostic?.Invoke($"FreeStyle {Turns}: {Shown(act)}: {text}");
+                    }
+                    skip = !ok;
+                    acted |= act is not Act.Say;
+                }
+                ct.ThrowIfCancellationRequested();
+                switch (end)
+                {
+                    case Act.Done done: return new(FreeStyleEnd.Done, done.Text, Turns, Actions);
+                    case Act.Stuck stuck: return new(FreeStyleEnd.Stuck, stuck.Text, Turns, Actions);
+                }
+                if (said.Count == 0) outcome.Add("There was no command in that answer. Write one command per line.");
+
+                // The same lines on the same picture lead nowhere, however often they are tried.
+                var turn = string.Join('\n', said) + Convert.ToHexString(SHA256.HashData(screen.Png));
+                same = turn == lastTurn ? same + 1 : 1;
+                lastTurn = turn;
+                if (same >= MaxSameTurns) return new(FreeStyleEnd.Stuck, "The same step kept having no effect.", Turns, Actions);
+                results = outcome;
+                await Task.Delay(owner.SettleMs.Turn, ct);
+            }
+            return new(FreeStyleEnd.Stuck, $"It took more than {MaxTurns} looks.", Turns, Actions);
+        }
+
+        private async Task<(Screenshot, ForegroundApp, IReadOnlyList<UiElement>)> LookAsync(CancellationToken ct)
+        {
+            var shot = owner.Capture(job.At, ct);
+            var read = owner.Read(job.At, ct);
+            await Task.WhenAll(shot, read);
+            var (app, elements) = await read;
+            return (await shot, app, elements);
+        }
+
+        private void Settle(ForegroundApp app)
+        {
+            _process = owner.Eyes.ProcessOf(app.WindowHandle);
+            _isBrowser = Browsers.Contains(app.ProcessName);
+            if (_process == 0 || app.WindowHandle == 0) throw new FreeStyleException("There's no window here to work in. Open your design, then ask again.", "No window at the starting point");
+            if (_process == Environment.ProcessId || !Gate.MayWorkIn(app.ProcessName))
+                throw new FreeStyleException("FreeStyle works in design apps only. Click your design, then ask again.", $"Barred: {app.ProcessName}");
+            if (job.StaysOn is { } site && app.App != site)
+                throw new FreeStyleException($"Open {(site == DesignApp.FigmaWeb ? "a Figma file" : site.ToString())} first, then ask again.", $"Expected {site}, found {app.App} in {app.ProcessName}");
+        }
+
+        private async Task<(bool Ok, string Result)> DoAsync(Act act, Screenshot screen, IReadOnlyList<UiElement> elements, CancellationToken ct)
+        {
+            ct.ThrowIfCancellationRequested();
+            switch (act)
+            {
+                case Act.Rejected bad:
+                    return (false, "not understood: " + bad.Reason);
+                case Act.Say words:
+                    say(words.Text);
+                    return (true, "");
+                case Act.AskFirst question:
+                    _question = question.Question; // asked together with the line it is about
+                    return (true, "");
+                case Act.Wait wait:
+                    await Task.Delay(wait.Ms, ct);
+                    return (true, "ok");
+            }
+
+            // Where it acts, checked now rather than when the picture was taken.
+            var places = new List<PixelPoint>();
+            foreach (var spot in act switch { Act.Move m => [m.At], Act.Click c => [c.At], Act.Scroll s => [s.At], Act.Drag d => [d.From, d.To], _ => (Spot[])[] })
+            {
+                if (spot.Element is { } id)
+                {
+                    if (elements.FirstOrDefault(e => e.Id == id) is not { } element) return (false, $"there is no control #{id} in the list");
+                    places.Add(element.Bounds.Center);
+                }
+                else places.Add(screen.ToScreen(new(spot.X, spot.Y)));
+            }
+            foreach (var place in places)
+            {
+                var there = owner.Eyes.ProcessAt(place);
+                if (there == _process) continue;
+                return Refuse(there == Environment.ProcessId ? "Fuse's own panel lies over this place. Use another place." : "another program's window is there. Stay in this one.");
+            }
+
+            Surroundings around;
+            if (act is Act.Click)
+            {
+                var (kind, name) = await owner.Eyes.ControlAtAsync(places[0], ct);
+                around = new(kind, name, IsBrowser: _isBrowser);
+            }
+            else if (act is Act.Type or Act.Press or Act.Paste)
+            {
+                if (owner.Eyes.ProcessInFront() != _process) return (false, "the keyboard is not in this window. Click an empty part of it first.");
+                var (name, isPassword) = await owner.Eyes.FocusAsync(ct);
+                around = new(FocusName: name, IsPassword: isPassword, IsBrowser: _isBrowser, JustTyped: _justTyped);
+            }
+            else around = new(IsBrowser: _isBrowser);
+
+            var verdict = Gate.Judge(act, around);
+            if (verdict.Ruling == Ruling.Refuse) return Refuse(verdict.Reason);
+            var toAsk = verdict.Ruling == Ruling.Ask ? verdict.Reason : _question;
+            _question = null;
+            if (toAsk is not null)
+            {
+                takeover.Pause();
+                var agreed = await ask(toAsk, ct);
+                takeover.Resume();
+                if (!agreed) return (false, "the user said no. Reach the goal without it, or write stuck.");
+            }
+
+            switch (act)
+            {
+                case Act.Move move: await owner.Hand.MoveAsync(places[0], ct); break;
+                case Act.Click click: await owner.Hand.ClickAsync(places[0], click.Button, click.Count, click.Shift, ct); break;
+                case Act.Drag drag: await owner.Hand.DragAsync(places[0], places[1], drag.Shift, ct); break;
+                case Act.Scroll scroll: await owner.Hand.ScrollAsync(places[0], scroll.Right, scroll.Down, ct); break;
+                case Act.Type type: await owner.Hand.TypeAsync(type.Text, ct); break;
+                case Act.Press press: await owner.Hand.PressAsync(press.Keys, ct); break;
+                case Act.Paste when job.Paste is { } design: await owner.Hand.PasteAsync(design, ct); break;
+                case Act.Paste: return (false, "there is nothing to paste");
+            }
+            _justTyped = act is Act.Type || _justTyped && act is Act.Press { Keys: ["backspace"] };
+            Actions++;
+            await Task.Delay(owner.SettleMs.Line, ct);
+            return (true, "ok");
+        }
+
+        private (bool, string) Refuse(string reason)
+        {
+            if (++_refusals >= MaxRefusals)
+                throw new FreeStyleException("Fuse kept reaching for things it isn't allowed to do, so it stopped. Say more exactly what to change, then try again.", $"Last refusal: {reason}");
+            return (false, "refused: " + reason);
+        }
+
+        private static string Shown(Act act) => act is Act.Type type ? $"type ({type.Text.Length} characters)" : act.Line.Length > 120 ? act.Line[..120] + "…" : act.Line;
+    }
+
+    private IAsyncEnumerable<string> Plan(FreeStyleTurn turn, CancellationToken ct) => brain.PlanAsync(turn, ct);
+    private Task<Screenshot> Capture(PixelPoint at, CancellationToken ct) => capture.CaptureMonitorAsync(at, ct);
+    private Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> Read(PixelPoint at, CancellationToken ct) => reader.ReadAsync(at, ReadBudget, ct);
+}

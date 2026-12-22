@@ -1,0 +1,213 @@
+using System.Runtime.CompilerServices;
+using Fuse.Contracts;
+
+namespace Fuse.FreeStyle.Tests;
+
+public class RunnerTests
+{
+    private const int Figma = 42, Other = 7;
+    private static readonly PixelPoint Start = new(500, 500);
+
+    private sealed class Watch : IUserInputWatch
+    {
+        public event Action<UserInput>? UserActed;
+        public void Act(UserInputKind kind, int x = 0, int y = 0) => UserActed?.Invoke(new(kind, new(x, y)));
+        public bool HasListener => UserActed is not null;
+    }
+
+    /// <summary>One screen, one browser window, and a script of answers.</summary>
+    private sealed class World : IFreeStyleBrain, IScreenCapture, IScreenReader, IEyes, IHand
+    {
+        public readonly Queue<string> Answers = [];
+        public readonly List<FreeStyleTurn> Turns = [];
+        public readonly List<string> Did = [];
+        public readonly Watch Watch = new();
+        public DesignApp App = DesignApp.FigmaWeb;
+        public string Process = "chrome";
+        public int InFront = Figma, Under = Figma, LetGoes;
+        public (string Kind, string Name) Control = ("", "");
+        public bool SameScreen;
+        public Action? OnHand;
+        public UiElement[] Elements = [new(3, "Button", "Frame", new(1000, 1000, 40, 20))];
+
+        public FreeStyleRunner Runner() => new(this, this, this, Watch) { Eyes = this, Hand = this, SettleMs = (0, 0) };
+        public World Says(params string[] answers) { foreach (var a in answers) Answers.Enqueue(a); return this; }
+
+        public async IAsyncEnumerable<string> PlanAsync(FreeStyleTurn turn, [EnumeratorCancellation] CancellationToken ct)
+        {
+            Turns.Add(turn);
+            foreach (var line in (Answers.Count > 1 ? Answers.Dequeue() : Answers.Peek()).Split('\n')) { await Task.Yield(); yield return line; }
+        }
+
+        // The picture is half the size of the screen area, which does not start at 0.
+        public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct) =>
+            Task.FromResult(new Screenshot([(byte)(SameScreen ? 0 : Turns.Count)], 800, 600, new(100, 200, 1600, 1200)));
+        public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct) => throw new NotSupportedException();
+        public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct) =>
+            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, Process, "Page - Figma", App, null), Elements));
+        public int ProcessAt(PixelPoint at) => Under;
+        public int ProcessInFront() => InFront;
+        public int ProcessOf(nint window) => Figma;
+        public Task<(string Kind, string Name)> ControlAtAsync(PixelPoint at, CancellationToken ct) => Task.FromResult(Control);
+        public Task<(string Name, bool IsPassword)> FocusAsync(CancellationToken ct) => Task.FromResult(("", false));
+
+        private Task Do(string what) { Did.Add(what); OnHand?.Invoke(); return Task.CompletedTask; }
+        public Task MoveAsync(PixelPoint to, CancellationToken ct) => Do($"move {to.X},{to.Y}");
+        public Task ClickAsync(PixelPoint at, MouseButton button, int count, bool shift, CancellationToken ct) => Do($"click {at.X},{at.Y}");
+        public Task DragAsync(PixelPoint from, PixelPoint to, bool shift, CancellationToken ct) => Do("drag");
+        public Task ScrollAsync(PixelPoint at, int right, int down, CancellationToken ct) => Do("scroll");
+        public Task TypeAsync(string text, CancellationToken ct) => Do("type " + text);
+        public Task PressAsync(IReadOnlyList<string> keys, CancellationToken ct) => Do("press " + string.Join('+', keys));
+        public Task PasteAsync(string text, CancellationToken ct) => Do("paste " + text);
+        public void LetGo() => LetGoes++;
+    }
+
+    private static Task<FreeStyleResult> Run(World w, FreeStyleJob? job = null, bool agrees = false, List<string>? asked = null, List<string>? said = null) =>
+        w.Runner().RunAsync(job ?? new("Do it", Start), t => said?.Add(t), (q, _) => { asked?.Add(q); return Task.FromResult(agrees); });
+
+    [Fact]
+    public async Task It_acts_where_the_picture_says_looks_again_and_finishes()
+    {
+        var w = new World().Says("say \"Placing it\"\nclick 400 300\npaste\nclick #3", "done \"It is there.\"");
+        var said = new List<string>();
+        var result = await Run(w, new("Put it in", Start, [1], "<svg/>", DesignApp.FigmaWeb), said: said);
+        Assert.Equal(new(FreeStyleEnd.Done, "It is there.", 2, 3), result);
+        Assert.Equal(["click 900,800", "paste <svg/>", "click 1020,1010"], w.Did);
+        Assert.Equal(["Placing it"], said);
+        Assert.Equal([1], w.Turns[0].Target!);
+        Assert.Null(w.Turns[1].Target);
+        Assert.Equal(["click 400 300: ok", "paste: ok", "click #3: ok"], w.Turns[1].Results);
+        Assert.False(w.Watch.HasListener);
+        Assert.Equal(1, w.LetGoes);
+    }
+
+    [Fact]
+    public async Task Done_right_after_an_action_waits_for_another_look()
+    {
+        var w = new World().Says("click 1 1\ndone \"yes\"", "done \"yes\"");
+        Assert.Equal(2, (await Run(w)).Turns);
+        Assert.Contains("not yet", w.Turns[1].Results[^1]);
+    }
+
+    [Fact]
+    public async Task After_a_line_that_failed_the_rest_is_not_done()
+    {
+        var w = new World().Says("click #99\npress ctrl+a\ntype \"x\"", "stuck \"No.\"");
+        Assert.Equal(FreeStyleEnd.Stuck, (await Run(w)).End);
+        Assert.Empty(w.Did);
+        Assert.Contains("no control #99", w.Turns[1].Results[0]);
+        Assert.Contains("skipped", w.Turns[1].Results[1]);
+    }
+
+    [Fact]
+    public async Task A_send_button_is_pressed_only_after_a_yes()
+    {
+        var w = new World { Control = ("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
+        var asked = new List<string>();
+        await Run(w, agrees: false, asked: asked);
+        Assert.Equal(["Press \"Publish\"?"], asked);
+        Assert.Empty(w.Did);
+        w = new World { Control = ("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
+        await Run(w, agrees: true);
+        Assert.Single(w.Did);
+    }
+
+    [Fact]
+    public async Task What_claude_wants_asked_is_asked_before_the_next_line()
+    {
+        var w = new World().Says("ask \"Send it to Mai?\"\npress enter", "done \"ok\"");
+        var asked = new List<string>();
+        await Run(w, agrees: false, asked: asked);
+        Assert.Equal(["Send it to Mai?"], asked);
+        Assert.Empty(w.Did);
+    }
+
+    [Theory]
+    [InlineData(UserInputKind.Escape)]
+    [InlineData(UserInputKind.Button)]
+    [InlineData(UserInputKind.Key)]
+    public async Task The_user_reaching_for_the_mouse_or_keyboard_ends_it(UserInputKind kind)
+    {
+        var w = new World().Says("click 1 1\nclick 2 2\nclick 3 3");
+        // Past the short grace at the start.
+        w.OnHand = () => { if (w.Did.Count == 2) { Thread.Sleep(750); w.Watch.Act(kind); } };
+        var result = await Run(w);
+        Assert.Equal((FreeStyleEnd.TookOver, 2), (result.End, w.Did.Count));
+        Assert.Equal(1, w.LetGoes);
+    }
+
+    [Fact]
+    public async Task Clicking_the_answer_to_a_question_is_not_a_takeover()
+    {
+        var w = new World { Control = ("Button", "Delete") }.Says("click 1 1", "done \"ok\"");
+        var result = await w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => { Thread.Sleep(750); w.Watch.Act(UserInputKind.Button); return Task.FromResult(true); });
+        Assert.Equal(FreeStyleEnd.Done, result.End);
+    }
+
+    [Fact]
+    public async Task It_stays_in_the_window_it_was_called_for()
+    {
+        var w = new World { Under = Other }.Says("click 1 1", "done \"ok\"");
+        await Run(w);
+        Assert.Empty(w.Did);
+        Assert.Contains("another program's window", w.Turns[1].Results[0]);
+        w = new World { InFront = Other }.Says("type \"secret\"", "done \"ok\"");
+        await Run(w);
+        Assert.Empty(w.Did);
+    }
+
+    [Fact]
+    public async Task It_does_not_start_in_a_terminal_or_on_another_site()
+    {
+        Assert.Contains("design apps", (await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { Process = "WindowsTerminal", App = DesignApp.Unknown }.Says("done")))).UserMessage);
+        Assert.Contains("Figma", (await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { App = DesignApp.Unknown }.Says("done"), new("x", Start, StaysOn: DesignApp.FigmaWeb)))).UserMessage);
+    }
+
+    [Fact]
+    public async Task Leaving_the_site_ends_it()
+    {
+        var w = new World().Says("click 1 1");
+        w.OnHand = () => w.App = DesignApp.Unknown;
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(w, new("x", Start, StaysOn: DesignApp.FigmaWeb)));
+        Assert.Single(w.Did);
+    }
+
+    [Fact]
+    public async Task The_same_step_without_effect_and_endless_refusals_come_to_an_end()
+    {
+        var w = new World { SameScreen = true }.Says("click 1 1");
+        Assert.Equal((FreeStyleEnd.Stuck, 3), ((await Run(w)).End, w.Did.Count));
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World().Says("press win+r")));
+    }
+
+    [Fact]
+    public async Task It_never_goes_on_for_ever()
+    {
+        var result = await Run(new World().Says("click 1 1"));
+        Assert.Equal((FreeStyleEnd.Stuck, FreeStyleRunner.MaxTurns), (result.End, result.Turns));
+    }
+
+    [Fact]
+    public async Task Cancelling_from_outside_is_a_cancellation_not_a_takeover()
+    {
+        using var stop = new CancellationTokenSource();
+        var w = new World().Says("click 1 1");
+        w.OnHand = stop.Cancel;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => Task.FromResult(true), stop.Token));
+    }
+
+    [Fact]
+    public void A_bump_of_the_mouse_is_nothing_but_a_move_is()
+    {
+        var watch = new Watch();
+        long now = 0;
+        var taken = new List<string>();
+        using var takeover = new Takeover(watch, taken.Add, () => now);
+        for (var i = 0; i < 9; i++) watch.Act(UserInputKind.Move, i * 50); // the hand leaving the mouse
+        now = 1000;
+        for (var i = 0; i < 9; i++) watch.Act(UserInputKind.Move, i % 2);
+        Assert.Empty(taken);
+        for (var i = 0; i < 4; i++) watch.Act(UserInputKind.Move, i * 6);
+        Assert.Contains("the mouse", taken);
+    }
+}

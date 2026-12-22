@@ -1,0 +1,233 @@
+using System.Runtime.InteropServices;
+using System.Windows;
+using Fuse.Contracts;
+
+namespace Fuse.FreeStyle;
+
+/// <summary>Moves the real mouse and types on the real keyboard. Places are physical screen pixels.</summary>
+internal interface IHand
+{
+    Task MoveAsync(PixelPoint to, CancellationToken ct);
+    Task ClickAsync(PixelPoint at, MouseButton button, int count, bool shift, CancellationToken ct);
+    Task DragAsync(PixelPoint from, PixelPoint to, bool shift, CancellationToken ct);
+    Task ScrollAsync(PixelPoint at, int right, int down, CancellationToken ct);
+    Task TypeAsync(string text, CancellationToken ct);
+    Task PressAsync(IReadOnlyList<string> keys, CancellationToken ct);
+    /// <summary>Puts text on the clipboard, presses Ctrl+V, and gives the user their own copied text back.</summary>
+    Task PasteAsync(string text, CancellationToken ct);
+    /// <summary>Lets go of everything that may still be down. Safe to call at any time.</summary>
+    void LetGo();
+}
+
+/// <summary>Through SendInput, each event marked as Fuse's own. After freefall's clients/windows/src/win/input.rs (MIT).</summary>
+/// <param name="send">Hands events to Windows and says how many it took; tests keep them instead.</param>
+internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, Func<int, CancellationToken, Task>? pause = null) : IHand
+{
+    private const uint MouseType = 0, KeyType = 1;
+    private const uint MoveFlag = 0x0001, LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010, MiddleDown = 0x0020, MiddleUp = 0x0040,
+        Wheel = 0x0800, HWheel = 0x1000, VirtualDesk = 0x4000, Absolute = 0x8000;
+    private const uint ExtendedKey = 0x0001, KeyUp = 0x0002, Unicode = 0x0004;
+    private const int WheelNotch = 120;
+    /// <summary>How long an app may take to read the clipboard before the user's own text goes back on it.</summary>
+    private const int ClipboardReadMs = 2500;
+
+    private readonly Func<Input[], int> _send = send ?? (i => (int)SendInput((uint)i.Length, i, Marshal.SizeOf<Input>()));
+    private readonly Func<int, CancellationToken, Task> _pause = pause ?? Task.Delay;
+    private readonly HashSet<string> _keysDown = [];
+    private MouseButton? _buttonDown;
+
+    public async Task MoveAsync(PixelPoint to, CancellationToken ct)
+    {
+        GetCursorPos(out var from);
+        var distance = Math.Sqrt(Math.Pow(to.X - from.X, 2) + Math.Pow(to.Y - from.Y, 2));
+        // Slow enough to follow with the eye, quick enough not to wait for.
+        var steps = Math.Clamp((int)(distance / 45), 1, 24);
+        for (var i = 1; i <= steps; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var t = (double)i / steps;
+            var eased = t * t * (3 - 2 * t);
+            Send(MoveTo(new((int)Math.Round(from.X + (to.X - from.X) * eased), (int)Math.Round(from.Y + (to.Y - from.Y) * eased))));
+            if (i < steps) await _pause(12, ct);
+        }
+        await _pause(40, ct);
+    }
+
+    public async Task ClickAsync(PixelPoint at, MouseButton button, int count, bool shift, CancellationToken ct)
+    {
+        await MoveAsync(at, ct);
+        if (shift) Key("shift", true);
+        for (var i = 0; i < count; i++)
+        {
+            if (i > 0) await _pause(70, ct);
+            Button(button, true);
+            await _pause(35, ct);
+            Button(button, false);
+        }
+        if (shift) Key("shift", false);
+    }
+
+    public async Task DragAsync(PixelPoint from, PixelPoint to, bool shift, CancellationToken ct)
+    {
+        await MoveAsync(from, ct);
+        if (shift) Key("shift", true);
+        Button(MouseButton.Left, true);
+        await _pause(120, ct); // apps start a drag only after a short hold
+        await MoveAsync(to, ct);
+        await _pause(120, ct);
+        Button(MouseButton.Left, false);
+        if (shift) Key("shift", false);
+    }
+
+    public async Task ScrollAsync(PixelPoint at, int right, int down, CancellationToken ct)
+    {
+        await MoveAsync(at, ct);
+        for (var i = 0; i < Math.Max(Math.Abs(right), Math.Abs(down)); i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            if (i < Math.Abs(down)) Send(MouseEvent(Wheel, -Math.Sign(down) * WheelNotch));
+            if (i < Math.Abs(right)) Send(MouseEvent(HWheel, Math.Sign(right) * WheelNotch));
+            await _pause(30, ct);
+        }
+    }
+
+    public async Task TypeAsync(string text, CancellationToken ct)
+    {
+        foreach (var c in text.Replace("\r\n", "\n"))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (c is '\n' or '\t') await PressAsync([c == '\n' ? "enter" : "tab"], ct);
+            else Send(new Input { Type = KeyType, Key = new() { Scan = c, Flags = Unicode, ExtraInfo = OwnInput.Marker } },
+                new Input { Type = KeyType, Key = new() { Scan = c, Flags = Unicode | KeyUp, ExtraInfo = OwnInput.Marker } });
+            await _pause(9, ct);
+        }
+    }
+
+    public async Task PressAsync(IReadOnlyList<string> keys, CancellationToken ct)
+    {
+        foreach (var key in keys) Key(key, true);
+        await _pause(35, ct);
+        foreach (var key in keys.Reverse()) Key(key, false);
+    }
+
+    public async Task PasteAsync(string text, CancellationToken ct)
+    {
+        var before = await OnClipboard(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
+        await OnClipboard(() => { Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), copy: true); return true; });
+        try
+        {
+            await PressAsync(["ctrl", "v"], ct);
+            await _pause(ClipboardReadMs, ct);
+        }
+        finally
+        {
+            if (before is not null) await OnClipboard(() => { if (Clipboard.ContainsText() && Clipboard.GetText() == text) Clipboard.SetDataObject(before, copy: true); return true; });
+        }
+    }
+
+    public void LetGo()
+    {
+        if (_buttonDown is { } button) TryLetGo(() => Button(button, false));
+        foreach (var key in _keysDown.ToArray()) TryLetGo(() => Key(key, false));
+        _buttonDown = null;
+        _keysDown.Clear();
+
+        // Windows refusing here leaves nothing better to do; the next key the user presses clears it.
+        static void TryLetGo(Action up)
+        {
+            try { up(); } catch (FreeStyleException) { }
+        }
+    }
+
+    /// <summary>The clipboard belongs to one program at a time and wants a thread of its own kind.</summary>
+    private static Task<T> OnClipboard<T>(Func<T> use)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            for (var i = 0; ; i++)
+            {
+                try
+                {
+                    done.SetResult(use());
+                    return;
+                }
+                catch (ExternalException) when (i < 8)
+                {
+                    Thread.Sleep(60);
+                }
+                catch (Exception e)
+                {
+                    done.SetException(new FreeStyleException("Another app is holding the clipboard, so Fuse couldn't paste. Try again.", e.Message, e));
+                    return;
+                }
+            }
+        }) { IsBackground = true, Name = "Fuse clipboard" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return done.Task;
+    }
+
+    private void Button(MouseButton button, bool down)
+    {
+        if (down) _buttonDown = button;
+        Send(MouseEvent(button switch
+        {
+            MouseButton.Right => down ? RightDown : RightUp,
+            MouseButton.Middle => down ? MiddleDown : MiddleUp,
+            _ => down ? LeftDown : LeftUp,
+        }, 0));
+        if (!down) _buttonDown = null;
+    }
+
+    private void Key(string name, bool down)
+    {
+        if (down) _keysDown.Add(name);
+        var code = Keys.Code(name);
+        Send(new Input
+        {
+            Type = KeyType,
+            Key = new() { Vk = code, Scan = (ushort)MapVirtualKey(code, 0), Flags = (Keys.IsExtended(name) ? ExtendedKey : 0) | (down ? 0 : KeyUp), ExtraInfo = OwnInput.Marker },
+        });
+        if (!down) _keysDown.Remove(name);
+    }
+
+    private static Input MouseEvent(uint flags, int data) => new() { Type = MouseType, Mouse = new() { Data = data, Flags = flags, ExtraInfo = OwnInput.Marker } };
+
+    private static Input MoveTo(PixelPoint at)
+    {
+        var (x, y) = ToAbsolute(at, new(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79)));
+        return new() { Type = MouseType, Mouse = new() { Dx = x, Dy = y, Flags = MoveFlag | Absolute | VirtualDesk, ExtraInfo = OwnInput.Marker } };
+    }
+
+    /// <summary>Windows takes places as parts of 65536 of the whole desktop and rounds down, so this rounds up to land on the same pixel.</summary>
+    internal static (int X, int Y) ToAbsolute(PixelPoint at, PixelRect desktop)
+    {
+        static int Part(int value, int start, int size) => (int)(((long)Math.Clamp(value - start, 0, size - 1) * 65536 + size - 1) / size);
+        return (Part(at.X, desktop.X, desktop.Width), Part(at.Y, desktop.Y, desktop.Height));
+    }
+
+    private void Send(params Input[] inputs)
+    {
+        if (_send(inputs) == inputs.Length) return;
+        throw new FreeStyleException("Windows didn't let Fuse use the mouse and keyboard here. If the app runs as administrator, open it normally, then try again.",
+            $"SendInput took fewer than {inputs.Length} events (error {Marshal.GetLastPInvokeError()})");
+    }
+
+    [StructLayout(LayoutKind.Sequential)] internal struct KeyboardInput { public ushort Vk, Scan; public uint Flags, Time; public nint ExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)] internal struct MouseInput { public int Dx, Dy, Data; public uint Flags, Time; public nint ExtraInfo; }
+    /// <summary>INPUT on 64-bit Windows.</summary>
+    [StructLayout(LayoutKind.Explicit, Size = 40)]
+    internal struct Input
+    {
+        [FieldOffset(0)] public uint Type;
+        [FieldOffset(8)] public KeyboardInput Key;
+        [FieldOffset(8)] public MouseInput Mouse;
+    }
+    [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+
+    [DllImport("user32", SetLastError = true)] private static extern uint SendInput(uint count, Input[] inputs, int size);
+    [DllImport("user32")] private static extern bool GetCursorPos(out Point p);
+    [DllImport("user32")] private static extern int GetSystemMetrics(int index);
+    [DllImport("user32", EntryPoint = "MapVirtualKeyW")] private static extern uint MapVirtualKey(uint code, uint kind);
+}
