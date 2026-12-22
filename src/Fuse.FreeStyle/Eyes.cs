@@ -37,7 +37,7 @@ internal static class Controls
     public static Control? Describe(IEnumerable<Node> upwards, bool isPointed)
     {
         Control? found = null;
-        var isPressed = false;
+        bool isPressed = false, isUnderLayer = false;
         string? site = null;
         foreach (var node in upwards)
         {
@@ -47,12 +47,13 @@ internal static class Controls
             var words = node.Name.Length > 0 ? node.Name : found?.Name ?? "";
             var pressable = PressedAs(node, words);
             if (found is null || pressable is not null) found = new(pressable ?? node.Kind, words, node.IsPassword || found?.IsPassword == true);
+            isUnderLayer |= pressable == Surface;
             // A nameless layer may lie over the button it belongs to, so the way up goes on.
             isPressed = pressable is not null and not Surface;
             // What lies around a whole page is not a button the page is on.
             if (node.Kind == "Document") isPressed = true;
         }
-        return found is { } control ? control with { Site = site } : null;
+        return found is { } control ? control with { Site = site, IsUnderLayer = isUnderLayer && control.Kind != Surface } : null;
     }
 
     /// <summary>What it counts as when pressing it does something, or null.</summary>

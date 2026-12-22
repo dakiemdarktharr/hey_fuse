@@ -16,7 +16,8 @@ internal readonly record struct Verdict(Ruling Ruling, string Reason)
 /// <param name="Kind">Such as "Button"; for a text or picture inside something clickable, what is clickable.</param>
 /// <param name="IsPassword">Whether it hides what is typed.</param>
 /// <param name="Site">For a web page, the site it is on, such as "https://www.figma.com"; null for the browser around the page.</param>
-internal readonly record struct Control(string Kind, string Name, bool IsPassword = false, string? Site = null);
+/// <param name="IsUnderLayer">Something nameless that can be pressed lies over it and takes the click, so its own name may not say what happens.</param>
+internal readonly record struct Control(string Kind, string Name, bool IsPassword = false, string? Site = null, bool IsUnderLayer = false);
 
 /// <summary>Where a line acts, read right before it does.</summary>
 /// <param name="Places">The controls under the pointer: one, or both ends of a drag.</param>
@@ -101,7 +102,13 @@ internal static partial class Gate
 
     private static Verdict Press(Control on, bool isEditor)
     {
-        if (on.Kind == Controls.Surface) return isEditor ? Verdict.Allow : new(Ruling.Ask, "Press something that doesn't say what it does?");
+        var named = PressNamed(on);
+        return !isEditor && (on.IsUnderLayer || on.Kind == Controls.Surface) && named.Ruling == Ruling.Allow ? new(Ruling.Ask, "Press something that doesn't say what it does?") : named;
+    }
+
+    private static Verdict PressNamed(Control on)
+    {
+        if (on.Kind == Controls.Surface) return Verdict.Allow;
         if (Content.Contains(on.Kind)) return Verdict.Allow;
         var name = on.Name.Normalize().ToLowerInvariant();
         var shown = Shown(on.Name);

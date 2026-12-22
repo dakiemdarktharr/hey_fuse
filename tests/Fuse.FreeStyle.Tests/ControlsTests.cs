@@ -34,9 +34,20 @@ public class ControlsTests
     public void A_nameless_layer_over_a_button_is_that_button()
     {
         var layer = new Node("Group", "", CanInvoke: true);
-        Assert.Equal(new("Button", "Publish", Site: "https://www.figma.com"), At(layer, new("Button", "Publish"), Page, Window));
-        Assert.Equal(new("Button", "Delete", Site: "https://www.figma.com"), At(layer, new("Group", ""), layer, new("Group", "Delete", CanInvoke: true), Page, Window));
+        Assert.Equal(new("Button", "Publish", Site: "https://www.figma.com"), At(layer, new("Button", "Publish"), Page, Window) with { IsUnderLayer = false });
+        Assert.Equal(new("Button", "Delete", Site: "https://www.figma.com"), At(layer, new("Group", ""), layer, new("Group", "Delete", CanInvoke: true), Page, Window) with { IsUnderLayer = false });
         Assert.Equal(Controls.Surface, At(layer, new("Group", "Toolbar"), Page, Window).Kind);
+    }
+
+    [Theory]
+    [InlineData("ListItem", "Row", "Ask")]
+    [InlineData("ListItem", "", "Ask")]
+    [InlineData("Button", "Zoom", "Ask")]
+    [InlineData("Button", "Pay now", "Refuse")]
+    public void What_lies_under_a_nameless_layer_never_makes_it_harmless(string kind, string name, string ruling)
+    {
+        var control = At(new("Group", "", CanInvoke: true), new(kind, name), Page, Window);
+        Assert.Equal(ruling, Gate.Judge(Lines.Parse("click 1 1", 800, 600)!, new([control], Site: "https://www.figma.com")).Ruling.ToString());
     }
 
     [Fact]
