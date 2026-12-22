@@ -29,7 +29,6 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
     /// <summary>Screen pixels. Less than this and Windows calls it a click.</summary>
     private const int MinDrag = 8;
     private static readonly TimeSpan ReadBudget = TimeSpan.FromMilliseconds(800);
-    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase) { "chrome", "msedge", "brave", "opera", "vivaldi", "firefox", "arc", "chromium", "zen", "librewolf" };
 
     internal IEyes Eyes { get; init; } = new WindowsEyes();
     internal IHand Hand { get; init; } = new WindowsHand();
@@ -71,7 +70,10 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
     private sealed class Run(FreeStyleRunner owner, FreeStyleJob job, Action<string> say, Func<string, CancellationToken, Task<bool>> ask, Takeover takeover)
     {
         private int _process, _refusals;
-        private bool _isBrowser, _justTyped;
+        private bool _justTyped;
+        /// <summary>In a browser, what the work was started, and perhaps agreed to, on: this window, this app, this site.</summary>
+        private string? _site;
+        private (nint Window, DesignApp App) _begunOn;
         private string? _question;
 
         public int Turns { get; private set; }
@@ -87,7 +89,8 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 Turns++;
                 var (screen, app, elements) = await LookAsync(ct);
                 if (Turns == 1) await SettleAsync(app, ct);
-                else if (app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || job.StaysOn is { } site && app.App != site)
+                else if (app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || job.StaysOn is { } site && app.App != site
+                    || _site is not null && app.WindowHandle != 0 && (app.WindowHandle, app.App) != _begunOn)
                 {
                     // One look can catch a page while it loads.
                     if (++away >= 2) throw new FreeStyleException("The window Fuse was working in is no longer in front, so it stopped. Bring it back, then ask again.", $"Now in front: {app.ProcessName}, {app.App}");
@@ -157,15 +160,30 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         private async Task SettleAsync(ForegroundApp app, CancellationToken ct)
         {
             _process = owner.Eyes.ProcessOf(app.WindowHandle);
-            _isBrowser = Browsers.Contains(app.ProcessName);
+            _begunOn = (app.WindowHandle, app.App);
             if (_process == 0 || app.WindowHandle == 0) throw new FreeStyleException("There's no window here to work in. Open your design, then ask again.", "No window at the starting point");
             var may = Gate.WorkIn(app.ProcessName, app.App);
             if (_process == Environment.ProcessId || may == Ruling.Refuse)
                 throw new FreeStyleException("FreeStyle works in design apps only. Click your design, then ask again.", $"Barred: {app.ProcessName}");
             if (job.StaysOn is { } site && app.App != site)
                 throw new FreeStyleException($"Open {(site == DesignApp.FigmaWeb ? "a Figma file" : site.ToString())} first, then ask again.", $"Expected {site}, found {app.App} in {app.ProcessName}");
+            // A web editor in a program of an unknown name is still a page in a browser.
+            var isOwnApp = app.ProcessName.ToLowerInvariant() is "figma" or "canva";
+            if (Browsers.IsBrowser(app.ProcessName) || app.App is DesignApp.FigmaWeb or DesignApp.Canva && !isOwnApp)
+                _site = await SiteAsync(ct) ?? throw new FreeStyleException("Fuse couldn't read which page this is. Click inside the page, then ask again.", $"No page address at the starting point in {app.ProcessName}");
             if (may == Ruling.Ask && !await AskAsync($"Let Fuse work in \"{(app.WindowTitle.Length <= 80 ? app.WindowTitle : app.WindowTitle[..80] + "…")}\"?", ct))
                 throw new FreeStyleException("Fuse didn't touch this window. Open your design app, then ask again.", $"The user said no to {app.ProcessName}");
+        }
+
+        /// <summary>A browser starts describing its pages only once somebody asks, so the first answers may lack the page.</summary>
+        private async Task<string?> SiteAsync(CancellationToken ct)
+        {
+            for (var i = 0; i < 4; i++)
+            {
+                if (i > 0) await Task.Delay(owner.SettleMs.Turn, ct);
+                if (await owner.Eyes.ControlAtAsync(job.At, ct) is { Site: { } site }) return site;
+            }
+            return null;
         }
 
         private async Task<bool> AskAsync(string question, CancellationToken ct)
@@ -279,12 +297,12 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                     controls.Add(control);
                 }
             }
-            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, IsBrowser: _isBrowser), default);
+            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, Site: _site), default);
             if (owner.Eyes.ProcessInFront() != _process) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
             // A browser's title names its page. Another page may be another site, so the keys wait for the next look.
-            if (_isBrowser && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
+            if (_site is not null && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
             if (await owner.Eyes.FocusAsync(ct) is not { } focus) return (null, (false, "Windows did not say where the keyboard is, so nothing was typed. Click the place first."));
-            return (new(controls, focus, _isBrowser, _justTyped), default);
+            return (new(controls, focus, _site, _justTyped), default);
         }
 
         private (bool, string) Refuse(string reason)

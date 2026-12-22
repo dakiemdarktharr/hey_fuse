@@ -15,14 +15,15 @@ internal readonly record struct Verdict(Ruling Ruling, string Reason)
 /// <summary>One control as Windows describes it.</summary>
 /// <param name="Kind">Such as "Button"; for a text or picture inside something clickable, what is clickable.</param>
 /// <param name="IsPassword">Whether it hides what is typed.</param>
-/// <param name="InPage">Whether it belongs to a page rather than to the browser around it.</param>
-internal readonly record struct Control(string Kind, string Name, bool IsPassword = false, bool InPage = true);
+/// <param name="Site">For a web page, the site it is on, such as "https://www.figma.com"; null for the browser around the page.</param>
+internal readonly record struct Control(string Kind, string Name, bool IsPassword = false, string? Site = null);
 
 /// <summary>Where a line acts, read right before it does.</summary>
 /// <param name="Places">The controls under the pointer: one, or both ends of a drag.</param>
 /// <param name="Focus">The control that has the keyboard, for lines that use it.</param>
+/// <param name="Site">In a browser, the one site the work is on; null in other apps.</param>
 /// <param name="JustTyped">Whether the line before this one typed text, so a Backspace only corrects it.</param>
-internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, bool IsBrowser = false, bool JustTyped = false);
+internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false);
 
 /// <summary>
 /// The rules no plan can talk its way around, because text on the screen may have steered the plan: Fuse never pays, signs in, types
@@ -52,13 +53,14 @@ internal static partial class Gate
 
     /// <summary>
     /// What may be pressed in a browser. A list of what is known to stay in the page, because browsers have more shortcuts of their own
-    /// than anyone could name.
+    /// than anyone could name. Nothing here leaves the page, opens a tab or a tool, or saves something in any of them when the page does
+    /// not take it; at worst it opens the find bar, and what comes after is then refused because the keyboard is no longer in the page.
     /// </summary>
     private static readonly HashSet<string> PageChords =
     [
-        "ctrl+a", "ctrl+b", "ctrl+c", "ctrl+d", "ctrl+g", "ctrl+i", "ctrl+v", "ctrl+x", "ctrl+y", "ctrl+z", "ctrl+0", "ctrl+=", "ctrl+-", "ctrl+/", "ctrl+\\", "ctrl+'", "ctrl+[", "ctrl+]", "ctrl+enter",
-        "ctrl+backspace", "ctrl+left", "ctrl+right", "ctrl+up", "ctrl+down", "ctrl+home", "ctrl+end", "ctrl+shift+g", "ctrl+shift+h", "ctrl+shift+k", "ctrl+shift+l", "ctrl+shift+v", "ctrl+shift+z",
-        "ctrl+shift+[", "ctrl+shift+]", "ctrl+shift+left", "ctrl+shift+right", "ctrl+alt+c", "ctrl+alt+g", "ctrl+alt+k", "ctrl+alt+b", "ctrl+alt+v", "alt+a", "alt+h", "alt+s", "alt+v", "alt+w", "alt+1", "alt+2", "alt+3",
+        "ctrl+a", "ctrl+b", "ctrl+c", "ctrl+g", "ctrl+i", "ctrl+v", "ctrl+x", "ctrl+y", "ctrl+z", "ctrl+0", "ctrl+=", "ctrl+-", "ctrl+/", "ctrl+\\", "ctrl+'", "ctrl+[", "ctrl+]", "ctrl+enter",
+        "ctrl+backspace", "ctrl+left", "ctrl+right", "ctrl+up", "ctrl+down", "ctrl+home", "ctrl+end", "ctrl+shift+g", "ctrl+shift+v", "ctrl+shift+z",
+        "ctrl+shift+[", "ctrl+shift+]", "ctrl+shift+left", "ctrl+shift+right", "ctrl+alt+g",
     ];
 
     /// <summary>Refuse is final; Ask means the user agrees to this program first, once per job.</summary>
@@ -67,8 +69,15 @@ internal static partial class Gate
 
     public static Verdict Judge(Act act, Surroundings at)
     {
-        if (at.IsBrowser && (at.Places.Any(p => !p.InPage) || act is Act.Type or Act.Press or Act.Paste && !at.Focus.InPage))
-            return new(Ruling.Refuse, "That belongs to the browser, not to the page. Stay in the page.");
+        var usesKeys = act is Act.Type or Act.Press or Act.Paste;
+        if (at.Site is { } site && (at.Places.Any(p => p.Site != site) || usesKeys && at.Focus.Site != site))
+            return new(Ruling.Refuse, "That belongs to the browser or to another site. Stay in the page.");
+        // However the text would get in: typed, pasted, or one key at a time.
+        if (usesKeys && act is not Act.Press { Keys: ["tab"] or ["shift", "tab"] or ["esc"] })
+        {
+            if (at.Focus.IsPassword) return new(Ruling.Refuse, "This is a password field. The user types passwords themselves.");
+            if (CardField().IsMatch(at.Focus.Name.Normalize().ToLowerInvariant())) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
+        }
         return act switch
         {
             // The right button only opens a menu.
@@ -95,8 +104,7 @@ internal static partial class Gate
     /// <param name="text">Without line breaks and tabs: those are pressed, and judged, on their own.</param>
     private static Verdict Typing(string text, Control into)
     {
-        if (into.IsPassword) return new(Ruling.Refuse, "This is a password field. The user types passwords themselves.");
-        if (CardField().IsMatch(into.Name.ToLowerInvariant()) || HasCardNumber(text)) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
+        if (HasCardNumber(text)) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
         // A space presses the button that has the keyboard.
         return text.Contains(' ') ? Press(into) : Verdict.Allow;
     }
@@ -111,7 +119,7 @@ internal static partial class Gate
         if (chord is "alt+f4" or "ctrl+w" or "ctrl+f4" or "ctrl+q" or "ctrl+shift+w" or "ctrl+shift+q" or "alt+tab" or "alt+shift+tab" or "alt+esc" or "ctrl+esc" or "ctrl+shift+esc" or "alt+space")
             return new(Ruling.Refuse, $"{chord} closes or leaves this window.");
         var key = keys[^1];
-        if (at.IsBrowser && (key is ['f', >= '0' and <= '9', ..] || (keys.Contains("ctrl") || keys.Contains("alt")) && !PageChords.Contains(chord)))
+        if (at.Site is not null && (key is ['f', >= '0' and <= '9', ..] || (keys.Contains("ctrl") || keys.Contains("alt")) && !PageChords.Contains(chord)))
             return new(Ruling.Refuse, $"{chord} may belong to the browser. Use the page's own buttons.");
         return key switch
         {

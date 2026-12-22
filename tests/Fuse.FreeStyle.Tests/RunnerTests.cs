@@ -6,6 +6,7 @@ namespace Fuse.FreeStyle.Tests;
 public class RunnerTests
 {
     private const int Figma = 42, Other = 7;
+    private const string Site = "https://www.figma.com";
     private static readonly PixelPoint Start = new(500, 500);
 
     private sealed class Watch : IUserInputWatch
@@ -25,7 +26,8 @@ public class RunnerTests
         public DesignApp App = DesignApp.FigmaWeb;
         public string Process = "chrome";
         public int InFront = Figma, Under = Figma, LetGoes;
-        public Control? Control = new("Document", ""), Focus = new("Document", "");
+        public Control? Control = new("Document", "", Site: Site), Focus = new("Document", "", Site: Site);
+        public nint Window = 1;
         public string Title = "Page - Figma";
         public bool SameScreen;
         public Action? OnHand;
@@ -45,7 +47,7 @@ public class RunnerTests
             Task.FromResult(new Screenshot([(byte)(SameScreen ? 0 : Turns.Count)], 800, 600, new(100, 200, 1600, 1200)));
         public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct) => throw new NotSupportedException();
         public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct) =>
-            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, Process, "Page - Figma", App, null), Elements));
+            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(Window, Process, "Page - Figma", App, null), Elements));
         public int ProcessAt(PixelPoint at) => Under;
         public int ProcessInFront() => InFront;
         public int ProcessOf(nint window) => Figma;
@@ -104,12 +106,12 @@ public class RunnerTests
     [Fact]
     public async Task A_send_button_is_pressed_only_after_a_yes()
     {
-        var w = new World { Control = new("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
+        var w = new World { Control = new("Button", "Publish", Site: Site) }.Says("click 1 1", "done \"ok\"");
         var asked = new List<string>();
         await Run(w, agrees: false, asked: asked);
         Assert.Equal(["Press \"Publish\"?"], asked);
         Assert.Empty(w.Did);
-        w = new World { Control = new("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
+        w = new World { Control = new("Button", "Publish", Site: Site) }.Says("click 1 1", "done \"ok\"");
         await Run(w, agrees: true);
         Assert.Single(w.Did);
     }
@@ -141,7 +143,7 @@ public class RunnerTests
     [Fact]
     public async Task Clicking_the_answer_to_a_question_is_not_a_takeover()
     {
-        var w = new World { Control = new("Button", "Delete") }.Says("click 1 1", "done \"ok\"");
+        var w = new World { Control = new("Button", "Delete", Site: Site) }.Says("click 1 1", "done \"ok\"");
         var result = await w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => { Thread.Sleep(750); w.Watch.Act(UserInputKind.Button); return Task.FromResult(true); });
         Assert.Equal(FreeStyleEnd.Done, result.End);
     }
@@ -161,8 +163,11 @@ public class RunnerTests
     [Fact]
     public async Task What_windows_cannot_name_is_left_alone()
     {
-        var w = new World { Control = null, Focus = null }.Says("click 1 1", "press v", "type \"x\"", "done \"ok\"");
+        var w = new World().Says("move 1 1", "click 1 1", "press v", "type \"x\"", "done \"ok\"");
+        w.OnHand = () => (w.Control, w.Focus, w.OnHand) = (null, null, null);
         await Run(w);
+        Assert.Single(w.Did);
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(w = new World { Control = null }.Says("click 1 1")));
         Assert.Empty(w.Did);
         w = new World { Title = "Another page" }.Says("press v", "done \"ok\"");
         await Run(w);
@@ -173,8 +178,8 @@ public class RunnerTests
     [Fact]
     public async Task Text_is_judged_again_after_each_enter_and_tab()
     {
-        var w = new World { Focus = new("Edit", "Name") }.Says("type \"Ann\\tsecret\"", "done \"ok\"");
-        w.OnHand = () => { if (w.Did[^1] == "press tab") w.Focus = new("Edit", "Password", IsPassword: true); };
+        var w = new World { Focus = new("Edit", "Name", Site: Site) }.Says("type \"Ann\\tsecret\"", "done \"ok\"");
+        w.OnHand = () => { if (w.Did[^1] == "press tab") w.Focus = new("Edit", "Password", IsPassword: true, Site: Site); };
         await Run(w);
         Assert.Equal(["type Ann", "press tab"], w.Did);
         Assert.Contains("password", w.Turns[1].Results[0]);
@@ -184,8 +189,8 @@ public class RunnerTests
     [Fact]
     public async Task A_yes_is_only_for_what_was_there_when_it_was_asked()
     {
-        var w = new World { Control = new("Button", "Delete layer") }.Says("click 1 1", "done \"ok\"");
-        await w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => { w.Control = new("Button", "Delete file"); return Task.FromResult(true); });
+        var w = new World { Control = new("Button", "Delete layer", Site: Site) }.Says("click 1 1", "done \"ok\"");
+        await w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => { w.Control = new("Button", "Delete file", Site: Site); return Task.FromResult(true); });
         Assert.Empty(w.Did);
         Assert.Contains("changed", w.Turns[1].Results[0]);
     }
@@ -196,6 +201,32 @@ public class RunnerTests
         var asked = new List<string>();
         await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { Process = "chrome", App = DesignApp.Unknown }.Says("click 1 1"), asked: asked));
         Assert.Equal(["Let Fuse work in \"Page - Figma\"?"], asked);
+    }
+
+    [Theory]
+    [InlineData("chrome")]
+    [InlineData("browser")]
+    [InlineData("some-new-browser")]
+    public async Task The_work_ends_when_the_browser_shows_another_window_or_app(string process)
+    {
+        var w = new World { Process = process }.Says("click 1 1");
+        w.OnHand = () => w.Window = 2;
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(w));
+        Assert.Single(w.Did);
+        w = new World { Process = process, App = process == "some-new-browser" ? DesignApp.Canva : DesignApp.Unknown }.Says("click 1 1");
+        w.OnHand = () => w.App = DesignApp.FigmaWeb;
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(w, agrees: true));
+        Assert.Single(w.Did);
+    }
+
+    [Fact]
+    public async Task Another_site_in_the_same_tab_is_not_touched()
+    {
+        var w = new World().Says("click 1 1", "click 2 2\npress v", "done \"ok\"");
+        w.OnHand = () => w.Control = w.Focus = new("Document", "", Site: "https://evil.example");
+        await Run(w);
+        Assert.Single(w.Did);
+        Assert.Contains("refused", w.Turns[2].Results[0]);
     }
 
     [Fact]

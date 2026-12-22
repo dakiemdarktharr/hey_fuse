@@ -5,16 +5,13 @@ namespace Fuse.Pointing;
 /// <summary>Recognizes the design apps Fuse knows, and the tool in use when the app reports one.</summary>
 internal static class AppIdentity
 {
-    private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase)
-    { "chrome", "msedge", "brave", "opera", "vivaldi", "firefox", "arc", "browser", "chromium", "zen", "librewolf" };
-
     private static readonly string[] FigmaTools =
     [
         "Move", "Hand", "Scale", "Frame", "Section", "Slice", "Rectangle", "Line", "Arrow", "Ellipse", "Polygon", "Star", "Image/video",
         "Pen", "Pencil", "Brush", "Text", "Comment", "Annotation", "Measurement", "Actions",
     ];
 
-    public static bool IsBrowser(string process) => Browsers.Contains(process);
+    public static bool IsBrowser(string process) => Browsers.IsBrowser(process);
 
     /// <param name="url">The page's address when the browser reported it. It decides alone, because page titles can say anything.</param>
     public static DesignApp Identify(string process, string title, string? url)

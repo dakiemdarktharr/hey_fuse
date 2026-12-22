@@ -21,6 +21,52 @@ internal interface IEyes
     Task<Control?> FocusAsync(CancellationToken ct);
 }
 
+/// <param name="CanInvoke">Whether it says that pressing it does something.</param>
+/// <param name="Address">A page's own address, when it tells.</param>
+internal readonly record struct Node(string Kind, string Name, bool IsPassword = false, bool CanInvoke = false, string? Address = null);
+
+/// <summary>Reads a chain of elements as the one control the rules are about.</summary>
+internal static class Controls
+{
+    /// <param name="upwards">The element itself, then what it is in.</param>
+    /// <param name="isPointed">Take the nearest thing around it that can be pressed: the words on a button are often a text of their own
+    /// inside it. The keyboard, though, is in one element only.</param>
+    public static Control? Describe(IEnumerable<Node> upwards, bool isPointed)
+    {
+        Control? found = null;
+        var isPressed = false;
+        string? site = null;
+        foreach (var node in upwards)
+        {
+            // The outermost page is the tab's; the ones inside it are frames.
+            if (node.Kind == "Document") site = Site(node.Address);
+            if (found is not null && (isPressed || !isPointed)) continue;
+            var words = node.Name.Length > 0 ? node.Name : found?.Name ?? "";
+            var pressable = PressedAs(node, words);
+            if (found is null || pressable is not null) found = new(pressable ?? node.Kind, words, node.IsPassword || found?.IsPassword == true);
+            isPressed = pressable is not null;
+            // What lies around a whole page is not a button the page is on.
+            if (node.Kind == "Document") isPressed = true;
+        }
+        return found is { } control ? control with { Site = site } : null;
+    }
+
+    /// <summary>What it counts as when pressing it does something, or null.</summary>
+    private static string? PressedAs(Node node, string words) => node.Kind switch
+    {
+        "Button" or "Hyperlink" or "MenuItem" or "SplitButton" or "ListItem" or "TabItem" or "CheckBox" or "RadioButton" => node.Kind,
+        "Document" or "Edit" => null,
+        // Pages make buttons out of anything. A canvas is such a thing too, but it has no words on it.
+        "Image" when node.CanInvoke => "Button",
+        "Group" or "Text" or "Custom" or "Pane" when node.CanInvoke && words.Length > 0 => "Button",
+        _ => node.CanInvoke && node.Kind is not ("Group" or "Text" or "Custom" or "Pane" or "Image") ? node.Kind : null,
+    };
+
+    /// <summary>Null for the browser's own pages and tools, and when the page does not say where it is.</summary>
+    private static string? Site(string? address) =>
+        Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is ("https" or "http") ? uri.GetLeftPart(UriPartial.Authority) : null;
+}
+
 internal sealed class WindowsEyes : IEyes
 {
     /// <summary>An app that stopped answering must not hold Fuse up.</summary>
@@ -42,36 +88,20 @@ internal sealed class WindowsEyes : IEyes
         return GetWindowTextW(GetForegroundWindow(), text, text.Capacity) > 0 ? text.ToString() : "";
     }
 
-    public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => AskAsync(() => Describe(AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y)), clickable: true), ct);
+    public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y))), isPointed: true), ct);
 
-    public Task<Control?> FocusAsync(CancellationToken ct) => AskAsync(() => Describe(AutomationElement.FocusedElement, clickable: false), ct);
+    public Task<Control?> FocusAsync(CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(AutomationElement.FocusedElement), isPointed: false), ct);
 
-    /// <param name="clickable">Take the nearest thing around it that can be pressed: the words on a button are often a text of their own inside it.</param>
-    private static Control? Describe(AutomationElement? element, bool clickable)
+    /// <summary>The element, then what it is in, up to the window. Deep enough for any page; a loop in a broken app ends too.</summary>
+    private static IEnumerable<Node> Upwards(AutomationElement? element)
     {
-        if (element is null) return null;
-        var (kind, name, isPassword) = (Kind(element), element.Current.Name ?? "", element.Current.IsPassword);
-        var pressed = !clickable || CanPress(element);
-        var inPage = false;
-        // Deep enough for any page; a loop in a broken app ends too.
-        var up = element;
-        for (var i = 0; i < 60 && up is not null && !(pressed && inPage); i++, up = TreeWalker.ControlViewWalker.GetParent(up))
+        for (var i = 0; i < 100 && element is not null; i++, element = TreeWalker.ControlViewWalker.GetParent(element))
         {
-            var here = Kind(up);
-            inPage |= here == "Document";
-            if (pressed || inPage || !CanPress(up)) continue;
-            pressed = true;
-            var own = up.Current.Name ?? "";
-            // Something clickable without a kind of its own still counts as a button, by the words on it.
-            (kind, name) = (here is "Group" or "Text" or "Image" or "Custom" or "Pane" ? "Button" : here, own.Length > 0 ? own : name);
+            var kind = element.Current.ControlType.ProgrammaticName.Replace("ControlType.", "");
+            var address = kind == "Document" && element.TryGetCurrentPattern(ValuePattern.Pattern, out var value) ? ((ValuePattern)value).Current.Value : null;
+            yield return new(kind, element.Current.Name ?? "", element.Current.IsPassword, element.TryGetCurrentPattern(InvokePattern.Pattern, out _), address);
         }
-        return new(kind, name, isPassword, inPage);
     }
-
-    private static string Kind(AutomationElement e) => e.Current.ControlType.ProgrammaticName.Replace("ControlType.", "");
-
-    private static bool CanPress(AutomationElement e) =>
-        Kind(e) is "Button" or "Hyperlink" or "MenuItem" or "SplitButton" or "ListItem" or "TabItem" or "CheckBox" or "RadioButton" || e.TryGetCurrentPattern(InvokePattern.Pattern, out _);
 
     private static async Task<Control?> AskAsync(Func<Control?> ask, CancellationToken ct)
     {

@@ -4,9 +4,10 @@ namespace Fuse.FreeStyle.Tests;
 
 public class GateTests
 {
-    private static readonly Control Nothing = new("Document", "");
+    private const string Site = "https://www.figma.com";
+    private static readonly Control Nothing = new("Document", "", Site: Site);
     private static Ruling Judge(string line, Surroundings? at = null) => Gate.Judge(Lines.Parse(line, 800, 600)!, at ?? new([Nothing], Nothing)).Ruling;
-    private static Surroundings On(string name, string kind = "Button") => new([new(kind, name)], IsBrowser: true);
+    private static Surroundings On(string name, string kind = "Button") => new([new(kind, name, Site: Site)], Site: Site);
     private static Surroundings Into(string name = "", string kind = "Edit", bool isPassword = false) => new([], new(kind, name, isPassword));
 
     [Theory]
@@ -45,6 +46,10 @@ public class GateTests
     [InlineData("press ctrl+l", "Refuse")]
     [InlineData("press ctrl+shift+r", "Refuse")]
     [InlineData("press alt+d", "Refuse")]
+    [InlineData("press ctrl+d", "Refuse")]
+    [InlineData("press ctrl+shift+k", "Refuse")]
+    [InlineData("press ctrl+shift+l", "Refuse")]
+    [InlineData("press ctrl+shift+h", "Refuse")]
     [InlineData("press ctrl+k", "Refuse")]
     [InlineData("press ctrl+shift+o", "Refuse")]
     [InlineData("press ctrl+f6", "Refuse")]
@@ -58,7 +63,7 @@ public class GateTests
     [InlineData("press ctrl+v", "Allow")]
     [InlineData("press shift+1", "Allow")]
     [InlineData("press enter", "Allow")]
-    public void Keys(string line, string ruling) => Assert.Equal(ruling, Judge(line, new([], Nothing, IsBrowser: true)).ToString());
+    public void Keys(string line, string ruling) => Assert.Equal(ruling, Judge(line, new([], Nothing, Site)).ToString());
 
     [Fact]
     public void Typing_never_reaches_a_password_or_a_card()
@@ -114,10 +119,39 @@ public class GateTests
     [Fact]
     public void The_browser_around_the_page_is_not_touched()
     {
-        var bar = new Control("Edit", "Address and search bar", InPage: false);
-        Assert.Equal(Ruling.Refuse, Judge("click 1 1", new([bar], IsBrowser: true)));
-        Assert.Equal(Ruling.Refuse, Judge("type \"evil.example\"", new([], bar, IsBrowser: true)));
-        Assert.Equal(Ruling.Allow, Judge("click 1 1", new([new("Pane", "", InPage: false)])));
+        var bar = new Control("Edit", "Address and search bar");
+        Assert.Equal(Ruling.Refuse, Judge("click 1 1", new([bar], Site: Site)));
+        Assert.Equal(Ruling.Refuse, Judge("type \"evil.example\"", new([], bar, Site)));
+        Assert.Equal(Ruling.Allow, Judge("click 1 1", new([new("Pane", "")])));
+    }
+
+    [Fact]
+    public void Another_site_is_not_the_page()
+    {
+        var other = Nothing with { Site = "https://accounts.example.com" };
+        Assert.Equal(Ruling.Refuse, Judge("click 1 1", new([other], Site: Site)));
+        Assert.Equal(Ruling.Refuse, Judge("paste", new([], other, Site)));
+        Assert.Equal(Ruling.Allow, Judge("paste", new([], Nothing, Site)));
+    }
+
+    [Theory]
+    [InlineData("press a")]
+    [InlineData("press ctrl+v")]
+    [InlineData("press shift+insert")]
+    [InlineData("press enter")]
+    [InlineData("paste")]
+    [InlineData("type \"x\"")]
+    public void Nothing_gets_into_a_secret_field_by_any_way(string line)
+    {
+        Assert.Equal(Ruling.Refuse, Judge(line, Into(isPassword: true)));
+        Assert.Equal(Ruling.Refuse, Judge(line, Into("Card number")));
+    }
+
+    [Fact]
+    public void A_secret_field_can_be_left()
+    {
+        Assert.Equal(Ruling.Allow, Judge("press tab", Into(isPassword: true)));
+        Assert.Equal(Ruling.Allow, Judge("press escape", Into(isPassword: true)));
     }
 
     [Fact]
