@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using Fuse.Contracts;
 
 namespace Fuse.FreeStyle;
@@ -22,9 +23,11 @@ public sealed record FreeStyleResult(FreeStyleEnd End, string Text, int Turns, i
 /// done with the real mouse and keyboard, and the next look shows what came of it. Adapted for design work from freefall
 /// (MIT, walidboulanouar/freefall); see THIRD_PARTY_NOTICES.md.
 /// </summary>
-public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture capture, IScreenReader reader, IUserInputWatch watch)
+public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture capture, IScreenReader reader, IUserInputWatch watch)
 {
     internal const int MaxTurns = 40, MaxRefusals = 6, MaxSameTurns = 3;
+    /// <summary>Screen pixels. Less than this and Windows calls it a click.</summary>
+    private const int MinDrag = 8;
     private static readonly TimeSpan ReadBudget = TimeSpan.FromMilliseconds(800);
     private static readonly HashSet<string> Browsers = new(StringComparer.OrdinalIgnoreCase) { "chrome", "msedge", "brave", "opera", "vivaldi", "firefox", "arc", "chromium", "zen", "librewolf" };
 
@@ -83,7 +86,7 @@ public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture captur
             {
                 Turns++;
                 var (screen, app, elements) = await LookAsync(ct);
-                if (Turns == 1) Settle(app);
+                if (Turns == 1) await SettleAsync(app, ct);
                 else if (app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || job.StaysOn is { } site && app.App != site)
                 {
                     // One look can catch a page while it loads.
@@ -114,7 +117,7 @@ public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture captur
                         outcome.Add($"{Shown(act)}: skipped, because an earlier line did not work");
                         continue;
                     }
-                    var (ok, text) = await DoAsync(act, screen, elements, ct);
+                    var (ok, text) = await DoAsync(act, screen, app.WindowTitle, elements, ct);
                     if (text.Length > 0)
                     {
                         outcome.Add($"{Shown(act)}: {text}");
@@ -151,18 +154,29 @@ public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture captur
             return (await shot, app, elements);
         }
 
-        private void Settle(ForegroundApp app)
+        private async Task SettleAsync(ForegroundApp app, CancellationToken ct)
         {
             _process = owner.Eyes.ProcessOf(app.WindowHandle);
             _isBrowser = Browsers.Contains(app.ProcessName);
             if (_process == 0 || app.WindowHandle == 0) throw new FreeStyleException("There's no window here to work in. Open your design, then ask again.", "No window at the starting point");
-            if (_process == Environment.ProcessId || !Gate.MayWorkIn(app.ProcessName))
+            var may = Gate.WorkIn(app.ProcessName, app.App);
+            if (_process == Environment.ProcessId || may == Ruling.Refuse)
                 throw new FreeStyleException("FreeStyle works in design apps only. Click your design, then ask again.", $"Barred: {app.ProcessName}");
             if (job.StaysOn is { } site && app.App != site)
                 throw new FreeStyleException($"Open {(site == DesignApp.FigmaWeb ? "a Figma file" : site.ToString())} first, then ask again.", $"Expected {site}, found {app.App} in {app.ProcessName}");
+            if (may == Ruling.Ask && !await AskAsync($"Let Fuse work in \"{(app.WindowTitle.Length <= 80 ? app.WindowTitle : app.WindowTitle[..80] + "…")}\"?", ct))
+                throw new FreeStyleException("Fuse didn't touch this window. Open your design app, then ask again.", $"The user said no to {app.ProcessName}");
         }
 
-        private async Task<(bool Ok, string Result)> DoAsync(Act act, Screenshot screen, IReadOnlyList<UiElement> elements, CancellationToken ct)
+        private async Task<bool> AskAsync(string question, CancellationToken ct)
+        {
+            takeover.Pause();
+            var agreed = await ask(question, ct);
+            takeover.Resume();
+            return agreed;
+        }
+
+        private async Task<(bool Ok, string Result)> DoAsync(Act act, Screenshot screen, string title, IReadOnlyList<UiElement> elements, CancellationToken ct)
         {
             ct.ThrowIfCancellationRequested();
             switch (act)
@@ -191,42 +205,51 @@ public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture captur
                 }
                 else places.Add(screen.ToScreen(new(spot.X, spot.Y)));
             }
-            foreach (var place in places)
+            if (act is Act.Drag && Math.Abs(places[0].X - places[1].X) + Math.Abs(places[0].Y - places[1].Y) < MinDrag) return (false, "that is a click, not a drag");
+            if (act is not Act.Type type)
             {
-                var there = owner.Eyes.ProcessAt(place);
-                if (there == _process) continue;
-                return Refuse(there == Environment.ProcessId ? "Fuse's own panel lies over this place. Use another place." : "another program's window is there. Stay in this one.");
+                var done = await StepAsync(act, places, title, ct);
+                if (done.Ok) _justTyped = _justTyped && act is Act.Press { Keys: ["backspace"] };
+                return Counted(done);
             }
 
-            Surroundings around;
-            if (act is Act.Click)
+            // Enter and Tab move to another field or send, so each part of the text is judged where it lands.
+            foreach (var part in Breaks().Split(type.Text.Replace("\r\n", "\n")).Where(p => p.Length > 0))
             {
-                var (kind, name) = await owner.Eyes.ControlAtAsync(places[0], ct);
-                around = new(kind, name, IsBrowser: _isBrowser);
+                var step = await StepAsync(part is "\n" or "\t" ? new Act.Press([part == "\n" ? "enter" : "tab"], type.Line) : new Act.Type(part, type.Line), places, title, ct);
+                if (!step.Ok) return step;
+                _justTyped = part is not ("\n" or "\t");
             }
-            else if (act is Act.Type or Act.Press or Act.Paste)
-            {
-                if (owner.Eyes.ProcessInFront() != _process) return (false, "the keyboard is not in this window. Click an empty part of it first.");
-                var (name, isPassword) = await owner.Eyes.FocusAsync(ct);
-                around = new(FocusName: name, IsPassword: isPassword, IsBrowser: _isBrowser, JustTyped: _justTyped);
-            }
-            else around = new(IsBrowser: _isBrowser);
+            return Counted((true, "ok"));
+        }
 
+        private (bool Ok, string Result) Counted((bool Ok, string Result) step)
+        {
+            if (step.Ok) Actions++;
+            return step;
+        }
+
+        /// <summary>Checks where one thing would land, asks if it has to, and does it.</summary>
+        private async Task<(bool Ok, string Result)> StepAsync(Act act, IReadOnlyList<PixelPoint> places, string title, CancellationToken ct)
+        {
+            var (around, problem) = await AroundAsync(act, places, title, ct);
+            if (around is null) return problem;
             var verdict = Gate.Judge(act, around);
             if (verdict.Ruling == Ruling.Refuse) return Refuse(verdict.Reason);
             var toAsk = verdict.Ruling == Ruling.Ask ? verdict.Reason : _question;
             _question = null;
             if (toAsk is not null)
             {
-                takeover.Pause();
-                var agreed = await ask(toAsk, ct);
-                takeover.Resume();
-                if (!agreed) return (false, "the user said no. Reach the goal without it, or write stuck.");
+                if (!await AskAsync(toAsk, ct)) return (false, "the user said no. Reach the goal without it, or write stuck.");
+                // The user agreed to what was there then; the screen had time to change.
+                (var now, problem) = await AroundAsync(act, places, title, ct);
+                if (now is null) return problem;
+                if (!now.Places.SequenceEqual(around.Places) || now.Focus != around.Focus) return (false, "the screen changed while the user was asked. Look again.");
             }
 
             switch (act)
             {
-                case Act.Move move: await owner.Hand.MoveAsync(places[0], ct); break;
+                case Act.Move: await owner.Hand.MoveAsync(places[0], ct); break;
                 case Act.Click click: await owner.Hand.ClickAsync(places[0], click.Button, click.Count, click.Shift, ct); break;
                 case Act.Drag drag: await owner.Hand.DragAsync(places[0], places[1], drag.Shift, ct); break;
                 case Act.Scroll scroll: await owner.Hand.ScrollAsync(places[0], scroll.Right, scroll.Down, ct); break;
@@ -235,10 +258,33 @@ public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture captur
                 case Act.Paste when job.Paste is { } design: await owner.Hand.PasteAsync(design, ct); break;
                 case Act.Paste: return (false, "there is nothing to paste");
             }
-            _justTyped = act is Act.Type || _justTyped && act is Act.Press { Keys: ["backspace"] };
-            Actions++;
             await Task.Delay(owner.SettleMs.Line, ct);
             return (true, "ok");
+        }
+
+        private async Task<(Surroundings? Around, (bool Ok, string Result) Problem)> AroundAsync(Act act, IReadOnlyList<PixelPoint> places, string title, CancellationToken ct)
+        {
+            foreach (var place in places)
+            {
+                var there = owner.Eyes.ProcessAt(place);
+                if (there == _process) continue;
+                return (null, Refuse(there == Environment.ProcessId ? "Fuse's own panel lies over this place. Use another place." : "another program's window is there. Stay in this one."));
+            }
+            var controls = new List<Control>();
+            if (act is Act.Click or Act.Drag)
+            {
+                foreach (var place in places)
+                {
+                    if (await owner.Eyes.ControlAtAsync(place, ct) is not { } control) return (null, (false, "Windows did not say what is there, so nothing was done. Look again."));
+                    controls.Add(control);
+                }
+            }
+            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, IsBrowser: _isBrowser), default);
+            if (owner.Eyes.ProcessInFront() != _process) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
+            // A browser's title names its page. Another page may be another site, so the keys wait for the next look.
+            if (_isBrowser && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
+            if (await owner.Eyes.FocusAsync(ct) is not { } focus) return (null, (false, "Windows did not say where the keyboard is, so nothing was typed. Click the place first."));
+            return (new(controls, focus, _isBrowser, _justTyped), default);
         }
 
         private (bool, string) Refuse(string reason)
@@ -248,9 +294,11 @@ public sealed class FreeStyleRunner(IFreeStyleBrain brain, IScreenCapture captur
             return (false, "refused: " + reason);
         }
 
-        private static string Shown(Act act) => act is Act.Type type ? $"type ({type.Text.Length} characters)" : act.Line.Length > 120 ? act.Line[..120] + "…" : act.Line;
+        /// <summary>What was to be typed stays out of the log and the answers, also when the line could not be read.</summary>
+        private static string Shown(Act act) => act is Act.Type type ? $"type ({type.Text.Length} characters)" : act is Act.Rejected { Verb: "type" } ? "type" : act.Line.Length > 120 ? act.Line[..120] + "…" : act.Line;
     }
 
+    [GeneratedRegex(@"([\n\t])")] private static partial Regex Breaks();
     private IAsyncEnumerable<string> Plan(FreeStyleTurn turn, CancellationToken ct) => brain.PlanAsync(turn, ct);
     private Task<Screenshot> Capture(PixelPoint at, CancellationToken ct) => capture.CaptureMonitorAsync(at, ct);
     private Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> Read(PixelPoint at, CancellationToken ct) => reader.ReadAsync(at, ReadBudget, ct);

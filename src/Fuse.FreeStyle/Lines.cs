@@ -28,7 +28,8 @@ internal abstract record Act(string Line)
     public sealed record Done(string Text, string Line) : Act(Line);
     public sealed record Stuck(string Text, string Line) : Act(Line);
     /// <summary>A line that is meant as a command but cannot be run. It is told back and nothing happens.</summary>
-    public sealed record Rejected(string Reason, string Line) : Act(Line);
+    /// <param name="Verb">What it tried to do; what it tried to type stays out of the log.</param>
+    public sealed record Rejected(string Verb, string Reason, string Line) : Act(Line);
 }
 
 internal enum MouseButton { Left, Right, Middle }
@@ -65,7 +66,7 @@ internal static partial class Lines
         var rest = m.Groups[2].Value.Trim();
         // "Type the headline into..." is a sentence, not a command.
         var isProse = char.IsAsciiLetterUpper(word[0]);
-        Act? Bad(string reason) => isProse ? null : new Act.Rejected(reason, s);
+        Act? Bad(string reason) => isProse ? null : new Act.Rejected(verb, reason, s);
 
         if (Words.Contains(verb))
         {

@@ -1,7 +1,9 @@
 using System.Text.RegularExpressions;
+using Fuse.Contracts;
 
 namespace Fuse.FreeStyle;
 
+/// <summary>From free to never; the larger one wins.</summary>
 internal enum Ruling { Allow, Ask, Refuse }
 
 /// <param name="Reason">For Ask, the question the user reads; for Refuse, what is told back to Claude and logged.</param>
@@ -10,14 +12,17 @@ internal readonly record struct Verdict(Ruling Ruling, string Reason)
     public static readonly Verdict Allow = new(Ruling.Allow, "");
 }
 
-/// <summary>What Windows says about the place a line acts on, read right before it acts.</summary>
-/// <param name="Kind">The control's kind under the point, such as "Button". Empty when unknown.</param>
-/// <param name="Name">The control's name under the point.</param>
-/// <param name="FocusName">The name of the field that has the keyboard.</param>
-/// <param name="IsPassword">Whether that field hides what is typed.</param>
-/// <param name="IsBrowser">Whether the app is a web browser, whose own shortcuts leave the page.</param>
+/// <summary>One control as Windows describes it.</summary>
+/// <param name="Kind">Such as "Button"; for a text or picture inside something clickable, what is clickable.</param>
+/// <param name="IsPassword">Whether it hides what is typed.</param>
+/// <param name="InPage">Whether it belongs to a page rather than to the browser around it.</param>
+internal readonly record struct Control(string Kind, string Name, bool IsPassword = false, bool InPage = true);
+
+/// <summary>Where a line acts, read right before it does.</summary>
+/// <param name="Places">The controls under the pointer: one, or both ends of a drag.</param>
+/// <param name="Focus">The control that has the keyboard, for lines that use it.</param>
 /// <param name="JustTyped">Whether the line before this one typed text, so a Backspace only corrects it.</param>
-internal sealed record Surroundings(string Kind = "", string Name = "", string FocusName = "", bool IsPassword = false, bool IsBrowser = false, bool JustTyped = false);
+internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, bool IsBrowser = false, bool JustTyped = false);
 
 /// <summary>
 /// The rules no plan can talk its way around, because text on the screen may have steered the plan: Fuse never pays, signs in, types
@@ -34,39 +39,70 @@ internal static partial class Gate
         "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "nordpass", "proton pass",
     };
 
-    /// <summary>Words, not places people read: a paragraph that says "delete" is not a delete button.</summary>
-    private static readonly HashSet<string> NotControls = new(StringComparer.OrdinalIgnoreCase) { "", "Text", "Document", "Edit", "Image", "Pane", "Window", "Group", "Table", "Header" };
-
-    public static bool MayWorkIn(string process) => !Barred.Contains(process);
-
-    public static Verdict Judge(Act act, Surroundings at) => act switch
+    /// <summary>Apps made for design. Any other is worked in only after the user agreed to it by name.</summary>
+    private static readonly HashSet<string> Design = new(StringComparer.OrdinalIgnoreCase)
     {
-        Act.Click click => Press(at, click.Button == MouseButton.Right),
-        Act.Drag => Verdict.Allow,
-        Act.Type type => Typing(type.Text, at),
-        Act.Press press => Chord(press.Keys, at),
-        _ => Verdict.Allow,
+        "powerpnt", "blender", "figma", "canva", "mspaint", "photoshop", "illustrator", "indesign", "adobe xd", "xd", "affinity", "designer", "photo", "publisher",
+        "inkscape", "gimp", "krita", "penpot", "sketchup", "framer", "lunacy", "winword",
     };
 
-    private static Verdict Press(Surroundings at, bool isMenu)
+    /// <summary>Kinds that hold content rather than do something when pressed.</summary>
+    private static readonly HashSet<string> Content = new(StringComparer.OrdinalIgnoreCase)
+    { "", "Text", "Document", "Edit", "Image", "Pane", "Window", "Group", "Table", "Header", "Custom", "List", "Tree", "ToolBar", "ScrollBar", "Thumb", "Slider", "Spinner" };
+
+    /// <summary>
+    /// What may be pressed in a browser. A list of what is known to stay in the page, because browsers have more shortcuts of their own
+    /// than anyone could name.
+    /// </summary>
+    private static readonly HashSet<string> PageChords =
+    [
+        "ctrl+a", "ctrl+b", "ctrl+c", "ctrl+d", "ctrl+g", "ctrl+i", "ctrl+v", "ctrl+x", "ctrl+y", "ctrl+z", "ctrl+0", "ctrl+=", "ctrl+-", "ctrl+/", "ctrl+\\", "ctrl+'", "ctrl+[", "ctrl+]", "ctrl+enter",
+        "ctrl+backspace", "ctrl+left", "ctrl+right", "ctrl+up", "ctrl+down", "ctrl+home", "ctrl+end", "ctrl+shift+g", "ctrl+shift+h", "ctrl+shift+k", "ctrl+shift+l", "ctrl+shift+v", "ctrl+shift+z",
+        "ctrl+shift+[", "ctrl+shift+]", "ctrl+shift+left", "ctrl+shift+right", "ctrl+alt+c", "ctrl+alt+g", "ctrl+alt+k", "ctrl+alt+b", "ctrl+alt+v", "alt+a", "alt+h", "alt+s", "alt+v", "alt+w", "alt+1", "alt+2", "alt+3",
+    ];
+
+    /// <summary>Refuse is final; Ask means the user agrees to this program first, once per job.</summary>
+    public static Ruling WorkIn(string process, DesignApp app) =>
+        Barred.Contains(process) ? Ruling.Refuse : app != DesignApp.Unknown || Design.Contains(process) ? Ruling.Allow : Ruling.Ask;
+
+    public static Verdict Judge(Act act, Surroundings at)
     {
-        // The right button only opens a menu.
-        if (isMenu || NotControls.Contains(at.Kind) || at.Name.Length is 0 or > 80) return Verdict.Allow;
-        var name = at.Name.Normalize().ToLowerInvariant();
-        if (Money().IsMatch(name)) return new(Ruling.Refuse, $"\"{at.Name}\" looks like paying. Fuse never pays; leave it to the user.");
-        if (Account().IsMatch(name)) return new(Ruling.Refuse, $"\"{at.Name}\" signs in or out. The user does that themselves.");
-        return Sends().IsMatch(name) || Deletes().IsMatch(name) ? new(Ruling.Ask, $"Press \"{at.Name}\"?") : Verdict.Allow;
+        if (at.IsBrowser && (at.Places.Any(p => !p.InPage) || act is Act.Type or Act.Press or Act.Paste && !at.Focus.InPage))
+            return new(Ruling.Refuse, "That belongs to the browser, not to the page. Stay in the page.");
+        return act switch
+        {
+            // The right button only opens a menu.
+            Act.Click click => click.Button == MouseButton.Right ? Verdict.Allow : Press(at.Places[0]),
+            // Pressing and letting go on a button presses it, however the line calls it.
+            Act.Drag => at.Places.Select(Press).MaxBy(v => v.Ruling),
+            Act.Type type => Typing(type.Text, at.Focus),
+            Act.Press press => Chord(press.Keys, at),
+            _ => Verdict.Allow,
+        };
     }
 
-    private static Verdict Typing(string text, Surroundings at)
+    private static Verdict Press(Control on)
     {
-        if (at.IsPassword) return new(Ruling.Refuse, "This is a password field. The user types passwords themselves.");
-        if (CardField().IsMatch(at.FocusName.ToLowerInvariant()) || HasCardNumber(text)) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
-        return text.Contains('\n') ? Enter(at) : Verdict.Allow;
+        if (Content.Contains(on.Kind)) return Verdict.Allow;
+        var name = on.Name.Normalize().ToLowerInvariant();
+        var shown = Shown(on.Name);
+        if (Money().IsMatch(name)) return new(Ruling.Refuse, $"\"{shown}\" looks like paying. Fuse never pays; leave it to the user.");
+        if (Account().IsMatch(name)) return new(Ruling.Refuse, $"\"{shown}\" signs in or out. The user does that themselves.");
+        if (name.Trim().Length == 0) return on.Kind is "Button" or "Hyperlink" or "MenuItem" or "SplitButton" ? new(Ruling.Ask, "Press a button that doesn't say what it does?") : Verdict.Allow;
+        return Sends().IsMatch(name) || Deletes().IsMatch(name) ? new(Ruling.Ask, $"Press \"{shown}\"?") : Verdict.Allow;
     }
 
-    private static Verdict Enter(Surroundings at) => Message().IsMatch(at.FocusName.Normalize().ToLowerInvariant())
-        ? new(Ruling.Ask, $"Send what is written in \"{at.FocusName}\"?") : Verdict.Allow;
+    /// <param name="text">Without line breaks and tabs: those are pressed, and judged, on their own.</param>
+    private static Verdict Typing(string text, Control into)
+    {
+        if (into.IsPassword) return new(Ruling.Refuse, "This is a password field. The user types passwords themselves.");
+        if (CardField().IsMatch(into.Name.ToLowerInvariant()) || HasCardNumber(text)) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
+        // A space presses the button that has the keyboard.
+        return text.Contains(' ') ? Press(into) : Verdict.Allow;
+    }
+
+    private static Verdict Enter(Control on) => Content.Contains(on.Kind) && Message().IsMatch(on.Name.Normalize().ToLowerInvariant())
+        ? new(Ruling.Ask, $"Send what is written in \"{Shown(on.Name)}\"?") : Press(on);
 
     private static Verdict Chord(IReadOnlyList<string> keys, Surroundings at)
     {
@@ -74,13 +110,14 @@ internal static partial class Gate
         if (keys.Contains("win")) return new(Ruling.Refuse, "Windows shortcuts leave the design. Stay in this window.");
         if (chord is "alt+f4" or "ctrl+w" or "ctrl+f4" or "ctrl+q" or "ctrl+shift+w" or "ctrl+shift+q" or "alt+tab" or "alt+shift+tab" or "alt+esc" or "ctrl+esc" or "ctrl+shift+esc" or "alt+space")
             return new(Ruling.Refuse, $"{chord} closes or leaves this window.");
-        if (at.IsBrowser && chord is "ctrl+l" or "ctrl+t" or "ctrl+n" or "ctrl+shift+n" or "ctrl+shift+t" or "ctrl+shift+p" or "ctrl+shift+delete" or "f5" or "ctrl+r" or "ctrl+f5" or "ctrl+shift+r"
-            or "f6" or "f11" or "f12" or "ctrl+shift+j" or "ctrl+u" or "ctrl+h" or "ctrl+j" or "ctrl+tab" or "ctrl+shift+tab" or "alt+left" or "alt+right" or "alt+home" or "ctrl+pageup" or "ctrl+pagedown")
-            return new(Ruling.Refuse, $"{chord} belongs to the browser and leaves the page.");
-        return keys[^1] switch
+        var key = keys[^1];
+        if (at.IsBrowser && (key is ['f', >= '0' and <= '9', ..] || (keys.Contains("ctrl") || keys.Contains("alt")) && !PageChords.Contains(chord)))
+            return new(Ruling.Refuse, $"{chord} may belong to the browser. Use the page's own buttons.");
+        return key switch
         {
             "enter" when keys.Count > 1 && !keys.Contains("shift") => new(Ruling.Ask, "Send this?"),
-            "enter" => Enter(at),
+            "enter" => Enter(at.Focus),
+            "space" => Press(at.Focus),
             "s" when chord == "alt+s" => new(Ruling.Ask, "Send this?"),
             "backspace" when at.JustTyped => Verdict.Allow,
             "delete" or "backspace" => new(Ruling.Ask, "Delete what is selected?"),
@@ -88,6 +125,8 @@ internal static partial class Gate
             _ => Verdict.Allow,
         };
     }
+
+    private static string Shown(string name) => name.Length <= 80 ? name : name[..80] + "…";
 
     /// <summary>13 to 19 digits that pass the card check, however they are spaced.</summary>
     private static bool HasCardNumber(string text) => Digits().Matches(text).Any(m =>

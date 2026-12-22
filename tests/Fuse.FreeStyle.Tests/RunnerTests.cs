@@ -25,7 +25,8 @@ public class RunnerTests
         public DesignApp App = DesignApp.FigmaWeb;
         public string Process = "chrome";
         public int InFront = Figma, Under = Figma, LetGoes;
-        public (string Kind, string Name) Control = ("", "");
+        public Control? Control = new("Document", ""), Focus = new("Document", "");
+        public string Title = "Page - Figma";
         public bool SameScreen;
         public Action? OnHand;
         public UiElement[] Elements = [new(3, "Button", "Frame", new(1000, 1000, 40, 20))];
@@ -48,8 +49,9 @@ public class RunnerTests
         public int ProcessAt(PixelPoint at) => Under;
         public int ProcessInFront() => InFront;
         public int ProcessOf(nint window) => Figma;
-        public Task<(string Kind, string Name)> ControlAtAsync(PixelPoint at, CancellationToken ct) => Task.FromResult(Control);
-        public Task<(string Name, bool IsPassword)> FocusAsync(CancellationToken ct) => Task.FromResult(("", false));
+        public string TitleInFront() => Title;
+        public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => Task.FromResult(Control);
+        public Task<Control?> FocusAsync(CancellationToken ct) => Task.FromResult(Focus);
 
         private Task Do(string what) { Did.Add(what); OnHand?.Invoke(); return Task.CompletedTask; }
         public Task MoveAsync(PixelPoint to, CancellationToken ct) => Do($"move {to.X},{to.Y}");
@@ -102,12 +104,12 @@ public class RunnerTests
     [Fact]
     public async Task A_send_button_is_pressed_only_after_a_yes()
     {
-        var w = new World { Control = ("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
+        var w = new World { Control = new("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
         var asked = new List<string>();
         await Run(w, agrees: false, asked: asked);
         Assert.Equal(["Press \"Publish\"?"], asked);
         Assert.Empty(w.Did);
-        w = new World { Control = ("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
+        w = new World { Control = new("Button", "Publish") }.Says("click 1 1", "done \"ok\"");
         await Run(w, agrees: true);
         Assert.Single(w.Did);
     }
@@ -139,7 +141,7 @@ public class RunnerTests
     [Fact]
     public async Task Clicking_the_answer_to_a_question_is_not_a_takeover()
     {
-        var w = new World { Control = ("Button", "Delete") }.Says("click 1 1", "done \"ok\"");
+        var w = new World { Control = new("Button", "Delete") }.Says("click 1 1", "done \"ok\"");
         var result = await w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => { Thread.Sleep(750); w.Watch.Act(UserInputKind.Button); return Task.FromResult(true); });
         Assert.Equal(FreeStyleEnd.Done, result.End);
     }
@@ -154,6 +156,46 @@ public class RunnerTests
         w = new World { InFront = Other }.Says("type \"secret\"", "done \"ok\"");
         await Run(w);
         Assert.Empty(w.Did);
+    }
+
+    [Fact]
+    public async Task What_windows_cannot_name_is_left_alone()
+    {
+        var w = new World { Control = null, Focus = null }.Says("click 1 1", "press v", "type \"x\"", "done \"ok\"");
+        await Run(w);
+        Assert.Empty(w.Did);
+        w = new World { Title = "Another page" }.Says("press v", "done \"ok\"");
+        await Run(w);
+        Assert.Empty(w.Did);
+        Assert.Contains("page changed", w.Turns[1].Results[0]);
+    }
+
+    [Fact]
+    public async Task Text_is_judged_again_after_each_enter_and_tab()
+    {
+        var w = new World { Focus = new("Edit", "Name") }.Says("type \"Ann\\tsecret\"", "done \"ok\"");
+        w.OnHand = () => { if (w.Did[^1] == "press tab") w.Focus = new("Edit", "Password", IsPassword: true); };
+        await Run(w);
+        Assert.Equal(["type Ann", "press tab"], w.Did);
+        Assert.Contains("password", w.Turns[1].Results[0]);
+        Assert.DoesNotContain("secret", string.Join(' ', w.Turns[1].Results));
+    }
+
+    [Fact]
+    public async Task A_yes_is_only_for_what_was_there_when_it_was_asked()
+    {
+        var w = new World { Control = new("Button", "Delete layer") }.Says("click 1 1", "done \"ok\"");
+        await w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => { w.Control = new("Button", "Delete file"); return Task.FromResult(true); });
+        Assert.Empty(w.Did);
+        Assert.Contains("changed", w.Turns[1].Results[0]);
+    }
+
+    [Fact]
+    public async Task A_program_fuse_does_not_know_is_agreed_to_first()
+    {
+        var asked = new List<string>();
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(new World { Process = "chrome", App = DesignApp.Unknown }.Says("click 1 1"), asked: asked));
+        Assert.Equal(["Let Fuse work in \"Page - Figma\"?"], asked);
     }
 
     [Fact]
