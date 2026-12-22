@@ -12,6 +12,9 @@ namespace Fuse.Overlay.Tests;
 /// <summary>The island grows out of the top edge of the screen, and its content never moves with its shape.</summary>
 public sealed class IslandEdgeTests
 {
+    /// <summary>The menu as it is on the top edge, near enough for how it moves.</summary>
+    private static readonly Size Menu = new(330, 64);
+
     public static TheoryData<double> Scales => new() { 1, 1.25, 1.5, 1.75 };
 
     [Theory]
@@ -120,8 +123,8 @@ public sealed class IslandEdgeTests
     private static IslandMove MoveFor(string name) => name switch
     {
         "appear" => new(IslandView.IdleSize, IslandView.IdleSize, HasOld: false, Appear: true),
-        "expand" => new(IslandView.IdleSize, IslandView.MenuSize),
-        "collapse" => new(IslandView.MenuSize, IslandView.IdleSize),
+        "expand" => new(IslandView.IdleSize, Menu),
+        "collapse" => new(Menu, IslandView.IdleSize),
         "retract" => new(new(450, 170), IslandView.IdleSize),
         _ => new(IslandView.IdleSize, IslandView.HoverSize),
     };
@@ -154,7 +157,7 @@ public sealed class IslandEdgeTests
         var pulled = move.ShapeAt(move.ShapeStart + IslandMove.WindUpTime);
         Assert.InRange(IslandView.IdleSize.Height - pulled.Height, 1, IslandMove.PullUp + .01);
         var widest = Enumerable.Range(0, (int)move.End.TotalMilliseconds).Max(ms => move.ShapeAt(TimeSpan.FromMilliseconds(ms)).Width);
-        Assert.InRange(widest, IslandView.MenuSize.Width + 2, IslandView.MenuSize.Width * 1.06);
+        Assert.InRange(widest, Menu.Width + 2, Menu.Width * 1.06);
         // The grow itself takes about a quarter second, the drop out of nothing about 400 ms.
         Assert.InRange((move.ShapeEnd - move.Strike).TotalMilliseconds, 200, 320);
         var appear = MoveFor("appear");
@@ -215,7 +218,7 @@ public sealed class IslandEdgeTests
         Assert.Equal(1, menu.Opacity);
         Assert.Null(menu.Effect);
         Assert.Equal(Visibility.Collapsed, idle.Visibility);
-        Assert.Equal(IslandView.MenuSize.Width, island.Drawn.Width, 1);
+        Assert.Equal(island.MenuShape.Width, island.Drawn.Width, 1);
     });
 
     /// <summary>The island with its frames posed by hand.</summary>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Media;
 using Fuse.Contracts;
@@ -30,6 +31,8 @@ internal sealed class ScreenLayer : IDisposable
     private PixelRect? _clear;
     /// <summary>The island sliding along the top edge: from and to its left edge, in screen pixels.</summary>
     private (int From, int To, TimeSpan Time)? _slide;
+    /// <summary>Where the pointer took hold of the island, and the island's middle then.</summary>
+    private (PixelPoint At, PixelPoint Middle)? _grab;
     private readonly System.Diagnostics.Stopwatch _slideClock = new();
     private CanvasView? _trail;
     private bool _placed, _glow, _ticking, _hasPanel;
@@ -40,6 +43,9 @@ internal sealed class ScreenLayer : IDisposable
         Tia = new TiaView { MotionEnabled = stage.MotionEnabled }.Id("Tia");
         Island = new IslandView(Tia) { MotionEnabled = stage.MotionEnabled };
         Island.Clicked += () => TiaClicked?.Invoke();
+        Island.Grabbed += () => _grab = _stage.Cursor is { } at ? (at, TiaBody.Center) : null;
+        Island.DragMoved += Drag;
+        Island.Dropped = Drop;
         Island.RoomChanged += () =>
         {
             if (!_placed) return;
@@ -123,17 +129,111 @@ internal sealed class ScreenLayer : IDisposable
         get
         {
             EnsurePlaced();
-            var monitor = Monitor;
-            return new(_at.X, _at.Y, Placement.Px(IslandView.IdleSize.Width, monitor), Placement.Px(IslandView.IdleSize.Height, monitor));
+            return Body(_at, Monitor);
         }
     }
 
+    private PixelRect Body(PixelPoint at, MonitorArea monitor)
+    {
+        var size = IslandView.IdleFor(Island.Edge);
+        return new(at.X, at.Y, Placement.Px(size.Width, monitor), Placement.Px(size.Height, monitor));
+    }
+
+    /// <summary>How far along its edge the island sits, 0 to 1. The edge itself is the island's own.</summary>
+    public double At { get; private set; } = .5;
+
+    /// <summary>The user let the island go somewhere else.</summary>
+    public event Action<ScreenEdge, double>? IslandDropped;
+
+    /// <summary>Puts the island on this edge, this far along it, on whichever screen it is on.</summary>
+    public void Settle(ScreenEdge edge, double at)
+    {
+        at = double.IsNaN(at) ? .5 : Math.Clamp(at, 0, 1);
+        if (Island.IsDragged || (edge, at) == (Island.Edge, At)) return;
+        At = at;
+        _slide = null;
+        Island.Edge = edge;
+        if (_placed) PlaceIsland(Spot(Monitor));
+    }
+
+    private PixelPoint Spot(MonitorArea monitor) => IslandSpot(monitor, Island.Edge, At);
+
     /// <summary>
-    /// Where the resting island's top left corner goes on this monitor: centred, flush with the top edge. A taskbar along the top keeps
-    /// the screen's edge for itself, so there the island hangs from the taskbar's lower edge instead, and never covers its buttons.
+    /// Where the resting island's top left corner goes on this monitor: flush with its edge, this far along it. A taskbar on that edge keeps
+    /// the screen's edge for itself, so there the island hangs from the taskbar's inner edge instead, and never covers its buttons.
     /// </summary>
-    public static PixelPoint IslandSpot(MonitorArea monitor) =>
-        new(monitor.Bounds.X + (monitor.Bounds.Width - Placement.Px(IslandView.IdleSize.Width, monitor)) / 2, monitor.Work.Y + Placement.Px(IslandView.Top, monitor));
+    public static PixelPoint IslandSpot(MonitorArea monitor, ScreenEdge edge = ScreenEdge.Top, double at = .5)
+    {
+        var size = IslandView.IdleFor(edge);
+        int width = Placement.Px(size.Width, monitor), height = Placement.Px(size.Height, monitor), end = Placement.Px(IslandView.EdgeEnd, monitor);
+        PixelRect bounds = monitor.Bounds, work = monitor.Work;
+        int Along(int from, int room) => from + Placement.Fit((int)(room * at), end, room - end);
+        return edge switch
+        {
+            ScreenEdge.Bottom => new(Along(bounds.X, bounds.Width - width), work.Y + work.Height - height),
+            ScreenEdge.Left => new(work.X, Along(work.Y, work.Height - height)),
+            ScreenEdge.Right => new(work.X + work.Width - width, Along(work.Y, work.Height - height)),
+            _ => new(Along(bounds.X, bounds.Width - width), work.Y + Placement.Px(IslandView.Top, monitor)),
+        };
+    }
+
+    /// <summary>
+    /// The edge and the place along it nearest to a point: where an island dragged there goes. The edge it is on now is left only for one
+    /// that is clearly nearer, so it does not flicker between two in a corner, and the middle of an edge holds it a little.
+    /// </summary>
+    internal static (ScreenEdge Edge, double At) Nearest(PixelPoint point, MonitorArea monitor, ScreenEdge now)
+    {
+        PixelRect bounds = monitor.Bounds, work = monitor.Work;
+        int Away(ScreenEdge edge) => (edge == now ? -Placement.Px(24, monitor) : 0) + edge switch
+        {
+            ScreenEdge.Bottom => work.Y + work.Height - point.Y,
+            ScreenEdge.Left => point.X - work.X,
+            ScreenEdge.Right => work.X + work.Width - point.X,
+            _ => point.Y - work.Y,
+        };
+        var edge = Enum.GetValues<ScreenEdge>().MinBy(Away);
+        var size = IslandView.IdleFor(edge);
+        var (from, length, room) = edge.IsSide() ? (work.Y, Placement.Px(size.Height, monitor), work.Height) : (bounds.X, Placement.Px(size.Width, monitor), bounds.Width);
+        var start = (edge.IsSide() ? point.Y : point.X) - length / 2 - from;
+        var at = room <= length ? .5 : Math.Clamp((double)start / (room - length), 0, 1);
+        return (edge, Math.Abs(at - .5) * (room - length) < Placement.Px(14, monitor) ? .5 : at);
+    }
+
+    private void Drag()
+    {
+        if (_grab is not { } grab || _stage.Cursor is not { } cursor) return;
+        int dx = cursor.X - grab.At.X, dy = cursor.Y - grab.At.Y;
+        if (!Island.IsDragged)
+        {
+            // A click with an unsteady hand is still a click.
+            if (Math.Max(Math.Abs(dx), Math.Abs(dy)) < Placement.Px(5, Monitor)) return;
+            _slide = null;
+            Island.IsDragged = true;
+        }
+        var monitor = Placement.MonitorAt(_stage.Monitors, cursor);
+        var before = Island.Edge;
+        // It keeps the place under the pointer it was taken by; on another edge it is held by its middle.
+        var held = before.IsSide() ? new PixelPoint(cursor.X, grab.Middle.Y + dy) : new PixelPoint(grab.Middle.X + dx, cursor.Y);
+        var (edge, at) = Nearest(held, monitor, before);
+        if (edge != before)
+        {
+            (edge, at) = Nearest(cursor, monitor, before);
+            _grab = (cursor, cursor);
+        }
+        At = at;
+        Island.Edge = edge;
+        PlaceIsland(Spot(monitor));
+    }
+
+    /// <returns>Whether it had been dragged.</returns>
+    private bool Drop()
+    {
+        _grab = null;
+        if (!Island.IsDragged) return false;
+        Island.IsDragged = false;
+        IslandDropped?.Invoke(Island.Edge, At);
+        return true;
+    }
 
     /// <summary>
     /// To the screen of the window the user is working in, or of the pointer when there is none, unless something is open on this one
@@ -159,7 +259,7 @@ internal sealed class ScreenLayer : IDisposable
     public bool IsAway { get; private set; }
     private bool _tiaShown;
 
-    private bool Busy => _glow || _hasPanel || _painted is not null;
+    private bool Busy => _glow || _hasPanel || _painted is not null || Island.IsDragged;
 
     private void FollowMonitor(PixelPoint cursor)
     {
@@ -170,7 +270,7 @@ internal sealed class ScreenLayer : IDisposable
             if (monitor == Monitor) return;
             _slide = null;
         }
-        var spot = IslandSpot(monitor);
+        var spot = Spot(monitor);
         if (!_placed || spot != _at) PlaceIsland(spot);
     }
 
@@ -301,7 +401,7 @@ internal sealed class ScreenLayer : IDisposable
     private void EnsurePlaced()
     {
         if (_placed) return;
-        _at = IslandSpot(Placement.MonitorAt(_stage.Monitors, Pointer()));
+        _at = Spot(Placement.MonitorAt(_stage.Monitors, Pointer()));
         _placed = true;
     }
 
@@ -311,10 +411,21 @@ internal sealed class ScreenLayer : IDisposable
         (_at, _placed) = (at, true);
         if (IsAway && Busy) IsAway = false;
         var monitor = Monitor;
-        int width = Placement.Px(IslandView.SurfaceWidth, monitor), middle = at.X + Placement.Px(IslandView.IdleSize.Width, monitor) / 2;
         if (!IsAway)
         {
-            _tiaSurface.Show(new(middle - width / 2, at.Y, width, Placement.Px(Island.Room, monitor)));
+            // Along its edge the surface stays on the screen, so near a corner the island is held off its middle.
+            var body = Body(at, monitor);
+            int width = Placement.Px(Island.Surface.Width, monitor), height = Placement.Px(Island.Surface.Height, monitor);
+            PixelRect bounds = monitor.Bounds, work = monitor.Work;
+            int x = Placement.Fit(body.Center.X - width / 2, bounds.X, bounds.X + bounds.Width - width), y = Placement.Fit(body.Center.Y - height / 2, work.Y, work.Y + work.Height - height);
+            Island.Anchor = Island.Edge.IsSide() ? (body.Center.Y - y) / monitor.Scale : (body.Center.X - x) / monitor.Scale;
+            _tiaSurface.Show(Island.Edge switch
+            {
+                ScreenEdge.Bottom => new(x, body.Y + body.Height - height, width, height),
+                ScreenEdge.Left => new(body.X, y, width, height),
+                ScreenEdge.Right => new(body.X + body.Width - width, y, width, height),
+                _ => new(x, body.Y, width, height),
+            });
             // Out of the edge as it first shows, and each time it comes back.
             if (!_tiaShown) Island.Appear();
             _tiaShown = true;
@@ -420,29 +531,47 @@ internal sealed class ScreenLayer : IDisposable
     }
 
     /// <summary>The island's rect at home on this monitor, in the shape it now has, in screen pixels.</summary>
-    internal PixelRect IslandAtHome
+    internal PixelRect IslandAtHome => RectFor(Island.Shape, 0, Spot(Monitor));
+
+    /// <summary>Where the island is with this shape, in screen pixels: what a panel lies over.</summary>
+    /// <param name="tail">What hangs below the shape and has to stay on the screen too, in WPF units.</param>
+    internal PixelRect RectFor(Size shape, double tail = 0, PixelPoint? at = null)
     {
-        get
+        EnsurePlaced();
+        var monitor = Monitor;
+        var body = Body(at ?? _at, monitor);
+        // Rounded up: WPF clips a panel whose slot is even a fraction of a unit too small.
+        int width = (int)Math.Ceiling(shape.Width * monitor.Scale), height = (int)Math.Ceiling(shape.Height * monitor.Scale);
+        PixelRect bounds = monitor.Bounds, work = monitor.Work;
+        int Along(int length, int middle, int from, int room) =>
+            from + (int)Math.Round(IslandView.StartAlong(length / monitor.Scale, (middle - from) / monitor.Scale, room / monitor.Scale, IslandView.EdgeEnd, tail) * monitor.Scale);
+        return Island.Edge switch
         {
-            var monitor = Monitor;
-            var home = IslandSpot(monitor);
-            int width = Placement.Px(Island.Shape.Width, monitor), middle = home.X + Placement.Px(IslandView.IdleSize.Width, monitor) / 2;
-            return new(middle - width / 2, home.Y, width, Placement.Px(Island.Shape.Height, monitor));
-        }
+            ScreenEdge.Bottom => new(Along(width, body.Center.X, bounds.X, bounds.Width), body.Y + body.Height - height, width, height),
+            ScreenEdge.Left => new(body.X, Along(height, body.Center.Y, work.Y, work.Height), width, height),
+            ScreenEdge.Right => new(body.X + body.Width - width, Along(height, body.Center.Y, work.Y, work.Height), width, height),
+            _ => new(Along(width, body.Center.X, bounds.X, bounds.Width), body.Y, width, height),
+        };
     }
 
     /// <summary>
-    /// Where along the top edge the island goes, as a shift from home in screen pixels: 0 unless a step's target, with 12 px to spare, meets it.
+    /// Where along its edge the island goes, as a shift from home in screen pixels: 0 unless a step's target, with 12 px to spare, meets it.
     /// Then the nearer side that leaves the whole island on the screen; 0 when neither does.
     /// </summary>
-    internal static int Aside(PixelRect island, PixelRect target, MonitorArea monitor)
+    internal static int Aside(PixelRect island, PixelRect target, MonitorArea monitor, ScreenEdge edge = ScreenEdge.Top)
     {
+        if (edge.IsSide())
+        {
+            // The same thing seen sideways.
+            static PixelRect Turn(PixelRect r) => new(r.Y, r.X, r.Height, r.Width);
+            return Aside(Turn(island), Turn(target), new(Turn(monitor.Work), Turn(monitor.Work), monitor.Scale));
+        }
         var spare = Placement.Px(12, monitor);
         var near = new PixelRect(target.X - spare, target.Y - spare, target.Width + 2 * spare, target.Height + 2 * spare);
         if (!Placement.Overlap(island, near)) return 0;
         // Its shoulders flare past its sides, and stay on the screen.
-        int edge = Placement.Px(Notch.Shoulder + 4, monitor), left = near.X - (island.X + island.Width), right = near.X + near.Width - island.X;
-        var fits = new[] { left, right }.Where(dx => island.X + dx >= monitor.Bounds.X + edge && island.X + island.Width + dx <= monitor.Bounds.X + monitor.Bounds.Width - edge);
+        int end = Placement.Px(IslandView.EdgeEnd, monitor), left = near.X - (island.X + island.Width), right = near.X + near.Width - island.X;
+        var fits = new[] { left, right }.Where(dx => island.X + dx >= monitor.Bounds.X + end && island.X + island.Width + dx <= monitor.Bounds.X + monitor.Bounds.Width - end);
         return fits.Any() ? fits.MinBy(Math.Abs) : 0;
     }
 
@@ -451,24 +580,30 @@ internal sealed class ScreenLayer : IDisposable
     {
         if (!_placed) return;
         var monitor = Monitor;
-        var to = IslandSpot(monitor).X + (_clear is { } target ? Aside(IslandAtHome, target, monitor) : 0);
-        if (to == (_slide?.To ?? _at.X)) return;
+        var home = Spot(monitor);
+        var side = Island.Edge.IsSide();
+        var to = (side ? home.Y : home.X) + (_clear is { } target ? Aside(IslandAtHome, target, monitor, Island.Edge) : 0);
+        var now = side ? _at.Y : _at.X;
+        if (to == (_slide?.To ?? now)) return;
         if (!_stage.MotionEnabled)
         {
             _slide = null;
-            PlaceIsland(_at with { X = to });
+            PlaceIsland(Along(to));
             return;
         }
         // As long as the island's own morph for the same distance.
-        var units = Math.Abs(to - _at.X) / monitor.Scale;
-        _slide = (_at.X, to, TimeSpan.FromMilliseconds(Math.Min(720, 480 + units * .25)));
+        var units = Math.Abs(to - now) / monitor.Scale;
+        _slide = (now, to, TimeSpan.FromMilliseconds(Math.Min(720, 480 + units * .25)));
         _slideClock.Restart();
         Tick();
     }
 
+    /// <summary>The island moved along its edge to this pixel.</summary>
+    private PixelPoint Along(int to) => Island.Edge.IsSide() ? _at with { Y = to } : _at with { X = to };
+
     private void Slide((int From, int To, TimeSpan Time) slide, double progress)
     {
-        PlaceIsland(_at with { X = slide.From + (int)Math.Round((slide.To - slide.From) * Along(progress)) });
+        PlaceIsland(Along(slide.From + (int)Math.Round((slide.To - slide.From) * Along(progress))));
         if (progress >= 1) _slide = null;
     }
 
@@ -492,7 +627,7 @@ internal sealed class ScreenLayer : IDisposable
         _trail = null;
         _slide = null;
         ShowMarks(_marks);
-        if (_placed) PlaceIsland(IslandSpot(Monitor));
+        if (_placed) PlaceIsland(Spot(Monitor));
     }
 
     private void OnSettingsChanged()

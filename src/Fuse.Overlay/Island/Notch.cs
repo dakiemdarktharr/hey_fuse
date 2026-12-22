@@ -1,9 +1,31 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 
 namespace Fuse.Overlay.Island;
+
+/// <summary>
+/// The four screen edges as one: every shape is worked out as if it hung from the top edge, its width running along the edge and its
+/// height away from it, and turned to the edge it is on.
+/// </summary>
+internal static class Edges
+{
+    public static bool IsSide(this ScreenEdge edge) => edge is ScreenEdge.Left or ScreenEdge.Right;
+
+    /// <summary>A size as it is on the screen, given along and away from the edge, or the other way round.</summary>
+    public static Size Turn(this ScreenEdge edge, Size size) => edge.IsSide() ? new(size.Height, size.Width) : size;
+
+    /// <summary>From a shape hung from the top edge to the same shape on this edge. The size is as on the screen.</summary>
+    public static Matrix From(this ScreenEdge edge, double width, double height) => edge switch
+    {
+        ScreenEdge.Bottom => new(1, 0, 0, -1, 0, height),
+        ScreenEdge.Left => new(0, 1, 1, 0, 0, 0),
+        ScreenEdge.Right => new(0, 1, -1, 0, width, 0),
+        _ => Matrix.Identity,
+    };
+}
 
 /// <summary>
 /// The island's black shape, grown out of the top edge of the screen: a flat top flush with the edge, its two top corners flaring
@@ -77,6 +99,34 @@ internal sealed class Notch : Decorator
         return geometry;
     }
 
+    /// <summary>The outline on any edge, in the shape's own units; the size is as on the screen.</summary>
+    public static Geometry Outline(double width, double height, ScreenEdge edge) => On(edge, width, height, Outline);
+
+    internal static Geometry Rim(double width, double height, ScreenEdge edge) => On(edge, width, height, Rim);
+
+    private static Geometry On(ScreenEdge edge, double width, double height, Func<double, double, Geometry> draw)
+    {
+        var turned = edge.Turn(new Size(width, height));
+        var geometry = draw(turned.Width, turned.Height);
+        if (edge == ScreenEdge.Top) return geometry;
+        geometry = geometry.Clone();
+        geometry.Transform = new MatrixTransform(edge.From(width, height));
+        geometry.Freeze();
+        return geometry;
+    }
+
+    /// <summary>The edge of the screen it grows out of.</summary>
+    public ScreenEdge Edge
+    {
+        get;
+        set
+        {
+            if (value == field) return;
+            field = value;
+            InvalidateVisual();
+        }
+    }
+
     private static readonly Brush RimFading = Fading();
 
     private static Brush Fading()
@@ -97,8 +147,12 @@ internal sealed class Notch : Decorator
     {
         var (width, height) = (ActualWidth, ActualHeight);
         if (width < 1 || height < 1) return;
-        dc.DrawGeometry(Ink.Iron, null, Outline(width, height));
-        dc.DrawGeometry(null, new Pen(RimFading, 1), Rim(width - .5, height - .5));
+        // Drawn as if on the top edge and turned, so the rim fades towards whichever edge it is on.
+        dc.PushTransform(new MatrixTransform(Edge.From(width, height)));
+        var turned = Edge.Turn(new Size(width, height));
+        dc.DrawGeometry(Ink.Iron, null, Outline(turned.Width, turned.Height));
+        dc.DrawGeometry(null, new Pen(RimFading, 1), Rim(turned.Width - .5, turned.Height - .5));
+        dc.Pop();
     }
 
     protected override void OnRenderSizeChanged(SizeChangedInfo info)

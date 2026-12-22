@@ -76,8 +76,10 @@ internal static class PanelFactory
     /// <summary>The Ask island's padding: Tia's room on the left, the close button's on the right.</summary>
     private static readonly Thickness AskPadding = new(12, 10, 44, FanFoot);
 
-    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting, string? notice = null, Action? struck = null)
+    public static PanelView Ask(AskDraft draft, Action<TypedRequest> send, Action close, Func<IReadOnlyList<CommandEntry>> commands, Action<string> run, string hint, Pasting pasting, string? notice = null, Action? struck = null, ScreenEdge edge = ScreenEdge.Top)
     {
+        // On the bottom edge there is no room under the island: the list stands on it.
+        var up = edge == ScreenEdge.Bottom;
         var files = draft.Files;
         var box = new TextBox { MaxLength = 4000, MaxHeight = 110, Text = draft.Text }.Id("AskText");
         box.CaretIndex = box.Text.Length;
@@ -127,7 +129,7 @@ internal static class PanelFactory
         }
         // Centred on the island rather than on its padded content, so it hangs equally clear of both round ends.
         var shift = (AskPadding.Right - AskPadding.Left) / 2;
-        var fan = new AskFan(Commands.ForEmptyBox(commands(), all: true), Run) { HorizontalAlignment = HorizontalAlignment.Center, Margin = new(shift, FanGap, -shift, 0), Seam = FanTuck };
+        var fan = new AskFan(Commands.ForEmptyBox(commands(), all: true), Run) { HorizontalAlignment = HorizontalAlignment.Center, Margin = up ? new(shift, 0, -shift, FanGap) : new(shift, FanGap, -shift, 0), Seam = FanTuck, Up = up };
         var motion = false;
         bool Fanned() => fan.Visibility == Visibility.Visible;
         void Offer()
@@ -232,11 +234,12 @@ internal static class PanelFactory
             AutomationProperties.SetLiveSetting(told, AutomationLiveSetting.Assertive);
         }
         PanelView? asking = null;
-        var panel = new PanelView(PanelKind.Island, Words.Get("AskHint"), Paper.Column(0, told, line, list, chipArea, fan), close, islandPadding: AskPadding)
+        var panel = new PanelView(PanelKind.Island, Words.Get("AskHint"), up ? Paper.Column(0, fan, told, list, chipArea, line) : Paper.Column(0, told, line, list, chipArea, fan), close,
+            islandPadding: up ? new(AskPadding.Left, AskPadding.Bottom, AskPadding.Right, AskPadding.Top) : AskPadding)
         {
             Width = 450,
             // The island is the box; the fan hangs below it and draws itself.
-            Held = size => Fanned() ? size with { Height = Math.Max(Island.IslandView.IdleSize.Height, FanTop(size) + FanTuck) } : size,
+            Held = size => Fanned() ? size with { Height = Math.Max(Island.IslandView.IdleSize.Height, (up ? size.Height - FanEnd() : FanTop(size)) + FanTuck) } : size,
             Opened = withMotion =>
             {
                 motion = withMotion;
@@ -253,6 +256,12 @@ internal static class PanelFactory
             },
         };
         asking = panel;
+        // The close button stays beside the box, which is then the last line.
+        if (up)
+            foreach (var x in panel.Children.OfType<PaperButton>()) (x.VerticalAlignment, x.Margin) = (VerticalAlignment.Bottom, new(0, 0, 10, 9));
+        double FanEnd() => asking is { } held && fan.IsArrangeValid && fan.ActualHeight > 0 && fan.IsDescendantOf(held)
+            ? fan.TranslatePoint(new Point(0, fan.ActualHeight), held).Y
+            : FanFoot + fan.Height;
         // Where the fan's flat top is in the panel: laid out, from where it is; before that, from the sizes.
         double FanTop(Size size) => asking is { } held && fan.IsArrangeValid && fan.ActualHeight > 0 && fan.IsDescendantOf(held)
             ? fan.TranslatePoint(new Point(0, 0), held).Y

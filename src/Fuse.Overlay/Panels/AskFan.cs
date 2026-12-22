@@ -17,10 +17,11 @@ namespace Fuse.Overlay.Panels;
 internal sealed class AskFan : Canvas
 {
     /// <summary>
-    /// The slab's size in WPF units, its flat top included. It is narrower than the Ask island above it by more than the island's round
-    /// ends, so it hangs from the island's straight bottom edge and its shoulders show; it is tall enough for about five rows.
+    /// The slab's height in WPF units, its flat top included: about five rows. Its width is what its widest command needs, and never so
+    /// much that it would reach the round ends of the Ask island it hangs from.
     /// </summary>
-    public const double Wide = 300, Tall = 160;
+    public const double Tall = 160, Most = 300, Least = 130;
+    public double Wide { get; private set; } = Most;
     /// <summary>The small concave curve each side flares out in at the top, into the island's bottom edge, as the island does at the screen's.</summary>
     public const double Shoulder = Fuse.Overlay.Island.Notch.Shoulder;
     /// <summary>The least distance from one command's row to the next; taller chips spread the rows to keep this much between them.</summary>
@@ -28,9 +29,9 @@ internal sealed class AskFan : Canvas
     /// <summary>How many rows above and below the pick row show before they have faded out.</summary>
     private const double Showing = 2.4;
     /// <summary>How far a command's own offset takes it off the straight line, either way.</summary>
-    internal const double Wobble = 12;
+    internal const double Wobble = 8;
     /// <summary>The widest a command may be and still lie whole on the slab, its offset, its shadow and the slab's sides included.</summary>
-    internal const double Widest = Wide - 2 * (Wobble + 6);
+    internal const double Widest = Most - 2 * (Wobble + 6);
 
     /// <summary>
     /// The wheel: one notch is one command, and the fan never travels faster than one command per <see cref="Fastest"/>. A flick queues
@@ -55,10 +56,12 @@ internal sealed class AskFan : Canvas
     /// <summary>How far down from the fan's flat top the island above it ends: its shoulders meet the island there.</summary>
     public double Seam { get; init; }
 
+    /// <summary>It stands on the island instead of hanging from it, as when the island is on the bottom edge.</summary>
+    public bool Up { get; init; }
+
     public AskFan(IReadOnlyList<CommandEntry> commands, Action<CommandEntry> run)
     {
         _commands = commands;
-        Width = Wide;
         Height = Tall;
         ClipToBounds = false;
         System.Windows.Documents.TextElement.SetForeground(this, Ink.Paper);
@@ -286,7 +289,8 @@ internal sealed class AskFan : Canvas
             var size = _buttons[i].DesiredSize;
             var nudge = Nudge(i);
             // Opening, the rows come down out of the island.
-            var y = Seam + (pick + slot * pitch + nudge.Y - Seam) * open;
+            var y = Seam + (pick + (Up ? -slot : slot) * pitch + nudge.Y - Seam) * open;
+            if (Up) y = Tall - y;
             var x = Wide / 2 + nudge.X;
             placed.Add((i, new Rect(x - size.Width / 2, y - size.Height / 2, size.Width, size.Height), seen));
         }
@@ -300,7 +304,7 @@ internal sealed class AskFan : Canvas
     internal Geometry Outline()
     {
         var outline = Fuse.Overlay.Island.Notch.Outline(Wide, Math.Max(1, Drawn - Seam)).Clone();
-        outline.Transform = new TranslateTransform(0, Seam);
+        outline.Transform = new MatrixTransform(1, 0, 0, Up ? -1 : 1, 0, Up ? Tall - Seam : Seam);
         outline.Freeze();
         return outline;
     }
@@ -308,7 +312,8 @@ internal sealed class AskFan : Canvas
     /// <summary>What of the list shows: the slab below the island's edge, a hair in from its sides and bottom.</summary>
     internal Geometry Window()
     {
-        var inside = new RectangleGeometry(new Rect(1, Seam + 1, Wide - 2, Math.Max(0, Math.Min(Drawn, Tall) - Seam - 2)));
+        var shows = Math.Max(0, Math.Min(Drawn, Tall) - Seam - 2);
+        var inside = new RectangleGeometry(new Rect(1, Up ? Tall - Seam - 1 - shows : Seam + 1, Wide - 2, shows));
         var window = new CombinedGeometry(GeometryCombineMode.Intersect, Outline(), inside);
         window.Freeze();
         return window;
@@ -358,27 +363,25 @@ internal sealed class AskFan : Canvas
     protected override Size MeasureOverride(Size constraint)
     {
         foreach (var button in _buttons) button.Measure(new Size(Widest, double.PositiveInfinity));
-        return new Size(Width, Height);
+        Wide = Math.Clamp(Math.Ceiling(_buttons.Select(b => b.DesiredSize.Width).DefaultIfEmpty().Max()) + 2 * (Wobble + 6), Least, Most);
+        return new Size(Wide, Tall);
     }
 
     protected override void OnRender(DrawingContext dc)
     {
         if (Spread <= 0) return;
+        dc.PushTransform(new MatrixTransform(1, 0, 0, Up ? -1 : 1, 0, Up ? Tall : 0));
         // The flat top lies under the island; below its edge the slab and its shoulders are one outline with it.
         dc.DrawRectangle(Ink.Iron, null, new Rect(0, 0, Wide, Seam + .5));
-        dc.DrawGeometry(Ink.Iron, null, Outline());
-        // The rim on the sides and bottom only, as the island's.
         dc.PushTransform(new TranslateTransform(0, Seam));
-        dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), Fuse.Overlay.Island.Notch.Rim(Wide, Math.Max(1, Drawn - Seam)));
+        var drawn = Math.Max(1, Drawn - Seam);
+        dc.DrawGeometry(Ink.Iron, null, Fuse.Overlay.Island.Notch.Outline(Wide, drawn));
+        // The rim on the sides and bottom only, as the island's.
+        dc.DrawGeometry(null, Ink.Pen(Ink.Rim, 1), Fuse.Overlay.Island.Notch.Rim(Wide, drawn));
         dc.Pop();
-        // Two small ticks at the pick row's ends, where the chosen command sits.
-        var (_, pick) = Rows();
-        var row = Seam + (pick - Seam) * Math.Clamp(Spread, 0, 1);
-        var pen = Ink.Pen(Ink.Seam, 1.5);
-        dc.DrawLine(pen, new Point(8, row), new Point(15, row));
-        dc.DrawLine(pen, new Point(Wide - 15, row), new Point(Wide - 8, row));
+        dc.Pop();
     }
 
     /// <summary>The widest the fan's black reaches, shoulders included, in its own units.</summary>
-    internal static double Reach => Wide + 2 * Shoulder;
+    internal double Reach => Wide + 2 * Shoulder;
 }

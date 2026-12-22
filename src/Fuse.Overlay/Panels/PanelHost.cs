@@ -157,7 +157,8 @@ internal sealed class PanelHost : IDisposable
     private void Resized(object sender, SizeChangedEventArgs e)
     {
         if (sender != Current || Current is not { } panel) return;
-        if (e.WidthChanged) Place();
+        // On a side edge the shape is centred along the way it grows, so its place changes with its height too.
+        if (e.WidthChanged || _layer.Island.Edge.IsSide()) Place();
         else Hold(panel.Held?.Invoke(e.NewSize) ?? e.NewSize);
     }
 
@@ -191,32 +192,53 @@ internal sealed class PanelHost : IDisposable
         _surface.Show(new(bounds.X - pad, top - pad, bounds.Width + pad * 2, room + pad * 2));
     }
 
-    /// <summary>Lies over the island, which takes its shape: centred on it, from its top, growing downwards.</summary>
+    /// <summary>Lies over the island, which takes its shape: out of the island's edge, centred on it as far as the screen goes.</summary>
     private void PlaceOnIsland(PanelView panel, Size size, MonitorArea monitor)
     {
+        var edge = _layer.Island.Edge;
         var island = _layer.TiaBody;
-        // Rounded up: WPF clips a panel whose slot is even a fraction of a unit too small.
-        int width = (int)Math.Ceiling(size.Width * monitor.Scale), height = (int)Math.Ceiling(size.Height * monitor.Scale), pad = Placement.Px(Margin, monitor);
-        var room = monitor.Work.Y + monitor.Work.Height - island.Y - pad;
-        Placed = new(new(island.Center.X - width / 2, island.Y, width, Math.Min(height, room)), PanelSide.Below, true, room);
-        panel.SetSide(PanelSide.Beside, true);
+        int pad = Placement.Px(Margin, monitor), end = Placement.Px(IslandView.EdgeEnd, monitor);
+        var work = monitor.Work;
+        var room = edge switch
+        {
+            ScreenEdge.Bottom => island.Y + island.Height - work.Y - pad,
+            ScreenEdge.Left or ScreenEdge.Right => work.Height - 2 * end,
+            _ => work.Y + work.Height - island.Y - pad,
+        };
         panel.MaxHeight = Math.Max(1, room / monitor.Scale);
-        panel.VerticalAlignment = VerticalAlignment.Top;
+        var whole = new Size(size.Width, Math.Min(size.Height, panel.MaxHeight));
+        var shape = panel.Held?.Invoke(whole) ?? whole;
+        var tail = Tail(whole, shape);
+        var held = _layer.RectFor(shape, tail);
+        // The part the island does not take hangs below it, or on the bottom edge stands on it.
+        var height = Math.Min((int)Math.Ceiling(size.Height * monitor.Scale), room);
+        var top = edge == ScreenEdge.Bottom ? held.Y + held.Height - height : held.Y;
+        Placed = new(new(held.X, top, held.Width, height), edge == ScreenEdge.Bottom ? PanelSide.Above : PanelSide.Below, true, room);
+        panel.SetSide(PanelSide.Beside, true);
         panel.HorizontalAlignment = HorizontalAlignment.Left;
-        panel.Margin = new(Margin);
-        _surface.Show(new(Placed.Bounds.X - pad, island.Y - pad, width + pad * 2, room + pad * 2));
+        panel.VerticalAlignment = edge == ScreenEdge.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+        var start = edge.IsSide() ? work.Y : top;
+        panel.Margin = edge.IsSide() ? new(Margin, Margin + (top - start) / monitor.Scale, Margin, 0) : new(Margin);
+        (_backing.Edge, _backing.Margin, _backing.VerticalAlignment) = (edge, panel.Margin, panel.VerticalAlignment);
+        _surface.Show(edge switch
+        {
+            ScreenEdge.Bottom => new(held.X - pad, held.Y + held.Height - room - pad, held.Width + pad * 2, room + pad * 2),
+            ScreenEdge.Left or ScreenEdge.Right => new(held.X - pad, start - pad, held.Width + pad * 2, work.Height + pad * 2),
+            _ => new(held.X - pad, top - pad, held.Width + pad * 2, room + pad * 2),
+        });
         // Only a panel just shown is an opening; placed again, it is the same panel moving or growing.
         var moment = _opening ? panel.Opening : (UiMoment?)null;
         _opening = false;
-        var shape = new Size(size.Width, Math.Min(size.Height, panel.MaxHeight));
-        Hold(panel.Held?.Invoke(shape) ?? shape, moment);
+        Hold(panel.Held?.Invoke(whole) ?? whole, moment, tail);
     }
 
+    private double Tail(Size whole, Size held) => _layer.Island.Edge.IsSide() ? Math.Max(0, whole.Height - held.Height) : 0;
+
     /// <summary>The island takes this shape, and the panel's window backs all of it.</summary>
-    private void Hold(Size shape, UiMoment? moment = null)
+    private void Hold(Size shape, UiMoment? moment = null, double tail = 0)
     {
         (_backing.Width, _backing.Height) = (shape.Width, shape.Height);
-        _layer.Island.Hold(shape, moment);
+        _layer.Island.Hold(shape, moment, tail);
     }
 
     private bool _opening;
@@ -243,6 +265,17 @@ internal sealed class IslandBacking : FrameworkElement
     /// <summary>A little wider all round, for the island's own smoothed edge.</summary>
     private static readonly Pen Around = Ink.Pen(Barely, 3);
 
+    public ScreenEdge Edge
+    {
+        get;
+        set
+        {
+            if (value == field) return;
+            field = value;
+            InvalidateVisual();
+        }
+    }
+
     public IslandBacking()
     {
         Margin = new(PanelHost.Margin);
@@ -250,5 +283,5 @@ internal sealed class IslandBacking : FrameworkElement
         VerticalAlignment = VerticalAlignment.Top;
     }
 
-    protected override void OnRender(DrawingContext dc) => dc.DrawGeometry(Barely, Around, Notch.Outline(ActualWidth, ActualHeight));
+    protected override void OnRender(DrawingContext dc) => dc.DrawGeometry(Barely, Around, Notch.Outline(ActualWidth, ActualHeight, Edge));
 }

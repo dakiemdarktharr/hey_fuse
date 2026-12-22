@@ -85,6 +85,7 @@
   <data name="IslandAskKey" xml:space="preserve"><value>Ask</value></data>
   <data name="IslandReviewKey" xml:space="preserve"><value>Review window</value></data>
   <data name="IslandCircleKey" xml:space="preserve"><value>Circle</value></data>
+  <data name="IslandPlaceNotSaved" xml:space="preserve"><value>Couldn't remember where you put the island. It stays there until Fuse closes.</value></data>
   <data name="SoundsBroken" xml:space="preserve"><value>Fuse can't play its sounds: {0} is missing or broken. Reinstall Fuse to get them back.</value></data>
   <data name="SoundEnabled" xml:space="preserve"><value>Play sounds</value></data>
   <data name="SoundQuiet" xml:space="preserve"><value>Quiet</value></data>

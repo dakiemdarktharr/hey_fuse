@@ -101,7 +101,7 @@ public partial class OverlayTests
             {
                 // Each on its own straight vertical path, a little off the middle.
                 (paths.TryGetValue(index, out var xs) ? xs : paths[index] = []).Add(Math.Round(place.X + place.Width / 2, 3));
-                offsets.Add(Math.Round(place.X + place.Width / 2 - AskFan.Wide / 2));
+                offsets.Add(Math.Round(place.X + place.Width / 2 - fan.Wide / 2));
                 foreach (var (other, there, _) in laid)
                     if (other != index) Assert.False(place.IntersectsWith(there), $"{SomeCommands[index].Id} over {SomeCommands[other].Id} at {turn}");
             }
@@ -165,7 +165,7 @@ public partial class OverlayTests
         Assert.Equal(island.Width, panel.ActualWidth, 1);
         var end = Fuse.Overlay.Island.Notch.Radius(island.Width, island.Height);
         var left = fan.TranslatePoint(new Point(0, 0), panel).X - AskFan.Shoulder;
-        var right = left + AskFan.Reach;
+        var right = left + fan.Reach;
         Assert.True(left >= end, $"the fan's black starts at {left:0.#}, inside the island's round left end ({end:0.#})");
         Assert.True(right <= island.Width - end, $"the fan's black ends at {right:0.#}, inside the island's round right end ({island.Width - end:0.#})");
         // Centred on the island, so both ends are equally clear.
@@ -183,22 +183,22 @@ public partial class OverlayTests
         var bounds = outline.Bounds;
         // Square to the island: flat top on its edge, straight sides, a flat bottom, as tall as about five rows.
         Assert.Equal(-AskFan.Shoulder, bounds.Left, 1);
-        Assert.Equal(AskFan.Wide + AskFan.Shoulder, bounds.Right, 1);
+        Assert.Equal(fan.Wide + AskFan.Shoulder, bounds.Right, 1);
         Assert.Equal(AskFan.Tall, bounds.Bottom, 1);
-        Assert.True(outline.FillContains(new Point(1, AskFan.Tall / 2)) && outline.FillContains(new Point(AskFan.Wide - 1, AskFan.Tall / 2)));
-        Assert.True(outline.FillContains(new Point(AskFan.Wide / 2, AskFan.Tall - 1)));
+        Assert.True(outline.FillContains(new Point(1, AskFan.Tall / 2)) && outline.FillContains(new Point(fan.Wide - 1, AskFan.Tall / 2)));
+        Assert.True(outline.FillContains(new Point(fan.Wide / 2, AskFan.Tall - 1)));
         // The bottom corners are round like the opened island's, and the shoulders are concave where it meets the island.
         var r = Fuse.Overlay.Island.Notch.CardRadius;
         Assert.False(outline.FillContains(new Point(1, AskFan.Tall - 1)));
-        Assert.False(outline.FillContains(new Point(AskFan.Wide - 1, AskFan.Tall - 1)));
+        Assert.False(outline.FillContains(new Point(fan.Wide - 1, AskFan.Tall - 1)));
         Assert.True(outline.FillContains(new Point(r, AskFan.Tall - 1)));
         Assert.True(outline.FillContains(new Point(-1, fan.Seam + 1)));
         Assert.False(outline.FillContains(new Point(-AskFan.Shoulder + 1, fan.Seam + AskFan.Shoulder - 1)));
         // No disc: what shows of the list is the slab, straight down its sides.
         var window = fan.Window();
         Assert.True(window.FillContains(new Point(3, AskFan.Tall / 2)));
-        Assert.True(window.FillContains(new Point(AskFan.Wide - 3, fan.Seam + 3)));
-        Assert.False(window.FillContains(new Point(AskFan.Wide / 2, fan.Seam)));
+        Assert.True(window.FillContains(new Point(fan.Wide - 3, fan.Seam + 3)));
+        Assert.False(window.FillContains(new Point(fan.Wide / 2, fan.Seam)));
     });
 
     [Fact]

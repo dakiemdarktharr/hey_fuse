@@ -85,6 +85,7 @@
   <data name="IslandAskKey" xml:space="preserve"><value>Hỏi</value></data>
   <data name="IslandReviewKey" xml:space="preserve"><value>Nhận xét cửa sổ</value></data>
   <data name="IslandCircleKey" xml:space="preserve"><value>Khoanh</value></data>
+  <data name="IslandPlaceNotSaved" xml:space="preserve"><value>Không lưu được chỗ mới của đảo. Đảo vẫn ở đó cho tới khi Fuse đóng.</value></data>
   <data name="SoundsBroken" xml:space="preserve"><value>Fuse không phát được âm thanh vì thiếu hoặc hỏng tệp {0}. Cài lại Fuse để có lại âm thanh.</value></data>
   <data name="SoundEnabled" xml:space="preserve"><value>Phát âm thanh</value></data>
   <data name="SoundQuiet" xml:space="preserve"><value>Nhỏ</value></data>

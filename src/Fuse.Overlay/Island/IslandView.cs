@@ -25,7 +25,7 @@ internal enum IslandState
 }
 
 /// <summary>
-/// Fuse's home: a black notch grown out of the top edge of the screen, centred on it. It changes shape for what it shows, always the
+/// Fuse's home: a black notch grown out of an edge of the screen, the top one until the user drags it elsewhere. It changes shape for what it shows, always the
 /// same way round: the old content goes, the shape moves in three phases (a pull up into the edge, the drop, a settle), and the new
 /// content comes in from a blur. Content never travels with the shape.
 /// </summary>
@@ -33,7 +33,18 @@ internal sealed class IslandView : Grid
 {
     /// <summary>WPF units. The surface is wide and tall enough for the largest shape and its overshoot.</summary>
     public const double Top = 0, SurfaceWidth = 560, SurfaceHeight = 96;
-    public static readonly Size IdleSize = new(150, 34), HoverSize = new(236, 34), MenuSize = new(520, 64);
+    /// <summary>On the top and bottom edges: Tia, the time and a finger's room at each end, no more.</summary>
+    public static readonly Size IdleSize = new(112, 34), HoverSize = new(178, 34);
+    /// <summary>On the left and right edges the same things stand on top of each other.</summary>
+    private static readonly Size SideIdle = new(46, 78), SideHover = new(46, 112);
+    /// <summary>The menu's height on the top edge, and the room round its keycaps; its width is what they need.</summary>
+    public const double MenuHeight = 64;
+    private const double MenuEnd = 14, SideSurface = 240;
+    /// <summary>How near the end of an edge a shape may come, its shoulder included.</summary>
+    internal const double EdgeEnd = Notch.Shoulder + 4;
+
+    public static Size IdleFor(ScreenEdge edge) => edge.IsSide() ? SideIdle : IdleSize;
+    public static Size HoverFor(ScreenEdge edge) => edge.IsSide() ? SideHover : HoverSize;
     private const double IdleTia = 26, MenuTia = 40, PanelTia = 30;
     /// <summary>Room on a panel's left for Tia, and how far down she sits on a tall one, in WPF units.</summary>
     public const double TiaRoom = 50, PanelTiaTop = 8;
@@ -51,12 +62,25 @@ internal sealed class IslandView : Grid
     private readonly Notch _pill;
     private readonly Canvas _inside = new() { ClipToBounds = true };
     private readonly Grid _idle;
-    private readonly StackPanel _menu;
+    private readonly StackPanel _menu, _idleLine;
     /// <summary>One line under the keycaps, such as a key another app has taken.</summary>
     private readonly TextBlock _note;
     private const double NoteRoom = 22;
 
-    private Size MenuShape => _note.Visibility == Visibility.Visible ? new(MenuSize.Width, MenuSize.Height + NoteRoom) : MenuSize;
+    /// <summary>What the keycaps need on this edge, and the line under them when there is one.</summary>
+    internal Size MenuShape
+    {
+        get
+        {
+            foreach (var key in Keys) key.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            var sizes = Keys.Select(k => k.DesiredSize).ToArray();
+            var noted = _note.Visibility == Visibility.Visible;
+            if (noted) _note.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return Edge.IsSide()
+                ? new(Math.Max(sizes.Max(k => k.Width), noted ? _note.DesiredSize.Width : 0) + 2 * MenuEnd, MenuTia + sizes.Sum(k => k.Height) + 2 * MenuEnd + (noted ? _note.DesiredSize.Height + 6 : 0))
+                : new(Math.Min(SurfaceWidth - 2 * EdgeEnd, Math.Max(MenuTia + sizes.Sum(k => k.Width), noted ? _note.DesiredSize.Width : 0) + 2 * MenuEnd), MenuHeight + (noted ? NoteRoom : 0));
+        }
+    }
 
     private bool _keysWork;
 
@@ -97,15 +121,15 @@ internal sealed class IslandView : Grid
         Width = SurfaceWidth;
         Height = SurfaceHeight;
         _ask = Line(Words.Get("IslandAsk"), 13, FontWeights.Bold);
-        _ask.Margin = new(10, 0, 0, 0);
+        _ask.Margin = new(8, 0, 0, 0);
         _ask.Visibility = Visibility.Collapsed;
         _clock = Line("", 13, FontWeights.SemiBold);
-        _clock.Margin = new(10, 0, 0, 0);
+        _clock.Margin = new(8, 0, 0, 0);
         _clock.Typography.NumeralAlignment = FontNumeralAlignment.Tabular;
         AutomationProperties.SetAutomationId(_clock, "IslandClock");
         _idle = new Grid { Height = IdleSize.Height };
-        var group = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { _idleTia, _ask, _clock } };
-        _idle.Children.Add(group);
+        _idleLine = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Children = { _idleTia, _ask, _clock } };
+        _idle.Children.Add(_idleLine);
 
         Keys =
         [
@@ -114,7 +138,7 @@ internal sealed class IslandView : Grid
             new Keycap(Words.Get("IslandCircleKey"), "C", () => Chosen?.Invoke(MenuChoice.Region)).Id("IslandCircle"),
         ];
         Keys[0].IsSelected = true;
-        _menu = new StackPanel { Orientation = Orientation.Horizontal, Height = MenuSize.Height, Visibility = Visibility.Collapsed };
+        _menu = new StackPanel { Orientation = Orientation.Horizontal, Height = MenuHeight, Visibility = Visibility.Collapsed };
         _menu.Children.Add(_menuTia);
         foreach (var key in Keys)
         {
@@ -138,9 +162,8 @@ internal sealed class IslandView : Grid
         {
             Width = IdleSize.Width,
             Height = IdleSize.Height,
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new(0, Top, 0, 0),
             Child = _inside,
             Cursor = Cursors.Hand,
         };
@@ -151,12 +174,24 @@ internal sealed class IslandView : Grid
         // Every move, not only entering: a pointer that comes in over a shoulder, as one sliding along the top of the screen does, is
         // already inside when it reaches the body.
         _pill.MouseEnter += (_, _) => Sense();
-        _pill.MouseMove += (_, _) => Sense();
+        _pill.MouseMove += (_, _) =>
+        {
+            if (_pill.IsMouseCaptured) DragMoved?.Invoke();
+            else Sense();
+        };
         _pill.MouseLeave += (_, _) => Sense();
         _watch = new DispatcherTimer { Interval = Closely };
         _watch.Tick += (_, _) => Sense();
-        _pill.MouseLeftButtonUp += (_, e) => e.Handled = Click();
+        // Pressed and moved, the resting island is dragged; pressed and let go, it is clicked.
+        _pill.MouseLeftButtonDown += (_, _) =>
+        {
+            if (State == IslandState.Idle && _pill.CaptureMouse()) Grabbed?.Invoke();
+        };
+        _pill.MouseLeftButtonUp += (_, e) => e.Handled = LetGo();
+        // Taken away, as by Alt+Tab or a UAC prompt: it stays where it was dragged to.
+        _pill.LostMouseCapture += (_, _) => Dropped?.Invoke();
         Seat(_idleTia, IdleTia);
+        Draw(IdleSize);
 
         _tick = new DispatcherTimer();
         _tick.Tick += (_, _) => Tick();
@@ -213,6 +248,110 @@ internal sealed class IslandView : Grid
     public string Clock => _clock.Text;
     public bool ShowsAskLabel => _ask.Visibility == Visibility.Visible;
 
+    /// <summary>The resting pill was pressed, moved while held, and let go: the last says whether that was a drag.</summary>
+    public event Action? Grabbed, DragMoved;
+    public Func<bool>? Dropped { get; set; }
+    /// <summary>Being dragged: it neither peeks nor closes.</summary>
+    public bool IsDragged
+    {
+        get;
+        set
+        {
+            field = value;
+            if (!value) return;
+            _watch.Stop();
+            Hover(false);
+        }
+    }
+
+    /// <summary>The edge of the screen it grows out of. On another edge it stands there at rest at once, then drops out of it.</summary>
+    public ScreenEdge Edge
+    {
+        get => _pill.Edge;
+        set
+        {
+            if (value == _pill.Edge) return;
+            if (_move is not null)
+            {
+                if (!_switched) _switch?.Invoke();
+                End(keepSize: true);
+            }
+            _pill.Edge = value;
+            var side = value.IsSide();
+            _pill.HorizontalAlignment = value == ScreenEdge.Right ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+            _pill.VerticalAlignment = value == ScreenEdge.Bottom ? VerticalAlignment.Bottom : VerticalAlignment.Top;
+            _idleLine.Orientation = _menu.Orientation = side ? Orientation.Vertical : Orientation.Horizontal;
+            _idle.Height = side ? double.NaN : IdleSize.Height;
+            _menu.Height = side ? double.NaN : MenuHeight;
+            foreach (var line in new[] { _ask, _clock })
+            {
+                line.Margin = side ? new(0, 3, 0, 0) : new(8, 0, 0, 0);
+                line.FontSize = side ? 12 : 13;
+                line.LineHeight = side ? 14 : double.NaN;
+                // "8:09 PM" and "Ask Fuse" stand as two short lines.
+                line.TextWrapping = side ? TextWrapping.Wrap : TextWrapping.NoWrap;
+                line.MaxWidth = side ? 38 : double.PositiveInfinity;
+                line.TextAlignment = side ? TextAlignment.Center : TextAlignment.Left;
+            }
+            _note.TextWrapping = side ? TextWrapping.Wrap : TextWrapping.NoWrap;
+            _note.MaxWidth = side ? 130 : double.PositiveInfinity;
+            foreach (var key in Keys)
+            {
+                key.Margin = side ? new(0, 8, 0, 0) : new(10, 0, 0, 0);
+                key.HorizontalAlignment = side ? HorizontalAlignment.Stretch : HorizontalAlignment.Left;
+            }
+            _shown = State == IslandState.Menu ? MenuShape : IdleFor(value);
+            SetRoom(_shown);
+            Draw(_shown);
+            Lay();
+            if (MotionEnabled) Appear();
+        }
+    }
+
+    /// <summary>Where along the surface the island is held, in WPF units; its middle until said otherwise. Shapes are centred on it as far as the surface goes.</summary>
+    public double? Anchor
+    {
+        get;
+        set
+        {
+            if (value == field) return;
+            field = value;
+            Draw(new(_pill.Width, _pill.Height));
+        }
+    }
+
+    /// <summary>What hangs after the shape along a side edge and has to stay on the screen too, as the Ask list does.</summary>
+    private double _tail;
+
+    /// <summary>Where along an edge a shape starts: centred on the anchor, moved as little as it takes to keep it and its tail within the surface.</summary>
+    internal static double StartAlong(double length, double anchor, double surface, double end, double tail = 0)
+    {
+        double low = end, high = surface - end - length - tail;
+        return high < low ? Math.Max(0, (surface - length - tail) / 2) : Math.Clamp(anchor - length / 2, low, high);
+    }
+
+    /// <summary>A shape the pill takes, where it sits in this view.</summary>
+    private Rect PlaceOf(Size shape)
+    {
+        double along = Edge.IsSide() ? Height : Width;
+        var start = StartAlong(Edge.Turn(shape).Width, Anchor ?? along / 2, along, EdgeEnd, State == IslandState.Panel ? _tail : 0);
+        return Edge switch
+        {
+            ScreenEdge.Bottom => new(new Point(start, Height - shape.Height), shape),
+            ScreenEdge.Left => new(new Point(0, start), shape),
+            ScreenEdge.Right => new(new Point(Width - shape.Width, start), shape),
+            _ => new(new Point(start, Top), shape),
+        };
+    }
+
+    /// <summary>The black shape at this size, at its place along the edge.</summary>
+    private void Draw(Size shape)
+    {
+        (_pill.Width, _pill.Height) = (shape.Width, shape.Height);
+        var at = PlaceOf(shape);
+        _pill.Margin = Edge.IsSide() ? new(0, at.Y, 0, 0) : new(at.X, 0, 0, 0);
+    }
+
     /// <summary>A keycap was pressed, by click or its key.</summary>
     public event Action<MenuChoice>? Chosen;
     /// <summary>The resting pill was clicked.</summary>
@@ -225,23 +364,30 @@ internal sealed class IslandView : Grid
         {
             var slot = Slot;
             UpdateLayout();
-            return slot.IsVisible || slot.ActualWidth > 0 ? slot.TranslatePoint(new(slot.Width / 2, slot.Height * .92), this) : new(SurfaceWidth / 2, Top + IdleSize.Height);
+            return slot.IsVisible || slot.ActualWidth > 0 ? slot.TranslatePoint(new(slot.Width / 2, slot.Height * .92), this) : PlaceOf(IdleFor(Edge)) is var rest ? new(rest.X + rest.Width / 2, rest.Bottom) : default;
         }
     }
 
     private Canvas Slot => State switch { IslandState.Menu => _menuTia, IslandState.Panel => _panelTia, _ => _idleTia };
     private double SlotSize => State switch { IslandState.Menu => MenuTia, IslandState.Panel => PanelTia, _ => IdleTia };
 
-    /// <summary>The surface must be this tall, in WPF units, for the shape it is going to and its overshoot.</summary>
-    public double Room { get; private set; } = SurfaceHeight;
-    /// <summary>The shape needs a taller or shorter surface.</summary>
+    /// <summary>The surface must be this large, in WPF units, for the shape it is going to and its overshoot.</summary>
+    public Size Surface { get; private set; } = new(SurfaceWidth, SurfaceHeight);
+    /// <summary>The shape needs a larger or smaller surface.</summary>
     public event Action? RoomChanged;
 
     /// <summary>Takes the shape of the panel lying over it. A panel that grows or shrinks calls this again.</summary>
     /// <param name="moment">A new panel and what it is, for its sound; null when the same panel only changes size, which is silent.</param>
-    public void Hold(Size shape, UiMoment? moment = null)
+    /// <param name="tail">How much hangs below the shape on a side edge, drawn by the panel itself.</param>
+    public void Hold(Size shape, UiMoment? moment = null, double tail = 0)
     {
-        if (State == IslandState.Panel && shape == _shown) return;
+        var tailed = tail != _tail;
+        _tail = tail;
+        if (State == IslandState.Panel && shape == _shown)
+        {
+            if (tailed) Draw(new(_pill.Width, _pill.Height));
+            return;
+        }
         var opening = State != IslandState.Panel;
         var leaving = Showing;
         if (opening)
@@ -272,7 +418,7 @@ internal sealed class IslandView : Grid
         var leaving = Showing;
         State = state;
         IsHovered = false;
-        var size = state == IslandState.Menu ? MenuShape : IdleSize;
+        var size = state == IslandState.Menu ? MenuShape : IdleFor(Edge);
         var arriving = state == IslandState.Menu ? (UIElement)_menu : _idle;
         Morph(size, quiet ? null : state == IslandState.Menu ? UiMoment.MenuOpened : UiMoment.IslandClosed, leaving, arriving, () =>
         {
@@ -284,6 +430,19 @@ internal sealed class IslandView : Grid
             Lay();
         });
     }
+
+    /// <returns>Whether letting go meant something: the end of a drag, or a click.</returns>
+    private bool LetGo()
+    {
+        var dropped = Dropped?.Invoke() == true;
+        _pill.ReleaseMouseCapture();
+        return dropped || Click();
+    }
+
+    // Tests have no mouse to press.
+    internal void PressForTest() => Grabbed?.Invoke();
+    internal void MoveForTest() => DragMoved?.Invoke();
+    internal void LetGoForTest() => LetGo();
 
     /// <returns>Whether the click meant something: only the resting pill answers one.</returns>
     internal bool Click()
@@ -299,7 +458,7 @@ internal sealed class IslandView : Grid
     /// </summary>
     internal void Sense()
     {
-        if (State != IslandState.Idle)
+        if (State != IslandState.Idle || IsDragged)
         {
             _watch.Stop();
             return;
@@ -314,7 +473,7 @@ internal sealed class IslandView : Grid
         if (!IsHovered)
         {
             _outSince = TimeSpan.MinValue;
-            if (at is { } p && Over(IdleSize, p))
+            if (at is { } p && Over(PlaceOf(IdleFor(Edge)), p, Edge))
             {
                 Hover(true);
                 Watch(Closely);
@@ -322,10 +481,11 @@ internal sealed class IslandView : Grid
             else _watch.Stop();
             return;
         }
-        if (at is { } inside && Centred(HoverSize, LeaveMargin).Contains(inside))
+        var peek = PlaceOf(HoverFor(Edge));
+        if (at is { } inside && Rect.Inflate(peek, LeaveMargin, LeaveMargin).Contains(inside))
         {
             _outSince = TimeSpan.MinValue;
-            Watch(Over(HoverSize, inside) ? Resting : Closely);
+            Watch(Over(peek, inside, Edge) ? Resting : Closely);
             return;
         }
         Watch(Closely);
@@ -336,26 +496,28 @@ internal sealed class IslandView : Grid
     }
 
     /// <summary>
-    /// The pointer is over this shape as it is drawn, shoulders included. Nothing is above the screen's top row, so a pointer pushed
-    /// against the top edge counts as on it.
+    /// The pointer is over this shape as it is drawn, shoulders included. Nothing is past the screen's last row, so a pointer pushed
+    /// against the edge counts as on it.
     /// </summary>
-    internal static bool Over(Size shape, Point p)
+    internal static bool Over(Rect place, Point p, ScreenEdge edge)
     {
-        var local = new Point(p.X - (SurfaceWidth - shape.Width) / 2, p.Y - Top);
-        // Along the top row the shape runs from the tip of one shoulder to the other.
-        if (local.Y < 1) return local.X >= -Notch.ShoulderFor(shape.Height) && local.X <= shape.Width + Notch.ShoulderFor(shape.Height);
-        return Notch.Outline(shape.Width, shape.Height).FillContains(local);
+        var turned = edge.Turn(place.Size);
+        var back = edge.From(place.Width, place.Height);
+        back.Invert();
+        var local = back.Transform(new Point(p.X - place.X, p.Y - place.Y));
+        // Along the edge's own row the shape runs from the tip of one shoulder to the other.
+        if (local.Y < 1) return local.X >= -Notch.ShoulderFor(turned.Height) && local.X <= turned.Width + Notch.ShoulderFor(turned.Height);
+        return Notch.Outline(turned.Width, turned.Height).FillContains(local);
     }
 
-    /// <summary>A shape the pill takes, where it sits in this view, grown by a margin on every side.</summary>
-    private static Rect Centred(Size shape, double margin) =>
-        new((SurfaceWidth - shape.Width) / 2 - margin, Top - margin, shape.Width + 2 * margin, shape.Height + 2 * margin);
+    /// <summary>The same for a shape in the middle of the top edge.</summary>
+    internal static bool Over(Size shape, Point p) => Over(new Rect(new Point((SurfaceWidth - shape.Width) / 2, Top), shape), p, ScreenEdge.Top);
 
     internal void Hover(bool on)
     {
-        if (State != IslandState.Idle || on == IsHovered) return;
+        if (State != IslandState.Idle || on == IsHovered || on && IsDragged) return;
         IsHovered = on;
-        Morph(on ? HoverSize : IdleSize, on ? UiMoment.IslandHovered : UiMoment.IslandLeft, _idle, _idle, () =>
+        Morph(on ? HoverFor(Edge) : IdleFor(Edge), on ? UiMoment.IslandHovered : UiMoment.IslandLeft, _idle, _idle, () =>
         {
             _ask.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
             Lay();
@@ -389,8 +551,9 @@ internal sealed class IslandView : Grid
         }
         // With a note the keycaps keep their row at the top and the line sits under them.
         if (_note.Visibility != Visibility.Visible) return;
-        Canvas.SetTop(_menu, (MenuSize.Height - _menu.DesiredSize.Height) / 2);
-        Canvas.SetTop(_note, MenuSize.Height - 6);
+        var side = Edge.IsSide();
+        Canvas.SetTop(_menu, side ? MenuEnd : (MenuHeight - _menu.DesiredSize.Height) / 2);
+        Canvas.SetTop(_note, side ? MenuEnd + _menu.DesiredSize.Height + 6 : MenuHeight - 6);
     }
 
     /// <summary>Tia, sized for the slot she sits in. She is one view, so she moves between slots.</summary>
@@ -449,8 +612,9 @@ internal sealed class IslandView : Grid
         }
         var from = new Size(_pill.Width, _pill.Height);
         _shown = to;
-        var move = new IslandMove(from, to, HasOld: leaving is not null && leaving.Visibility == Visibility.Visible && left > 0, Appear: appear);
-        Resize(Math.Max(from.Height, to.Height) * 1.06, to.Height, MotionEnabled ? move.End : TimeSpan.Zero);
+        // The move is the same on every edge, told along it and away from it.
+        var move = new IslandMove(Edge.Turn(from), Edge.Turn(to), HasOld: leaving is not null && leaving.Visibility == Visibility.Visible && left > 0, Appear: appear);
+        Resize(new(Math.Max(from.Width, to.Width), Math.Max(from.Height, to.Height)), to, MotionEnabled ? move.End : TimeSpan.Zero);
         if (!MotionEnabled)
         {
             swap?.Invoke();
@@ -460,7 +624,7 @@ internal sealed class IslandView : Grid
                     content.Opacity = 1;
                     content.Effect = null;
                 }
-            (_pill.Width, _pill.Height) = (to.Width, to.Height);
+            Draw(to);
             if (moment is { } now) Moved?.Invoke(now);
             Lay();
             return;
@@ -483,8 +647,7 @@ internal sealed class IslandView : Grid
     internal void Pose(TimeSpan t)
     {
         if (_move is not { } move) return;
-        var size = move.ShapeAt(t);
-        (_pill.Width, _pill.Height) = (size.Width, size.Height);
+        Draw(Edge.Turn(move.ShapeAt(t)));
         if (!_struck && t >= move.Strike)
         {
             _struck = true;
@@ -522,7 +685,7 @@ internal sealed class IslandView : Grid
     {
         if (_move is not { } move) return;
         CompositionTarget.Rendering -= OnMoveFrame;
-        if (!keepSize) (_pill.Width, _pill.Height) = (move.To.Width, move.To.Height);
+        if (!keepSize) Draw(Edge.Turn(move.To));
         if (_arriving is not null && !keepSize) Look(_arriving, 1, 0);
         if (!_struck && _moment is { } moment) Moved?.Invoke(moment);
         _move = null;
@@ -535,7 +698,7 @@ internal sealed class IslandView : Grid
     {
         var to = _shown;
         var arriving = Showing;
-        (_pill.Width, _pill.Height) = (to.Width * .55, 0);
+        Draw(Edge.Turn(new(Edge.Turn(to).Width * .55, 0)));
         if (arriving is not null) arriving.Opacity = 0;
         Morph(to, null, null, arriving, null, appear: true);
     }
@@ -548,29 +711,31 @@ internal sealed class IslandView : Grid
     /// <summary>The time from the start of a move to its strong part.</summary>
     internal static TimeSpan WindUp(Size from, Size to) => new IslandMove(from, to).Strike;
 
-    /// <summary>Tall enough for the move at once, then just tall enough for where it ended.</summary>
-    private void Resize(double during, double after, TimeSpan time)
+    /// <summary>Large enough for the move at once, then just large enough for where it ended.</summary>
+    private void Resize(Size during, Size after, TimeSpan time)
     {
         _settle?.Stop();
-        SetRoom(Math.Max(SurfaceHeight, Top + during + 14));
-        if (time == TimeSpan.Zero)
-        {
-            SetRoom(Math.Max(SurfaceHeight, Top + after * 1.06 + 14));
-            return;
-        }
+        SetRoom(time == TimeSpan.Zero ? after : during);
+        if (time == TimeSpan.Zero) return;
         _settle = new DispatcherTimer { Interval = time };
         _settle.Tick += (_, _) =>
         {
             _settle.Stop();
-            SetRoom(Math.Max(SurfaceHeight, Top + after * 1.06 + 14));
+            SetRoom(after);
         };
         _settle.Start();
     }
 
-    private void SetRoom(double room)
+    /// <summary>The surface for this shape: room past it for the overshoot, and along a side edge for its shoulders too.</summary>
+    private void SetRoom(Size shape)
     {
-        if (Math.Abs(room - Room) < .5) return;
-        Room = Height = room;
+        var room = Edge.IsSide()
+            ? new Size(Math.Max(SurfaceHeight, shape.Width * 1.06 + 14), Math.Max(SideSurface, shape.Height * 1.06 + 2 * (EdgeEnd + _tail)))
+            : new Size(SurfaceWidth, Math.Max(SurfaceHeight, Top + shape.Height * 1.06 + 14));
+        if (Math.Abs(room.Width - Surface.Width) < .5 && Math.Abs(room.Height - Surface.Height) < .5) return;
+        Surface = room;
+        (Width, Height) = (room.Width, room.Height);
+        Draw(new(_pill.Width, _pill.Height));
         RoomChanged?.Invoke();
     }
 

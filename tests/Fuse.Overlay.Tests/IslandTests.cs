@@ -88,7 +88,7 @@ public partial class OverlayTests
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
         Assert.Equal("Phím 2 đang bị ứng dụng khác dùng; bấm vào đảo để chọn.", island.Note);
-        Assert.Equal(IslandView.MenuSize.Height + 22, island.Shape.Height);
+        Assert.Equal(IslandView.MenuHeight + 22, island.Shape.Height);
         Assert.Contains(notes, n => n.Contains("Menu key 2 is registered by another app"));
         // Put away with the menu; not said again, but still logged.
         desk.Overlay.SetCursorGlow(false);
@@ -97,7 +97,7 @@ public partial class OverlayTests
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
         Assert.Null(island.Note);
-        Assert.Equal(IslandView.MenuSize, island.Shape);
+        Assert.Equal(island.MenuShape, island.Shape);
         Assert.Equal(2, notes.Count(n => n.Contains("Menu key 2 ")));
         desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
@@ -270,9 +270,9 @@ public partial class OverlayTests
     [InlineData(0, 0)]
     [InlineData(-6, 0)]
     [InlineData(-2, 1.5)]
-    [InlineData(75, 0)]
-    [InlineData(155, 0)]
-    [InlineData(75, 33)]
+    [InlineData(56, 0)]
+    [InlineData(117, 0)]
+    [InlineData(56, 33)]
     public void The_resting_island_counts_as_under_the_pointer_from_the_top_row_down_shoulders_included(double x, double y)
     {
         var left = (IslandView.SurfaceWidth - IslandView.IdleSize.Width) / 2;
@@ -284,7 +284,7 @@ public partial class OverlayTests
     [InlineData(-6, 1.5)]
     [InlineData(-3, 20)]
     [InlineData(1, 33.5)]
-    [InlineData(75, 36)]
+    [InlineData(56, 36)]
     public void Beside_or_below_the_resting_island_does_not_count(double x, double y)
     {
         var left = (IslandView.SurfaceWidth - IslandView.IdleSize.Width) / 2;

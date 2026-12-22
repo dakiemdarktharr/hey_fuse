@@ -108,6 +108,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         _host.PanelShowing += MenuMakesWay;
         _layer.TiaClicked += OnTiaClicked;
         _layer.Island.Chosen += Choose;
+        _layer.Settle(settings.Current.IslandEdge, settings.Current.IslandAt);
+        _layer.IslandDropped += KeepIslandPlace;
         _sounds = new(player ?? new NoSound(), () => new(_settings.Current.SoundEnabled, _settings.Current.SoundVolume));
         _layer.Island.Moved = _sounds.Play;
         // Any button or keycap clicks as it is pressed, by the pointer or by Space and Enter.
@@ -190,8 +192,23 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var before = Words.Culture;
         Words.Use(settings.Language);
         _layer.Island.Relabel();
+        _layer.Settle(settings.IslandEdge, settings.IslandAt);
         if (!Equals(before, Words.Culture)) Retell();
     });
+
+    /// <summary>The user dragged the island there: it is there the next time too.</summary>
+    private async void KeepIslandPlace(ScreenEdge edge, double at)
+    {
+        try
+        {
+            await _settings.SaveAsync(_settings.Current with { IslandEdge = edge, IslandAt = at });
+        }
+        catch (Exception e) when (e is System.IO.IOException or UnauthorizedAccessException)
+        {
+            Noted?.Invoke("The island's place could not be saved: " + e.Message);
+            ShowError(Words.Get("IslandPlaceNotSaved"));
+        }
+    }
 
     /// <summary>
     /// Another language while panels are open. Those that Fuse words itself and that stay for long are told again: the setup, the practice
@@ -567,10 +584,20 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var work = monitor.Work;
         var (x, y, width, height) = Fit(work);
         // On a narrow screen the card reaches under the island, which would cover the way out at its top right: there it hangs lower.
-        var island = IslandView.HoverSize;
-        var isUnder = x + width > monitor.Bounds.Center.X - island.Width / 2 * monitor.Scale;
-        var foot = work.Y + (int)Math.Ceiling(island.Height * monitor.Scale);
-        if (isUnder && y < foot) (x, y, width, height) = Fit(new(work.X, foot, work.Width, work.Y + work.Height - foot));
+        // On another edge it moves clear of the island the same way.
+        var edge = _layer.Island.Edge;
+        var island = _layer.RectFor(IslandView.HoverFor(edge));
+        if (Placement.Overlap(new(x, y, width, height), island))
+        {
+            var foot = island.Y + island.Height;
+            (x, y, width, height) = Fit(edge switch
+            {
+                ScreenEdge.Bottom => work with { Height = island.Y - work.Y },
+                ScreenEdge.Left => new(island.X + island.Width, work.Y, work.Width - island.Width, work.Height),
+                ScreenEdge.Right => work with { Width = island.X - work.X },
+                _ => new(work.X, foot, work.Width, work.Y + work.Height - foot),
+            });
+        }
         t.Surface.Show(new(x, y, width, height));
 
         (int X, int Y, int Width, int Height) Fit(PixelRect room)
@@ -945,7 +972,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             answer(null);
             Raise(() => CommandChosen?.Invoke(id));
-        }, hint, Pasting, notice, () => _sounds.Play(UiMoment.ButtonPressed));
+        }, hint, Pasting, notice, () => _sounds.Play(UiMoment.ButtonPressed), _layer.Island.Edge);
     }, null, ct, takeFocus: true);
 
     private static readonly string[] Hints = ["AskHint", "AskHintWords", "AskHintFiles", "AskHintKeys"];

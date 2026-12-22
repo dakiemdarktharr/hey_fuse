@@ -5,6 +5,11 @@ public enum UiLanguage { Vietnamese, English }
 /// <summary>A single key that summons Fuse like Ctrl+Win+Alt, for hands that can't hold three keys or keyboards without a Menu key.</summary>
 public enum SummonKey { None, CapsLock, RightCtrl, RightAlt, ScrollLock, Pause }
 
+/// <summary>The edge of the screen the island grows out of.</summary>
+public enum ScreenEdge { Top, Bottom, Left, Right }
+
+/// <param name="IslandEdge">Where the user dragged the island to.</param>
+/// <param name="IslandAt">How far along that edge it sits, 0 to 1 from the left or the top.</param>
 /// <param name="Language">Null until the user picks one on first launch.</param>
 /// <param name="SummonKey">Held alone, it works like holding Ctrl+Win+Alt; the key's own job is suppressed only while Fuse uses it.</param>
 /// <param name="KeepBrand">Remembers each project's brand (colours, fonts, logos as words, never pictures) on this PC so reviews and rebuilds keep it.</param>
@@ -29,7 +34,9 @@ public sealed record FuseSettings(
     bool TutorialDone = false,
     bool ShareUsage = true,
     bool SoundEnabled = true,
-    double SoundVolume = 0.8);
+    double SoundVolume = 0.8,
+    ScreenEdge IslandEdge = ScreenEdge.Top,
+    double IslandAt = 0.5);
 
 public interface ISettingsStore
 {
