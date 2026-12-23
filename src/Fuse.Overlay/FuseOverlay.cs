@@ -191,6 +191,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         var before = Words.Culture;
         _layer.Island.Relabel();
         _layer.Settle(settings.IslandEdge, settings.IslandAt);
+        _mockup?.View.KeepClearOf(settings.IslandEdge, settings.IslandAt);
         if (!Equals(before, Words.Culture)) Retell();
     });
 
@@ -425,6 +426,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 return;
             }
             _mockup.Copied += (before, wanted) => MockupCopied?.Invoke(before, wanted);
+            _mockup.View.KeepClearOf(_settings.Current.IslandEdge, _settings.Current.IslandAt);
             if (say is not null) _mockup.View.Tell(say);
             _mockup.Show();
         });

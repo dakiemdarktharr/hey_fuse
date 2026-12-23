@@ -257,6 +257,32 @@ public class LiveTests
         Assert.Empty(result.Left);
     });
 
+    [Fact]
+    public void A_card_painted_dark_is_one_change_not_one_for_every_word_on_it() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Select(Panel(page, "Bikes").Id);
+        editor.Recolour("#0B4A3A");
+        Assert.NotEqual(Part(page, "Bikes").TextHex, Part(editor.State, "Bikes").TextHex);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build())));
+    });
+
+    [Theory]
+    [InlineData(ScreenEdge.Top, .5, false)]
+    [InlineData(ScreenEdge.Top, .76, true)]
+    [InlineData(ScreenEdge.Top, .2, false)]
+    [InlineData(ScreenEdge.Right, .1, true)]
+    [InlineData(ScreenEdge.Left, .9, false)]
+    public void The_strip_stands_where_the_island_is_not(ScreenEdge edge, double at, bool isLeft) => Ui.Run(() =>
+    {
+        var page = Build();
+        var source = Panels.PanelFactory.ReadImage(page.Source.Png);
+        var view = new MockupView(new MockupEditor(page), new MockupArt(source, new LiveSheet(source, page)), new(new(0, 0, 1920, 1200), new(0, 0, 1920, 1200), 1), () => { }, () => { });
+        view.KeepClearOf(edge, at);
+        Assert.Equal(isLeft, view.IsStripLeft);
+    });
+
     private static (int, int) Count(LiveCheck.Result? r) => (r!.Landed, r.Wanted);
 
     [Fact]

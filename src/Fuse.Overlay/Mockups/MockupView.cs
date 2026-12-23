@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
+using Fuse.Overlay.Island;
 using Fuse.Overlay.Panels;
 using Fuse.Overlay.Windows;
 
@@ -71,6 +72,7 @@ internal sealed class MockupView : Canvas
         _strip.HorizontalAlignment = HorizontalAlignment.Right;
         _stripHolder = new Grid { Children = { _strip } };
         SetTop(_stripHolder, 16);
+        SetLeft(_stripHolder, 18);
         Children.Add(_stripHolder);
 
         _motion = new PaperButton(ButtonLook.Chip, "", NextMotion) { Visibility = Visibility.Collapsed }.Id("Motion");
@@ -126,7 +128,7 @@ internal sealed class MockupView : Canvas
         _toUnits.Matrix = new(_scale, 0, 0, _scale, x, y);
         Width = width;
         Height = height;
-        _stripHolder.Width = Math.Max(0, width - 18);
+        _stripHolder.Width = Math.Max(0, width - 36);
         PlacePins();
         Draw();
     }
@@ -406,6 +408,12 @@ internal sealed class MockupView : Canvas
     }
 
     // ---- Telling
+
+    /// <summary>The strip stands at the end of the screen the island is not at, so the island never covers its words.</summary>
+    public void KeepClearOf(ScreenEdge edge, double at)
+        => _strip.HorizontalAlignment = edge == ScreenEdge.Right || !edge.IsSide() && at > .5 ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+
+    internal bool IsStripLeft => _strip.HorizontalAlignment == HorizontalAlignment.Left;
 
     /// <summary>One line in the strip; null takes it away.</summary>
     public void Tell(string? message)

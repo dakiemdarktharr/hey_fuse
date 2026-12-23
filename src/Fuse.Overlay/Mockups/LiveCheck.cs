@@ -41,6 +41,9 @@ public static class LiveCheck
 
         int landed = 0, asked = 0;
         var left = new List<DesignFlaw>();
+        // Words that Fuse made readable on a panel's new colour belong to the change of the panel.
+        bool IsPaintedAlong(MockupElement was, MockupElement want) => was.TextHex != want.TextHex && was.FillHex == want.FillHex
+            && tree.Around(was.Id).Any(p => all.TryGetValue(p, out var panel) && tree.Before(p)!.FillHex != panel.FillHex);
         var arranged = wanted.Arranged.SelectMany(a => a.Ids).ToHashSet();
         foreach (var switched in wanted.Arranged)
         {
@@ -88,7 +91,13 @@ public static class LiveCheck
                 Say(Math.Abs(it.Bounds.X - place.X) <= near && Math.Abs(it.Bounds.Y - place.Y) <= near, Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, place)), it.Bounds, FlawSeverity.Major);
             string[] wrong = [.. new[] { (was.FillHex, want.FillHex, it.FillHex), (was.TextHex, want.TextHex, it.TextHex) }
                 .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !(MockupArt.Parse(c.Item3) is { } seenNow && Pixels.Distance(seenNow, MockupArt.Parse(c.Item2)!.Value) <= 24)).Select(c => c.Item2!)];
-            if (was.FillHex != want.FillHex || was.TextHex != want.TextHex)
+            if (IsPaintedAlong(was, want))
+            {
+                // Not a change the user made, but words nobody can read must still be said.
+                if (it.TextHex is not null && wrong.Length > 0 && tree.Around(was.Id).Any(p => seen.TryGetValue(p, out var on) && on.FillHex is not null && on.FillHex != tree.Before(p)!.FillHex))
+                    left.Add(new(Words.Get("CheckColour", Name(it)), Words.Get("CheckColourTo", string.Join(", ", wrong)), FlawSeverity.Major, LivePage.Meet(it.Bounds, new(0, 0, now.Source.Width, now.Source.Height)) ?? new(0, 0, 40, 40)));
+            }
+            else if (was.FillHex != want.FillHex || was.TextHex != want.TextHex)
                 Say(wrong.Length == 0, Words.Get("CheckColour", Name(it)), Words.Get("CheckColourTo", string.Join(", ", wrong)), it.Bounds, FlawSeverity.Major);
         }
         // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
