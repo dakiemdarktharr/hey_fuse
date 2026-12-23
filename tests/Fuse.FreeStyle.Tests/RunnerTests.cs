@@ -214,6 +214,16 @@ public class RunnerTests
     }
 
     [Fact]
+    public async Task It_undoes_its_own_changes_and_never_the_users()
+    {
+        var w = new World().Says("press ctrl+z", "drag 1 1 90 90\npress shift+2\npress ctrl+z", "press ctrl+z", "done \"ok\"");
+        await Run(w);
+        Assert.Equal(["drag", "press shift+2", "press ctrl+z"], w.Did);
+        Assert.Contains("the user's", w.Turns[1].Results[0]);
+        Assert.Contains("the user's", w.Turns[3].Results[0]);
+    }
+
+    [Fact]
     public async Task Esc_is_never_pressed_because_other_programs_listen_for_it()
     {
         var w = new World().Says("press esc", "done \"ok\"");
