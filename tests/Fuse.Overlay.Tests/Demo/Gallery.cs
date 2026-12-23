@@ -14,6 +14,12 @@ namespace Fuse.Overlay.Demo;
 /// <summary>Draws every state into picture files, without showing a window.</summary>
 internal static class Gallery
 {
+    public static void Settings(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        Window(new SettingsWindow(new Samples.Settings(new(SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
+    }
+
     public static void Render(string folder)
     {
         Directory.CreateDirectory(folder);
@@ -30,7 +36,7 @@ internal static class Gallery
         Compare(Path.Combine(folder, "compare.png"));
         Fresh(Path.Combine(folder, "fresh.png"));
         Board(Path.Combine(folder, "board.png"));
-        Window(new SettingsWindow(new Samples.Settings(new(SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
+        Settings(folder);
         Cards(Path.Combine(folder, "colour-cards.png"));
         Cord(Path.Combine(folder, "fuse-cord.png"));
         Mockup(Path.Combine(folder, "mockup.png"));

@@ -16,6 +16,9 @@ internal static class Program
             case ["--render", var folder]:
                 Gallery.Render(folder);
                 return 0;
+            case ["--settings", var folder]:
+                Gallery.Settings(folder);
+                return 0;
             case ["--check"]:
                 return Check();
             default:

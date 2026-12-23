@@ -12,7 +12,7 @@ using Fuse.Overlay.Drawing;
 namespace Fuse.Overlay.Panels;
 
 /// <summary>Main is the one thing to do on a panel. Quiet is everything else that can be pressed.</summary>
-internal enum ButtonLook { Main, Quiet, Tab, Close, Chip, Send, Swatch }
+internal enum ButtonLook { Main, Quiet, Tab, Close, Chip, Send, Swatch, Minimize }
 
 /// <summary>A button cut from paper. It draws itself, so it has no template and no system look.</summary>
 internal sealed class PaperButton : Button
@@ -41,7 +41,7 @@ internal sealed class PaperButton : Button
             if (_pause is not { IsEnabled: true }) click();
         };
         IsEnabledChanged += (_, _) => InvalidateVisual();
-        if (look is not (ButtonLook.Close or ButtonLook.Swatch)) Paper.SetSlip(this, look == ButtonLook.Chip ? SlipKind.Tilt : look == ButtonLook.Send ? SlipKind.None : SlipKind.Any);
+        if (look is not (ButtonLook.Close or ButtonLook.Minimize or ButtonLook.Swatch)) Paper.SetSlip(this, look == ButtonLook.Chip ? SlipKind.Tilt : look == ButtonLook.Send ? SlipKind.None : SlipKind.Any);
     }
 
     public string Text
@@ -121,7 +121,7 @@ internal sealed class PaperButton : Button
         var text = Format(Ink.Iron);
         return _look switch
         {
-            ButtonLook.Close => new(26, 26),
+            ButtonLook.Close or ButtonLook.Minimize => new(26, 26),
             ButtonLook.Send => new(42, 40),
             ButtonLook.Chip => new(text.Width + 26, 30),
             ButtonLook.Tab => new(text.Width + 22, 29),
@@ -159,6 +159,10 @@ internal sealed class PaperButton : Button
                 // Two strokes of slightly different length and angle, like two quick cuts.
                 Cross(dc, IsMouseOver ? Ink.Iron : ink, 48, 6.5);
                 Cross(dc, IsMouseOver ? Ink.Iron : ink, -43, 6);
+                break;
+            case ButtonLook.Minimize:
+                if (IsMouseOver) dc.DrawEllipse(Ink.Orange, null, new(13, 13), 13, 13);
+                Cross(dc, IsMouseOver ? Ink.Iron : ink, -4, 6.5);
                 break;
             case ButtonLook.Swatch:
                 var code = Format(ink);

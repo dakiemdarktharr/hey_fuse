@@ -2297,7 +2297,7 @@ public partial class OverlayTests
     public void The_windows_have_automation_ids() => Ui.Run(() =>
     {
         var settings = new SettingsWindow(new Samples.Settings(new(SaveScreenshots: true))) { DeleteSkillLog = () => Task.CompletedTask };
-        Assert.Equal(["/VoiceEnabled", "/MenuKeyEnabled", "/SummonKeyNone", "/SummonKeyCapsLock", "/SummonKeyRightCtrl", "/SummonKeyRightAlt", "/SummonKeyScrollLock", "/SummonKeyPause", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/SoundEnabled", "/SoundQuiet", "/SoundNormal", "/SoundLoud", "/KeepBrand", "/KeepSkillLog", "/DeleteSkillLog", "/ShareUsage"], AutomationIds((DependencyObject)settings.Content));
+        Assert.Equal(["/Minimize", "/Close", "/VoiceEnabled", "/MenuKeyEnabled", "/SummonKeyNone", "/SummonKeyCapsLock", "/SummonKeyRightCtrl", "/SummonKeyRightAlt", "/SummonKeyScrollLock", "/SummonKeyPause", "/StartWithWindows", "/SaveScreenshots", "/ChooseFolder", "/SoundEnabled", "/SoundQuiet", "/SoundNormal", "/SoundLoud", "/KeepBrand", "/KeepSkillLog", "/DeleteSkillLog", "/ShareUsage"], AutomationIds((DependencyObject)settings.Content));
         settings.Close();
     });
 }

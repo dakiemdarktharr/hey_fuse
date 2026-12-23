@@ -60,7 +60,6 @@ public sealed class SettingsWindow : Window
             Check("KeepSkillLog", now.KeepSkillLog, (s, on) => s with { KeepSkillLog = on }),
             SkillLogRow(),
             Check("ShareUsage", now.ShareUsage, (s, on) => s with { ShareUsage = on }),
-            Quiet("ShareUsageNever"),
             _error));
     }
 
@@ -88,9 +87,6 @@ public sealed class SettingsWindow : Window
             row.Children.Add(new PaperButton(ButtonLook.Tab, Words.Get(key), () => Save(s => s with { SoundVolume = volume }, rebuild: true)) { IsSelected = key == nearest, Margin = new(-10, 0, 12, 0) }.Id(key));
         return row;
     }
-
-    /// <summary>A small line under the setting above it, lined up with its words.</summary>
-    private static UIElement Quiet(string key) => new TextBlock { Text = Words.Get(key), FontSize = 12, Foreground = Ink.Muted, TextWrapping = TextWrapping.Wrap, MaxWidth = 330, Margin = new(34, -8, 0, 0), HorizontalAlignment = HorizontalAlignment.Left }.Id(key);
 
     private UIElement? SkillLogRow()
     {
@@ -187,6 +183,9 @@ public sealed class SettingsWindow : Window
         TextElement.SetForeground(window, Ink.Iron);
         TextElement.SetFontFamily(window, Ink.Body);
         TextOptions.SetTextFormattingMode(window, TextFormattingMode.Ideal);
-        window.Content = new Border { Padding = new(26, 24, 30, 26), Child = content };
+        if (window.WindowStyle != WindowStyle.None) TitleBar.Undress(window);
+        var bar = new TitleBar(window, title);
+        DockPanel.SetDock(bar, Dock.Top);
+        window.Content = new DockPanel { Children = { bar, new Border { Padding = new(26, 16, 30, 26), Child = content } } };
     }
 }
