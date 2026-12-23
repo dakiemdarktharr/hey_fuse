@@ -368,7 +368,7 @@ internal sealed partial class PageStudio : IDisposable
         3. {(placed == 0
             ? $"Leave everything already on the canvas as it is. If there is something, set the new frame's X in the right panel so that it stands {Gap} to the right of it; on an empty canvas set X 0 and Y 0."
             : $"This is version {placed + 1}. Earlier versions stay as they are: set the new frame's X in the right panel to {Gap} more than the right edge of the version before it, and Y the same as that version. If X and Y of that version are not known, click it to read them, then select the new frame again.")}
-           If a window lies over the right panel or its fields do not react, drag the frame by its name label to an empty place instead. It is right wherever it covers nothing else; an exact number is no reason to write stuck.
+           If a window lies over the right panel or its fields do not react, press shift+1 to see everything on the canvas, then drag the frame by its name label until it stands just right of the last one with their top edges level. Look again and correct it once if it is higher, lower or on top of something. An exact number is no reason to write stuck.
         4. With the new frame selected press shift+2 so all of it is visible, then compare it with the target. Correct what is clearly off: text cut off, overlapping or on the wrong place. Another font than in the target is fine.
         Never delete, rename or change anything that was there before. Done when the page stands whole on the canvas and looks like the target.
         """;
