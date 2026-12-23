@@ -51,16 +51,16 @@ internal sealed class LookStrip : WrapPanel
         };
         _colours.Add(_picture);
         Children.Add(_picture);
-        Children.Add(new Border { Width = 18 });
+        Children.Add(new Border { Width = 10 });
         foreach (var (key, face, _) in Fonts) Add(_fonts, new Pick([], (Words.Get("Font" + key), new FontFamily(face)), Words.Get("Font" + key)).Id("Font" + key));
-        Font = new TextBox { MaxLength = 40, Width = 130 }.Id("FontName");
-        var input = Paper.Input(Font, Words.Get("LookFont"));
+        Font = new TextBox { MaxLength = 40, Width = 108 }.Id("FontName");
+        var input = Paper.IronInput(Font, Words.Get("LookFont"));
         // A name typed is the choice; a kind picked before would argue with it.
         Font.TextChanged += (_, _) =>
         {
             if (Font.Text.Trim().Length > 0) Choose(_fonts, null);
         };
-        input.Margin = new(6, 0, 0, 0);
+        input.Margin = new(2, 0, 0, 6);
         input.VerticalAlignment = VerticalAlignment.Center;
         Children.Add(input);
     }
@@ -157,7 +157,7 @@ internal sealed class LookStrip : WrapPanel
             OverridesDefaultStyle = true;
             FocusVisualStyle = null;
             Cursor = Cursors.Hand;
-            Margin = new(0, 0, 8, 6);
+            Margin = new(0, 0, 6, 6);
             AutomationProperties.SetName(this, name);
         }
 

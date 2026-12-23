@@ -333,10 +333,10 @@
   <data name="CheckLostFix" xml:space="preserve"><value>Bring this {0} back; it must go on working</value></data>
   <data name="CheckNote" xml:space="preserve"><value>Your note: see for yourself whether it is done</value></data>
   <data name="LookColours" xml:space="preserve"><value>Colours {0}</value></data>
-  <data name="LookPicture" xml:space="preserve"><value>Colours of my picture…</value></data>
+  <data name="LookPicture" xml:space="preserve"><value>From a picture…</value></data>
   <data name="LookPictureFiles" xml:space="preserve"><value>Pictures</value></data>
   <data name="LookPictureBad" xml:space="preserve"><value>Fuse couldn't read that picture. Try a PNG or JPEG.</value></data>
-  <data name="LookFont" xml:space="preserve"><value>or a font's name</value></data>
+  <data name="LookFont" xml:space="preserve"><value>Font name…</value></data>
   <data name="FontSans" xml:space="preserve"><value>Sans</value></data>
   <data name="FontSerif" xml:space="preserve"><value>Serif</value></data>
   <data name="FontSlab" xml:space="preserve"><value>Slab</value></data>

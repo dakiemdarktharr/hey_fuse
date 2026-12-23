@@ -96,6 +96,7 @@ public class IdeasTests
         Assert.Contains("#F4F0E6", view.Look.Wishes[0]);
         Assert.Contains("#FF5C00", view.Look.Wishes[0]);
         Keep(view, "ideas-look-picture");
+        Assert.Equal(Fuse.Overlay.Drawing.Ink.Paper, view.Look.Font.Foreground);
         view.Clear();
         Assert.Empty(view.Look.Wishes);
     });
