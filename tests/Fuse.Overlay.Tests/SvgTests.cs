@@ -36,6 +36,36 @@ public class SvgTests
         return right < 0 ? Int32Rect.Empty : new(left, top, right - left + 1, bottom - top + 1);
     }
 
+    private static Rect Words(string body)
+    {
+        var group = SvgDrawing.Parse($"<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 720 450\">{body}</svg>").Drawing;
+        return group.Children[^1].Bounds;
+    }
+
+    [Theory]
+    // The face that stands in is wider than the one asked for: it must not run under the panel, out of its button or off the page.
+    [InlineData("<rect x=\"300\" width=\"420\" height=\"450\" fill=\"#C8A165\"/>", 300)]
+    [InlineData("<g transform=\"translate(100 0)\"><rect x=\"200\" width=\"420\" height=\"450\" fill=\"#C8A165\"/></g>", 300)]
+    [InlineData("<rect x=\"10\" y=\"70\" width=\"290\" height=\"50\" fill=\"#C8A165\"/>", 300)]
+    public void Words_in_a_missing_font_are_narrowed_to_fit(string shape, double limit) => Ui.Run(() =>
+    {
+        const string words = "<text x=\"20\" y=\"100\" font-size=\"30\" font-weight=\"800\" font-family=\"{0}\">Your kettle needs it</text>";
+        var free = Words(string.Format(words, "No Such Face"));
+        Assert.InRange(free.Right, limit, limit * 1.3);
+        var fitted = Words(shape + string.Format(words, "No Such Face"));
+        Assert.InRange(fitted.Right, limit - 12, limit);
+        Assert.Equal(free.Left, fitted.Left, 0.5);
+        // A font this PC has is drawn as it is.
+        Assert.Equal(free.Right, Words(shape + string.Format(words, "Segoe UI")).Right, 0.5);
+    });
+
+    [Fact]
+    public void Words_meant_to_cross_a_picture_stay_as_they_are() => Ui.Run(() =>
+    {
+        const string words = "<text x=\"20\" y=\"100\" font-size=\"30\" font-weight=\"800\" font-family=\"No Such Face\">Your kettle needs it</text>";
+        Assert.Equal(Words(words).Right, Words("<rect x=\"120\" width=\"600\" height=\"450\" fill=\"#C8A165\"/>" + words).Right, 0.5);
+    });
+
     [Theory]
     [InlineData("<g transform=\"translate(10 20)\"><rect x=\"5\" y=\"5\" width=\"10\" height=\"10\" fill=\"#f00\"/></g>", 20, 30)]
     [InlineData("<g fill=\"red\"><g transform=\"translate(40,40) scale(2)\"><circle r=\"5\"/></g></g>", 40, 40)]

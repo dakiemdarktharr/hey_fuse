@@ -31,6 +31,8 @@ internal sealed partial class SvgDrawing
         public FontFamily Family = Ink.Body;
         public FontWeight Weight = FontWeights.Normal;
         public FontStyle Slant = FontStyles.Normal;
+        /// <summary>The font asked for is not on this PC.</summary>
+        public bool IsStandIn;
         public string Anchor = "start", Baseline = "auto";
     }
 
@@ -62,24 +64,58 @@ internal sealed partial class SvgDrawing
         var viewBox = new Rect(box[0], box[1], box[2], box[3]);
         var self = new SvgDrawing(viewBox, ink);
         var group = new DrawingGroup();
-        self.Children(root, self.Read(root, new Style()), group);
+        self.Children(root, self.Read(root, new Style()), group, Matrix.Identity);
+        self.FitStandIns();
         return (group, viewBox);
     }
 
-    private void Children(XElement parent, Style style, DrawingGroup into)
+    /// <summary>Words in a font this PC does not have, and the filled shapes they must not run into, both where they are on the drawing.</summary>
+    private readonly List<(DrawingGroup Group, Rect Place, double X)> _standIns = [];
+    private readonly List<Rect> _filled = [];
+    private static readonly Lazy<HashSet<string>> Installed = new(() => new(System.Windows.Media.Fonts.SystemFontFamilies.SelectMany(f => f.FamilyNames.Values.Append(f.Source)), StringComparer.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The face that stands in for a missing font is often wider, so words that fit in the real one would run under the picture beside them.
+    /// They are narrowed to fit. Words that would need much more than that were meant to cross.
+    /// </summary>
+    private void FitStandIns()
+    {
+        const double gap = 6, narrowest = .7;
+        foreach (var (group, place, x) in _standIns)
+        {
+            var middle = place.Y + place.Height / 2;
+            var limit = _filled.Where(s => s.Top < middle && s.Bottom > middle && s.Height > place.Height * .8 && s.Width > place.Height * .5)
+                .Select(s => s.Left > place.Left + 1 ? s.Left : s.Right > place.Left ? s.Right : double.MaxValue)
+                .Append(_viewBox.Right).Min() - gap;
+            var fit = (limit - place.Left) / place.Width;
+            if (fit is >= 1 or < narrowest || double.IsNaN(fit)) continue;
+            var narrowed = new Matrix();
+            narrowed.ScaleAt(fit, 1, x, 0);
+            if (group.Transform is { } own) narrowed.Append(own.Value);
+            group.Transform = new MatrixTransform(narrowed);
+        }
+    }
+
+    private void Children(XElement parent, Style style, DrawingGroup into, Matrix at)
     {
         foreach (var element in parent.Elements())
         {
             if (++_elements > MaxElements) throw new FormatException("The drawing has too many elements.");
             var own = Read(element, style);
             var group = new DrawingGroup();
+            var here = at;
+            if (element.Attribute("transform")?.Value is { } moved) here.Prepend(ReadTransform(moved));
             switch (element.Name.LocalName)
             {
-                case "g": Children(element, own, group); break;
-                case "text": Text(element, own, group); break;
+                case "g": Children(element, own, group, here); break;
+                case "text":
+                    Text(element, own, group);
+                    if (own.IsStandIn && own.Anchor == "start" && here is { M12: 0, M21: 0, M11: > 0 } && group.Bounds is { IsEmpty: false, Width: > 0 } words) _standIns.Add((group, Rect.Transform(words, here), words.X));
+                    break;
                 default:
                     if (Shape(element, own) is not { } geometry) continue;
                     group.Children.Add(new GeometryDrawing(Brush(own.Fill, own.FillOpacity), Pen(own), geometry));
+                    if (own.Fill is not null && geometry.Bounds is { IsEmpty: false } bounds) _filled.Add(Rect.Transform(bounds, here));
                     break;
             }
             if (Attribute(element, "opacity") is { } opacity) group.Opacity = Math.Clamp(Number(opacity, 1, own.FontSize), 0, 1);
@@ -233,7 +269,11 @@ internal sealed partial class SvgDrawing
             var d = Numbers(dash);
             s.Dash = d.Length == 0 || d.Any(v => v < 0) || d.Sum() == 0 ? null : d.Length % 2 == 0 ? d : [.. d, .. d];
         }
-        if (Attribute(e, "font-family") is { } family) s.Family = ReadFamily(family);
+        if (Attribute(e, "font-family") is { } family)
+        {
+            s.Family = ReadFamily(family);
+            s.IsStandIn = s.Family.Source.Split(',')[0].Trim() is var first && !Installed.Value.Contains(first);
+        }
         if (Attribute(e, "font-style") is { } slant) s.Slant = slant switch { "italic" => FontStyles.Italic, "oblique" => FontStyles.Oblique, _ => FontStyles.Normal };
         if (Attribute(e, "font-weight") is { } weight)
             s.Weight = weight switch
