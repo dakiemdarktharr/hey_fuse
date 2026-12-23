@@ -400,7 +400,10 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     public void ShowMockup(Mockup mockup) => ShowMockup(mockup, []);
 
     /// <summary>The editor with a review's flaws pinned where they were found. The pins are notes only, never in the copied picture.</summary>
-    public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws)
+    public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws) => ShowMockup(mockup, flaws, null);
+
+    /// <param name="say">One line in the editor's strip.</param>
+    public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say)
     {
         ArgumentNullException.ThrowIfNull(flaws);
         MockupArt.Check(mockup);
@@ -421,6 +424,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
                 Refresh();
                 return;
             }
+            _mockup.Copied += (before, wanted) => MockupCopied?.Invoke(before, wanted);
+            if (say is not null) _mockup.View.Tell(say);
             _mockup.Show();
         });
     }
@@ -458,6 +463,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     /// <summary>Raised on the UI thread; the editor stays in front while Fuse works.</summary>
     public event Action<MockupRevision>? MockupRevisionRequested;
+    public event Action<Mockup, Mockup>? MockupCopied;
 
     /// <summary>Closes the editor, if one is open, and says how it was used: once per editor, whether closed, replaced or disposed.</summary>
     private void CloseMockup()
@@ -1117,16 +1123,16 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     /// <summary>The menu's keys while the keys that called Fuse are down; letting go puts it away. Esc is not among them: Ctrl+Esc and its kin belong to Windows.</summary>
-    /// <param name="with">The modifier keys among those held, which 1, 2 and C come with.</param>
+    /// <param name="with">The modifier keys among those held, which 1, 2, 3 and C come with.</param>
     private void WatchMenuKeys(ModifierKeys with)
     {
         MenuMakesWay();
         _isMenuHeld = _layer.Island.KeysWork = true;
         var taken = new List<string>();
-        _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C], key =>
+        _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.D3, Key.NumPad3, Key.C], key =>
         {
             _sounds.Play(UiMoment.ButtonPressed);
-            Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : MenuChoice.Region);
+            Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : key is Key.D3 or Key.NumPad3 ? MenuChoice.Adjust : MenuChoice.Region);
         }, with, (key, mods) =>
         {
             var name = KeyName(key, mods);

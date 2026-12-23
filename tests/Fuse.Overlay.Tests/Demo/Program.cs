@@ -19,6 +19,9 @@ internal static class Program
             case ["--settings", var folder]:
                 Gallery.Settings(folder);
                 return 0;
+            case ["--live", var folder]:
+                Gallery.Live(folder);
+                return 0;
             case ["--page", var svg, var png]:
                 System.IO.File.WriteAllBytes(png, Fuse.Overlay.Drawing.PagePicture.Render(System.IO.File.ReadAllText(svg)));
                 return 0;

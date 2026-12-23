@@ -862,9 +862,9 @@ public partial class OverlayTests
     public Task The_menu_keys_and_keycaps_each_say_what_was_chosen() => OnUi(async desk =>
     {
         var island = desk.Overlay.Layer.Island;
-        Assert.Equal(["Ask", "Review window", "Circle"], island.Keys.Select(k => k.Word));
-        Assert.Equal(["1", "2", "C"], island.Keys.Select(k => k.Key));
-        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.C, "Region") })
+        Assert.Equal(["Ask", "Review window", "Adjust page", "Circle"], island.Keys.Select(k => k.Word));
+        Assert.Equal(["1", "2", "3", "C"], island.Keys.Select(k => k.Key));
+        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.D3, "Adjust"), (Key.C, "Region") })
         {
             desk.Overlay.SetCursorGlow(true);
             await Ui.Settle();

@@ -20,12 +20,35 @@ public enum MockupMotion { None, Fade, SlideUp, SlideLeft, Scale, Pop }
 public sealed record MockupElement(
     string Id, MockupKind Kind, PixelRect Bounds, string? Text = null, string? FillHex = null, string? TextHex = null,
     double FontSize = 0, double CornerRadius = 0, bool Bold = false, bool UsesSourcePixels = false, int Z = 0,
-    MockupMotion Motion = MockupMotion.None);
+    MockupMotion Motion = MockupMotion.None)
+{
+    /// <summary>Degrees it is turned around its middle, clockwise. <see cref="Bounds"/> is its box before turning. Only in a live page.</summary>
+    public double Angle { get; init; }
+    /// <summary>What it does on the live page, such as "button", "link" or "field"; null for what is only looked at.</summary>
+    public string? Control { get; init; }
+}
+
+/// <summary>Things the user put side by side, or one under another, in one step.</summary>
+public sealed record MockupArrangement(IReadOnlyList<string> Ids, bool IsColumn);
+
+/// <summary>What the user wrote about a spot of a live page.</summary>
+/// <param name="Area">In image pixels; null for a note about the whole page.</param>
+/// <param name="Pictures">Pictures they added as an example, as file paths.</param>
+public sealed record MockupNote(string Text, PixelRect? Area, IReadOnlyList<string> Pictures);
 
 /// <summary>An editable copy of what Fuse saw: the user moves, resizes and retypes elements, and asks Fuse to change them.</summary>
 /// <param name="Source">The picture it was rebuilt from; element bounds are in its image pixels.</param>
 /// <param name="Brand">What makes the design theirs and must survive changes, in English, such as "Logo xanh #1F6FEB, góc bo 12 px".</param>
-public sealed record Mockup(Screenshot Source, string BackgroundHex, IReadOnlyList<MockupElement> Elements, IReadOnlyList<string> Brand);
+public sealed record Mockup(Screenshot Source, string BackgroundHex, IReadOnlyList<MockupElement> Elements, IReadOnlyList<string> Brand)
+{
+    /// <summary>
+    /// The page itself, taken apart without any AI: every element shows its own source pixels over the source picture, and
+    /// <see cref="MockupElement.FillHex"/> and <see cref="MockupElement.TextHex"/> are the colours measured there.
+    /// </summary>
+    public bool IsLive { get; init; }
+    public IReadOnlyList<MockupArrangement> Arranged { get; init; } = [];
+    public IReadOnlyList<MockupNote> Notes { get; init; } = [];
+}
 
 /// <summary>What the user asked to change in the editor.</summary>
 /// <param name="Current">The mockup as it is now, after the user's own moves.</param>

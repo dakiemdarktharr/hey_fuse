@@ -35,6 +35,8 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
     private const int RetryMs = 40, MaxProblems = 5;
     /// <summary>Thinner parts are window edges and dividers, not something to point at.</summary>
     private const int MinSide = 6;
+    /// <summary>Unnamed pictures smaller than this are mostly spacers and trackers.</summary>
+    private const int PictureSide = 16;
 
     /// <param name="Label">Name of the nearest listed ancestor, whose text parts would repeat it.</param>
     private readonly record struct Node(IUiaElement Element, int Window, PixelRect Visible, string? Label, bool InPage);
@@ -47,10 +49,13 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
     private readonly List<string> _problems = [];
     private string? _url;
     private bool _pageSeen;
+    private PixelRect? _page;
+    /// <summary>A browser window may be walked twice.</summary>
+    private readonly HashSet<PixelRect> _pictures = [];
 
-    public (IReadOnlyList<FoundControl> Controls, IReadOnlyList<(string Kind, string Name)> SwitchedOn, string? Url, IReadOnlyList<string> Problems) Snapshot()
+    public (IReadOnlyList<FoundControl> Controls, IReadOnlyList<(string Kind, string Name)> SwitchedOn, string? Url, IReadOnlyList<string> Problems, WebPage? Page) Snapshot()
     {
-        lock (_gate) return ([.. _controls], [.. _switchedOn], _url, [.. _problems]);
+        lock (_gate) return ([.. _controls], [.. _switchedOn], _url, [.. _problems], _page is { } page ? new(page, [.. _pictures]) : null);
     }
 
     public void Run(TimeSpan budget, CancellationToken stop)
@@ -124,6 +129,10 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
         {
             _pageSeen = true;
             ReadAddress(element);
+            // A side panel is a page too; the one the user works on is the largest.
+            if (shown is { } place)
+                lock (_gate)
+                    if (_page is not { } known || (long)place.Width * place.Height > (long)known.Width * known.Height) _page = place;
         }
 
         var kind = ControlKinds.Name(type);
@@ -144,6 +153,10 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
                 }
             }
             label = name;
+        }
+        else if (kind == "Image" && inPage && shown is { Width: >= PictureSide, Height: >= PictureSide } picture && Try(() => element.CachedIsOffscreen) == 0 && stack.IsVisibleAt(windows[parent.Window], picture.Center))
+        {
+            lock (_gate) _pictures.Add(picture);
         }
         return ControlKinds.IsLeaf(kind) ? null : new Node(element, parent.Window, shown ?? parent.Visible, label, inPage);
     }

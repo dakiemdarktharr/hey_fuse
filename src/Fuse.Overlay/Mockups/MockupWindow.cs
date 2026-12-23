@@ -37,7 +37,7 @@ internal sealed class MockupWindow : IDisposable
         if (source.PixelWidth != mockup.Source.Width || source.PixelHeight != mockup.Source.Height)
             throw new ArgumentException($"The mockup's source picture is {source.PixelWidth} x {source.PixelHeight} pixels but says it is {mockup.Source.Width} x {mockup.Source.Height}.", nameof(mockup));
         (_stage, _pasting, _revise, _copy, _exportFolder, _rebuild) = (stage, pasting, revise, copy, exportFolder, mockup);
-        Art = new MockupArt(source);
+        Art = new MockupArt(source, mockup.IsLive ? new LiveSheet(source, mockup) : null);
         Editor = new MockupEditor(mockup);
         _monitor = Placement.MonitorAt(stage.Monitors, mockup.Source.ScreenBounds.Center);
         View = new MockupView(Editor, Art, _monitor, Copy, close);
@@ -48,6 +48,7 @@ internal sealed class MockupWindow : IDisposable
         };
         View.NoteClosed += CloseNote;
         View.ShowFlaws(flaws ?? []);
+        if (mockup.IsLive) View.Tell(Words.Get("LiveHint"));
         _surface = stage.Create(View, SurfaceLayer.Board);
         _stage.DisplayChanged += Place;
     }
@@ -73,7 +74,37 @@ internal sealed class MockupWindow : IDisposable
     }
 
     /// <summary>What the user sees at rest, the size of the source picture.</summary>
-    public BitmapSource Picture() => Art.Picture(Editor.State, Editor.InDrawingOrder, Editor.Homes);
+    public BitmapSource Picture()
+    {
+        var page = Art.Picture(Editor.State, Editor.InDrawingOrder, Editor.Homes);
+        return Editor.State.Notes.Count == 0 ? page : WithNotes(page, Editor.State.Notes);
+    }
+
+    /// <summary>The user's notes as numbers on the picture, each with a line around its spot.</summary>
+    private static BitmapSource WithNotes(BitmapSource page, IReadOnlyList<MockupNote> notes)
+    {
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawImage(page, new(0, 0, page.PixelWidth, page.PixelHeight));
+            foreach (var (index, note) in notes.Index())
+            {
+                if (note.Area is not { } a) continue;
+                dc.DrawRectangle(null, Drawing.Ink.Pen(Drawing.Ink.Orange, 3, System.Windows.Media.PenLineCap.Flat, new([3, 2], 0)), new(a.X, a.Y, a.Width, a.Height));
+                System.Windows.Point at = new(Math.Clamp(a.X, 14, Math.Max(14, page.PixelWidth - 14)), Math.Clamp(a.Y, 14, Math.Max(14, page.PixelHeight - 14)));
+                dc.DrawEllipse(Drawing.Ink.Orange, Drawing.Ink.Pen(Drawing.Ink.Iron, 2), at, 13, 13);
+                var number = new System.Windows.Media.FormattedText((index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), Words.Culture, System.Windows.FlowDirection.LeftToRight, new(Drawing.Ink.Body, System.Windows.FontStyles.Normal, System.Windows.FontWeights.Bold, System.Windows.FontStretches.Normal), 15, Drawing.Ink.Iron, 1);
+                dc.DrawText(number, new(at.X - number.Width / 2, at.Y - number.Height / 2));
+            }
+        }
+        var picture = new RenderTargetBitmap(page.PixelWidth, page.PixelHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        picture.Render(visual);
+        picture.Freeze();
+        return picture;
+    }
+
+    /// <summary>A live page was copied: as it was, and as the user wants it.</summary>
+    public event Action<Mockup, Mockup>? Copied;
 
     /// <summary>
     /// The picture and a brief for the user's own AI, in one copy: the picture is also saved as a file and the brief names it.
@@ -94,7 +125,7 @@ internal sealed class MockupWindow : IDisposable
         {
             (path, saveProblem) = (null, e.Message);
         }
-        var brief = AiBrief.Write(_rebuild, Editor.State, [.. View.Pins.Select(p => new PinState(p.Number, p.Flaw, p.IsDone))], path);
+        var brief = Brief(path);
         _copies++;
         try
         {
@@ -106,18 +137,23 @@ internal sealed class MockupWindow : IDisposable
             View.Tell(Words.Get("BriefNotCopied", e.Message));
             return;
         }
-        View.Tell(saveProblem is null ? Words.Get("BriefCopied") : Words.Get("BriefCopiedNoFile", saveProblem));
+        if (Editor.State.IsLive) Copied?.Invoke(_rebuild, Editor.State);
+        View.Tell(saveProblem is null ? Words.Get(Editor.State.IsLive ? "LiveCopied" : "BriefCopied") : Words.Get("BriefCopiedNoFile", saveProblem));
     }
 
     /// <summary>The brief as it would be copied now, without saving or copying anything.</summary>
-    internal string Brief() => AiBrief.Write(_rebuild, Editor.State, [.. View.Pins.Select(p => new PinState(p.Number, p.Flaw, p.IsDone))], null);
+    internal string Brief(string? picturePath = null)
+    {
+        PinState[] flaws = [.. View.Pins.Where(p => p.Note is null).Select(p => new PinState(p.Number, p.Flaw, p.IsDone))];
+        return Editor.State.IsLive ? AiBrief.WriteLive(_rebuild, Editor.State, flaws, picturePath) : AiBrief.Write(_rebuild, Editor.State, flaws, picturePath);
+    }
 
     // ---- Telling Fuse
 
     private NoteBox OpenNote()
     {
         View.FinishRetyping();
-        var note = new NoteBox(_pasting, _stage.MotionEnabled);
+        var note = new NoteBox(_pasting, _stage.MotionEnabled, Editor.State.IsLive ? Words.Get("LiveNote") : null);
         note.Sent += () => Send(note);
         note.Closed += CloseNote;
         View.OpenNote(note);
@@ -137,6 +173,14 @@ internal sealed class MockupWindow : IDisposable
     private void Send(NoteBox note)
     {
         View.FinishRetyping();
+        if (Editor.State.IsLive)
+        {
+            // Nothing to wait for: the note goes with the copy.
+            _notes++;
+            Editor.AddNote(new(note.Note, Editor.Focus, [.. note.References]));
+            CloseNote();
+            return;
+        }
         var revision = new MockupRevision(Editor.State, MockupArt.Encode(Picture()), note.Note, Editor.Focus, Editor.FocusIds(), [.. note.References]);
         note.Wait();
         _notes++;

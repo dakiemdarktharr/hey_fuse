@@ -2,7 +2,16 @@ namespace Fuse.Contracts;
 
 public enum DesignApp { Unknown, PowerPoint, Blender, FigmaWeb, Canva }
 
-public sealed record ForegroundApp(nint WindowHandle, string ProcessName, string WindowTitle, DesignApp App, string? ActiveTool);
+public sealed record ForegroundApp(nint WindowHandle, string ProcessName, string WindowTitle, DesignApp App, string? ActiveTool)
+{
+    /// <summary>The web page shown in a browser or web app; null for other apps, or when it could not be read.</summary>
+    public WebPage? Page { get; init; }
+}
+
+/// <param name="Bounds">The part of the page that shows, in screen pixels, without the browser's own bars.</param>
+/// <param name="Pictures">Pictures on it that have no name, so they are not among the controls.</param>
+public sealed record WebPage(PixelRect Bounds, IReadOnlyList<PixelRect> Pictures);
+
 
 /// <summary>A control reported by Windows UI Automation. Ids are only valid within the snapshot that produced them.</summary>
 public sealed record UiElement(int Id, string Kind, string Name, PixelRect Bounds);

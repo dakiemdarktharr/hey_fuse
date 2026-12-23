@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.RegularExpressions;
 using Fuse.Brain;
 using Fuse.Contracts;
+using Fuse.Overlay.Mockups;
 using Fuse.Editing;
 using Fuse.Voice;
 
@@ -118,6 +119,7 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.FixRequested += OnFix;
         parts.Overlay.IdeaChosen += OnIdea;
         parts.Overlay.MockupRevisionRequested += OnRevision;
+        parts.Overlay.MockupCopied += OnCopied;
         parts.Overlay.TutorialSkipped += EndTutorial;
         parts.Overlay.ObjectionSent += OnObjection;
         parts.Overlay.MockupClosed += m => parts.Track("editor_closed", new Dictionary<string, object?>
@@ -137,6 +139,7 @@ internal sealed partial class Conductor : IDisposable
         commands.Add(new("lastReview", "Last review", ["nhận xét lần trước", "last review"], ShowLastReview,
             () => _lastReview is not null, () => _canUndo ? 0 : 2));
         commands.Add(new("circle", "Circle an area", ["khoanh", "khoanh vùng", "circle", "circle an area"], () => OnMenu(MenuChoice.Region)));
+        commands.Add(new("adjust", "Adjust this page", ["adjust", "adjust page", "chỉnh trang", "chỉnh tay", "check", "check page", "kiểm lại"], () => OnMenu(MenuChoice.Adjust), () => _parts.ActiveWindow() is not null));
         commands.Add(new("newConversation", "New conversation", ["hội thoại mới", "new conversation"], OnNewConversation));
         commands.Add(new("demo", "Show a sample", ["demo", "xem mẫu", "sample"], ShowDemo));
         if (_parts.Mockups is not null)
@@ -373,6 +376,9 @@ internal sealed partial class Conductor : IDisposable
             case MenuChoice.Review when _parts.ActiveWindow() is { } window:
                 var handle = _parts.ActiveHandle();
                 Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", window.Center, window, Window: handle), ct));
+                break;
+            case MenuChoice.Adjust:
+                Start(AdjustAsync);
                 break;
             case MenuChoice.Review:
                 _parts.Overlay.ShowError("No window is open to review. Open your design, then try again.");
@@ -688,6 +694,83 @@ internal sealed partial class Conductor : IDisposable
         var project = _parts.ActiveTitle() is { } window ? BrandMemory.ProjectKey(window.Process, window.Title) : null;
         var source = handle != 0 ? await WindowAsync(handle, area.Value, ct) : RegionImage.Crop(await _parts.Capture.CaptureMonitorAsync(area.Value.Center, ct), area.Value);
         await OpenMockupAsync(source, note, references, [], project, ct);
+    }
+
+    // ---- A page changed by hand
+
+    /// <summary>What the user copied for their own AI and Fuse has not yet seen done: the page before, and as they want it.</summary>
+    private readonly List<(Mockup Before, Mockup Wanted)> _copied = [];
+    private const int MostCopied = 8;
+    /// <summary>Longer than for a question: here every part counts, and nothing else is waited for.</summary>
+    private static readonly TimeSpan PageBudget = TimeSpan.FromMilliseconds(1500);
+
+    private void OnCopied(Mockup before, Mockup wanted)
+    {
+        lock (_copied)
+        {
+            // The same editor copied again: the newer wish counts.
+            _copied.RemoveAll(c => ReferenceEquals(c.Before, before));
+            _copied.Add((before, wanted));
+            if (_copied.Count > MostCopied) _copied.RemoveAt(0);
+        }
+    }
+
+    /// <summary>
+    /// The page in front, at once as parts to drag, without any AI. When the user copied changes of this same page before, it also says
+    /// which of them their AI has made, with what is left pinned on the page.
+    /// </summary>
+    private async Task AdjustAsync(CancellationToken ct)
+    {
+        var handle = _parts.ActiveHandle();
+        if (_parts.ActiveWindow() is not { } window)
+        {
+            _parts.Overlay.ShowError("No window is open to adjust. Open your page, then try again.");
+            return;
+        }
+        var started = Environment.TickCount64;
+        var outcome = "ok";
+        var parts = 0;
+        try
+        {
+            var shooting = WindowAsync(handle, window, ct);
+            var reading = _parts.Reader.ReadAsync(window.Center, PageBudget, ct);
+            await Task.WhenAll(shooting, reading);
+            var (app, elements) = await reading;
+            if (handle != 0 && app.WindowHandle != handle)
+            {
+                outcome = "covered";
+                _parts.Overlay.ShowError("Another window lies over your page. Move it away, then try again.");
+                return;
+            }
+            var shot = await shooting;
+            var page = await Task.Run(() => LivePage.Build(shot, app, elements), ct);
+            if (page is null)
+            {
+                outcome = "no_parts";
+                _parts.Overlay.ShowError("This window doesn't tell Windows what is in it, so Fuse can't take it apart. Type \"rebuild\" and Claude rebuilds it from the picture.");
+                return;
+            }
+            parts = page.Elements.Count;
+            (Mockup Before, Mockup Wanted)[] copied;
+            lock (_copied) copied = [.. _copied];
+            var checks = await Task.Run(() => copied.Select(c => (Copy: c, Result: LiveCheck.Compare(c.Before, c.Wanted, page))).Where(c => c.Result is not null).ToArray(), ct);
+            int landed = checks.Sum(c => c.Result!.Landed), wanted = checks.Sum(c => c.Result!.Wanted);
+            DesignFlaw[] left = [.. checks.SelectMany(c => c.Result!.Left)];
+            // Notes are judged by the user, once; what is measured stays until it is there.
+            lock (_copied)
+                foreach (var done in checks.Where(c => c.Result!.Landed == c.Result.Wanted && c.Result.Left.All(l => l.Severity != FlawSeverity.Critical))) _copied.Remove(done.Copy);
+            _parts.Overlay.ShowMockup(page, left, checks.Length == 0 ? null : landed == wanted && left.Length == 0 ? "Every change is there." : $"{landed} of {wanted} changes are there.");
+            _parts.Log($"Page taken apart: {parts} parts in {Environment.TickCount64 - started} ms{(checks.Length > 0 ? $", {landed} of {wanted} changes landed" : "")}.");
+        }
+        catch (OperationCanceledException)
+        {
+            outcome = "cancelled";
+            throw;
+        }
+        finally
+        {
+            _parts.Track("adjust", new Dictionary<string, object?> { ["parts"] = parts, ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome });
+        }
     }
 
     private async Task OpenMockupAsync(Screenshot source, string note, IReadOnlyList<string> references, IReadOnlyList<DesignFlaw> flaws, string? project, CancellationToken ct)
@@ -1169,6 +1252,7 @@ internal sealed partial class Conductor : IDisposable
         _parts.Voice.WakeWordHeard -= OnWakeWord;
         _parts.Settings.Changed -= FollowVoiceSetting;
         _parts.Overlay.MockupRevisionRequested -= OnRevision;
+        _parts.Overlay.MockupCopied -= OnCopied;
         _closing.Cancel();
         _studio?.Dispose();
         lock (_lock)

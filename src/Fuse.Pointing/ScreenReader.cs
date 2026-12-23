@@ -56,7 +56,7 @@ public sealed class ScreenReader : IScreenReader
         var result = walk.Snapshot();
         foreach (var problem in result.Problems) Diagnostic?.Invoke($"Reading {process}: {problem}");
         var app = AppIdentity.Identify(process, main.Title, result.Url);
-        return (new ForegroundApp(main.Handle, process, main.Title, app, AppIdentity.ActiveTool(app, result.SwitchedOn)), Order(result.Controls, at));
+        return (new ForegroundApp(main.Handle, process, main.Title, app, AppIdentity.ActiveTool(app, result.SwitchedOn)) { Page = result.Page }, Order(result.Controls, at));
     }
 
     /// <summary>What matters most comes first, because the model is given only the start of a long list: open menus and dialogs, then controls near the pointer, then text.</summary>

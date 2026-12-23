@@ -3,7 +3,7 @@ namespace Fuse.Contracts;
 public enum MascotMood { Hidden, Idle, Listening, Thinking, Talking, Pointing, Happy, Confused, Wink, Surprised }
 
 /// <summary>Ask opens the text box, Review looks at the window the user is working in, and Region lets them draw a loop without holding keys.</summary>
-public enum MenuChoice { Ask, Review, Region }
+public enum MenuChoice { Ask, Review, Region, Adjust }
 
 /// <summary>Everything Fuse draws. Safe to call from any thread. Never takes focus unless the user types or clicks in it.</summary>
 public interface IOverlay
@@ -80,6 +80,8 @@ public interface IOverlay
     /// pixels as the mockup's source) so the user can fix them by hand. The pins are notes only and never part of the copied picture.
     /// </summary>
     void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws) => ShowMockup(mockup);
+    /// <param name="say">One line in the editor's strip, such as how many changes landed; null for none.</param>
+    void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say) => ShowMockup(mockup, flaws);
     /// <summary>Replaces the editor's mockup with the changed one and shows the summary; the user's earlier version stays one undo away.</summary>
     void UpdateMockup(MockupChange change);
     /// <summary>Ends the wait in the editor with a message; the mockup stays as it was.</summary>
@@ -105,6 +107,8 @@ public interface IOverlay
     event Action<MockupRevision>? MockupRevisionRequested;
     /// <summary>An editor closed; counts only, raised whether or not usage stats are on.</summary>
     event Action<MockupSession>? MockupClosed;
+    /// <summary>The user copied a live page for their own AI: the page as it was, and as they want it. Fuse can check later whether it got there.</summary>
+    event Action<Mockup, Mockup>? MockupCopied { add { } remove { } }
     /// <summary>A button in the Claude setup panel.</summary>
     event Action<ClaudeSetupAction>? ClaudeSetupChosen;
     /// <summary>The user left the practice before its end.</summary>

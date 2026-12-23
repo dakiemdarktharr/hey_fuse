@@ -4,7 +4,7 @@ namespace Fuse.Overlay.Mockups;
 
 /// <summary>A handle on the selected element's frame, named by the edges it moves.</summary>
 [Flags]
-internal enum Edges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8 }
+internal enum Edges { None = 0, Left = 1, Top = 2, Right = 4, Bottom = 8, Turn = 16 }
 
 /// <summary>A line another element's edge or middle lies on, shown while something snaps to it. Image pixels.</summary>
 internal readonly record struct Guide(bool IsVertical, int At);
@@ -29,7 +29,7 @@ internal sealed class MockupEditor
     private Edges _edges;
     private List<PixelPoint>? _loop;
 
-    private enum Gesture { None, Move, Resize, Loop }
+    private enum Gesture { None, Move, Resize, Loop, Turn }
 
     public MockupEditor(Mockup mockup)
     {
@@ -44,6 +44,10 @@ internal sealed class MockupEditor
     public bool CanUndo => _now > 0;
     public bool CanRedo => _now < _history.Count - 1;
     public string? Selected { get; private set; }
+    /// <summary>What was added to <see cref="Selected"/> with Shift.</summary>
+    private readonly List<string> _also = [];
+    /// <summary>Everything selected, the first one first.</summary>
+    public IReadOnlyList<string> Selection => Selected is { } first ? [first, .. _also.Where(i => i != first && Find(i) is not null)] : [];
     public string? Hover { get; private set; }
     /// <summary>Lines being snapped to during a drag.</summary>
     public IReadOnlyList<Guide> Guides { get; private set; } = [];
@@ -93,8 +97,12 @@ internal sealed class MockupEditor
     public int Resizes { get; private set; }
     public int Retypes { get; private set; }
     public int MotionsSet { get; private set; }
+    public int Turns { get; private set; }
+    public int Recolours { get; private set; }
+    public int Arranges { get; private set; }
+    public int Removals { get; private set; }
 
-    private static bool Same(Mockup a, Mockup b) => ReferenceEquals(a, b) || a.Source == b.Source && a.BackgroundHex == b.BackgroundHex && a.Elements.SequenceEqual(b.Elements) && a.Brand.SequenceEqual(b.Brand);
+    private static bool Same(Mockup a, Mockup b) => ReferenceEquals(a, b) || ReferenceEquals(a.Arranged, b.Arranged) && ReferenceEquals(a.Notes, b.Notes) && a.Source == b.Source && a.BackgroundHex == b.BackgroundHex && a.Elements.SequenceEqual(b.Elements) && a.Brand.SequenceEqual(b.Brand);
 
     /// <summary>Fuse's change, as one step: undo gives back what the user had.</summary>
     public void Replace(Mockup mockup)
@@ -120,7 +128,8 @@ internal sealed class MockupEditor
         Changed?.Invoke();
     }
 
-    private Mockup With(Mockup mockup, MockupElement element) => mockup with { Elements = [.. mockup.Elements.Select(e => e.Id == element.Id ? element : e)] };
+    private static Mockup With(Mockup mockup, IReadOnlyDictionary<string, MockupElement> changed) => mockup with { Elements = [.. mockup.Elements.Select(e => changed.GetValueOrDefault(e.Id, e))] };
+    private static Mockup With(Mockup mockup, MockupElement element) => mockup with { Elements = [.. mockup.Elements.Select(e => e.Id == element.Id ? element : e)] };
 
     // ---- Finding things
 
@@ -130,17 +139,47 @@ internal sealed class MockupEditor
     public IEnumerable<MockupElement> InDrawingOrder => State.Elements.Select((e, i) => (e, i)).OrderBy(p => p.e.Z).ThenBy(p => p.i).Select(p => p.e);
 
     /// <summary>The topmost element under the point, never the background.</summary>
-    public string? Hit(PixelPoint at) => InDrawingOrder.Reverse().FirstOrDefault(e => !IsBackground(e) && Contains(e.Bounds, at))?.Id;
+    public string? Hit(PixelPoint at) => InDrawingOrder.Reverse().FirstOrDefault(e => !IsBackground(e) && Contains(e.Bounds, Level(e, at)) && !IsTurnedAlong(e))?.Id;
+
+    /// <summary>The point as the element sees it when it is not turned.</summary>
+    private static PixelPoint Level(MockupElement e, PixelPoint at) => e.Angle == 0 ? at : Turned(at, Middle(e.Bounds), -e.Angle);
+
+    private static (double X, double Y) Middle(PixelRect r) => (r.X + r.Width / 2.0, r.Y + r.Height / 2.0);
+
+    private static PixelPoint Turned(PixelPoint at, (double X, double Y) around, double degrees)
+    {
+        double a = degrees * Math.PI / 180, x = at.X - around.X, y = at.Y - around.Y;
+        return new((int)Math.Round(around.X + x * Math.Cos(a) - y * Math.Sin(a)), (int)Math.Round(around.Y + x * Math.Sin(a) + y * Math.Cos(a)));
+    }
+
+    /// <summary>What lies on something turned is part of its picture, and no longer where its own box says.</summary>
+    private bool IsTurnedAlong(MockupElement e) => State.IsLive && e.Angle == 0 && State.Elements.Any(p => p.Angle != 0 && LiveTree.Holds(p.Bounds, e.Bounds));
+
+    /// <summary>In a live page what lies on a thing goes with it, all the way down.</summary>
+    private HashSet<string> Family(IEnumerable<string> ids)
+    {
+        var family = ids.ToHashSet();
+        if (State.IsLive)
+            foreach (var top in family.Select(Find).OfType<MockupElement>().ToArray())
+                family.UnionWith(State.Elements.Where(e => LiveTree.Holds(top.Bounds, e.Bounds)).Select(e => e.Id));
+        return family;
+    }
 
     /// <summary>A handle of the selected element under the point.</summary>
     public Edges HandleAt(PixelPoint at)
     {
         if (Find(Selected) is not { } element) return Edges.None;
+        if (Selection.Count > 1) return Edges.None;
         var reach = 6 * Unit;
+        at = Level(element, at);
+        if (State.IsLive && Knob(element) is var knob && Math.Abs(knob.X - at.X) <= reach + Unit && Math.Abs(knob.Y - at.Y) <= reach + Unit) return Edges.Turn;
         foreach (var (edges, point) in Handles(element.Bounds))
             if (Math.Abs(point.X - at.X) <= reach && Math.Abs(point.Y - at.Y) <= reach) return edges;
         return Edges.None;
     }
+
+    /// <summary>Turns the selected element: over the middle of its top edge, or inside it when there is no room above. Before turning.</summary>
+    public PixelPoint Knob(MockupElement e) => new(e.Bounds.X + e.Bounds.Width / 2, (int)(e.Bounds.Y - 26 * Unit is var y && y >= 0 || e.Angle != 0 ? e.Bounds.Y - 26 * Unit : e.Bounds.Y + 14 * Unit));
 
     public static IEnumerable<(Edges Edges, PixelPoint At)> Handles(PixelRect b)
     {
@@ -168,21 +207,31 @@ internal sealed class MockupEditor
     }
 
     /// <param name="loop">Draw a loop even when the press is on an element: with the right button, or with Alt held.</param>
-    public void Press(PixelPoint at, bool loop = false)
+    /// <param name="add">With Shift held: puts the element into the selection, or takes it out.</param>
+    public void Press(PixelPoint at, bool loop = false, bool add = false)
     {
         Cancel();
         _press = at;
         _edges = loop ? Edges.None : HandleAt(at);
-        if (_edges != Edges.None) (_gesture, _held) = (Gesture.Resize, Find(Selected));
+        if (add && !loop && Hit(at) is { } other)
+        {
+            Toggle(other);
+            _press = null;
+        }
+        else if (_edges == Edges.Turn) (_gesture, _held) = (Gesture.Turn, Find(Selected));
+        else if (_edges != Edges.None) (_gesture, _held) = (Gesture.Resize, Find(Selected));
         else if (!loop && Hit(at) is { } id)
         {
-            Selected = id;
+            // Taking hold of one of several moves them all.
+            if (!Selection.Contains(id)) _also.Clear();
+            if (_also.Count == 0) Selected = id;
             (_gesture, _held) = (Gesture.Move, Find(id));
         }
         else
         {
             // Empty paper, the background, the desk around the page, or asked for: a loop starts here.
             Selected = null;
+            _also.Clear();
             _gesture = Gesture.Loop;
             _loop = [Clamp(at)];
         }
@@ -196,7 +245,16 @@ internal sealed class MockupEditor
         switch (_gesture)
         {
             case Gesture.Move when _held is { } held && (_draft is not null || Math.Abs(dx) + Math.Abs(dy) >= 3 * Unit):
-                _draft = With(_history[_now], held with { Bounds = Moved(held, dx, dy) });
+                var to = Moved(held, dx, dy);
+                _draft = Shift(Family(Selection), to.X - held.Bounds.X, to.Y - held.Bounds.Y);
+                break;
+            case Gesture.Turn when _held is { } held:
+                var (mx, my) = Middle(held.Bounds);
+                var angle = Math.Atan2(at.Y - my, at.X - mx) * 180 / Math.PI + 90;
+                // Catches on straight and on the half corners.
+                var near = Math.Round(angle / 45) * 45;
+                if (Math.Abs(angle - near) <= 3) angle = near;
+                _draft = With(_history[_now], held with { Angle = Math.Round((angle % 360 + 540) % 360 - 180) is var turned && turned == -180 ? 180 : turned });
                 break;
             case Gesture.Resize when _held is { } held:
                 _draft = With(_history[_now], held with { Bounds = Resized(held, dx, dy) });
@@ -222,7 +280,8 @@ internal sealed class MockupEditor
         }
         else if (_draft is { } draft && Commit(draft))
         {
-            if (_gesture == Gesture.Move) Moves++;
+            if (_gesture == Gesture.Turn) Turns++;
+            else if (_gesture == Gesture.Move) Moves++;
             else Resizes++;
         }
         (_press, _draft, _held, _gesture, Guides) = (null, null, null, Gesture.None, []);
@@ -254,6 +313,10 @@ internal sealed class MockupEditor
 
     // ---- Moving and resizing
 
+    /// <summary>The page at the last step with these moved.</summary>
+    private Mockup Shift(IReadOnlySet<string> ids, int dx, int dy) =>
+        With(_history[_now], _history[_now].Elements.Where(e => ids.Contains(e.Id)).ToDictionary(e => e.Id, e => e with { Bounds = e.Bounds with { X = e.Bounds.X + dx, Y = e.Bounds.Y + dy } }));
+
     private PixelRect Moved(MockupElement held, int dx, int dy)
     {
         var b = held.Bounds;
@@ -273,6 +336,7 @@ internal sealed class MockupEditor
     private PixelRect Resized(MockupElement held, int dx, int dy)
     {
         var b = held.Bounds;
+        if (held.Angle != 0) return ResizedTurned(held, dx, dy);
         int left = b.X, top = b.Y, right = b.X + b.Width, bottom = b.Y + b.Height;
         var guides = new List<Guide>();
         if (_edges.HasFlag(Edges.Left)) left = Edge(left + dx, true, l => Math.Min(l, right - Smallest));
@@ -290,15 +354,34 @@ internal sealed class MockupEditor
         }
     }
 
+    /// <summary>A turned element grows along its own sides, and the side across from the one held stays where it is on the page.</summary>
+    private PixelRect ResizedTurned(MockupElement held, int dx, int dy)
+    {
+        var b = held.Bounds;
+        double a = held.Angle * Math.PI / 180, x = dx * Math.Cos(a) + dy * Math.Sin(a), y = -dx * Math.Sin(a) + dy * Math.Cos(a);
+        double left = b.X, top = b.Y, right = b.X + b.Width, bottom = b.Y + b.Height;
+        if (_edges.HasFlag(Edges.Left)) left = Math.Min(left + x, right - Smallest);
+        if (_edges.HasFlag(Edges.Right)) right = Math.Max(right + x, left + Smallest);
+        if (_edges.HasFlag(Edges.Top)) top = Math.Min(top + y, bottom - Smallest);
+        if (_edges.HasFlag(Edges.Bottom)) bottom = Math.Max(bottom + y, top + Smallest);
+        Guides = [];
+        var (mx, my) = Middle(b);
+        double ox = (left + right) / 2 - mx, oy = (top + bottom) / 2 - my;
+        double cx = mx + ox * Math.Cos(a) - oy * Math.Sin(a), cy = my + ox * Math.Sin(a) + oy * Math.Cos(a);
+        return new((int)Math.Round(cx - (right - left) / 2), (int)Math.Round(cy - (bottom - top) / 2), (int)Math.Round(right - left), (int)Math.Round(bottom - top));
+    }
+
     /// <summary>The smallest shift that puts one of <paramref name="lines"/> on an edge or middle of another element, within a few units.</summary>
     private (int Shift, Guide? Guide) Snap(int[] lines, string except, bool vertical)
     {
         var reach = 6 * Unit;
         (int Shift, Guide? Guide) best = (0, null);
         var bestDistance = double.MaxValue;
+        // What moves along is no line to snap to.
+        var along = _gesture == Gesture.Move && State.IsLive ? Family(Selection) : [];
         foreach (var other in State.Elements)
         {
-            if (other.Id == except || IsBackground(other)) continue;
+            if (other.Id == except || along.Contains(other.Id) || IsBackground(other)) continue;
             var o = other.Bounds;
             int[] targets = vertical ? [o.X, o.X + o.Width / 2, o.X + o.Width] : [o.Y, o.Y + o.Height / 2, o.Y + o.Height];
             foreach (var line in lines)
@@ -313,14 +396,163 @@ internal sealed class MockupEditor
     public void Nudge(int dx, int dy)
     {
         if (_press is not null || Find(Selected) is not { } element) return;
-        var b = element.Bounds;
-        if (Commit(With(State, element with { Bounds = b with { X = b.X + dx, Y = b.Y + dy } }), "nudge " + element.Id)) Moves++;
+        if (Commit(Shift(Family(Selection), dx, dy), "nudge " + string.Join(' ', Selection))) Moves++;
         Changed?.Invoke();
     }
 
     public void Select(string? id)
     {
+        _also.Clear();
         Selected = Find(id)?.Id;
+        Changed?.Invoke();
+    }
+
+    /// <summary>Puts one more into the selection, or takes it out of it.</summary>
+    public void Toggle(string id)
+    {
+        if (Find(id) is null) return;
+        if (Selected is null) Selected = id;
+        else if (Selected == id)
+        {
+            Selected = _also.FirstOrDefault();
+            if (_also.Count > 0) _also.RemoveAt(0);
+        }
+        else if (!_also.Remove(id)) _also.Add(id);
+        Changed?.Invoke();
+    }
+
+    // ---- A live page
+
+    /// <summary>What a colour goes to: the ground of a box or button, the letters of words. Pictures have none.</summary>
+    public static bool IsInk(MockupElement e) => e.Kind is MockupKind.Text or MockupKind.Title or MockupKind.Icon or MockupKind.Line;
+
+    public void Recolour(string hex)
+    {
+        if (_press is not null || MockupArt.Parse(hex) is not { } colour) return;
+        var changed = new Dictionary<string, MockupElement>();
+        foreach (var e in Selection.Select(Find).OfType<MockupElement>().Where(e => e.Kind != MockupKind.Image))
+        {
+            if (IsInk(e)) changed[e.Id] = e with { TextHex = hex };
+            // Words that would drown in the new ground turn dark or light with it.
+            else
+            {
+                changed[e.Id] = e with { FillHex = hex, TextHex = Seen(e.TextHex) };
+                foreach (var on in State.Elements.Where(o => IsInk(o) && !changed.ContainsKey(o.Id)))
+                    if (State.Elements.Where(p => p.Kind != MockupKind.Image && LiveTree.Holds(p.Bounds, on.Bounds)).MinBy(p => LivePage.Area(p.Bounds))?.Id == e.Id && Seen(on.TextHex) != on.TextHex)
+                        changed[on.Id] = on with { TextHex = Seen(on.TextHex) };
+            }
+        }
+        string? Seen(string? ink) => MockupArt.Parse(ink) is { } c && Contrast(c, colour) < 3 ? Pixels.Hex(MockupArt.Readable(colour)) : ink;
+        if (changed.Count == 0) return;
+        if (Commit(With(State, changed))) Recolours++;
+        Changed?.Invoke();
+    }
+
+    private static double Contrast(System.Windows.Media.Color a, System.Windows.Media.Color b)
+    {
+        static double Light(System.Windows.Media.Color c)
+        {
+            static double Linear(byte v) => v / 255.0 <= .04045 ? v / 255.0 / 12.92 : Math.Pow((v / 255.0 + .055) / 1.055, 2.4);
+            return .2126 * Linear(c.R) + .7152 * Linear(c.G) + .0722 * Linear(c.B);
+        }
+        double x = Light(a), y = Light(b);
+        return (Math.Max(x, y) + .05) / (Math.Min(x, y) + .05);
+    }
+
+    /// <summary>Takes the selection, and what lies on it, off the page.</summary>
+    public void Remove()
+    {
+        if (_press is not null || Selected is null) return;
+        var gone = Family(Selection);
+        if (Commit(State with { Elements = [.. State.Elements.Where(e => !gone.Contains(e.Id))] })) Removals++;
+        Select(null);
+    }
+
+    /// <summary>What a switch between a row and a column would arrange: the things selected, or those lying directly on the one selected.</summary>
+    private (IReadOnlyList<IReadOnlyList<MockupElement>> Things, bool IsRow)? Group()
+    {
+        if (!State.IsLive || Selected is null) return null;
+        var chosen = Selection.Select(Find).OfType<MockupElement>().ToList();
+        // One thing selected twice over: a card and something on it.
+        chosen = [.. chosen.Where(e => !chosen.Any(p => LiveTree.Holds(p.Bounds, e.Bounds)))];
+        if (chosen.Count == 1)
+        {
+            var on = State.Elements.Where(e => LiveTree.Holds(chosen[0].Bounds, e.Bounds)).ToList();
+            chosen = [.. on.Where(e => !on.Any(p => LiveTree.Holds(p.Bounds, e.Bounds)))];
+        }
+        if (chosen.Count < 2) return null;
+        var across = Clumps(chosen, e => (e.Bounds.X, e.Bounds.X + e.Bounds.Width));
+        if (across.Count > 1) return (across, true);
+        var down = Clumps(chosen, e => (e.Bounds.Y, e.Bounds.Y + e.Bounds.Height));
+        return down.Count > 1 ? (down, false) : null;
+    }
+
+    /// <summary>Things that overlap along one direction belong together, such as a picture with its words under it.</summary>
+    private static List<IReadOnlyList<MockupElement>> Clumps(IEnumerable<MockupElement> things, Func<MockupElement, (int From, int To)> span)
+    {
+        var clumps = new List<IReadOnlyList<MockupElement>>();
+        var end = int.MinValue;
+        foreach (var e in things.OrderBy(e => span(e).From))
+        {
+            if (span(e).From >= end) clumps.Add([e]);
+            else clumps[^1] = [.. clumps[^1], e];
+            end = Math.Max(end, span(e).To);
+        }
+        return clumps;
+    }
+
+    /// <summary>True when the selection is a row that can become a column, false for a column that can become a row, null for neither.</summary>
+    public bool? IsRow => Group()?.IsRow;
+
+    /// <summary>Puts a row one under another, or a column side by side, with the same space between as before.</summary>
+    public void Arrange()
+    {
+        if (_press is not null || Group() is not { } group) return;
+        var (things, isRow) = group;
+        var boxes = things.Select(t => Union(t.Select(e => e.Bounds))).ToArray();
+        var before = Union(boxes);
+        int[] gaps = [.. boxes.Skip(1).Zip(boxes, (b, a) => isRow ? b.X - a.X - a.Width : b.Y - a.Y - a.Height).Order()];
+        var gap = Math.Max(0, gaps[gaps.Length / 2]);
+        var moved = new Dictionary<string, MockupElement>();
+        int x = before.X, y = before.Y;
+        for (var i = 0; i < things.Count; i++)
+        {
+            int dx = x - boxes[i].X, dy = y - boxes[i].Y;
+            foreach (var id in Family(things[i].Select(e => e.Id)))
+                if (Find(id) is { } e) moved[id] = e with { Bounds = e.Bounds with { X = e.Bounds.X + dx, Y = e.Bounds.Y + dy } };
+            boxes[i] = boxes[i] with { X = x, Y = y };
+            if (isRow) y += boxes[i].Height + gap;
+            else x += boxes[i].Width + gap;
+        }
+        var after = Union(boxes);
+        // The panel they lie on keeps the same room around them.
+        if (Selection.Count == 1 && Find(Selected) is { } panel)
+            moved[panel.Id] = panel with { Bounds = panel.Bounds with { Width = Math.Max(Smallest, panel.Bounds.Width + after.Width - before.Width), Height = Math.Max(Smallest, panel.Bounds.Height + after.Height - before.Height) } };
+        string[] ids = [.. things.SelectMany(t => t.Select(e => e.Id))];
+        var others = State.Arranged.Where(a => !a.Ids.ToHashSet().SetEquals(ids)).ToArray();
+        // Switched back is as if never switched.
+        var isBack = others.Length < State.Arranged.Count;
+        if (Commit(With(State, moved) with { Arranged = isBack ? others : [.. others, new(ids, isRow)] })) Arranges++;
+        Changed?.Invoke();
+    }
+
+    private static PixelRect Union(IEnumerable<PixelRect> boxes)
+    {
+        int left = boxes.Min(b => b.X), top = boxes.Min(b => b.Y);
+        return new(left, top, boxes.Max(b => b.X + b.Width) - left, boxes.Max(b => b.Y + b.Height) - top);
+    }
+
+    public void AddNote(MockupNote note)
+    {
+        Commit(State with { Notes = [.. State.Notes, note] });
+        _mergeKey = null;
+        Changed?.Invoke();
+    }
+
+    public void RemoveNote(MockupNote note)
+    {
+        Commit(State with { Notes = [.. State.Notes.Where(n => !ReferenceEquals(n, note))] });
+        _mergeKey = null;
         Changed?.Invoke();
     }
 

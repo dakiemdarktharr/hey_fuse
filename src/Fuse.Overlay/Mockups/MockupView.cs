@@ -26,6 +26,11 @@ internal sealed class MockupView : Canvas
     private readonly Layers _layers = new();
     private readonly MatrixTransform _toUnits = new();
     private readonly PaperButton _motion;
+    /// <summary>Under what is selected on a live page.</summary>
+    private readonly StackPanel _tools;
+    private readonly PaperButton _colour, _arrange;
+    private readonly ColourCard _colours;
+    private IReadOnlyList<MockupNote> _notes = [];
     private readonly TextBlock _tell = new() { TextWrapping = TextWrapping.Wrap, FontSize = 13, MaxWidth = 420, VerticalAlignment = VerticalAlignment.Center, Margin = new(4, 0, 14, 0) };
     private readonly Border _strip;
     /// <summary>Spans the top of the view, so the strip stays at the right edge however long its line gets.</summary>
@@ -70,9 +75,20 @@ internal sealed class MockupView : Canvas
 
         _motion = new PaperButton(ButtonLook.Chip, "", NextMotion) { Visibility = Visibility.Collapsed }.Id("Motion");
         Children.Add(_motion);
+        _colour = new PaperButton(ButtonLook.Chip, Words.Get("LiveColour"), ToggleColours).Id("Colour");
+        _arrange = new PaperButton(ButtonLook.Chip, "", editor.Arrange) { Margin = new(8, 0, 0, 0) }.Id("Arrange");
+        var remove = new PaperButton(ButtonLook.Chip, Words.Get("LiveRemove"), editor.Remove) { Margin = new(8, 0, 0, 0) }.Id("Remove");
+        _tools = new StackPanel { Orientation = Orientation.Horizontal, Visibility = Visibility.Collapsed, Children = { _colour, _arrange, remove } };
+        Children.Add(_tools);
+        _colours = new ColourCard(Palette(editor.State), editor.Recolour) { Visibility = Visibility.Collapsed };
+        Children.Add(_colours);
         _pinNote = new PinNote(done =>
         {
             if (_pinNote!.Pin is { } pin) pin.IsDone = done;
+        }, note =>
+        {
+            ClosePinNote();
+            _editor.RemoveNote(note);
         });
 
         _player.Tick += (_, _) =>
@@ -80,7 +96,11 @@ internal sealed class MockupView : Canvas
             if (_playClock.Elapsed > PlayLength) StopPlaying();
             Draw();
         };
-        _editor.Changed += Draw;
+        _editor.Changed += () =>
+        {
+            ShowNotes();
+            Draw();
+        };
         Place(monitor);
     }
 
@@ -139,12 +159,24 @@ internal sealed class MockupView : Canvas
         using (var dc = _layers.Over.RenderOpen())
         {
             var u = _editor.Unit;
-            if (_editor.Hover is { } hover && hover != _editor.Selected && _editor.Find(hover) is { } h) Frame(dc, h.Bounds, u, dashed: false);
+            if (_editor.Hover is { } hover && hover != _editor.Selected && _editor.Find(hover) is { } h) Frame(dc, h, u, dashed: false);
             if (_editor.Find(_editor.Selected) is { } s && _retyping is null)
             {
-                Frame(dc, s.Bounds, u, dashed: true);
-                foreach (var (_, at) in MockupEditor.Handles(s.Bounds))
-                    dc.DrawRectangle(Ink.Paper, Ink.Pen(Ink.Iron, 1.6 * u), new Rect(at.X - 4 * u, at.Y - 4 * u, 8 * u, 8 * u));
+                foreach (var also in _editor.Selection.Skip(1).Select(_editor.Find).OfType<MockupElement>()) Frame(dc, also, u, dashed: true);
+                Frame(dc, s, u, dashed: true);
+                if (_editor.Selection.Count == 1)
+                {
+                    dc.PushTransform(Turn(s));
+                    foreach (var (_, at) in MockupEditor.Handles(s.Bounds))
+                        dc.DrawRectangle(Ink.Paper, Ink.Pen(Ink.Iron, 1.6 * u), new Rect(at.X - 4 * u, at.Y - 4 * u, 8 * u, 8 * u));
+                    if (state.IsLive)
+                    {
+                        var knob = _editor.Knob(s);
+                        dc.DrawLine(Ink.Pen(Ink.Iron, 1.6 * u), new(knob.X, knob.Y), new(knob.X, s.Bounds.Y));
+                        dc.DrawEllipse(Ink.Orange, Ink.Pen(Ink.Iron, 1.6 * u), new(knob.X, knob.Y), 5.5 * u, 5.5 * u);
+                    }
+                    dc.Pop();
+                }
             }
             foreach (var guide in _editor.Guides)
             {
@@ -175,12 +207,17 @@ internal sealed class MockupView : Canvas
         PlaceMotion();
     }
 
-    private static void Frame(DrawingContext dc, PixelRect bounds, double u, bool dashed)
+    private static Transform Turn(MockupElement e) => e.Angle == 0 ? Transform.Identity : new RotateTransform(e.Angle, e.Bounds.X + e.Bounds.Width / 2.0, e.Bounds.Y + e.Bounds.Height / 2.0);
+
+    private static void Frame(DrawingContext dc, MockupElement e, double u, bool dashed)
     {
+        var bounds = e.Bounds;
+        dc.PushTransform(Turn(e));
         var place = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height);
         place.Inflate(2 * u, 2 * u);
         dc.DrawRectangle(null, Ink.Pen(Ink.Iron, (dashed ? 4 : 3) * u), place);
         dc.DrawRectangle(null, Ink.Pen(Ink.Orange, (dashed ? 2 : 1.2) * u, PenLineCap.Flat, dashed ? new DashStyle([3, 2], 0) : null), place);
+        dc.Pop();
     }
 
     // ---- Motion
@@ -188,18 +225,54 @@ internal sealed class MockupView : Canvas
     /// <summary>Under the selected element: its motion's name. A click gives it the next one and plays it.</summary>
     private void PlaceMotion()
     {
+        FrameworkElement chips = _editor.State.IsLive ? _tools : _motion;
         if (_editor.Find(_editor.Selected) is not { } e || _retyping is not null || _editor.Loop is not null && Note is not null)
         {
-            _motion.Visibility = Visibility.Collapsed;
+            chips.Visibility = _colours.Visibility = Visibility.Collapsed;
             return;
         }
-        _motion.Text = Words.Get("Motion_" + e.Motion);
-        _motion.Visibility = Visibility.Visible;
-        _motion.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-        var place = ToView(e.Bounds);
-        var y = place.Bottom + 10 + _motion.DesiredSize.Height <= Height - 8 ? place.Bottom + 10 : Math.Max(StripRoom, place.Top - 10 - _motion.DesiredSize.Height);
-        SetLeft(_motion, Math.Clamp(place.Left, 8, Math.Max(8, Width - _motion.DesiredSize.Width - 8)));
-        SetTop(_motion, y);
+        var chosen = _editor.Selection.Select(_editor.Find).OfType<MockupElement>().ToArray();
+        if (_editor.State.IsLive)
+        {
+            _colour.Visibility = chosen.Any(c => c.Kind != MockupKind.Image) ? Visibility.Visible : Visibility.Collapsed;
+            if (_colour.Visibility != Visibility.Visible) _colours.Visibility = Visibility.Collapsed;
+            _arrange.Visibility = _editor.IsRow is null ? Visibility.Collapsed : Visibility.Visible;
+            _arrange.Text = Words.Get(_editor.IsRow == true ? "LiveColumn" : "LiveRow");
+        }
+        else _motion.Text = Words.Get("Motion_" + e.Motion);
+        chips.Visibility = Visibility.Visible;
+        chips.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        // What a turned thing covers is its corners' box.
+        var place = chosen.Select(c => Rect.Transform(Turn(c).TransformBounds(new Rect(c.Bounds.X, c.Bounds.Y, c.Bounds.Width, c.Bounds.Height)), _toUnits.Matrix)).Aggregate(Rect.Union);
+        var y = place.Bottom + 10 + chips.DesiredSize.Height <= Height - 8 ? place.Bottom + 10 : Math.Max(StripRoom, place.Top - 10 - chips.DesiredSize.Height);
+        var x = Math.Clamp(place.Left, 8, Math.Max(8, Width - chips.DesiredSize.Width - 8));
+        SetLeft(chips, x);
+        SetTop(chips, y);
+        _colours.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        SetLeft(_colours, Math.Clamp(x, 8, Math.Max(8, Width - _colours.DesiredSize.Width - 8)));
+        SetTop(_colours, y + chips.DesiredSize.Height + 8 + _colours.DesiredSize.Height <= Height - 8 ? y + chips.DesiredSize.Height + 8 : Math.Max(8, y - 8 - _colours.DesiredSize.Height));
+    }
+
+    // ---- Colours
+
+    private void ToggleColours()
+    {
+        if (_colours.Visibility == Visibility.Visible)
+        {
+            _colours.Visibility = Visibility.Collapsed;
+            return;
+        }
+        _colours.Visibility = Visibility.Visible;
+        PlaceMotion();
+    }
+
+    /// <summary>The page's own colours, the most used first, no two alike.</summary>
+    internal static IReadOnlyList<string> Palette(Mockup page)
+    {
+        var palette = new List<string>();
+        foreach (var hex in new[] { page.BackgroundHex }.Concat(page.Elements.SelectMany(e => new[] { e.FillHex, e.TextHex }).OfType<string>().GroupBy(h => h).OrderByDescending(g => g.Count()).Select(g => g.Key)))
+            if (palette.Count < 10 && MockupArt.Parse(hex) is { } c && palette.All(p => Pixels.Distance(MockupArt.Parse(p)!.Value, c) > 24)) palette.Add(hex);
+        return palette;
     }
 
     private void NextMotion()
@@ -238,28 +311,53 @@ internal sealed class MockupView : Canvas
         ClosePinNote();
         foreach (var (index, flaw) in flaws.Index())
         {
-            var pin = new FlawPin(index + 1, flaw);
-            pin.MouseEnter += (_, _) =>
-            {
-                if (!_isPinNoteHeld) OpenPinNote(pin);
-            };
-            pin.MouseLeave += (_, _) =>
-            {
-                if (!_isPinNoteHeld && _pinNote.Pin == pin) ClosePinNote();
-            };
-            pin.Click += (_, _) =>
-            {
-                if (_isPinNoteHeld && _pinNote.Pin == pin) ClosePinNote();
-                else
-                {
-                    OpenPinNote(pin);
-                    _isPinNoteHeld = true;
-                }
-            };
-            _pins.Add(pin);
-            Children.Add(pin);
+            AddPin(new(index + 1, flaw));
         }
         // The note goes over the pins.
+        Children.Remove(_pinNote);
+        Children.Add(_pinNote);
+        _notes = [];
+        ShowNotes();
+        PlacePins();
+    }
+
+    private void AddPin(FlawPin pin)
+    {
+        pin.MouseEnter += (_, _) =>
+        {
+            if (!_isPinNoteHeld) OpenPinNote(pin);
+        };
+        pin.MouseLeave += (_, _) =>
+        {
+            if (!_isPinNoteHeld && _pinNote.Pin == pin) ClosePinNote();
+        };
+        pin.Click += (_, _) =>
+        {
+            if (_isPinNoteHeld && _pinNote.Pin == pin) ClosePinNote();
+            else
+            {
+                OpenPinNote(pin);
+                _isPinNoteHeld = true;
+            }
+        };
+        _pins.Add(pin);
+        Children.Add(pin);
+    }
+
+    /// <summary>The user's own notes, numbered on from the flaws.</summary>
+    private void ShowNotes()
+    {
+        var notes = _editor.State.Notes;
+        if (ReferenceEquals(notes, _notes)) return;
+        _notes = notes;
+        ClosePinNote();
+        foreach (var old in _pins.Where(p => p.Note is not null).ToArray())
+        {
+            _pins.Remove(old);
+            Children.Remove(old);
+        }
+        var flaws = _pins.Count;
+        foreach (var (index, note) in notes.Index()) AddPin(new(flaws + index + 1, new(note.Text, "", FlawSeverity.Major, note.Area ?? new(0, 0, _editor.Width, _editor.Height)), note));
         Children.Remove(_pinNote);
         Children.Add(_pinNote);
         PlacePins();
@@ -309,6 +407,7 @@ internal sealed class MockupView : Canvas
 
     // ---- Telling
 
+    /// <summary>One line in the strip; null takes it away.</summary>
     public void Tell(string? message)
     {
         _tell.Text = message ?? "";
@@ -326,13 +425,15 @@ internal sealed class MockupView : Canvas
         ClosePinNote();
         Focus();
         var at = ToImage(e.GetPosition(this));
-        if (e.ClickCount == 2 && _editor.Hit(at) is { } id && _editor.Find(id) is { Text: not null } element && element.Kind is not (MockupKind.Image or MockupKind.Icon or MockupKind.Line))
+        if (e.ClickCount == 2 && _editor.Hit(at) is { } id && _editor.Find(id) is { Text: not null } element && element.Kind is not (MockupKind.Image or MockupKind.Icon or MockupKind.Line)
+            // A panel on a live page is only known by the words on it.
+            && !(_editor.State.IsLive && element.Kind == MockupKind.Box))
         {
             StartRetyping(element);
             return;
         }
         CaptureMouse();
-        _editor.Press(at, loop: HeldKeys.Alt);
+        _editor.Press(at, loop: HeldKeys.Alt, add: HeldKeys.Shift && _editor.State.IsLive);
     }
 
     /// <summary>The right button always draws a loop, even starting on an element.</summary>
@@ -499,7 +600,13 @@ internal sealed class MockupView : Canvas
                 var (dx, dy) = key switch { Key.Left => (-step, 0), Key.Right => (step, 0), Key.Up => (0, -step), _ => (0, step) };
                 _editor.Nudge(dx, dy);
                 return true;
-            case Key.Space:
+            case Key.Delete when _editor.State.IsLive && _editor.Selected is not null:
+                _editor.Remove();
+                return true;
+            case Key.Escape when _colours.Visibility == Visibility.Visible:
+                _colours.Visibility = Visibility.Collapsed;
+                return true;
+            case Key.Space when !_editor.State.IsLive:
                 Play();
                 return true;
             case Key.Enter:

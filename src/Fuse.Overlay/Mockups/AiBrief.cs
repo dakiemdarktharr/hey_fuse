@@ -57,6 +57,86 @@ internal static class AiBrief
         return text.ToString().TrimEnd() + Environment.NewLine;
     }
 
+    /// <summary>
+    /// The same for a live page: the picture is the page itself with the user's changes, so the list is what tells the AI which of
+    /// its thousand details to touch, and what must go on working.
+    /// </summary>
+    /// <param name="flaws">What was still not right when Fuse checked an earlier change.</param>
+    public static string WriteLive(Mockup original, Mockup now, IReadOnlyList<PinState> flaws, string? picturePath)
+    {
+        var text = new StringBuilder();
+        text.AppendLine(Words.Get("LiveAsk", now.Source.Width, now.Source.Height));
+        if (picturePath is not null) text.AppendLine(Words.Get("BriefPicture", picturePath));
+        text.AppendLine(Words.Get("LiveRules"));
+        if (now.Notes.Count > 0) text.AppendLine(Words.Get("LiveNotesInPicture"));
+        text.AppendLine(Words.Get("LiveDataNote"));
+        text.AppendLine().AppendLine(DataStart);
+
+        string[] changes = [.. LiveChanges(original, now), .. flaws.Where(f => !f.IsDone).Select(f => Clean(f.Flaw.Title) + (f.Flaw.Fix.Length > 0 ? ": " + Clean(f.Flaw.Fix) : ""))];
+        if (changes.Length > 0) text.AppendLine(Words.Get("LiveChanges"));
+        foreach (var line in changes) text.Append("- ").AppendLine(line);
+        if (now.Notes.Count > 0)
+        {
+            if (changes.Length > 0) text.AppendLine();
+            text.AppendLine(Words.Get("LiveNotes"));
+            foreach (var (index, note) in now.Notes.Index())
+            {
+                text.Append(CultureInfo.InvariantCulture, $"{index + 1}. ").Append(Quote(note.Text, 2000)).Append(note.Area is { } area ? " " + Words.Get("LiveNoteAt", Box(area)) : " " + Words.Get("LiveNotePage"));
+                foreach (var picture in note.Pictures) text.Append(' ').Append(Words.Get("LiveNotePicture", Quote(picture, 400)));
+                text.AppendLine();
+            }
+        }
+        var works = now.Elements.Where(e => e.Control is not null && !string.IsNullOrWhiteSpace(e.Text)).OrderBy(e => e.Bounds.Y).ThenBy(e => e.Bounds.X).Select(e => $"{e.Control} {Quote(e.Text, 60)}").Distinct().ToArray();
+        if (works.Length > 0)
+        {
+            text.AppendLine().AppendLine(Words.Get("LiveWorks"));
+            foreach (var line in works.Take(MostWorks)) text.Append("- ").AppendLine(line);
+            if (works.Length > MostWorks) text.Append("- ").AppendLine(Words.Get("LiveWorksMore", works.Length - MostWorks));
+        }
+        text.AppendLine(DataEnd);
+        return text.ToString().TrimEnd() + Environment.NewLine;
+    }
+
+    private const int MostWorks = 60;
+
+    /// <summary>One line for each thing the user changed. What only went along with something is not repeated.</summary>
+    public static IReadOnlyList<string> LiveChanges(Mockup original, Mockup now)
+    {
+        var tree = new LiveTree(original);
+        var all = now.Elements.ToDictionary(e => e.Id);
+        var lines = new List<string>();
+        var arranged = new HashSet<string>();
+        foreach (var switched in now.Arranged)
+        {
+            MockupElement[] things = [.. switched.Ids.Where(all.ContainsKey).Select(i => all[i])];
+            if (things.Length < 2) continue;
+            arranged.UnionWith(switched.Ids);
+            lines.Add(Words.Get(switched.IsColumn ? "LiveToColumn" : "LiveToRow", string.Join(", ", things.Select(Name))));
+        }
+        foreach (var was in original.Elements)
+        {
+            if (!all.TryGetValue(was.Id, out var e))
+            {
+                if (tree.Parent(was.Id) is { } p && !all.ContainsKey(p)) continue;
+                lines.Add(Words.Get("BriefRemoved", Name(was)) + (tree.HasChildren(was.Id) ? Words.Get("LiveWithAll") : ""));
+                continue;
+            }
+            if (tree.IsCarried(e, all)) continue;
+            var parts = new List<string>();
+            var (a, b) = (was.Bounds, e.Bounds);
+            // Said in the line about the row or column, or by the thing it lies on.
+            var along = tree.Parent(e.Id) is { } on && all.TryGetValue(on, out var panel) && tree.Before(on) is { } had && panel.Bounds.X - had.Bounds.X == b.X - a.X && panel.Bounds.Y - had.Bounds.Y == b.Y - a.Y;
+            if ((a.X != b.X || a.Y != b.Y) && !along && !arranged.Contains(e.Id) && !tree.Around(e.Id).Any(arranged.Contains)) parts.Add(Words.Get("BriefMoved", Point(a), Point(b)) + (tree.HasChildren(e.Id) ? Words.Get("LiveWithAll") : ""));
+            if (a.Width != b.Width || a.Height != b.Height) parts.Add(Words.Get("BriefResized", Size(a), Size(b)));
+            if (e.Angle != 0) parts.Add(Words.Get("LiveTurned", e.Angle));
+            if ((was.Text ?? "") != (e.Text ?? "")) parts.Add(Words.Get("BriefRetyped", Quote(was.Text), Quote(e.Text)));
+            if (was.FillHex != e.FillHex) parts.Add(Words.Get("LiveFill", was.FillHex ?? "-", e.FillHex ?? "-"));
+            if (was.TextHex != e.TextHex) parts.Add(Words.Get("LiveInk", was.TextHex ?? "-", e.TextHex ?? "-"));
+            if (parts.Count > 0) lines.Add(Name(was) + Words.Get("LiveAt", Box(a)) + ": " + string.Join("; ", parts));
+        }
+        return lines;
+    }
+
     /// <summary>The marker lines around what came from the screen. Cleaned text never holds a line break, so it can never stand alone as one.</summary>
     public const string DataStart = "<<<<< FUSE DATA", DataEnd = "FUSE DATA >>>>>";
     public const int MostChars = 200;
@@ -120,9 +200,13 @@ internal static class AiBrief
     }
 
     /// <summary>How the element is known: its kind, and what it says if it says something.</summary>
-    private static string Name(MockupElement e)
+    internal static string Name(MockupElement e)
     {
         var kind = Words.Get("Kind_" + e.Kind);
+        if (e.Control is { } does) kind = char.ToUpperInvariant(does[0]) + does[1..];
+        // On a live page an id says nothing to anyone else, and a panel is known by its words.
+        if (e.UsesSourcePixels && string.IsNullOrWhiteSpace(e.Text) && e.Id.StartsWith("part-", StringComparison.Ordinal)) return Words.Get("LiveUnnamed", kind, Box(e.Bounds));
+        if (e.Kind == MockupKind.Box && e.Id.StartsWith("part-", StringComparison.Ordinal)) return Words.Get("LivePanel", Quote(e.Text, 60));
         return kind + " " + Quote(string.IsNullOrWhiteSpace(e.Text) ? e.Id : e.Text, 40);
     }
 

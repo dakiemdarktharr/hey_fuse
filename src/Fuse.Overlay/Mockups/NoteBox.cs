@@ -23,8 +23,10 @@ internal sealed class NoteBox : Border
     private readonly Border _cordHolder = new() { Margin = new(0, 8, 0, 0), Visibility = Visibility.Collapsed, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly bool _moves;
 
-    public NoteBox(Pasting pasting, bool moves)
+    /// <param name="hint">What the empty box says.</param>
+    public NoteBox(Pasting pasting, bool moves, string? hint = null)
     {
+        hint ??= Words.Get("MockupNote");
         _moves = moves;
         Background = Ink.Paper;
         BorderBrush = Ink.Iron;
@@ -33,10 +35,10 @@ internal sealed class NoteBox : Border
         Padding = new(12, 4, 10, 10);
         Width = BoxWidth;
         Resources = Paper.NewTheme();
-        System.Windows.Automation.AutomationProperties.SetName(this, Words.Get("MockupNote"));
+        System.Windows.Automation.AutomationProperties.SetName(this, hint);
         _box = new TextBox { MaxLength = 2000, MaxHeight = 120, AcceptsReturn = true }.Id("MockupNote");
         _send = new PaperButton(ButtonLook.Send, Words.Get("Send"), Send) { VerticalAlignment = VerticalAlignment.Bottom, Margin = new(8, 0, 0, 4), IsEnabled = false }.Id("Send");
-        var input = Paper.Input(_box, Words.Get("MockupNote"));
+        var input = Paper.Input(_box, hint);
         Grid.SetColumn(_send, 1);
         var line = new Grid { Children = { input, _send }, ColumnDefinitions = { new(), new() { Width = GridLength.Auto } } };
         _problem = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12, FontWeight = FontWeights.SemiBold, Margin = new(0, 8, 0, 0), Visibility = Visibility.Collapsed }.Id("MockupProblem");

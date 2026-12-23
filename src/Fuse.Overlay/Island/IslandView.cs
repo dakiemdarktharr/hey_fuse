@@ -135,6 +135,7 @@ internal sealed class IslandView : Grid
         [
             new Keycap(Words.Get("IslandAskKey"), "1", () => Chosen?.Invoke(MenuChoice.Ask)).Id("IslandAsk"),
             new Keycap(Words.Get("IslandReviewKey"), "2", () => Chosen?.Invoke(MenuChoice.Review)).Id("IslandReview"),
+            new Keycap(Words.Get("IslandAdjustKey"), "3", () => Chosen?.Invoke(MenuChoice.Adjust)).Id("IslandAdjust"),
             new Keycap(Words.Get("IslandCircleKey"), "C", () => Chosen?.Invoke(MenuChoice.Region)).Id("IslandCircle"),
         ];
         Keys[0].IsSelected = true;
@@ -779,7 +780,7 @@ internal sealed class IslandView : Grid
     public void Relabel()
     {
         _ask.Text = Words.Get("IslandAsk");
-        foreach (var (key, word) in Keys.Zip(new[] { "IslandAskKey", "IslandReviewKey", "IslandCircleKey" }))
+        foreach (var (key, word) in Keys.Zip(new[] { "IslandAskKey", "IslandReviewKey", "IslandAdjustKey", "IslandCircleKey" }))
         {
             key.Word = Words.Get(word);
             AutomationProperties.SetName(key, key.Word);

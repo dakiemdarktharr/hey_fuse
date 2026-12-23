@@ -1,0 +1,146 @@
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using Fuse.Contracts;
+
+namespace Fuse.Overlay.Mockups;
+
+/// <summary>What lies in what on the page as it was, and so what goes along when something is changed.</summary>
+internal sealed class LiveTree
+{
+    private readonly Dictionary<string, MockupElement> _was;
+    private readonly Dictionary<string, string> _parents = [];
+
+    public LiveTree(Mockup original)
+    {
+        _was = original.Elements.ToDictionary(e => e.Id);
+        foreach (var e in original.Elements)
+            if (original.Elements.Where(p => p.Id != e.Id && Holds(p.Bounds, e.Bounds)).MinBy(p => LivePage.Area(p.Bounds)) is { } parent) _parents[e.Id] = parent.Id;
+    }
+
+    public static bool Holds(PixelRect outer, PixelRect inner) => LivePage.Area(outer) > LivePage.Area(inner)
+        && inner.X >= outer.X - 1 && inner.Y >= outer.Y - 1 && inner.X + inner.Width <= outer.X + outer.Width + 1 && inner.Y + inner.Height <= outer.Y + outer.Height + 1;
+
+    public IReadOnlyCollection<MockupElement> Was => _was.Values;
+    public MockupElement? Before(string id) => _was.GetValueOrDefault(id);
+    public string? Parent(string id) => _parents.GetValueOrDefault(id);
+    public bool HasChildren(string id) => _parents.ContainsValue(id);
+
+    /// <summary>Everything the element lay in, nearest first.</summary>
+    public IEnumerable<string> Around(string id)
+    {
+        for (var p = Parent(id); p is not null; p = Parent(p)) yield return p;
+    }
+
+    /// <summary>It looks and lies as it did, seen from what it lies in: nothing to say or to draw about it on its own.</summary>
+    public bool IsCarried(MockupElement now, IReadOnlyDictionary<string, MockupElement> all)
+    {
+        if (!_was.TryGetValue(now.Id, out var was)) return false;
+        if (now.Angle != 0 || now.Text != was.Text || now.FillHex != was.FillHex || now.TextHex != was.TextHex || now.Bounds.Width != was.Bounds.Width || now.Bounds.Height != was.Bounds.Height) return false;
+        int dx = now.Bounds.X - was.Bounds.X, dy = now.Bounds.Y - was.Bounds.Y;
+        if (Parent(now.Id) is not { } id) return dx == 0 && dy == 0;
+        return all.TryGetValue(id, out var parent) && _was[id] is var before && parent.Bounds.X - before.Bounds.X == dx && parent.Bounds.Y - before.Bounds.Y == dy;
+    }
+}
+
+/// <summary>
+/// Draws a live page: the page's own picture, with what was changed lifted off it and the place behind it filled with the colour around it.
+/// What lies in something that moved is part of that thing's picture.
+/// </summary>
+internal sealed class LiveSheet(BitmapSource source, Mockup original)
+{
+    private readonly Pixels _page = Pixels.From(source);
+    private readonly Dictionary<string, (Color Ground, Color? Ink)> _looks = [];
+    private readonly Dictionary<string, BitmapSource> _parts = [];
+    private (string Key, BitmapSource Picture)? _ground;
+
+    public LiveTree Tree { get; } = new(original);
+
+    private (Color Ground, Color? Ink) Look(MockupElement was) => _looks.TryGetValue(was.Id, out var look) ? look : _looks[was.Id] = _page.Look(was.Bounds);
+
+    /// <summary>The new ground of a part: its own, or that of the panel it lies on when the two had the same.</summary>
+    private Color? NewGround(MockupElement now, IReadOnlyDictionary<string, MockupElement> all)
+    {
+        var was = Tree.Before(now.Id)!;
+        if (now.FillHex != was.FillHex) return MockupArt.Parse(now.FillHex);
+        if (now.Kind == MockupKind.Image) return null;
+        foreach (var id in Tree.Around(now.Id))
+        {
+            if (!all.TryGetValue(id, out var panel) || Pixels.Distance(Look(Tree.Before(id)!).Ground, Look(was).Ground) > 6) return null;
+            if (panel.FillHex != Tree.Before(id)!.FillHex) return MockupArt.Parse(panel.FillHex);
+        }
+        return null;
+    }
+
+    /// <summary>It has to be drawn on its own, because it does not simply go along with what it lies in.</summary>
+    private bool IsLifted(MockupElement now, IReadOnlyDictionary<string, MockupElement> all)
+    {
+        if (!Tree.IsCarried(now, all)) return true;
+        if (Tree.Parent(now.Id) is not { } id) return false;
+        var (panel, was) = (all[id], Tree.Before(id)!);
+        // A stretched panel does not stretch its words, and new paint goes around them.
+        return panel.Bounds.Width != was.Bounds.Width || panel.Bounds.Height != was.Bounds.Height || NewGround(panel, all) is not null;
+    }
+
+    /// <param name="hidden">Drawn without its words, because they are being retyped over it.</param>
+    public void Draw(DrawingContext dc, Mockup mockup, IEnumerable<MockupElement> inOrder, string? hidden = null)
+    {
+        var all = mockup.Elements.ToDictionary(e => e.Id);
+        var gone = Tree.Was.Where(w => !all.TryGetValue(w.Id, out var now) || IsLifted(now, all)).ToDictionary(w => w.Id);
+        // Inside something lifted there is nothing left to fill.
+        MockupElement[] holes = [.. gone.Values.Where(w => !Tree.Around(w.Id).Any(gone.ContainsKey))];
+        dc.DrawImage(Ground(holes), new Rect(0, 0, mockup.Source.Width, mockup.Source.Height));
+        foreach (var e in inOrder)
+        {
+            if (Tree.Before(e.Id) is not { } was) continue;
+            var lifted = gone.ContainsKey(e.Id);
+            // Something half under what was lifted lost a piece to the filling, and gets it back.
+            if (!lifted && !(holes.Any(h => LivePage.Meet(h.Bounds, was.Bounds) is not null && !LiveTree.Holds(was.Bounds, h.Bounds) && !LiveTree.Holds(h.Bounds, was.Bounds)) && !Tree.Around(e.Id).Any(gone.ContainsKey))) continue;
+            DrawPart(dc, e, was, all, gone, e.Id == hidden);
+        }
+    }
+
+    private BitmapSource Ground(MockupElement[] holes)
+    {
+        if (holes.Length == 0) return source;
+        var key = string.Join(' ', holes.Select(h => h.Id));
+        if (_ground is { } kept && kept.Key == key) return kept.Picture;
+        var page = _page.Copy();
+        foreach (var hole in holes.OrderByDescending(h => LivePage.Area(h.Bounds))) page.Fill(hole.Bounds);
+        var picture = page.Freeze();
+        _ground = (key, picture);
+        return picture;
+    }
+
+    private void DrawPart(DrawingContext dc, MockupElement e, MockupElement was, IReadOnlyDictionary<string, MockupElement> all, Dictionary<string, MockupElement> gone, bool wordless)
+    {
+        var r = new Rect(e.Bounds.X, e.Bounds.Y, e.Bounds.Width, e.Bounds.Height);
+        var retyped = wordless || e.Text != was.Text && e.Kind != MockupKind.Image;
+        var ground = NewGround(e, all);
+        dc.PushTransform(e.Angle == 0 ? Transform.Identity : new RotateTransform(e.Angle, r.X + r.Width / 2, r.Y + r.Height / 2));
+        dc.DrawImage(Part(e, was, [.. gone.Values.Where(g => Tree.Around(g.Id).Contains(e.Id))], ground, retyped), r);
+        if (retyped && !wordless && e.Text is { Length: > 0 } text)
+        {
+            var ink = MockupArt.Parse(e.TextHex) ?? MockupArt.Readable(ground ?? Look(was).Ground);
+            MockupArt.Write(dc, e, r, text, center: e.Kind == MockupKind.Button, e.FontSize, ink, middle: e.Kind is MockupKind.Button or MockupKind.Input);
+        }
+        dc.Pop();
+    }
+
+    private BitmapSource Part(MockupElement e, MockupElement was, MockupElement[] holes, Color? ground, bool wordless)
+    {
+        var key = $"{e.Id} {ground} {e.TextHex} {wordless} {string.Join(' ', holes.Select(h => h.Id))}";
+        if (_parts.TryGetValue(key, out var kept)) return kept;
+        // A few looks are enough to drag with; a long session must not keep them all.
+        if (_parts.Count > 200) _parts.Clear();
+        var part = _page.Cut(was.Bounds);
+        foreach (var hole in holes.OrderByDescending(h => LivePage.Area(h.Bounds))) part.Fill(hole.Bounds with { X = hole.Bounds.X - was.Bounds.X, Y = hole.Bounds.Y - was.Bounds.Y });
+        var look = Look(was);
+        var isBox = e.Kind == MockupKind.Box;
+        var ink = isBox ? null : look.Ink;
+        var newInk = e.TextHex != was.TextHex ? MockupArt.Parse(e.TextHex) : ink;
+        if (wordless && ink is not null) part.Tint(look.Ground, ink, ground ?? look.Ground, ground ?? look.Ground);
+        else if (ground is not null || newInk != ink) part.Tint(look.Ground, ink, ground ?? look.Ground, newInk);
+        return _parts[key] = part.Freeze();
+    }
+}

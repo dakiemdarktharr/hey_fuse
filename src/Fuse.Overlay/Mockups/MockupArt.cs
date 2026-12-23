@@ -10,7 +10,8 @@ using Fuse.Overlay.Panels;
 namespace Fuse.Overlay.Mockups;
 
 /// <summary>Draws a mockup in image pixels of its source picture, the same way on screen, in the copied picture and in what Fuse is sent.</summary>
-internal sealed class MockupArt(BitmapSource source)
+/// <param name="live">Draws the page itself instead, for a mockup that is one.</param>
+internal sealed class MockupArt(BitmapSource source, LiveSheet? live = null)
 {
     public static readonly TimeSpan MotionLength = TimeSpan.FromMilliseconds(450), MotionStagger = TimeSpan.FromMilliseconds(70);
     private static readonly Color DefaultInk = Color.FromRgb(0x25, 0x24, 0x21);
@@ -50,6 +51,11 @@ internal sealed class MockupArt(BitmapSource source)
     /// <param name="hidden">An element drawn without its words, because they are being retyped over it.</param>
     public void Draw(DrawingContext dc, Mockup mockup, IEnumerable<MockupElement> inOrder, IReadOnlyDictionary<string, PixelRect> homes, TimeSpan? playing = null, string? only = null, string? hidden = null)
     {
+        if (live is not null)
+        {
+            live.Draw(dc, mockup, inOrder, hidden);
+            return;
+        }
         dc.DrawRectangle(Brush(Parse(mockup.BackgroundHex)!.Value), null, new Rect(0, 0, mockup.Source.Width, mockup.Source.Height));
         var index = 0;
         foreach (var e in inOrder)
@@ -134,7 +140,7 @@ internal sealed class MockupArt(BitmapSource source)
     }
 
     /// <summary>Dark words on light paper and light words on dark.</summary>
-    private static Color Readable(Color? under) => under is { } c && .2126 * c.R + .7152 * c.G + .0722 * c.B < 140 ? Colors.White : DefaultInk;
+    internal static Color Readable(Color? under) => under is { } c && .2126 * c.R + .7152 * c.G + .0722 * c.B < 140 ? Colors.White : DefaultInk;
 
     /// <summary>The smallest a word is shrunk to so that it fits its box, as a share of the size asked for.</summary>
     internal const double SmallestShare = .55, SmallestSize = 8;
@@ -145,7 +151,7 @@ internal sealed class MockupArt(BitmapSource source)
     /// </summary>
     public static FormattedText Text(MockupElement e, string text, double width, double size, Color ink)
     {
-        var typeface = new Typeface(Ink.Body, FontStyles.Normal, e.Bold || e.Kind is MockupKind.Title or MockupKind.Button ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
+        var typeface = new Typeface(Ink.Body, FontStyles.Normal, e.Bold || !e.UsesSourcePixels && e.Kind is (MockupKind.Title or MockupKind.Button) ? FontWeights.Bold : FontWeights.Normal, FontStretches.Normal);
         var asked = size > 0 ? size : Math.Max(10, e.Bounds.Height * .5);
         var smallest = Math.Min(asked, Math.Max(SmallestSize, asked * SmallestShare));
         var words = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -159,7 +165,7 @@ internal sealed class MockupArt(BitmapSource source)
         };
     }
 
-    private static void Write(DrawingContext dc, MockupElement e, Rect r, string text, bool center, double size, Color ink, bool middle = false)
+    internal static void Write(DrawingContext dc, MockupElement e, Rect r, string text, bool center, double size, Color ink, bool middle = false)
     {
         var formatted = Text(e, text, r.Width, size, ink);
         if (center) formatted.TextAlignment = TextAlignment.Center;

@@ -21,8 +21,10 @@ internal sealed class FlawPin : ButtonBase
     private readonly Grid _face;
     private readonly TextBlock _tick;
 
-    public FlawPin(int number, DesignFlaw flaw)
+    /// <param name="note">The user's own note, which the pin then stands for instead of a flaw.</param>
+    public FlawPin(int number, DesignFlaw flaw, MockupNote? note = null)
     {
+        Note = note;
         (Number, Flaw) = (number, flaw);
         OverridesDefaultStyle = true;
         FocusVisualStyle = null;
@@ -39,6 +41,7 @@ internal sealed class FlawPin : ButtonBase
 
     public int Number { get; }
     public DesignFlaw Flaw { get; }
+    public MockupNote? Note { get; }
 
     /// <summary>The user says this one is fixed.</summary>
     public bool IsDone
@@ -72,9 +75,15 @@ internal sealed class PinNote : Border
 {
     public const double NoteWidth = 280;
     private readonly TextBlock _title, _fix, _why;
+    private readonly PaperButton _remove;
 
-    public PinNote(Action<bool> done)
+    /// <param name="remove">Takes the user's own note away.</param>
+    public PinNote(Action<bool> done, Action<MockupNote> remove)
     {
+        _remove = new PaperButton(ButtonLook.Quiet, Words.Get("LiveRemove"), () =>
+        {
+            if (Pin?.Note is { } note) remove(note);
+        }) { Margin = new(0, 4, 0, 0) }.Id("RemoveNote");
         Background = Ink.Paper;
         BorderBrush = Ink.Iron;
         BorderThickness = new(2);
@@ -87,7 +96,7 @@ internal sealed class PinNote : Border
         Done = new CheckBox { Content = Words.Get("PinDone"), Margin = new(0, 8, 0, 0) }.Id("PinDone");
         Done.Checked += (_, _) => done(true);
         Done.Unchecked += (_, _) => done(false);
-        Child = new StackPanel { Children = { _title, _fix, _why, Done } };
+        Child = new StackPanel { Children = { _title, _fix, _why, Done, _remove } };
         Visibility = Visibility.Collapsed;
         // A press here is not a press on the page.
         MouseLeftButtonDown += (_, e) => e.Handled = true;
@@ -105,6 +114,8 @@ internal sealed class PinNote : Border
         _why.Text = pin.Flaw.Why.Trim();
         _why.Visibility = _why.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Done.IsChecked = pin.IsDone;
+        _fix.Visibility = _fix.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        (Done.Visibility, _remove.Visibility) = pin.Note is null ? (Visibility.Visible, Visibility.Collapsed) : (Visibility.Collapsed, Visibility.Visible);
         Visibility = Visibility.Visible;
     }
 

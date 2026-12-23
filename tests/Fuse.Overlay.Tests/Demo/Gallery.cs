@@ -1,3 +1,5 @@
+using Fuse.Overlay.Mockups;
+using System.Windows.Media.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -18,6 +20,57 @@ internal static class Gallery
     {
         Directory.CreateDirectory(folder);
         Window(new SettingsWindow(new Samples.Settings(new(SaveScreenshots: true, KeepSkillLog: true))) { DeleteSkillLog = () => Task.CompletedTask }, Path.Combine(folder, "settings.png"));
+    }
+
+    /// <summary>A live page: as found, as changed by hand in the editor, the copied picture and its brief, and the check after a half-done change.</summary>
+    public static void Live(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var monitor = OffscreenStage.Screen(1920, 1200, 1.25);
+        var stage = new OffscreenStage(monitor);
+        BitmapSource? copied = null;
+        var brief = "";
+        using var overlay = new FuseOverlay(new Samples.Settings(new()), new NoPainter(), stage) { CopyForAi = (picture, words) => (copied, brief) = (picture, words) };
+        var (shot, app, elements) = LiveSamples.Window();
+        var page = LivePage.Build(shot, app, elements)!;
+        overlay.ShowMockup(page);
+        Settle();
+        var window = overlay.Mockup!;
+        var editor = window.Editor;
+        string Id(string text, MockupKind kind) => editor.State.Elements.First(e => e.Kind == kind && e.Text == text).Id;
+        string Panel(string word) => editor.State.Elements.First(e => e.Kind == MockupKind.Box && e.Text!.StartsWith(word, StringComparison.Ordinal)).Id;
+        editor.Select(Panel("Bikes"));
+        editor.Nudge(0, 60);
+        editor.Recolour("#0B4A3A");
+        editor.Select(Id("Book a seat", MockupKind.Button));
+        editor.Recolour("#FFD23F");
+        editor.Retype(editor.Selected!, "Book a bench");
+        editor.Select(Id("Lamps photo", MockupKind.Image));
+        var lamp = editor.Find(editor.Selected)!;
+        editor.Press(editor.Knob(lamp));
+        editor.Drag(new(lamp.Bounds.X + lamp.Bounds.Width / 2 + 20, lamp.Bounds.Y - 60));
+        editor.Release();
+        editor.AddNote(new("Bigger, and closer to the cards", new(60, 60, 460, 56), []));
+        editor.Select(Panel("Bikes"));
+        window.View.UpdateLayout();
+        All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "Colour").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Settle();
+        Save(stage.Picture(monitor), Path.Combine(folder, "live-editor.png"));
+        All<PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == "CopyForAi").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Save(copied!, Path.Combine(folder, "live-copied.png"));
+        File.WriteAllText(Path.Combine(folder, "live-brief.txt"), brief);
+        // The other AI moved the card but forgot its colour, and lost the link.
+        var changed = LiveSamples.Window([.. LiveSamples.Page.Where(p => p.Kind != "Link").Select(p => p.Place.X >= 660 ? p with { Place = Rect.Offset(p.Place, 0, 60) } : p.Name == "Book a seat" ? p with { Name = "Book a bench", Fill = Color.FromRgb(0xFF, 0xD2, 0x3F), Ink = LiveSamples.Dark } : p)]);
+        var now = LivePage.Build(changed.Shot, changed.App, changed.Elements)!;
+        var result = LiveCheck.Compare(page, editor.State, now)!;
+        overlay.ShowMockup(now, result.Left, $"{result.Landed} of {result.Wanted} changes are there");
+        Settle();
+        Save(stage.Picture(monitor), Path.Combine(folder, "live-check.png"));
+        File.AppendAllLines(Path.Combine(folder, "live-brief.txt"), ["", "CHECK", .. result.Left.Select(l => $"{l.Severity}: {l.Title} / {l.Fix} / {l.Bounds}")]);
+
+        static void Save(BitmapSource picture, string path) => File.WriteAllBytes(path, MockupArt.Encode(picture));
+        static IEnumerable<T> All<T>(DependencyObject root) where T : DependencyObject =>
+            Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(root)).Select(i => VisualTreeHelper.GetChild(root, i)).SelectMany(c => c is T t ? All<T>(c).Prepend(t) : All<T>(c));
     }
 
     public static void Render(string folder)
