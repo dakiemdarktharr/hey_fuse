@@ -1186,6 +1186,25 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     private IDisposable? _escape;
+    private int _escapeLeft;
+
+    public IDisposable LeaveEscape()
+    {
+        void Count(int by) => Post(() =>
+        {
+            _escapeLeft += by;
+            WatchEscape();
+        });
+        Count(1);
+        return new EscapeLeft(() => Count(-1));
+    }
+
+    private sealed class EscapeLeft(Action over) : IDisposable
+    {
+        private Action? _over = over;
+        public void Dispose() => Interlocked.Exchange(ref _over, null)?.Invoke();
+    }
+
     private bool _isDisposed;
 
     /// <summary>
@@ -1195,7 +1214,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private void WatchEscape()
     {
         // A question let go as Fuse quits still refreshes once.
-        var wanted = !_isDisposed && (_plan is { Stopped: false } || _host.Current is { StopsOnEscape: true });
+        var wanted = !_isDisposed && _escapeLeft == 0 && (_plan is { Stopped: false } || _host.Current is { StopsOnEscape: true });
         if (wanted == _escape is not null) return;
         _escape?.Dispose();
         _escape = !wanted ? null : _stage.WatchKeys([Key.Escape], _ =>

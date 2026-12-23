@@ -54,7 +54,14 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         var run = new Run(this, job, say, ask, takeover);
         try
         {
-            return await run.LoopAsync(stop.Token);
+            var result = await run.LoopAsync(stop.Token);
+            Diagnostic?.Invoke($"FreeStyle ended after {result.Turns} looks and {result.Actions} actions: {result.End}.");
+            return result;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            Diagnostic?.Invoke("FreeStyle was stopped from Fuse.");
+            throw;
         }
         catch (OperationCanceledException) when (takenBy is not null && !ct.IsCancellationRequested)
         {

@@ -1273,6 +1273,14 @@ public partial class ConductorTests
 
     private sealed class FakeOverlay : IOverlay
     {
+        public int EscapeLeft;
+        public IDisposable LeaveEscape()
+        {
+            EscapeLeft++;
+            return new Back(() => EscapeLeft--);
+        }
+        private sealed class Back(Action over) : IDisposable { public void Dispose() => over(); }
+
         public bool AllowsPicture = true;
         public List<string> PicturesAsked { get; } = [];
         public Task<bool> ConfirmPictureAsync(Screenshot picture, string prompt, CancellationToken ct = default)

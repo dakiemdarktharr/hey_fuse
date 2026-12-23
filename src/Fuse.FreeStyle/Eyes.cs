@@ -94,9 +94,63 @@ internal sealed class WindowsEyes : IEyes
         return GetWindowTextW(GetForegroundWindow(), text, text.Capacity) > 0 ? text.ToString() : "";
     }
 
-    public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y))), isPointed: true), ct);
+    public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(ElementAt(at)), isPointed: true), ct);
 
     public Task<Control?> FocusAsync(CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(AutomationElement.FocusedElement), isPointed: false), ct);
+
+    /// <summary>
+    /// What a click would reach. Windows' accessibility takes the clear part of one of Fuse's own windows for the thing at the point,
+    /// although a click goes through it, unless that window says that it lets the mouse through. So it says so while Windows looks.
+    /// </summary>
+    private static AutomationElement ElementAt(PixelPoint at)
+    {
+        var over = OwnClearWindowsOver(at);
+        using var looked = new ManualResetEventSlim();
+        foreach (var window in over) LetThrough(window, true);
+        // An app that does not answer must not leave Fuse's buttons dead.
+        var restored = Task.Run(() =>
+        {
+            looked.Wait(300);
+            foreach (var window in over) LetThrough(window, false);
+        });
+        try
+        {
+            return AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y));
+        }
+        finally
+        {
+            looked.Set();
+            restored.Wait();
+        }
+    }
+
+    private static List<nint> OwnClearWindowsOver(PixelPoint at)
+    {
+        const uint root = 2;
+        var hit = GetAncestor(WindowFromPoint(new() { X = at.X, Y = at.Y }), root);
+        var found = new List<nint>();
+        // Front to back: what lies behind the window that gets the click is not in the way.
+        EnumWindows((window, _) =>
+        {
+            if (window == hit) return false;
+            if (ProcessId(window) == Environment.ProcessId && IsWindowVisible(window) && (GetWindowLongPtrW(window, ExStyle) & ExTransparent) == 0
+                && GetWindowRect(window, out var r) && at.X >= r.Left && at.X < r.Right && at.Y >= r.Top && at.Y < r.Bottom) found.Add(window);
+            return true;
+        }, 0);
+        return found;
+    }
+
+    private static void LetThrough(nint window, bool on)
+    {
+        var style = GetWindowLongPtrW(window, ExStyle);
+        SetWindowLongPtrW(window, ExStyle, on ? style | ExTransparent : style & ~ExTransparent);
+    }
+
+    private static int ProcessId(nint window)
+    {
+        GetWindowThreadProcessId(window, out var process);
+        return process;
+    }
 
     /// <summary>The element, then what it is in, up to the window. Deep enough for any page; a loop in a broken app ends too.</summary>
     private static IEnumerable<Node> Upwards(AutomationElement? element)
@@ -123,7 +177,17 @@ internal sealed class WindowsEyes : IEyes
         }
     }
 
+    private const int ExStyle = -20;
+    private const nint ExTransparent = 0x20;
+    private delegate bool Each(nint window, nint state);
     [StructLayout(LayoutKind.Sequential)] private struct Point { public int X, Y; }
+    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32")] private static extern bool EnumWindows(Each each, nint state);
+    [DllImport("user32")] private static extern nint GetAncestor(nint hwnd, uint which);
+    [DllImport("user32")] private static extern bool IsWindowVisible(nint hwnd);
+    [DllImport("user32")] private static extern bool GetWindowRect(nint hwnd, out Rect rect);
+    [DllImport("user32")] private static extern nint GetWindowLongPtrW(nint hwnd, int index);
+    [DllImport("user32")] private static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);
     [DllImport("user32")] private static extern nint WindowFromPoint(Point p);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint hwnd, System.Text.StringBuilder text, int max);

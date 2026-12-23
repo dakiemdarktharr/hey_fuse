@@ -280,7 +280,7 @@ internal sealed partial class PageStudio : IDisposable
     {
         PageDirection direction;
         lock (_lock) direction = _direction!;
-        _parts.Overlay.ShowProgress("Designing your page. This takes a few minutes…");
+        _parts.Overlay.ShowProgress("Designing your page…");
         var page = await _with.Designer.DrawAsync(Brief, direction, ct);
         if (direction.Picture is not null)
         {
@@ -332,6 +332,8 @@ internal sealed partial class PageStudio : IDisposable
         var at = await CanvasAsync(placed == 0, ct);
         _parts.Overlay.ShowProgress("Building it in Figma. Move the mouse to stop me…");
         var svg = _with.FillIn(page.Svg);
+        // FreeStyle presses Esc in Figma, and would stop itself with it. It notices the user's own Esc without that.
+        using var escape = _parts.Overlay.LeaveEscape();
         var result = await _with.Work(new(Goal(page, placed), at, _with.Render(svg), svg, DesignApp.FigmaWeb),
             words => _parts.Overlay.ShowProgress(words), _parts.Overlay.ConfirmAsync, ct);
         _parts.Track("freestyle", new Dictionary<string, object?> { ["end"] = result.End, ["turns"] = result.Turns, ["actions"] = result.Actions });

@@ -13,7 +13,9 @@ public partial class ConductorTests
     private readonly List<FreeStyleJob> _jobs = [];
     private FreeStyleResult _workEnds = new(FreeStyleEnd.Done, "ok", 3, 5);
 
-    private StudioParts Studio() => new(_designer, _ideas, (job, say, _, _) => { say("Placing"); _jobs.Add(job); return Task.FromResult(_workEnds); },
+    private int _escapeLeftWhileWorking;
+
+    private StudioParts Studio() => new(_designer, _ideas, (job, say, _, _) => { say("Placing"); _jobs.Add(job); _escapeLeftWhileWorking = _overlay.EscapeLeft; return Task.FromResult(_workEnds); },
         svg => System.Text.Encoding.UTF8.GetBytes(svg), svg => svg.Replace("PLACE", "TIA")) { FaceStays = TimeSpan.Zero, LookAgain = TimeSpan.FromMilliseconds(5), CanvasPatience = TimeSpan.FromMilliseconds(400) };
 
     private async Task Settled()
@@ -30,6 +32,13 @@ public partial class ConductorTests
         _ideas.Choose(new(Idea, null, false));
         await Settled();
         return _designer.Last!;
+    }
+
+    [Fact]
+    public async Task Fuse_does_not_stop_itself_with_the_Esc_it_presses_in_Figma()
+    {
+        await Built();
+        Assert.Equal((1, 0), (_escapeLeftWhileWorking, _overlay.EscapeLeft));
     }
 
     [Theory]
