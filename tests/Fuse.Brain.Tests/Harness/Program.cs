@@ -1,7 +1,7 @@
-// Tries the real programs by hand. "ask" spends the signed-in Claude plan, "image codex" the ChatGPT plan, and "image api" OpenAI credit.
+// Tries the real programs by hand. "ask" spends the signed-in Claude plan and "image codex" the ChatGPT plan.
 //   Fuse.Brain.Harness ask                        one question per input line: kind|app|image.png|x,y,w,h|file;file|text (kind "route" picks it from the text, "cancel" stops it after half a second)
 //   Fuse.Brain.Harness mockup source.png out-folder "note" [reference.png]    one rebuild, then one revision with the note; spends the Claude plan
-//   Fuse.Brain.Harness image codex|api out.png "prompt" [reference.png]      "codex-cancel" stops it after 12 seconds; upright when the file name contains "portrait"; api reads .env.local in the current directory
+//   Fuse.Brain.Harness image codex out.png "prompt" [reference.png]      "codex-cancel" stops it after 12 seconds; upright when the file name contains "portrait"
 using System.Diagnostics;
 using System.IO;
 using System.Net.Http;
@@ -15,12 +15,12 @@ using Fuse.Design;
 Console.InputEncoding = Console.OutputEncoding = new UTF8Encoding(false);
 switch (args)
 {
-    case ["image", "codex" or "codex-cancel" or "api", var target, var prompt, .. var references]:
+    case ["image", "codex" or "codex-cancel", var target, var prompt, .. var references]:
         using (var http = new HttpClient { Timeout = TimeSpan.FromMinutes(3) })
         {
             var clock = Stopwatch.StartNew();
-            IImageGenerator generator = args[1] != "api" ? new CodexImageGenerator() : new OpenAiImageGenerator(".env.local", http);
-            if (generator is CodexImageGenerator codex) codex.Diagnostic += Console.WriteLine;
+            var generator = new CodexImageGenerator();
+            generator.Diagnostic += Console.WriteLine;
             using var cancel = new CancellationTokenSource();
             if (args[1] == "codex-cancel") cancel.CancelAfter(TimeSpan.FromSeconds(12));
             var image = await generator.GenerateAsync(new ImageRequest(prompt, ImageTier.Draft, [.. references.Select(File.ReadAllBytes)], null, Portrait: target.Contains("portrait")), cancel.Token);

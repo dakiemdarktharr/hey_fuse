@@ -35,6 +35,9 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
     /// <summary>After a line, for the app to react; after the last one, for it to redraw before the next look.</summary>
     internal (int Line, int Turn) SettleMs { get; init; } = (140, 500);
 
+    /// <summary>How long the user has to bring the window back when Fuse cannot.</summary>
+    internal TimeSpan ReturnPatience { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <summary>Every line and what became of it. For the log; typed text is left out.</summary>
     public event Action<string>? Diagnostic;
 
@@ -96,12 +99,14 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 Turns++;
                 var (screen, app, elements) = await LookAsync(ct);
                 if (Turns == 1) await SettleAsync(app, ct);
-                else if (app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || _site is null && job.StaysOn is { } site && app.App != site
-                    || _site is not null && app.WindowHandle != 0 && (app.WindowHandle, app.App) != _begunOn)
+                else if (IsAway(app))
                 {
-                    // One look can catch a page while it loads.
-                    if (++away >= 2) throw new FreeStyleException("The window Fuse was working in is no longer in front, so it stopped. Bring it back, then ask again.", $"Now in front: {app.ProcessName}, {app.App}");
-                    await Task.Delay(owner.SettleMs.Turn, ct);
+                    // One look can catch a page while it loads. After that Fuse fetches its window, and if it cannot, the user does.
+                    away++;
+                    owner.Diagnostic?.Invoke($"FreeStyle {Turns}: {app.ProcessName}, {app.App} is in front instead ({away})");
+                    if (away == 2) await owner.Eyes.BringForwardAsync(_begunOn.Window, ct);
+                    if (away >= 3) await WaitForWindowAsync(app, ct);
+                    else await Task.Delay(owner.SettleMs.Turn, ct);
                     continue;
                 }
                 away = 0;
@@ -155,6 +160,33 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
             return new(FreeStyleEnd.Stuck, $"It took more than {MaxTurns} looks.", Turns, Actions);
         }
 
+        private bool IsAway(ForegroundApp app) =>
+            app.WindowHandle != 0 && owner.Eyes.ProcessOf(app.WindowHandle) != _process || _site is null && job.StaysOn is { } site && app.App != site
+            || _site is not null && app.WindowHandle != 0 && (app.WindowHandle, app.App) != _begunOn;
+
+        /// <summary>The user brings the window back with the mouse or keyboard, which is no takeover then.</summary>
+        private async Task WaitForWindowAsync(ForegroundApp app, CancellationToken ct)
+        {
+            var until = Environment.TickCount64 + (long)owner.ReturnPatience.TotalMilliseconds;
+            takeover.Pause();
+            say("Bring your design back to the front…");
+            try
+            {
+                while (IsAway(app))
+                {
+                    if (Environment.TickCount64 >= until)
+                        throw new FreeStyleException("The window Fuse was working in is no longer in front, so it stopped. Bring it back, then ask again.", $"Now in front: {app.ProcessName}, {app.App}");
+                    await Task.Delay(Math.Max(1, owner.SettleMs.Turn), ct);
+                    (app, _) = await owner.Read(job.At, ct);
+                }
+            }
+            finally
+            {
+                takeover.Resume();
+            }
+            say("Going on…");
+        }
+
         private async Task<(Screenshot, ForegroundApp, IReadOnlyList<UiElement>)> LookAsync(CancellationToken ct)
         {
             var shot = owner.Capture(job.At, ct);
@@ -173,7 +205,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 throw new FreeStyleException("FreeStyle works in design apps only. Click your design, then ask again.", $"Barred: {app.ProcessName}");
             // A web editor in a program of an unknown name is still a page in a browser, and so is any program that shows a page.
             var isBrowser = Browsers.IsBrowser(app.ProcessName) || app.App is DesignApp.FigmaWeb or DesignApp.Canva && app.ProcessName.ToLowerInvariant() is not ("figma" or "canva");
-            if (isBrowser || Gate.WorkIn(app.ProcessName, app.App) == Ruling.Ask) _site = await SiteAsync(ct);
+            if (isBrowser || Gate.WorkIn(app.ProcessName, app.App) == Ruling.Ask) _site = await SiteAsync(app, isBrowser, ct);
             if (isBrowser && _site is null)
                 throw new FreeStyleException("Fuse couldn't read which page this is. Click inside the page, then ask again.", $"No page address at the starting point in {app.ProcessName}");
             // The address decides which app a page is, not its title.
@@ -187,14 +219,17 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         }
 
         /// <summary>A browser starts describing its pages only once somebody asks, so the first answers may lack the page.</summary>
-        private async Task<string?> SiteAsync(CancellationToken ct)
+        private async Task<string?> SiteAsync(ForegroundApp app, bool isBrowser, CancellationToken ct)
         {
             for (var i = 0; i < 4; i++)
             {
                 if (i > 0) await Task.Delay(owner.SettleMs.Turn, ct);
                 if (await owner.Eyes.ControlAtAsync(job.At, ct) is { Site: { } site }) return site;
             }
-            return null;
+            // What lies at the point did not lead to the page, so look for the page in the window, then at the browser's address bar.
+            var found = await owner.Eyes.SiteInAsync(app.WindowHandle, job.At, isBrowser && Browsers.IsBrowser(app.ProcessName), ct);
+            owner.Diagnostic?.Invoke($"FreeStyle: the page's address came from {(found is null ? "nowhere" : "the window, not from the point")}.");
+            return found;
         }
 
         private async Task<bool> AskAsync(string question, CancellationToken ct)
@@ -218,6 +253,9 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 case Act.AskFirst question:
                     _question = question.Question; // asked together with the line it is about
                     return (true, "");
+                // Other programs listen for Esc wherever it is pressed, and may stop something or come forward.
+                case Act.Press { Keys: [.., "esc"] }:
+                    return (false, "Fuse has no esc key. Click an empty part of the canvas instead.");
                 case Act.Wait wait:
                     await Task.Delay(wait.Ms, ct);
                     return (true, "ok");
@@ -309,7 +347,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 }
             }
             if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, Site: _site, IsEditor: _isEditor), default);
-            if (owner.Eyes.ProcessInFront() != _process) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
+            if (owner.Eyes.ProcessInFront() != _process && !await owner.Eyes.BringForwardAsync(_begunOn.Window, ct)) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
             // A browser's title names its page. Another page may be another site, so the keys wait for the next look.
             if (_site is not null && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
             if (await owner.Eyes.FocusAsync(ct) is not { } focus) return (null, (false, "Windows did not say where the keyboard is, so nothing was typed. Click the place first."));

@@ -19,6 +19,11 @@ internal interface IEyes
     Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct);
     /// <summary>The control that has the keyboard; null when Windows does not say in time.</summary>
     Task<Control?> FocusAsync(CancellationToken ct);
+    /// <summary>The site of the page the window shows at the point, found from the window; null when it does not say.</summary>
+    /// <param name="hasAddressBar">It is a known browser, whose address bar may tell when the page does not.</param>
+    Task<string?> SiteInAsync(nint window, PixelPoint at, bool hasAddressBar, CancellationToken ct);
+    /// <summary>Gives the window the keyboard again. False when Windows does not allow it.</summary>
+    Task<bool> BringForwardAsync(nint window, CancellationToken ct);
 }
 
 /// <param name="CanInvoke">Whether it says that pressing it does something.</param>
@@ -69,7 +74,7 @@ internal static class Controls
     };
 
     /// <summary>Null for the browser's own pages and tools, and when the page does not say where it is.</summary>
-    private static string? Site(string? address) =>
+    public static string? Site(string? address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme is ("https" or "http") ? uri.GetLeftPart(UriPartial.Authority) : null;
 }
 
@@ -97,6 +102,61 @@ internal sealed class WindowsEyes : IEyes
     public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(ElementAt(at)), isPointed: true), ct);
 
     public Task<Control?> FocusAsync(CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(AutomationElement.FocusedElement), isPointed: false), ct);
+
+    public Task<string?> SiteInAsync(nint window, PixelPoint at, bool hasAddressBar, CancellationToken ct) => AskAsync(() => SiteIn(window, at, hasAddressBar), ct, 3);
+
+    private static string? SiteIn(nint window, PixelPoint at, bool hasAddressBar)
+    {
+        var walker = TreeWalker.ControlViewWalker;
+        var next = new Queue<AutomationElement>([AutomationElement.FromHandle(window)]);
+        string? bar = null;
+        // A browser's own parts are few. The page itself is not gone into: what is in it may claim anything.
+        for (var i = 0; i < 600 && next.TryDequeue(out var element); i++)
+        {
+            var type = element.Current.ControlType;
+            if (type == ControlType.Document || type == ControlType.Edit)
+            {
+                var text = element.TryGetCurrentPattern(ValuePattern.Pattern, out var value) ? ((ValuePattern)value).Current.Value : null;
+                if (type == ControlType.Document)
+                {
+                    if (element.Current.BoundingRectangle.Contains(at.X, at.Y) && Controls.Site(text) is { } site) return site;
+                }
+                // With the keyboard in it, it may hold what the user is typing instead of where the page is.
+                else if (hasAddressBar && bar is null && !element.Current.HasKeyboardFocus) bar = AddressBar(text);
+                continue;
+            }
+            for (var child = walker.GetFirstChild(element); child is not null; child = walker.GetNextSibling(child)) next.Enqueue(child);
+        }
+        return bar;
+    }
+
+    /// <summary>The site an address bar shows, which leaves out "https://".</summary>
+    internal static string? AddressBar(string? text) => text is null || text.Any(char.IsWhiteSpace) || !text.Split('/', '?')[0].Contains('.') && !text.Contains("://") ? null
+        : Controls.Site(text.Contains("://") ? text : "https://" + text);
+
+    public async Task<bool> BringForwardAsync(nint window, CancellationToken ct) => await AskAsync(() => BringForward(window) ? "yes" : null, ct) is not null;
+
+    private static bool BringForward(nint window)
+    {
+        if (!IsWindow(window)) return false;
+        const int restore = 9;
+        if (IsIconic(window)) ShowWindow(window, restore);
+        SetForegroundWindow(window);
+        if (GetForegroundWindow() == window) return true;
+        // Windows only lets the app in front hand over the keyboard, so join its input queue for a moment.
+        IsGUIThread(true);
+        uint front = GetWindowThreadProcessId(GetForegroundWindow(), out _), own = GetCurrentThreadId();
+        if (front == 0 || !AttachThreadInput(own, front, true)) return false;
+        try
+        {
+            SetForegroundWindow(window);
+        }
+        finally
+        {
+            AttachThreadInput(own, front, false);
+        }
+        return GetForegroundWindow() == window;
+    }
 
     /// <summary>
     /// What a click would reach. Windows' accessibility takes the clear part of one of Fuse's own windows for the thing at the point,
@@ -163,17 +223,17 @@ internal sealed class WindowsEyes : IEyes
         }
     }
 
-    private static async Task<Control?> AskAsync(Func<Control?> ask, CancellationToken ct)
+    private static async Task<T?> AskAsync<T>(Func<T?> ask, CancellationToken ct, int patience = 1)
     {
         var work = Task.Factory.StartNew(ask, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         try
         {
-            return await work.WaitAsync(Patience, ct);
+            return await work.WaitAsync(Patience * patience, ct);
         }
         catch (Exception e) when (e is TimeoutException or ElementNotAvailableException or COMException or InvalidOperationException or ArgumentException)
         {
             _ = work.ContinueWith(t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
-            return null;
+            return default;
         }
     }
 
@@ -190,6 +250,13 @@ internal sealed class WindowsEyes : IEyes
     [DllImport("user32")] private static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);
     [DllImport("user32")] private static extern nint WindowFromPoint(Point p);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
+    [DllImport("user32")] private static extern bool ShowWindow(nint hwnd, int how);
+    [DllImport("user32")] private static extern bool IsIconic(nint hwnd);
+    [DllImport("user32")] private static extern bool IsWindow(nint hwnd);
+    [DllImport("user32")] private static extern bool IsGUIThread(bool convert);
+    [DllImport("user32")] private static extern bool AttachThreadInput(uint from, uint to, bool attach);
+    [DllImport("kernel32")] private static extern uint GetCurrentThreadId();
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowTextW(nint hwnd, System.Text.StringBuilder text, int max);
     [DllImport("user32")] private static extern uint GetWindowThreadProcessId(nint hwnd, out int process);
 }

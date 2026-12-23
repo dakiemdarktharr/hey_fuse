@@ -80,10 +80,10 @@ internal static partial class Gate
     public static Verdict Judge(Act act, Surroundings at)
     {
         var usesKeys = act is Act.Type or Act.Press or Act.Paste;
-        if (at.Site is { } site && (at.Places.Any(p => p.Site != site) || usesKeys && at.Focus.Site != site))
+        if (at.Site is { } site && (at.Places.Any(p => !IsSame(p.Site, site)) || usesKeys && !IsSame(at.Focus.Site, site)))
             return new(Ruling.Refuse, "That belongs to the browser or to another site. Stay in the page.");
         // However the text would get in: typed, pasted, or one key at a time.
-        if (usesKeys && act is not Act.Press { Keys: ["tab"] or ["shift", "tab"] or ["esc"] })
+        if (usesKeys && act is not Act.Press { Keys: ["tab"] or ["shift", "tab"] })
         {
             if (at.Focus.IsPassword) return new(Ruling.Refuse, "This is a password field. The user types passwords themselves.");
             if (CardField().IsMatch(at.Focus.Name.Normalize().ToLowerInvariant())) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
@@ -99,6 +99,9 @@ internal static partial class Gate
             _ => Verdict.Allow,
         };
     }
+
+    /// <summary>Browsers leave "www." out of the address they show.</summary>
+    private static bool IsSame(string? one, string other) => one is not null && one.Replace("://www.", "://") == other.Replace("://www.", "://");
 
     private static Verdict Press(Control on, bool isEditor)
     {

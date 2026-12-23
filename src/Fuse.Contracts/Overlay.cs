@@ -24,9 +24,6 @@ public interface IOverlay
     void ShowProgress(string? message);
     /// <summary>Like <see cref="ShowProgress(string?)"/> when the share done is known, from 0 to 1, such as a download.</summary>
     void ShowProgress(string message, double done);
-    /// <summary>Until disposed, Fuse does not take Esc from the app in front to stop what it is doing: Fuse itself presses Esc there, and
-    /// whoever asked for this notices the user's own Esc.</summary>
-    IDisposable LeaveEscape();
     void ShowReview(DesignReview review, Screenshot region);
     /// <summary>
     /// Fuse's answer under the user's objection, in the box below the review. The flaws in <see cref="ObjectionReply.Kept"/> are marked

@@ -33,7 +33,12 @@ public class RunnerTests
         public Action? OnHand;
         public UiElement[] Elements = [new(3, "Button", "Frame", new(1000, 1000, 40, 20))];
 
-        public FreeStyleRunner Runner() => new(this, this, this, Watch) { Eyes = this, Hand = this, SettleMs = (0, 0) };
+        public FreeStyleRunner Runner() => new(this, this, this, Watch) { Eyes = this, Hand = this, SettleMs = (0, 0), ReturnPatience = Patience };
+        public TimeSpan Patience = TimeSpan.Zero;
+        public string? SiteInWindow;
+        /// <summary>What happens when Fuse fetches its window; null when Windows does not allow it.</summary>
+        public Action? Fetched;
+        public int Fetches;
         public World Says(params string[] answers) { foreach (var a in answers) Answers.Enqueue(a); return this; }
 
         public async IAsyncEnumerable<string> PlanAsync(FreeStyleTurn turn, [EnumeratorCancellation] CancellationToken ct)
@@ -54,6 +59,14 @@ public class RunnerTests
         public string TitleInFront() => Title;
         public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => Task.FromResult(Control);
         public Task<Control?> FocusAsync(CancellationToken ct) => Task.FromResult(Focus);
+
+        public Task<string?> SiteInAsync(nint window, PixelPoint at, bool hasAddressBar, CancellationToken ct) => Task.FromResult(SiteInWindow);
+        public Task<bool> BringForwardAsync(nint window, CancellationToken ct)
+        {
+            Fetches++;
+            Fetched?.Invoke();
+            return Task.FromResult(Fetched is not null);
+        }
 
         private Task Do(string what) { Did.Add(what); OnHand?.Invoke(); return Task.CompletedTask; }
         public Task MoveAsync(PixelPoint to, CancellationToken ct) => Do($"move {to.X},{to.Y}");
@@ -159,6 +172,64 @@ public class RunnerTests
         await Run(w);
         Assert.Empty(w.Did);
     }
+
+    [Fact]
+    public async Task A_window_that_came_in_front_by_itself_is_put_back_and_the_work_goes_on()
+    {
+        var w = new World().Says("click 1 1", "paste", "done \"ok\"");
+        w.OnHand = () => w.InFront = Other;
+        w.Fetched = () => { w.InFront = Figma; w.OnHand = null; };
+        Assert.Equal(FreeStyleEnd.Done, (await Run(w, new("x", Start, Paste: "<svg/>"))).End);
+        Assert.Equal((1, "paste <svg/>"), (w.Fetches, w.Did[^1]));
+        w = new World().Says("click 1 1", "paste", "done \"ok\"");
+        w.OnHand = () => w.Window = 2;
+        w.Fetched = () => { w.Window = 1; w.OnHand = null; };
+        Assert.Equal(FreeStyleEnd.Done, (await Run(w, new("x", Start, Paste: "<svg/>"))).End);
+        Assert.Equal(2, w.Did.Count);
+    }
+
+    [Fact]
+    public async Task When_Fuse_cannot_fetch_its_window_the_user_can_and_that_is_no_takeover()
+    {
+        var w = new World { Patience = TimeSpan.FromSeconds(20) }.Says("click 1 1", "done \"ok\"");
+        w.OnHand = () => w.Window = 2;
+        var said = new List<string>();
+        var result = await w.Runner().RunAsync(new("x", Start), t =>
+        {
+            said.Add(t);
+            if (t.StartsWith("Bring")) { Thread.Sleep(750); w.Watch.Act(UserInputKind.Button); w.Window = 1; }
+        }, (_, _) => Task.FromResult(true));
+        Assert.Equal((FreeStyleEnd.Done, 1), (result.End, w.Fetches));
+        Assert.Equal(["Bring your design back to the front…", "Going on…"], said);
+    }
+
+    [Fact]
+    public async Task A_page_that_is_not_found_at_the_point_is_found_in_its_window()
+    {
+        var w = new World { Control = new("Window", "Fuse"), SiteInWindow = "https://figma.com" }.Says("press v", "done \"ok\"");
+        Assert.Equal(FreeStyleEnd.Done, (await Run(w, new("x", Start, StaysOn: DesignApp.FigmaWeb))).End);
+        Assert.Equal(["press v"], w.Did);
+        w = new World { Control = new("Window", "Fuse"), SiteInWindow = "https://evil.example" }.Says("press v");
+        await Assert.ThrowsAsync<FreeStyleException>(() => Run(w, new("x", Start, StaysOn: DesignApp.FigmaWeb)));
+    }
+
+    [Fact]
+    public async Task Esc_is_never_pressed_because_other_programs_listen_for_it()
+    {
+        var w = new World().Says("press esc", "done \"ok\"");
+        await Run(w);
+        Assert.Empty(w.Did);
+        Assert.Contains("Click an empty part", w.Turns[1].Results[0]);
+    }
+
+    [Theory]
+    [InlineData("figma.com/design/abc?node-id=0-1", "https://figma.com")]
+    [InlineData("https://www.figma.com/file", "https://www.figma.com")]
+    [InlineData("landing page ideas", null)]
+    [InlineData("figma", null)]
+    [InlineData("chrome://settings", null)]
+    [InlineData("", null)]
+    public void An_address_bar_is_read_only_when_it_shows_an_address(string text, string? site) => Assert.Equal(site, WindowsEyes.AddressBar(text));
 
     [Fact]
     public async Task What_windows_cannot_name_is_left_alone()

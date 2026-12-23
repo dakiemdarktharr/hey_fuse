@@ -55,7 +55,7 @@ public sealed class CodexImageGenerator(CodexOptions? options = null) : IImageGe
             var references = new List<string>();
             foreach (var image in request.References)
             {
-                references.Add(Path.Combine(folder, $"reference{references.Count + 1}.{OpenAiImageGenerator.Format(image)}"));
+                references.Add(Path.Combine(folder, $"reference{references.Count + 1}.{Format(image)}"));
                 await File.WriteAllBytesAsync(references[^1], image, limit.Token);
             }
 
@@ -228,4 +228,12 @@ public sealed class CodexImageGenerator(CodexOptions? options = null) : IImageGe
         try { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // a leftover file must not lose a finished picture
     }
+
+    private static string Format(byte[] image) => image switch
+    {
+        [0x89, 0x50, ..] => "png",
+        [0xFF, 0xD8, ..] => "jpeg",
+        [0x52, 0x49, 0x46, 0x46, ..] => "webp",
+        _ => throw new ArgumentException("References must be PNG, JPEG or WebP."),
+    };
 }

@@ -335,8 +335,6 @@ internal sealed partial class PageStudio : IDisposable
         var at = await CanvasAsync(placed == 0, ct);
         _parts.Overlay.ShowProgress("Building it in Figma. Move the mouse to stop me…");
         var svg = _with.FillIn(page.Svg);
-        // FreeStyle presses Esc in Figma, and would stop itself with it. It notices the user's own Esc without that.
-        using var escape = _parts.Overlay.LeaveEscape();
         var result = await _with.Work(new(Goal(page, placed), at, _with.Render(svg), svg, DesignApp.FigmaWeb),
             words => _parts.Overlay.ShowProgress(words), _parts.Overlay.ConfirmAsync, ct);
         _parts.Track("freestyle", new Dictionary<string, object?> { ["end"] = result.End, ["turns"] = result.Turns, ["actions"] = result.Actions });
@@ -360,7 +358,7 @@ internal sealed partial class PageStudio : IDisposable
     internal static string Goal(PageDesign page, int placed) => $"""
         Put the finished page Fuse holds on the canvas of this Figma design file and check it.
         1. If Figma shows its start page, a sign-in page or a dialog instead of a design file with a canvas, close a dialog; for the others write stuck and say what to do.
-        2. Click an empty part of the canvas, press esc, then paste. It arrives as one selected frame, {page.Width} wide and {page.Height} high.
+        2. Click an empty part of the canvas, then paste. It arrives as one selected frame, {page.Width} wide and {page.Height} high.
         3. {(placed == 0
             ? $"Leave everything already on the canvas as it is. If there is something, set the new frame's X in the right panel so that it stands {Gap} to the right of it; on an empty canvas set X 0 and Y 0."
             : $"This is version {placed + 1}. Earlier versions stay as they are: set the new frame's X in the right panel to {Gap} more than the right edge of the version before it, and Y the same as that version. If X and Y of that version are not known, click it to read them, then select the new frame again.")}

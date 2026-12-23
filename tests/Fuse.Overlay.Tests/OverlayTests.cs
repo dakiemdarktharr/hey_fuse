@@ -1512,24 +1512,6 @@ public partial class OverlayTests
     });
 
     [Fact]
-    public Task Esc_is_left_to_the_app_while_Fuse_presses_it_there_itself() => OnUi(async desk =>
-    {
-        desk.Overlay.ShowProgress("Building it");
-        await Ui.Settle();
-        Assert.NotNull(desk.Stage.Escape);
-        var left = desk.Overlay.LeaveEscape();
-        await Ui.Settle();
-        Assert.Null(desk.Stage.Escape);
-        desk.Overlay.ShowProgress("Still building it");
-        await Ui.Settle();
-        Assert.Null(desk.Stage.Escape);
-        left.Dispose();
-        left.Dispose();
-        await Ui.Settle();
-        Assert.NotNull(desk.Stage.Escape);
-    });
-
-    [Fact]
     public Task A_plan_runs_stops_with_Esc_and_can_be_undone() => OnUi(async desk =>
     {
         desk.Overlay.ShowPlanProgress(Samples.Plan, 0);

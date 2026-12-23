@@ -167,7 +167,6 @@ public class GateTests
     public void A_secret_field_can_be_left()
     {
         Assert.Equal(Ruling.Allow, Judge("press tab", Into(isPassword: true)));
-        Assert.Equal(Ruling.Allow, Judge("press escape", Into(isPassword: true)));
     }
 
     [Fact]
