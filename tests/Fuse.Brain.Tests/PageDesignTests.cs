@@ -108,14 +108,15 @@ public class PageDesignTests
     public async Task A_machine_made_page_is_mended_once_and_kept_when_that_fails()
     {
         var checks = new List<string>();
-        await using var designer = new ClaudePageDesigner(s => s, Options("page-cwd"), (svg, asked) => { checks.Add(asked); return ["A badge."]; });
+        await using var designer = new ClaudePageDesigner(s => s, Options("page-cwd"), (svg, asked) => { checks.Add(asked); return ["A badge: \"secret\". Remove it."]; });
         var said = new List<string>();
         designer.Diagnostic += said.Add;
         var layout = new PageDirection(new("Split", "x", "<svg/>"), null, false);
         // The stand-in answers the mending with the same whole page, which is accepted.
         Assert.Equal(Page, (await designer.DrawAsync(Brief($"draw SUMMARY: Hi.\n{Page}", "calm"), layout)).Svg);
         Assert.EndsWith("calm", Assert.Single(checks));
-        Assert.Contains(said, s => s.Contains("A badge."));
+        Assert.Contains(said, s => s.EndsWith("A badge", StringComparison.Ordinal));
+        Assert.DoesNotContain(said, s => s.Contains("secret"));
         // What the user pasted is followed, not judged.
         await designer.DrawAsync(Brief($"draw {Page}"), Picture);
         Assert.Single(checks);

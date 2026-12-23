@@ -16,7 +16,7 @@ public class SlopCheckTests
         { Text("01", 80, 1100, 14) + Text("02", 400, 1100, 14), "Numbered" },
         { "<rect x=\"80\" y=\"160\" width=\"180\" height=\"32\" rx=\"16\" fill=\"#FFFFFF\"/>" + Text("Now in beta", 100, 181, 14), "badge above" },
         { Text("Tools", 80, 1200, 40) + Text("Open hours", 80, 1300, 40) + Text("We have everything you need.", 80, 1330, 18) + Text("Find us here", 80, 1500, 40) + Text("We are easy to find.", 80, 1530, 18) + Text("Every item gets a second life.", 80, 935, 18), "one more small line" },
-        { Text("Volunteers mend it with you at the bench on the first Saturday.", 80, 1900, 16), "2 times" },
+        { Text("Volunteers mend it with you at the bench on the first Saturday.", 80, 1900, 16), "Said 2 times" },
         { Text("Free · Local · Open", 80, 1900, 16), "dots" },
         { Text("Elevate your repairs", 80, 1900, 20), "Worn words" },
         { Text("Not a shop. A bench.", 80, 1900, 20), "Forced contrast" },
@@ -49,6 +49,14 @@ public class SlopCheckTests
         var page = Page(Clean + "<rect x=\"80\" y=\"1200\" width=\"400\" height=\"60\" fill=\"#6366F1\"/>" + Text("HOW IT WORKS", 80, 850, 13));
         Assert.Equal(2, SlopCheck.Find(page).Count);
         Assert.Empty(SlopCheck.Find(page, "Màu TÍM nhé, with an eyebrow"));
+    }
+
+    [Fact]
+    public void A_line_made_to_stall_the_check_does_not()
+    {
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        SlopCheck.Find(Page(Text("1" + string.Concat(Enumerable.Repeat("ms", 1500)) + "!!!x", 80, 300, 88)));
+        Assert.True(clock.Elapsed < TimeSpan.FromSeconds(2), $"{clock.Elapsed}");
     }
 
     [Fact]

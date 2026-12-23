@@ -20,6 +20,7 @@ internal static class Taste
         - Write how it works, not only the gain: a real object, a real step, a real number the user gave. Headings are plain sentences or names, sentence case.
         - None of these: "not X, but Y", "Not X. Y.", rows of two or three short slogans, em dashes, "Elevate", "Seamless", "Unleash", "Supercharge", "Effortless", "Powerful", "All-in-one", "Get started", "Learn more". A button names what happens: "Download for Windows".
         - Never invent customers, numbers, quotes, ratings, awards or logos. Without proof there is no proof section.
+        - A fact only the user can know and has not given (an address, a date, a price, an email, a person's name) stands as a plain gap in square brackets, such as "[address]", outside the pictured interface. Use few.
 
         Look:
         - Not the old default: purple or indigo, gradients, glow, glass, blobs, grid backdrops, emoji.

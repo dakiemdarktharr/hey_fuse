@@ -48,7 +48,7 @@ switch (args)
 static async Task PageAsync(string folder, string request, string[] wanted)
 {
     Directory.CreateDirectory(folder);
-    await using var designer = new ClaudePageDesigner(svg => PageSvg.Clean(svg, Console.WriteLine), signs: (svg, asked) =>
+    await using var designer = new ClaudePageDesigner(svg => PageSvg.Clean(svg, Console.WriteLine), ClaudePageDesigner.Recommended with { Effort = Environment.GetEnvironmentVariable("EFFORT") ?? "low" }, signs: (svg, asked) =>
     {
         File.WriteAllText(Path.Combine(folder, "first.svg"), svg);
         return SlopCheck.Find(svg, asked);

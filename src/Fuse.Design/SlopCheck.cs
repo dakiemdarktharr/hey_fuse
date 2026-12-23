@@ -28,7 +28,7 @@ public static partial class SlopCheck
     private const double HeadingSize = 28;
 
     /// <param name="asked">Everything the user said about the page: a look they named is theirs, not a sign.</param>
-    /// <returns>One line per sign, each saying where it is and what to do instead. Empty for a clean page.</returns>
+    /// <returns>One line per sign: what kind, then after a colon the words it is about, then what to do instead. Empty for a clean page.</returns>
     public static IReadOnlyList<string> Find(string svg, string asked = "")
     {
         var root = XElement.Parse(svg);
@@ -58,8 +58,8 @@ public static partial class SlopCheck
             && !texts.Any(n => n != t && Math.Abs(n.X - t.X) < 4 && n.Size == t.Size && n.Y - t.Y > t.Size * .9 && n.Y - t.Y < t.Size * 1.9))).OfType<Words>().ToList();
         if (lines.Count >= 3 && under.Count * 2 > lines.Count)
             signs.Add($"Most headings carry one more small line: {List(under.Select(t => t.Text))}. Keep only those that add a fact the section does not show; remove the others.");
-        foreach (var twice in texts.Where(t => t.Count >= 4).GroupBy(t => t.Text.ToLowerInvariant()).Where(g => g.Count() > 1).Take(3))
-            signs.Add($"\"{Short(twice.First().Text)}\" stands on the page {twice.Count()} times. Say it once.");
+        foreach (var twice in texts.Where(t => t.Count >= 6).GroupBy(t => t.Text.ToLowerInvariant()).Where(g => g.Count() > 1).Take(3))
+            signs.Add($"Said {twice.Count()} times: \"{Short(twice.First().Text)}\". Say it once.");
         if (texts.Where(t => t.Text.Count(c => c is '·' or '•') >= 2).ToList() is { Count: > 0 } dots)
             signs.Add($"Facts strung together with dots: {List(dots.Select(t => t.Text))}. Keep the one that matters, or remove the line.");
 
@@ -227,7 +227,7 @@ public static partial class SlopCheck
     [GeneratedRegex(@"\b(trusted|loved|used) by\b|★|⭐|\b\d(\.\d)?/5\b|\b\d[\d,.]*\+? (happy )?(customers|users|teams|designers|companies)\b", RegexOptions.IgnoreCase)] private static partial Regex Proof();
     [GeneratedRegex(@"\p{Cs}|[\u2600-\u26FF\u2728\u2705\u274C]")] private static partial Regex Emoji();
     [GeneratedRegex(@"\w\s*[→↗➔➜›»]\s*\z")] private static partial Regex Arrow();
-    [GeneratedRegex(@"\A\W{0,2}\d[\d.,]*\s?(%|x|k|m|b|\+|s|ms|h|min)*\W{0,2}\z", RegexOptions.IgnoreCase)] private static partial Regex Figure();
+    [GeneratedRegex(@"\A\W{0,2}\d[\d.,]*\s?(%|x|k|m|b|s|ms|h|min)?\W{0,2}\z", RegexOptions.IgnoreCase)] private static partial Regex Figure();
     [GeneratedRegex(@"\A'?(Inter( Tight)?|Geist( Mono)?|Roboto|Poppins|Space Grotesk|Instrument Serif|Fraunces|Playfair Display)\b", RegexOptions.IgnoreCase)] private static partial Regex Worn();
     [GeneratedRegex(@"\b(serif(?<!sans-serif)|Garamond|Playfair|Fraunces|Lora|Merriweather|Caslon|Bodoni|Baskerville|Newsreader|Cormorant|Crimson|Georgia|Times)\b", RegexOptions.IgnoreCase)] private static partial Regex Serif();
     [GeneratedRegex(@"(translate|scale)\(([^)]*)\)")] private static partial Regex Step();

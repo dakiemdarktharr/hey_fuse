@@ -17,8 +17,8 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
     public const int PageWidth = 1440, MaxHeight = 6000;
     private const int MaxLayouts = 4;
 
-    /// <summary>Taste is the point here, so it uses the strongest model of the user's plan, by the name Claude Code itself keeps current.</summary>
-    public static BrainOptions Recommended => new() { Model = "opus", Effort = "medium", SilenceTimeout = TimeSpan.FromMinutes(4) };
+    /// <summary>Taste is the point here, so it uses the strongest model of the user's plan, by the name Claude Code itself keeps current. More thinking doubled the wait (about 60 to 130 seconds) for pages that were no better.</summary>
+    public static BrainOptions Recommended => new() { Model = "opus", Effort = "low", SilenceTimeout = TimeSpan.FromMinutes(4) };
 
     private const string DrawingRules = """
         SVG rules, because a design app has to open it as clean layers:
@@ -142,7 +142,8 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
     private async Task<PageDesign> TidyAsync(PageDesign page, PageBrief brief, CancellationToken ct)
     {
         if (signs?.Invoke(page.Svg, string.Join('\n', [brief.Request, .. brief.Guidelines])) is not { Count: > 0 } found) return page;
-        Diagnostic?.Invoke($"Mending {found.Count} signs of a machine-made page: {string.Join(" | ", found)}");
+        // Only the kinds go to the log: the words after the colon come from the user's page.
+        Diagnostic?.Invoke($"Mending {found.Count} signs of a machine-made page: {string.Join(" | ", found.Select(f => f.Split(':')[0]))}");
         var (lines, numbered) = Numbered(page.Svg);
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
         var text = new StringBuilder(Rules(brief));
