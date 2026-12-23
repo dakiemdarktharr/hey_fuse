@@ -303,7 +303,7 @@ public partial class App : Application
             _log.Write($"Saving a screenshot copy failed: {cause}");
             Dispatcher.BeginInvoke(() => tray?.Notify(message));
         };
-        var designer = _designer = new ClaudePageDesigner(svg => PageSvg.Clean(svg, _log.Write));
+        var designer = _designer = new ClaudePageDesigner(svg => PageSvg.Clean(svg, _log.Write), signs: SlopCheck.Find);
         designer.Diagnostic += _log.Write;
         var hands = _hands = new ClaudeFreeStyleBrain();
         hands.Diagnostic += _log.Write;

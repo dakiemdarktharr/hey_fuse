@@ -79,6 +79,48 @@ public class PageDesignTests
         await Assert.ThrowsAsync<PageDesignException>(async () => { await foreach (var _ in designer.IdeasAsync(Brief("say nothing"))) { } });
     }
 
+    private const string Drawn = "<svg viewBox=\"0 0 1440 3000\"><g><text x=\"1\">HOW</text></g><rect width=\"9\" height=\"9\"/></svg>";
+
+    private static Task<PageDesign> Revise(ClaudePageDesigner designer, string reply) =>
+        designer.ReviseAsync(new(Brief("x"), new(Drawn, 1440, 3000, ""), TestData.Png(9, 9), ["draw " + reply]));
+
+    [Fact]
+    public async Task A_change_is_written_as_edits_to_the_lines_it_touches()
+    {
+        await using var designer = Designer(s => s.ReplaceLineEndings(""));
+        var changed = await Revise(designer, "SUMMARY: Moved it.\nEDIT 2-4\nEND\nEDIT 6-5\n5| <circle r=\"4\"/>\nEND");
+        Assert.Equal(new("<svg viewBox=\"0 0 1440 3000\"><rect width=\"9\" height=\"9\"/><circle r=\"4\"/></svg>", 1440, 3000, "Moved it."), changed);
+        // Too much changed for edits: the whole page.
+        Assert.Equal(Page, (await Revise(designer, Page)).Svg);
+    }
+
+    [Theory]
+    [InlineData("EDIT 5-99\nEND")]
+    [InlineData("EDIT 3-4\nEND\nEDIT 4-5\nEND")]
+    [InlineData("nothing")]
+    public async Task Edits_that_do_not_fit_the_page_are_refused(string reply)
+    {
+        await using var designer = Designer();
+        await Assert.ThrowsAsync<PageDesignException>(() => Revise(designer, reply));
+    }
+
+    [Fact]
+    public async Task A_machine_made_page_is_mended_once_and_kept_when_that_fails()
+    {
+        var checks = new List<string>();
+        await using var designer = new ClaudePageDesigner(s => s, Options("page-cwd"), (svg, asked) => { checks.Add(asked); return ["A badge."]; });
+        var said = new List<string>();
+        designer.Diagnostic += said.Add;
+        var layout = new PageDirection(new("Split", "x", "<svg/>"), null, false);
+        // The stand-in answers the mending with the same whole page, which is accepted.
+        Assert.Equal(Page, (await designer.DrawAsync(Brief($"draw SUMMARY: Hi.\n{Page}", "calm"), layout)).Svg);
+        Assert.EndsWith("calm", Assert.Single(checks));
+        Assert.Contains(said, s => s.Contains("A badge."));
+        // What the user pasted is followed, not judged.
+        await designer.DrawAsync(Brief($"draw {Page}"), Picture);
+        Assert.Single(checks);
+    }
+
     [Fact]
     public async Task A_change_without_anything_to_change_is_a_mistake_in_fuse()
     {

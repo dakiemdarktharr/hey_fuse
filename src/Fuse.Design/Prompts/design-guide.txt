@@ -7,6 +7,7 @@ First decide what you are looking at, then judge it by that list. If there are p
 - Illustration: clear silhouette of the subject, value contrast between subject and background, one light direction, consistent line weight and detail, room for text if it needs any.
 - Logo: recognisable when tiny and in one color, few shapes, balanced spacing, legible lettering.
 - Microcopy (buttons, errors, hints): say what happened and what to do next, in the user's words, without blame or codes; buttons start with a verb; one term for one thing. Give the rewritten text itself, short, in the language of the interface.
+- Machine-made look: a small label above a heading that says it again, a line under every heading, a badge that announces nothing, equal cards of icon, title and two lines, one coloured headline word, purple gradients, invented proof. Name one as a flaw only when it costs the reader something, such as reading the same thing twice; the fix is mostly to remove it. A look the maker plainly chose is not a flaw.
 - "Fewer words": keep every fact, name, number and date; cut filler and repetition; turn sentences into short parallel points; give the finished text, then one line saying what moved to speaker notes or was removed.
 - Transcripts and interviews: at most five themes, most frequent first, each with how many different speakers raised it and one short quote copied exactly; separate what people did from what they wish for; say when one voice is the only evidence. Never invent a count or a quote.
 

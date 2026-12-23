@@ -11,7 +11,8 @@ namespace Fuse.Brain;
 /// nothing has to be installed there.
 /// </summary>
 /// <param name="clean">Checks a drawing and rebuilds it from what is allowed; throws <see cref="FormatException"/>.</param>
-public sealed partial class ClaudePageDesigner(Func<string, string> clean, BrainOptions? options = null) : IPageDesigner, IAsyncDisposable
+/// <param name="signs">What still looks machine-made in a drawing, given all the user said about it: one line each, with what to do.</param>
+public sealed partial class ClaudePageDesigner(Func<string, string> clean, BrainOptions? options = null, Func<string, string, IReadOnlyList<string>>? signs = null) : IPageDesigner, IAsyncDisposable
 {
     public const int PageWidth = 1440, MaxHeight = 6000;
     private const int MaxLayouts = 4;
@@ -23,7 +24,7 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
         SVG rules, because a design app has to open it as clean layers:
         - Only svg, g, rect, circle, ellipse, line, path, polygon, polyline, text, tspan, with plain attributes. No style, class, defs, gradients, filters, masks, images, links or foreignObject.
         - One <text> per line of text, with x, y (the baseline), font-family, font-size, font-weight, fill. text-anchor only start. Break long text into lines yourself: a line of n characters is about 0.52 x font-size x n wide, more in bold. Text must stay inside its column and never touch other things.
-        - font-family is one Google font per text, such as "Instrument Serif", "Bricolage Grotesque", "Space Grotesk", "Fraunces", "Inter Tight", "DM Mono". At most two families on a page.
+        - font-family is one Google font per text, named exactly as there. At most two families on a page.
         - Words inside a button or a tag sit in its middle: the same room left and right of the text, by the width above.
         - Draw in reading order from back to front, one <g> per section. At most 350 elements.
         """;
@@ -31,13 +32,7 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
     internal const string System = $$"""
         You are the page designer inside Fuse, a design assistant. You design real pages that a good studio would sign.
 
-        What good means here:
-        - Start from what this product does and who it is for. One clear idea carries the page: a claim, a picture made of shapes, a type treatment. Everything else supports it.
-        - Real copy, specific to the product: short, concrete, no filler. Never invent customers, numbers, reviews, awards or logos.
-        - A strict grid, one spacing scale, clear hierarchy, big jumps in type size, body text 16 to 20, contrast of at least 4.5:1, one accent colour used rarely.
-        - Show the product: build a believable piece of its interface from shapes and text, with real content.
-
-        What to avoid, because it reads as machine-made: purple or blue gradients, glow and glass, emoji, three equal cards with icons in a row, everything centred, a pill badge above the headline, "Supercharge", "Unleash", "Elevate", "Seamless", rows of fake logos, stat strips, blobs, the same radius and shadow on everything.
+        {{Taste.Rules}}
 
         {{DrawingRules}}
 
@@ -131,17 +126,44 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
         if (shown == 0) throw new PageDesignException("The layouts Claude sent back can't be used. Try again.", "No usable layout in the answer");
     }
 
-    public Task<PageDesign> DrawAsync(PageBrief brief, PageDirection direction, CancellationToken ct = default)
+    public async Task<PageDesign> DrawAsync(PageBrief brief, PageDirection direction, CancellationToken ct = default)
     {
         var content = new List<object>();
         AddOpen(content, brief);
         var text = new StringBuilder(Rules(brief));
         Direction(content, text, direction);
         text.AppendLine($"Design the whole page from top to bottom, {PageWidth} wide and at most {MaxHeight} high: usually a slim header, the opening, two to four sections that each earn their place, one closing action and a small footer.");
-        return PageAsync(content, text, brief.Request, ct);
+        var page = await PageAsync(content, text, brief.Request, null, ct);
+        // A design the user pasted is followed as it is.
+        return direction.IsTheirs ? page : await TidyAsync(page, brief, ct);
     }
 
-    public Task<PageDesign> ReviseAsync(PageChange change, CancellationToken ct = default)
+    /// <summary>What code can still see of a machine-made look is mended once, by small edits. The page is whole without it, so a failure keeps it.</summary>
+    private async Task<PageDesign> TidyAsync(PageDesign page, PageBrief brief, CancellationToken ct)
+    {
+        if (signs?.Invoke(page.Svg, string.Join('\n', [brief.Request, .. brief.Guidelines])) is not { Count: > 0 } found) return page;
+        Diagnostic?.Invoke($"Mending {found.Count} signs of a machine-made page: {string.Join(" | ", found)}");
+        var (lines, numbered) = Numbered(page.Svg);
+        var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
+        var text = new StringBuilder(Rules(brief));
+        text.AppendLine($"<{fence} kind=\"the page now, one element a line\">\n{numbered}\n</{fence}>");
+        text.AppendLine($"A check found these signs of a machine-made page in it. Quoted words are from the page.\n{string.Join('\n', found.Select(f => "- " + f.Replace("<", "‹")))}");
+        text.AppendLine("Correct each one, and close the gaps that leaves by moving what stands below or beside. Where one of them is wrong about this page, leave it. Change nothing else.");
+        text.AppendLine(EditRules);
+        text.Append(Prompts.UserRequest(brief.Request));
+        try
+        {
+            var reply = await ReplyAsync(_sketches, [Attachments.TextBlock(text.ToString())], ct);
+            return Read(Edited(reply, lines), clean) with { Summary = page.Summary };
+        }
+        catch (PageDesignException e)
+        {
+            Diagnostic?.Invoke($"The page stays as drawn; mending it failed: {e.Message}");
+            return page;
+        }
+    }
+
+    public async Task<PageDesign> ReviseAsync(PageChange change, CancellationToken ct = default)
     {
         if (change.Notes.Count == 0 && change.Reference is null && !change.AddFuse) throw new ArgumentException("Nothing to change.", nameof(change));
         var content = new List<object>();
@@ -150,7 +172,8 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
         var fence = "data-" + Guid.NewGuid().ToString("N")[..8];
         var text = new StringBuilder(Rules(change.Brief));
         if (change.Reference is { } reference) Direction(content, text, reference);
-        text.AppendLine($"<{fence} kind=\"the page now\">\n{change.Current.Svg}\n</{fence}>");
+        var (lines, numbered) = Numbered(change.Current.Svg);
+        text.AppendLine($"<{fence} kind=\"the page now, one element a line\">\n{numbered}\n</{fence}>");
         text.AppendLine($"<{fence} kind=\"what the page is for\">\n{change.Brief.Request.Replace("<", "‹")}\n</{fence}>");
         if (change.AddFuse)
             text.AppendLine("""
@@ -161,10 +184,10 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
                 """);
         else if (change.Current.Svg.Contains("\"fuse-", StringComparison.Ordinal))
             text.AppendLine("The rects with the ids fuse-logo and fuse-mascot are where Fuse puts its own artwork, which the picture shows. Keep them with their ids; you may move or resize them.");
-        text.AppendLine("Make the change the user asks for well, and whatever has to move because of it. Leave everything else exactly as it is, element for element. Answer with the whole page.");
+        text.AppendLine("Make the change the user asks for well, and whatever has to move because of it. Leave everything else exactly as it is, element for element.");
         var request = change.Notes.Count > 0 ? string.Join('\n', change.Notes)
             : change.AddFuse ? "Put yourself on the page: it is your own website." : "Compare the page with the reference, find what falls short of it, and correct that.";
-        return PageAsync(content, text, request, ct);
+        return await PageAsync(content, text, request, lines, ct);
     }
 
     private static void AddOpen(List<object> content, PageBrief brief)
@@ -189,14 +212,60 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
             : "The reference is a design the user found on the web. Take its direction: layout idea, rhythm, density, contrast, type mood. Write new copy and use your own shapes; it must not be mistaken for a copy.");
     }
 
-    private async Task<PageDesign> PageAsync(List<object> content, StringBuilder text, string request, CancellationToken ct)
+    private const string EditRules = """
+        Answer with only the lines that change, because a whole page takes minutes to write. For each run of lines, from top to bottom:
+        EDIT 12-14
+        <the elements that take the place of lines 12 to 14, one a line, without numbers; nothing here removes them>
+        END
+        To add before line 12 write EDIT 12-11. Give a line whole, even if one number in it changes. A <g> and its </g> stand on lines of their own: keep them in pairs. No code fences, nothing else.
+        """;
+
+    /// <param name="lines">The page to change, for an answer in edits; null for a new page.</param>
+    private async Task<PageDesign> PageAsync(List<object> content, StringBuilder text, string request, string[]? lines, CancellationToken ct)
     {
-        text.AppendLine($"Answer with one line \"SUMMARY: \" and at most 12 plain words for the user, then the page as one <svg viewBox=\"0 0 {PageWidth} HEIGHT\">. No code fences, nothing else.");
+        text.AppendLine("Begin the answer with one line \"SUMMARY: \" and at most 12 plain words for the user.");
+        text.AppendLine(lines is null
+            ? $"Then the page as one <svg viewBox=\"0 0 {PageWidth} HEIGHT\">. No code fences, nothing else."
+            : $"{EditRules}\nOnly if more than half of the lines change, give the whole page instead, as one <svg viewBox=\"0 0 {PageWidth} HEIGHT\"> without numbers.");
         text.Append(Prompts.UserRequest(request));
         content.Add(Attachments.TextBlock(text.ToString()));
+        var reply = await ReplyAsync(_claude, content, ct);
+        return Read(lines is null ? reply : Edited(reply, lines), clean);
+    }
+
+    private async Task<string> ReplyAsync(PlainClaude claude, List<object> content, CancellationToken ct)
+    {
         var reply = new StringBuilder();
-        await foreach (var part in AskAsync(_claude, content, ct)) reply.Append(part);
-        return Read(reply.ToString(), clean);
+        await foreach (var part in AskAsync(claude, content, ct)) reply.Append(part);
+        return reply.ToString();
+    }
+
+    /// <summary>The page with each element on a line of its own, and the same with numbers in front.</summary>
+    internal static (string[] Lines, string Numbered) Numbered(string svg)
+    {
+        // Never inside a text, where a line break would become a space.
+        var lines = Between().Replace(svg, ">\n").Split('\n');
+        return (lines, string.Join('\n', lines.Select((l, i) => $"{i + 1}| {l}")));
+    }
+
+    /// <summary>The answer with its edits made to the page. An answer that holds a whole page is given back as it is.</summary>
+    internal static string Edited(string reply, string[] lines)
+    {
+        if (Drawing().IsMatch(reply)) return reply;
+        var edits = Edit().Matches(reply).Select(m => (From: int.Parse(m.Groups[1].Value), To: int.Parse(m.Groups[2].Value), With: m.Groups[3].Value)).OrderBy(e => e.From).ToList();
+        if (edits.Count == 0) throw new PageDesignException("The change Claude sent back can't be used. Try again.", "Neither edits nor a page in the answer");
+        var page = new StringBuilder();
+        if (Summary().Match(reply) is { Success: true } said) page.AppendLine(said.Value.Trim());
+        var next = 1;
+        foreach (var (from, to, with) in edits)
+        {
+            if (from < next || to < from - 1 || to > lines.Length) throw new PageDesignException("The change Claude sent back can't be used. Try again.", $"Edit {from}-{to} does not fit a page of {lines.Length} lines read up to {next}");
+            for (; next < from; next++) page.AppendLine(lines[next - 1]);
+            page.AppendLine(LineNumber().Replace(with, ""));
+            next = to + 1;
+        }
+        for (; next <= lines.Length; next++) page.AppendLine(lines[next - 1]);
+        return page.ToString();
     }
 
     internal static PageDesign Read(string reply, Func<string, string> clean)
@@ -249,6 +318,9 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
 
     [GeneratedRegex(@"^\W*SEARCH:[ \t]*([^\r\n]+)", RegexOptions.Multiline)] private static partial Regex Search();
     [GeneratedRegex(@"^\W*IDEA:[ \t]*([^|\r\n]+)\|([^\r\n]*)\r?\n[^<]*(<svg\b.*?</svg>)", RegexOptions.Multiline | RegexOptions.Singleline)] private static partial Regex Idea();
+    [GeneratedRegex(@">(?=<(?!/?tspan\b|/text\b))")] private static partial Regex Between();
+    [GeneratedRegex(@"^EDIT (\d{1,4})\s?-\s?(\d{1,4})[ \t]*\r?\n(.*?)^END\b", RegexOptions.Multiline | RegexOptions.Singleline)] private static partial Regex Edit();
+    [GeneratedRegex(@"^\d{1,4}\| ?", RegexOptions.Multiline)] private static partial Regex LineNumber();
     [GeneratedRegex(@"<svg\b.*?</svg>", RegexOptions.Singleline)] private static partial Regex Drawing();
     [GeneratedRegex(@"^\W*SUMMARY:[ \t]*([^\r\n]+)", RegexOptions.Multiline)] private static partial Regex Summary();
     [GeneratedRegex(@"viewBox=""0 0 (\d+) (\d+)""")] private static partial Regex Box();

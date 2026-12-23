@@ -1,6 +1,7 @@
 // Tries the real programs by hand. "ask" spends the signed-in Claude plan and "image codex" the ChatGPT plan.
 //   Fuse.Brain.Harness ask                        one question per input line: kind|app|image.png|x,y,w,h|file;file|text (kind "route" picks it from the text, "cancel" stops it after half a second)
 //   Fuse.Brain.Harness mockup source.png out-folder "note" [reference.png]    one rebuild, then one revision with the note; spends the Claude plan
+//   Fuse.Brain.Harness page out-folder "request" ["change"]    one page as Fuse draws it, then one change, with times and the signs left; spends the Claude plan
 //   Fuse.Brain.Harness image codex out.png "prompt" [reference.png]      "codex-cancel" stops it after 12 seconds; upright when the file name contains "portrait"
 using System.Diagnostics;
 using System.IO;
@@ -33,12 +34,38 @@ switch (args)
     case ["mockup", var sourcePath, var folder, var note, .. var pasted]:
         await MockupAsync(sourcePath, folder, note, pasted);
         return 0;
+    case ["page", var pages, var request, .. var wanted]:
+        await PageAsync(pages, request, wanted);
+        return 0;
     case ["ask"]:
         await AskAsync();
         return 0;
     default:
         Console.WriteLine("Usage: ask | image codex|api out.png \"prompt\" [reference.png]");
         return 1;
+}
+
+static async Task PageAsync(string folder, string request, string[] wanted)
+{
+    Directory.CreateDirectory(folder);
+    await using var designer = new ClaudePageDesigner(svg => PageSvg.Clean(svg, Console.WriteLine), signs: (svg, asked) =>
+    {
+        File.WriteAllText(Path.Combine(folder, "first.svg"), svg);
+        return SlopCheck.Find(svg, asked);
+    });
+    var clock = Stopwatch.StartNew();
+    designer.Diagnostic += d => Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s: {d}");
+    var brief = new PageBrief(request, []);
+    var page = await designer.DrawAsync(brief, new(new("Your own", "Choose what suits the product.", "<svg/>"), null, false));
+    Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s: page {page.Height} high, {page.Svg.Length} chars. {page.Summary}");
+    File.WriteAllText(Path.Combine(folder, "page.svg"), page.Svg);
+    foreach (var left in SlopCheck.Find(page.Svg, request)) Console.WriteLine($"  left: {left}");
+    if (wanted.Length == 0) return;
+    clock.Restart();
+    var blank = new byte[] { 137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137, 0, 0, 0, 13, 73, 68, 65, 84, 120, 156, 99, 248, 255, 255, 255, 127, 0, 9, 251, 3, 253, 5, 67, 69, 202, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130 };
+    var changed = await designer.ReviseAsync(new(brief, page, blank, wanted));
+    Console.WriteLine($"{clock.Elapsed.TotalSeconds:0} s: change. {changed.Summary}");
+    File.WriteAllText(Path.Combine(folder, "changed.svg"), changed.Svg);
 }
 
 static async Task AskAsync()
