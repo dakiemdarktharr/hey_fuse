@@ -13,10 +13,10 @@ public partial class ConductorTests
     private readonly List<FreeStyleJob> _jobs = [];
     private FreeStyleResult _workEnds = new(FreeStyleEnd.Done, "ok", 3, 5);
 
-    private int _escapeLeftWhileWorking;
+    private int _escapeLeftWhileWorking, _aside, _asideWhileWorking;
 
-    private StudioParts Studio() => new(_designer, _ideas, (job, say, _, _) => { say("Placing"); _jobs.Add(job); _escapeLeftWhileWorking = _overlay.EscapeLeft; return Task.FromResult(_workEnds); },
-        svg => System.Text.Encoding.UTF8.GetBytes(svg), svg => svg.Replace("PLACE", "TIA")) { FaceStays = TimeSpan.Zero, LookAgain = TimeSpan.FromMilliseconds(5), CanvasPatience = TimeSpan.FromMilliseconds(400) };
+    private StudioParts Studio() => new(_designer, _ideas, (job, say, _, _) => { say("Placing"); _jobs.Add(job); _escapeLeftWhileWorking = _overlay.EscapeLeft; _asideWhileWorking = _aside; return Task.FromResult(_workEnds); },
+        svg => System.Text.Encoding.UTF8.GetBytes(svg), svg => svg.Replace("PLACE", "TIA")) { FaceStays = TimeSpan.Zero, StepAside = () => _aside++, LookAgain = TimeSpan.FromMilliseconds(5), CanvasPatience = TimeSpan.FromMilliseconds(400) };
 
     private async Task Settled()
     {
@@ -32,6 +32,13 @@ public partial class ConductorTests
         _ideas.Choose(new(Idea, null, false));
         await Settled();
         return _designer.Last!;
+    }
+
+    [Fact]
+    public async Task Fuse_puts_its_own_windows_away_before_it_works_on_the_page()
+    {
+        await Built();
+        Assert.Equal(1, _asideWhileWorking);
     }
 
     [Fact]

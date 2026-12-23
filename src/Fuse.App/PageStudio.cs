@@ -16,6 +16,8 @@ internal sealed record StudioParts(
     /// <summary>How long a wink or a surprise stays on Tia's face.</summary>
     public TimeSpan FaceStays { get; init; } = TimeSpan.FromSeconds(1.8);
     public TimeSpan LookAgain { get; init; } = TimeSpan.FromSeconds(1);
+    /// <summary>Puts Fuse's own windows, such as Settings, out of the way of the page it is about to work on.</summary>
+    public Action StepAside { get; init; } = () => { };
     /// <summary>How long Fuse waits for a Figma file to come to the front, sign-in included.</summary>
     public TimeSpan CanvasPatience { get; init; } = TimeSpan.FromMinutes(3);
 }
@@ -329,6 +331,7 @@ internal sealed partial class PageStudio : IDisposable
         PageDesign page;
         int placed;
         lock (_lock) (page, placed) = (_page!, _placed);
+        _with.StepAside();
         var at = await CanvasAsync(placed == 0, ct);
         _parts.Overlay.ShowProgress("Building it in Figma. Move the mouse to stop me…");
         var svg = _with.FillIn(page.Svg);

@@ -313,7 +313,10 @@ public partial class App : Application
         ideas.Noted += _log.Write;
         _owned.Add(ideas);
         var studio = new StudioParts(designer, ideas, freeStyle.RunAsync, svg => Dispatcher.Invoke(() => PagePicture.Render(svg)),
-            svg => PageSvg.Fill(svg, PagePicture.Mascot, PagePicture.Logo).Svg);
+            svg => PageSvg.Fill(svg, PagePicture.Mascot, PagePicture.Logo).Svg)
+        {
+            StepAside = () => Dispatcher.Invoke(() => { if (_settingsWindow is { } open) open.WindowState = WindowState.Minimized; }),
+        };
         var commands = _commands = new CommandBoard(overlay, _log.Write)
         {
             ListAll = () => !_settings.Current.TutorialDone || ++_boxOpenings <= 20,
@@ -737,6 +740,7 @@ public partial class App : Application
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }
+        if (_settingsWindow.WindowState == WindowState.Minimized) _settingsWindow.WindowState = WindowState.Normal;
         _settingsWindow.Activate();
     }
 
