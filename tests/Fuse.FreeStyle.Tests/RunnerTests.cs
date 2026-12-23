@@ -216,11 +216,26 @@ public class RunnerTests
     [Fact]
     public async Task It_undoes_its_own_changes_and_never_the_users()
     {
-        var w = new World().Says("press ctrl+z", "drag 1 1 90 90\npress shift+2\npress ctrl+z", "press ctrl+z", "done \"ok\"");
-        await Run(w);
-        Assert.Equal(["drag", "press shift+2", "press ctrl+z"], w.Did);
-        Assert.Contains("the user's", w.Turns[1].Results[0]);
+        var w = new World().Says("drag 1 1 90 90\npress ctrl+z", "paste\npress shift+2\npress ctrl+z", "press ctrl+z", "done \"ok\"");
+        await Run(w, new("x", Start, Paste: "<svg/>"));
+        Assert.Equal(["drag", "paste <svg/>", "press shift+2", "press ctrl+z"], w.Did);
+        Assert.Contains("the user's", w.Turns[1].Results[1]);
         Assert.Contains("the user's", w.Turns[3].Results[0]);
+    }
+
+    [Theory]
+    [InlineData("click 1 1", "Button", "Undo")]
+    [InlineData("click 1 1", "MenuItem", "Hoàn tác")]
+    [InlineData("press enter", "MenuItem", "Step backward")]
+    [InlineData("press space", "Button", "Undo")]
+    [InlineData("press alt+backspace", "Pane", "")]
+    [InlineData("press ctrl+alt+z", "Pane", "")]
+    public async Task Every_way_to_undo_counts(string line, string kind, string name)
+    {
+        var w = new World { Process = "photoshop", App = DesignApp.Unknown, Control = new(kind, name), Focus = new(kind, name) }.Says(line, "done \"ok\"");
+        await Run(w, agrees: true);
+        Assert.Empty(w.Did);
+        Assert.Contains("the user's", w.Turns[1].Results[0]);
     }
 
     [Fact]

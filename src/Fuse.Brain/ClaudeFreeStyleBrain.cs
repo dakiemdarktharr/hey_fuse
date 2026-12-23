@@ -33,7 +33,7 @@ public sealed class ClaudeFreeStyleBrain : IFreeStyleBrain, IAsyncDisposable
         - Look first. Compare the picture with the goal, then give the few lines you are sure of: usually 1 to 5. Anything after a line that opens, moves or loads something waits for the next picture.
         - Keyboard keys go to the window that has focus: click an empty part of the canvas before shortcuts. That also ends typing in a field and drops the selection. Fuse has no esc key.
         - After changing something, check it in the next picture. Never say done in the same answer as an action.
-        - Undo with ctrl+z only a change of yours that the newest picture shows went wrong, once for each. Everything before it is the user's.
+        - ctrl+z works only after a paste of yours that went wrong, once for each. Put a wrong drag right by dragging back. Everything else that could be undone may be the user's.
         - When a line had no effect, do something else. Never repeat it unchanged.
         - Correct what looks wrong: overlaps, cut text, wrong place, size or colour. Prefer exact values typed into the app's own fields over dragging by eye.
 

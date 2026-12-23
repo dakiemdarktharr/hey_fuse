@@ -77,6 +77,18 @@ internal static partial class Gate
         bool Is(string name) => host.Equals(name, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + name, StringComparison.OrdinalIgnoreCase);
     }
 
+    /// <summary>Whether it takes back a step in the app, by its shortcut or by a button or menu that says so.</summary>
+    public static bool IsUndo(Act act, Surroundings at) => act switch
+    {
+        Act.Press press when press.Keys[^1] is "enter" or "space" => Says(at.Focus),
+        Act.Press press => press.Keys[^1] == "z" && press.Keys.Contains("ctrl") && !press.Keys.Contains("shift") || press.Keys is ["alt", "backspace"],
+        Act.Type type => type.Text.Contains(' ') && Says(at.Focus),
+        Act.Click or Act.Drag => at.Places.Any(Says),
+        _ => false,
+    };
+
+    private static bool Says(Control on) => !Content.Contains(on.Kind) && Undo().IsMatch(on.Name.Normalize().ToLowerInvariant());
+
     public static Verdict Judge(Act act, Surroundings at)
     {
         var usesKeys = act is Act.Type or Act.Press or Act.Paste;
@@ -173,6 +185,8 @@ internal static partial class Gate
     private static partial Regex Sends();
     [GeneratedRegex(@"\b(delete|erase|discard|empty trash|move to trash|don't save|remove (file|page|project|member|account)|xóa|xoá|hủy bỏ|không lưu)\b")]
     private static partial Regex Deletes();
+    [GeneratedRegex(@"\b(undo|step back(ward)?|revert|hoàn tác)\b")]
+    private static partial Regex Undo();
     [GeneratedRegex(@"\b(message|comment|reply|chat|post|tweet|email|mail|compose|tin nhắn|bình luận|trả lời)\b")]
     private static partial Regex Message();
     [GeneratedRegex(@"\b(card number|cardnumber|cvv|cvc|security code|expiry|expiration|iban|số thẻ)\b")]

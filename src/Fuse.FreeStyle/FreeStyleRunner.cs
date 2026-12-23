@@ -80,8 +80,9 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
     private sealed class Run(FreeStyleRunner owner, FreeStyleJob job, Action<string> say, Func<string, CancellationToken, Task<bool>> ask, Takeover takeover)
     {
         private int _process, _refusals;
-        /// <summary>Changes of its own that can still be undone. An undo beyond them would take back the user's work.</summary>
-        private int _changes;
+        /// <summary>Pastes that can still be undone. An undo beyond them could take back the user's work. A paste alone counts, because it
+        /// surely makes a step to undo; a drag that caught nothing or a key that did nothing makes none, and Fuse cannot tell.</summary>
+        private int _pasted;
         private bool _justTyped, _isEditor;
         /// <summary>In a browser, what the work was started, and perhaps agreed to, on: this window, this app, this site.</summary>
         private string? _site;
@@ -301,10 +302,10 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         /// <summary>Checks where one thing would land, asks if it has to, and does it.</summary>
         private async Task<(bool Ok, string Result)> StepAsync(Act act, IReadOnlyList<PixelPoint> places, string title, CancellationToken ct)
         {
-            var isUndo = act is Act.Press { Keys: ["ctrl", "z"] };
-            if (isUndo && _changes == 0) return (false, "there is no change of yours left to undo; what came before is the user's. Put it right another way.");
             var (around, problem) = await AroundAsync(act, places, title, ct);
             if (around is null) return problem;
+            var isUndo = Gate.IsUndo(act, around);
+            if (isUndo && _pasted == 0) return (false, "only a paste of yours can be undone; what came before may be the user's. Put it right another way, such as dragging it back.");
             var verdict = Gate.Judge(act, around);
             if (verdict.Ruling == Ruling.Refuse) return Refuse(verdict.Reason);
             var toAsk = verdict.Ruling == Ruling.Ask ? verdict.Reason : _question;
@@ -329,15 +330,11 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 case Act.Paste when job.Paste is { } design: await owner.Hand.PasteAsync(design, ct); break;
                 case Act.Paste: return (false, "there is nothing to paste");
             }
-            if (isUndo) _changes--;
-            else if (IsChange(act)) _changes++;
+            if (isUndo) _pasted--;
+            else if (act is Act.Paste) _pasted++;
             await Task.Delay(owner.SettleMs.Line, ct);
             return (true, "ok");
         }
-
-        /// <summary>Only what surely changes the design: one too few leaves a slip of Fuse's standing, one too many takes back the user's work.</summary>
-        private static bool IsChange(Act act) => act is Act.Drag or Act.Type or Act.Paste
-            or Act.Press { Keys: ["delete" or "backspace" or "up" or "down" or "left" or "right"] or ["ctrl", "x" or "v" or "g" or "b" or "i"] };
 
         private async Task<(Surroundings? Around, (bool Ok, string Result) Problem)> AroundAsync(Act act, IReadOnlyList<PixelPoint> places, string title, CancellationToken ct)
         {
