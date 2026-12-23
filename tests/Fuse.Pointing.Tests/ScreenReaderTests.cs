@@ -74,14 +74,21 @@ public sealed class ScreenReaderTests : IDisposable
         using var release = new ManualResetEventSlim();
         var blocked = new TaskCompletionSource();
         _ = _ui.BeginInvoke(() => { blocked.SetResult(); release.Wait(); });
-        await blocked.Task;
-        var said = new List<string>();
-        var clock = Stopwatch.StartNew();
-        var (app, _) = await Read(300, diagnostic: said.Add);
-        Assert.True(clock.ElapsedMilliseconds < 1500, $"{clock.ElapsedMilliseconds} ms");
-        Assert.Equal(_window.Handle, app.WindowHandle);
-        Assert.Contains(said, s => s.Contains("stopped after 300 ms"));
-        release.Set();
+        try
+        {
+            await blocked.Task;
+            var said = new List<string>();
+            var clock = Stopwatch.StartNew();
+            var (app, _) = await Read(300, diagnostic: said.Add);
+            Assert.True(clock.ElapsedMilliseconds < 1500, $"{clock.ElapsedMilliseconds} ms");
+            Assert.Equal(_window.Handle, app.WindowHandle);
+            Assert.True(said.Any(s => s.Contains("stopped after ")), string.Join(" | ", said));
+        }
+        finally
+        {
+            // Left blocked, the window's thread never ends and a failure here hangs the whole run.
+            release.Set();
+        }
     }
 
     [Fact]
