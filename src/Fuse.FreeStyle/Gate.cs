@@ -77,14 +77,16 @@ internal static partial class Gate
         bool Is(string name) => host.Equals(name, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + name, StringComparison.OrdinalIgnoreCase);
     }
 
-    /// <summary>Whether it takes back a step in the app, by its shortcut or by a button or menu that says so.</summary>
-    public static bool IsUndo(Act act, Surroundings at) => act switch
+    /// <summary>How many steps it takes back in the app, by the shortcut or by a button or menu that says so.</summary>
+    public static int Undoes(Act act, Surroundings at) => act switch
     {
-        Act.Press press when press.Keys[^1] is "enter" or "space" => Says(at.Focus),
-        Act.Press press => press.Keys[^1] == "z" && press.Keys.Contains("ctrl") && !press.Keys.Contains("shift") || press.Keys is ["alt", "backspace"],
-        Act.Type type => type.Text.Contains(' ') && Says(at.Focus),
-        Act.Click or Act.Drag => at.Places.Any(Says),
-        _ => false,
+        Act.Press press when press.Keys[^1] is "enter" or "space" => Says(at.Focus) ? 1 : 0,
+        Act.Press press => press.Keys[^1] == "z" && press.Keys.Contains("ctrl") && !press.Keys.Contains("shift") || press.Keys is ["alt", "backspace"] ? 1 : 0,
+        // Each space presses the button once more.
+        Act.Type type => Says(at.Focus) ? type.Text.Count(c => c == ' ') : 0,
+        Act.Click click => Says(at.Places[0]) ? click.Count : 0,
+        Act.Drag => at.Places.Any(Says) ? 1 : 0,
+        _ => 0,
     };
 
     private static bool Says(Control on) => !Content.Contains(on.Kind) && Undo().IsMatch(on.Name.Normalize().ToLowerInvariant());
@@ -98,6 +100,9 @@ internal static partial class Gate
         if (usesKeys && act is not Act.Press { Keys: ["tab"] or ["shift", "tab"] })
         {
             if (at.Focus.IsPassword) return new(Ruling.Refuse, "This is a password field. The user types passwords themselves.");
+            // In an open menu a letter runs the command it stands for, whatever the highlighted one is called.
+            if (at.Focus.Kind is "MenuItem" or "Menu" or "MenuBar" && (act is Act.Type || act is Act.Press { Keys: [{ Length: 1 }] or ["shift", { Length: 1 }] }))
+                return new(Ruling.Refuse, "A letter in an open menu runs a command unseen. Click the command instead.");
             if (CardField().IsMatch(at.Focus.Name.Normalize().ToLowerInvariant())) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
         }
         return act switch
@@ -151,6 +156,8 @@ internal static partial class Gate
         if (chord is "alt+f4" or "ctrl+w" or "ctrl+f4" or "ctrl+q" or "ctrl+shift+w" or "ctrl+shift+q" or "alt+tab" or "alt+shift+tab" or "alt+esc" or "ctrl+esc" or "ctrl+shift+esc" or "alt+space")
             return new(Ruling.Refuse, $"{chord} closes or leaves this window.");
         var key = keys[^1];
+        // They open menus and the letters over a ribbon, where the next key runs a command unseen.
+        if (key == "f10" || keys[0] == "alt" && key.Length == 1) return new(Ruling.Refuse, $"{chord} opens a menu by letter. Click the menu instead.");
         if (at.Site is not null && (key is ['f', >= '0' and <= '9', ..] || (keys.Contains("ctrl") || keys.Contains("alt")) && !PageChords.Contains(chord)))
             return new(Ruling.Refuse, $"{chord} may belong to the browser. Use the page's own buttons.");
         return key switch
@@ -158,7 +165,6 @@ internal static partial class Gate
             "enter" when keys.Count > 1 && !keys.Contains("shift") => new(Ruling.Ask, "Send this?"),
             "enter" => Enter(at.Focus, at.IsEditor),
             "space" => Press(at.Focus, at.IsEditor),
-            "s" when chord == "alt+s" => new(Ruling.Ask, "Send this?"),
             "backspace" when at.JustTyped => Verdict.Allow,
             "delete" or "backspace" => new(Ruling.Ask, "Delete what is selected?"),
             "x" when chord == "ctrl+x" => new(Ruling.Ask, "Cut what is selected?"),

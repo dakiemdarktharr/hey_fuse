@@ -238,6 +238,33 @@ public class RunnerTests
         Assert.Contains("the user's", w.Turns[1].Results[0]);
     }
 
+    [Theory]
+    [InlineData("double 1 1")]
+    [InlineData("click 1 1 x3")]
+    [InlineData("type \"  \"")]
+    public async Task One_paste_is_no_leave_to_undo_twice(string line)
+    {
+        var w = new World { Process = "photoshop", App = DesignApp.Unknown, Control = new("Document", ""), Focus = new("Document", "") }.Says("paste", line, "done \"ok\"");
+        w.OnHand = () => w.Control = w.Focus = new("Button", "Undo");
+        await Run(w, new("x", Start, Paste: "<svg/>"), agrees: true);
+        Assert.Equal(["paste <svg/>"], w.Did);
+    }
+
+    [Theory]
+    [InlineData("press alt+e", "Document")]
+    [InlineData("press alt+1", "Document")]
+    [InlineData("press f10", "Document")]
+    [InlineData("press u", "MenuItem")]
+    [InlineData("press shift+u", "Menu")]
+    [InlineData("type \"u\"", "MenuItem")]
+    public async Task Menus_are_not_worked_by_letter(string line, string focus)
+    {
+        var w = new World { Process = "photoshop", App = DesignApp.Unknown, Control = new("Document", ""), Focus = new(focus, "") }.Says(line, "done \"ok\"");
+        await Run(w, agrees: true);
+        Assert.Empty(w.Did);
+        Assert.Contains("refused", w.Turns[1].Results[0]);
+    }
+
     [Fact]
     public async Task Esc_is_never_pressed_because_other_programs_listen_for_it()
     {

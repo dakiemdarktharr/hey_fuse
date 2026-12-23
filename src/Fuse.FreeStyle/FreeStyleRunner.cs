@@ -304,8 +304,8 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         {
             var (around, problem) = await AroundAsync(act, places, title, ct);
             if (around is null) return problem;
-            var isUndo = Gate.IsUndo(act, around);
-            if (isUndo && _pasted == 0) return (false, "only a paste of yours can be undone; what came before may be the user's. Put it right another way, such as dragging it back.");
+            var undoes = Gate.Undoes(act, around);
+            if (undoes > _pasted) return (false, "only a paste of yours can be undone; what came before may be the user's. Put it right another way, such as dragging it back.");
             var verdict = Gate.Judge(act, around);
             if (verdict.Ruling == Ruling.Refuse) return Refuse(verdict.Reason);
             var toAsk = verdict.Ruling == Ruling.Ask ? verdict.Reason : _question;
@@ -330,8 +330,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 case Act.Paste when job.Paste is { } design: await owner.Hand.PasteAsync(design, ct); break;
                 case Act.Paste: return (false, "there is nothing to paste");
             }
-            if (isUndo) _pasted--;
-            else if (act is Act.Paste) _pasted++;
+            _pasted += act is Act.Paste ? 1 : -undoes;
             await Task.Delay(owner.SettleMs.Line, ct);
             return (true, "ok");
         }
