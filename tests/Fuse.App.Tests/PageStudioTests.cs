@@ -150,7 +150,8 @@ public partial class ConductorTests
         await Type("tiếp tục đi");
         await Settled();
         Assert.Equal(2, _jobs.Count);
-        Assert.Equal(_jobs[0].Goal, _jobs[1].Goal);
+        Assert.DoesNotContain("do not paste again", _jobs[0].Goal);
+        Assert.Contains("do not paste again", _jobs[1].Goal);
         Assert.Single(_designer.Directions);
     }
 

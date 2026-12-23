@@ -47,6 +47,8 @@ internal sealed partial class PageStudio : IDisposable
     private readonly List<string> _notes = [];
     private Screenshot? _circled;
     private bool _wantsFuse, _isPlaced;
+    /// <summary>This version was begun in Figma and not finished, so it may stand on the canvas already.</summary>
+    private bool _isBegun;
     private int _placed;
 
     public PageStudio(StudioParts with, Parts parts, Func<Exception, string> messageFor)
@@ -170,7 +172,7 @@ internal sealed partial class PageStudio : IDisposable
         Stop();
         lock (_lock)
         {
-            (_brief, _direction, _page, _circled, _wantsFuse, _isPlaced, _placed) = (brief, null, null, null, false, false, 0);
+            (_brief, _direction, _page, _circled, _wantsFuse, _isPlaced, _isBegun, _placed) = (brief, null, null, null, false, false, false, 0);
             _notes.Clear();
         }
     }
@@ -301,7 +303,7 @@ internal sealed partial class PageStudio : IDisposable
         lock (_lock)
         {
             ct.ThrowIfCancellationRequested();
-            (_page, _isPlaced) = (page, false);
+            (_page, _isPlaced, _isBegun) = (page, false, false);
             wantsFuse = _wantsFuse;
         }
         await (wantsFuse ? ReviseAsync(ct) : PlaceAsync(ct));
@@ -320,7 +322,7 @@ internal sealed partial class PageStudio : IDisposable
         {
             ct.ThrowIfCancellationRequested();
             _notes.RemoveRange(0, notes.Length);
-            (_page, _circled, _wantsFuse, _isPlaced) = (changed, null, false, false);
+            (_page, _circled, _wantsFuse, _isPlaced, _isBegun) = (changed, null, false, false, false);
         }
         if (await PlaceAsync(ct) && wantsFuse) _parts.Overlay.AppendReply("\nSo, did I give you an outcome that isn't slop?");
     }
@@ -335,14 +337,16 @@ internal sealed partial class PageStudio : IDisposable
         var at = await CanvasAsync(placed == 0, ct);
         _parts.Overlay.ShowProgress("Building it in Figma. Move the mouse to stop me…");
         var svg = _with.FillIn(page.Svg);
-        var result = await _with.Work(new(Goal(page, placed), at, _with.Render(svg), svg, DesignApp.FigmaWeb),
+        bool isBegun;
+        lock (_lock) (isBegun, _isBegun) = (_isBegun, true);
+        var result = await _with.Work(new(Goal(page, placed, isBegun), at, _with.Render(svg), svg, DesignApp.FigmaWeb),
             words => _parts.Overlay.ShowProgress(words), _parts.Overlay.ConfirmAsync, ct);
         _parts.Track("freestyle", new Dictionary<string, object?> { ["end"] = result.End, ["turns"] = result.Turns, ["actions"] = result.Actions });
         _parts.Overlay.ShowProgress(null);
         switch (result.End)
         {
             case FreeStyleEnd.Done:
-                lock (_lock) (_isPlaced, _placed) = (true, placed + 1);
+                lock (_lock) (_isPlaced, _isBegun, _placed) = (true, false, placed + 1);
                 Say((page.Summary.Length > 0 ? page.Summary.TrimEnd('.') + ". " : "") + "Circle anything you want changed.");
                 return true;
             case FreeStyleEnd.TookOver:
@@ -355,13 +359,16 @@ internal sealed partial class PageStudio : IDisposable
         return false;
     }
 
-    internal static string Goal(PageDesign page, int placed) => $"""
+    internal static string Goal(PageDesign page, int placed, bool isBegun) => $"""
         Put the finished page Fuse holds on the canvas of this Figma design file and check it.
         1. If Figma shows its start page, a sign-in page or a dialog instead of a design file with a canvas, close a dialog; for the others write stuck and say what to do.
-        2. Click an empty part of the canvas, then paste. It arrives as one selected frame, {page.Width} wide and {page.Height} high.
+        2. Click an empty part of the canvas, then paste. It arrives as one selected frame, {page.Width} wide and {page.Height} high.{(isBegun
+            ? " An earlier try was cut short: if this same page already stands whole on the canvas, do not paste again, click it to select it and go on."
+            : "")}
         3. {(placed == 0
             ? $"Leave everything already on the canvas as it is. If there is something, set the new frame's X in the right panel so that it stands {Gap} to the right of it; on an empty canvas set X 0 and Y 0."
             : $"This is version {placed + 1}. Earlier versions stay as they are: set the new frame's X in the right panel to {Gap} more than the right edge of the version before it, and Y the same as that version. If X and Y of that version are not known, click it to read them, then select the new frame again.")}
+           If a window lies over the right panel or its fields do not react, drag the frame by its name label to an empty place instead. It is right wherever it covers nothing else; an exact number is no reason to write stuck.
         4. With the new frame selected press shift+2 so all of it is visible, then compare it with the target. Correct what is clearly off: text cut off, overlapping or on the wrong place. Another font than in the target is fine.
         Never delete, rename or change anything that was there before. Done when the page stands whole on the canvas and looks like the target.
         """;
