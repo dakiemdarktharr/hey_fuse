@@ -74,6 +74,32 @@ public class IdeasTests
         Assert.Equal(Visibility.Visible, web.Visibility);
     });
 
+    [Fact]
+    public void Colours_and_a_font_can_be_picked_and_what_is_left_alone_is_not_said() => Ui.Run(() =>
+    {
+        var view = View(out _);
+        view.Add(new("One", "why", Svg));
+        void Click(string id) => view.Look.Picks.Single(p => System.Windows.Automation.AutomationProperties.GetAutomationId(p) == id).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Assert.Empty(view.Look.Wishes);
+        Click("LookColours2");
+        Click("FontSlab");
+        Keep(view, "ideas-look");
+        Assert.Equal(2, view.Look.Wishes.Count);
+        Assert.Contains("ground #E3ECF2, words #1B2A41", view.Look.Wishes[0]);
+        Assert.Contains("a slab serif", view.Look.Wishes[1]);
+        view.Look.Font.Text = "Archivo Narrow";
+        Assert.Equal("The font I picked: Archivo Narrow.", view.Look.Wishes[1]);
+        // Clicked again, the colours are Fuse's to choose.
+        Click("LookColours2");
+        Assert.Single(view.Look.Wishes);
+        view.Look.TakeColours(BitmapFrame.Create(new MemoryStream(PagePicture.Render(Svg)), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
+        Assert.Contains("#F4F0E6", view.Look.Wishes[0]);
+        Assert.Contains("#FF5C00", view.Look.Wishes[0]);
+        Keep(view, "ideas-look-picture");
+        view.Clear();
+        Assert.Empty(view.Look.Wishes);
+    });
+
     [Theory]
     [InlineData("https://dribbble.com/x", true)]
     [InlineData("http://a.example", true)]

@@ -337,8 +337,8 @@ public partial class OverlayTests
         Assert.True(All<PaperButton>(Content()).Single(b => b.Text == "Right Alt").IsSelected);
 
         // Usage stats: on by default, with a line saying what is never sent; one click turns them off.
-        Assert.Contains("Never your pictures, screen text or questions.", Texts(Content()));
         var share = All<PaperCheck>(Content()).Single(c => System.Windows.Automation.AutomationProperties.GetAutomationId(c) == "ShareUsage");
+        Assert.Contains("never your screen or questions", System.Windows.Automation.AutomationProperties.GetName(share));
         Assert.True(share.IsChecked);
         share.IsChecked = false;
         Assert.False(settings.Current.ShareUsage);

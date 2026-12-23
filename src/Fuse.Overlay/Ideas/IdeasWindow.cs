@@ -70,6 +70,7 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
         _view = new IdeasView(_web, Dismiss);
         _view.SiteWanted += site => _ = ShowSiteAsync(site);
         _view.Used += () => _ = UseAsync();
+        _view.PictureWanted += TakeColours;
         var window = _window = new Window
         {
             Title = "Fuse", Content = _view, WindowStyle = WindowStyle.None, ResizeMode = ResizeMode.CanResize, Background = System.Windows.Media.Brushes.Black,
@@ -121,6 +122,27 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
         {
             e.Handled = true;
             Choose(new(null, picture, IsTheirs: true));
+        }
+    }
+
+    /// <summary>The colours of the picture just copied, or else of a file the user picks. Only the colours are kept.</summary>
+    private void TakeColours()
+    {
+        if (_view is not { } view || _window is not { } window) return;
+        try
+        {
+            if (PastedPicture() is { } copied)
+            {
+                view.Look.TakeColours(BitmapFrame.Create(new MemoryStream(copied), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
+                return;
+            }
+            var files = new Microsoft.Win32.OpenFileDialog { Filter = Words.Get("LookPictureFiles") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp" };
+            if (files.ShowDialog(window) == true && _view == view) view.Look.TakeColours(BitmapFrame.Create(new Uri(files.FileName), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
+        }
+        catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or FileFormatException or COMException or ArgumentException or OverflowException)
+        {
+            Noted?.Invoke($"The colours of a picture could not be read: {e.GetType().Name}");
+            view.Say(Words.Get("LookPictureBad"));
         }
     }
 
@@ -263,6 +285,7 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
 
     private void Choose(PageDirection direction)
     {
+        if (_view is { } view) direction = direction with { Wishes = view.Look.Wishes };
         Shut();
         Chosen?.Invoke(direction);
     }

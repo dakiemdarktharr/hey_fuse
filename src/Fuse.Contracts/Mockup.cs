@@ -29,7 +29,8 @@ public sealed record MockupElement(
 }
 
 /// <summary>Things the user put side by side, or one under another, in one step.</summary>
-public sealed record MockupArrangement(IReadOnlyList<string> Ids, bool IsColumn);
+/// <param name="Was">Where each of them was before, so switching back brings back the very layout it had.</param>
+public sealed record MockupArrangement(IReadOnlyList<string> Ids, bool IsColumn, IReadOnlyList<PixelRect> Was);
 
 /// <summary>What the user wrote about a spot of a live page.</summary>
 /// <param name="Area">In image pixels; null for a note about the whole page.</param>

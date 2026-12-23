@@ -385,6 +385,50 @@ public partial class ConductorTests
         Assert.Equal(1, _keys.Drawings);
     }
 
+    [Fact]
+    public async Task Adjusting_takes_the_page_apart_without_asking_Claude_and_later_checks_what_was_copied()
+    {
+        _screen.App = DesignApp.Unknown;
+        (_screen.Window, _screen.Elements) = (42, [new(1, "Button", "Save", new(40, 40, 80, 30)), new(2, "Link", "Help", new(200, 40, 60, 20))]);
+        _overlay.Menu(MenuChoice.Adjust);
+        await _conductor.Job;
+        var page = _overlay.Mockup!;
+        Assert.True(page.IsLive);
+        Assert.Equal(["Save", "Help"], page.Elements.Where(e => e.Control is not null).Select(e => e.Text));
+        Assert.Null(_overlay.Said);
+        Assert.Empty(_brain.Requests);
+
+        var save = page.Elements.First(e => e.Text == "Save");
+        _overlay.Copy(page, page with { Elements = [.. page.Elements.Select(e => e == save ? e with { Bounds = e.Bounds with { Y = 140 } } : e)] });
+        _overlay.Menu(MenuChoice.Adjust);
+        await _conductor.Job;
+        Assert.Equal("0 of 1 changes are there.", _overlay.Said);
+        Assert.Contains("Save", Assert.Single(_overlay.Pinned).Title);
+
+        _screen.Elements = [new(1, "Button", "Save", new(40, 140, 80, 30)), _screen.Elements[1]];
+        _overlay.Menu(MenuChoice.Adjust);
+        await _conductor.Job;
+        Assert.Equal("Every change is there.", _overlay.Said);
+        // Done is done: the next time is a fresh page.
+        _overlay.Menu(MenuChoice.Adjust);
+        await _conductor.Job;
+        Assert.Null(_overlay.Said);
+        Assert.Empty(_overlay.Pinned);
+    }
+
+    [Theory]
+    [InlineData(7, true, "Another window")]
+    [InlineData(42, false, "rebuild")]
+    public async Task A_page_that_is_covered_or_says_nothing_about_itself_is_not_opened(int seen, bool hasParts, string told)
+    {
+        _screen.Window = seen;
+        if (hasParts) _screen.Elements = [new(1, "Button", "Save", new(40, 40, 80, 30))];
+        _overlay.Menu(MenuChoice.Adjust);
+        await _conductor.Job;
+        Assert.Null(_overlay.Mockup);
+        Assert.Contains(told, _overlay.Error);
+    }
+
     private readonly List<nint> _windowCaptures = [];
     private bool _windowFails;
 
@@ -1199,8 +1243,10 @@ public partial class ConductorTests
             return Task.FromResult(new Screenshot(Png(400, 300, Shade), 400, 300, Monitor));
         }
         public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => throw new NotSupportedException();
+        public IReadOnlyList<UiElement> Elements = [];
+        public nint Window;
         public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct = default) =>
-            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, App == DesignApp.PowerPoint ? "POWERPNT" : "chrome", "Deck", App, null), []));
+            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, App == DesignApp.PowerPoint ? "POWERPNT" : "chrome", "Deck", App, null) { WindowHandle = Window }, Elements));
         public PixelRect Resolve(ScreenContext context, PointTarget target) => new(1, 1, 1, 1);
     }
 
@@ -1358,6 +1404,10 @@ public partial class ConductorTests
         public bool RefusesMockup;
         public IReadOnlyList<DesignFlaw> Pinned = [];
         public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws) { ShowMockup(mockup); Pinned = flaws; }
+        public string? Said;
+        public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say) { ShowMockup(mockup, flaws); Said = say; }
+        public event Action<Mockup, Mockup>? MockupCopied;
+        public void Copy(Mockup before, Mockup wanted) => MockupCopied?.Invoke(before, wanted);
         public void ShowMockup(Mockup mockup) { if (RefusesMockup) throw new ArgumentException("bad colour"); Mockup = mockup; Add("mockup"); }
         public void UpdateMockup(MockupChange change) { if (RefusesMockup) throw new ArgumentException("size"); Change = change; Mockup = change.Result; Add("mockup changed"); }
         public void ShowMockupProblem(string userMessage) { MockupProblem = userMessage; Add("mockup problem"); }

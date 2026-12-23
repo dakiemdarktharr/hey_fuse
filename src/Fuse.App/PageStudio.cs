@@ -195,8 +195,9 @@ internal sealed partial class PageStudio : IDisposable
         {
             if (_brief is null) return;
             (_direction, _page) = (direction, null);
+            _brief = _brief with { Guidelines = [.. _brief.Guidelines, .. direction.Wishes] };
         }
-        _parts.Track("page_direction", new Dictionary<string, object?> { ["from"] = direction.Layout is not null ? "layout" : direction.IsTheirs ? "own_picture" : "site" });
+        _parts.Track("page_direction", new Dictionary<string, object?> { ["from"] = direction.Layout is not null ? "layout" : direction.IsTheirs ? "own_picture" : "site", ["wishes"] = direction.Wishes.Count });
         Begin(DrawAsync);
     }
 

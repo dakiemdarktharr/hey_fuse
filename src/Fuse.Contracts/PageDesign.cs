@@ -16,7 +16,11 @@ public abstract record PageIdea
 /// <param name="Layout">One of the layouts Fuse drew.</param>
 /// <param name="Picture">A PNG: something the user pasted, or a part of a design site.</param>
 /// <param name="IsTheirs">The user pasted the picture, so it is followed closely. A site's picture only gives the direction.</param>
-public sealed record PageDirection(LayoutIdea? Layout, byte[]? Picture, bool IsTheirs);
+public sealed record PageDirection(LayoutIdea? Layout, byte[]? Picture, bool IsTheirs)
+{
+    /// <summary>The colours and the font they picked beside it, in their voice. What they left alone is not in here, and is Fuse's to choose.</summary>
+    public IReadOnlyList<string> Wishes { get; init; } = [];
+}
 
 /// <summary>A finished page as a drawing that design apps open as shapes and text.</summary>
 /// <param name="Svg">Already checked: only shapes, text and plain attributes.</param>

@@ -72,12 +72,20 @@ internal static class AiBrief
         text.AppendLine(Words.Get("LiveDataNote"));
         text.AppendLine().AppendLine(DataStart);
 
-        string[] changes = [.. LiveChanges(original, now), .. flaws.Where(f => !f.IsDone).Select(f => Clean(f.Flaw.Title) + (f.Flaw.Fix.Length > 0 ? ": " + Clean(f.Flaw.Fix) : ""))];
-        if (changes.Length > 0) text.AppendLine(Words.Get("LiveChanges"));
+        var changes = LiveChanges(original, now);
+        if (changes.Count > 0) text.AppendLine(Words.Get("LiveChanges"));
         foreach (var line in changes) text.Append("- ").AppendLine(line);
+        // These carry names read off the page, so they stay in quotes whole.
+        PinState[] left = [.. flaws.Where(f => !f.IsDone)];
+        if (left.Length > 0)
+        {
+            if (changes.Count > 0) text.AppendLine();
+            text.AppendLine(Words.Get("LiveLeft"));
+            foreach (var pin in left) text.Append("- ").Append(Quote(pin.Flaw.Title)).Append(pin.Flaw.Fix.Length > 0 ? ": " + Quote(pin.Flaw.Fix) : "").AppendLine(" " + Words.Get("LiveNoteAt", Box(pin.Flaw.Bounds)));
+        }
         if (now.Notes.Count > 0)
         {
-            if (changes.Length > 0) text.AppendLine();
+            if (changes.Count + left.Length > 0) text.AppendLine();
             text.AppendLine(Words.Get("LiveNotes"));
             foreach (var (index, note) in now.Notes.Index())
             {

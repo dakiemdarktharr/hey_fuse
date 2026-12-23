@@ -45,6 +45,7 @@ internal sealed class IdeasView : Grid
         RowDefinitions.Add(new() { Height = GridLength.Auto });
         RowDefinitions.Add(new() { Height = GridLength.Auto });
         RowDefinitions.Add(new());
+        RowDefinitions.Add(new() { Height = GridLength.Auto });
 
         _tabs = [new PaperButton(ButtonLook.Tab, Words.Get("IdeasLayouts"), () => Pick(0)).Id("IdeasTab0"),
             .. DesignSite.All.Select((s, i) => new PaperButton(ButtonLook.Tab, s.Name, () => Pick(i + 1)).Id($"IdeasTab{i + 1}"))];
@@ -70,10 +71,14 @@ internal sealed class IdeasView : Grid
         Children.Add(_scroll);
         SetRow(web, 2);
         Children.Add(web);
+        Look = new LookStrip(() => PictureWanted?.Invoke());
+        SetRow(Look, 3);
+        Children.Add(Look);
         Clear();
     }
 
     public UIElement Web { get; }
+    public LookStrip Look { get; }
     /// <summary>The window is moved by it.</summary>
     public FrameworkElement Bar { get; }
     public PaperButton Use { get; }
@@ -85,12 +90,15 @@ internal sealed class IdeasView : Grid
     public string Note => _note.Text;
 
     public event Action? Used;
+    /// <summary>The user wants the colours of a picture of theirs.</summary>
+    public event Action? PictureWanted;
     /// <summary>A site's tab is in front.</summary>
     public event Action<DesignSite>? SiteWanted;
 
     public void Clear()
     {
         _cards.Clear();
+        Look.Clear();
         _layouts.Children.Clear();
         _layouts.RowDefinitions.Clear();
         (Query, _hasPicked, _isDrawing) = ("", false, true);

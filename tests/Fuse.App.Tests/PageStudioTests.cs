@@ -70,6 +70,20 @@ public partial class ConductorTests
     }
 
     [Fact]
+    public async Task Colours_and_font_the_user_picked_hold_for_the_page_and_its_changes()
+    {
+        _screen.App = DesignApp.FigmaWeb;
+        await Type("tôi cần một landing page cho một tool là cánh tay phải cho designer");
+        await Settled();
+        _ideas.Choose(new(Idea, null, false) { Wishes = ["The font I picked: Karla."] });
+        await Settled();
+        Assert.Equal(["The font I picked: Karla."], _designer.Briefs[^1].Guidelines);
+        await Type("bigger title");
+        await Settled();
+        Assert.Contains("The font I picked: Karla.", _designer.Changes[^1].Brief.Guidelines);
+    }
+
+    [Fact]
     public async Task The_whole_demo()
     {
         _screen.App = DesignApp.FigmaWeb;

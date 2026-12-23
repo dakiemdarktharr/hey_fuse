@@ -262,7 +262,7 @@ public partial class OverlayTests
         var page = Rect.Transform(new Rect(0, 0, 800, 500), view.ToUnits);
         Assert.True(page.Left >= 0 && page.Right <= view.Width && page.Bottom <= view.Height, $"The page is at {page} on a view of {view.Width} x {view.Height}.");
         Assert.Equal(new PixelPoint(144, 354), view.ToImage(view.ToUnits.Transform(new Point(144.5, 354.5))));
-        var shown = All<PaperButton>(view).Where(b => b.Visibility == Visibility.Visible).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b)).ToArray();
+        var shown = All<PaperButton>(view).Where(b => b.Visibility == Visibility.Visible && ((FrameworkElement)VisualTreeHelper.GetParent(b)).Visibility == Visibility.Visible).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b)).ToArray();
         Assert.Equal(["CopyForAi", "Close"], shown);
         // Selecting shows the motion under it.
         window.Editor.Select("button");

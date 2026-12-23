@@ -86,14 +86,10 @@ public static class LiveCheck
             var isShifted = tree.Parent(was.Id) is not { } on || !all.TryGetValue(on, out var panel) || tree.Before(on) is var had && (want.Bounds.X - was.Bounds.X != panel.Bounds.X - had!.Bounds.X || want.Bounds.Y - was.Bounds.Y != panel.Bounds.Y - had.Bounds.Y);
             if ((want.Bounds.X != was.Bounds.X || want.Bounds.Y != was.Bounds.Y) && isShifted && want.Angle == 0 && !arranged.Contains(was.Id) && !tree.Around(was.Id).Any(arranged.Contains))
                 Say(Math.Abs(it.Bounds.X - place.X) <= near && Math.Abs(it.Bounds.Y - place.Y) <= near, Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, place)), it.Bounds, FlawSeverity.Major);
-            Colour(was.FillHex, want.FillHex, it.FillHex);
-            Colour(was.TextHex, want.TextHex, it.TextHex);
-
-            void Colour(string? old, string? wish, string? is_)
-            {
-                if (old == wish || wish is null) return;
-                Say(MockupArt.Parse(is_) is { } c && Pixels.Distance(c, MockupArt.Parse(wish)!.Value) <= 24, Words.Get("CheckColour", Name(it!)), Words.Get("CheckColourTo", wish), it!.Bounds, FlawSeverity.Major);
-            }
+            string[] wrong = [.. new[] { (was.FillHex, want.FillHex, it.FillHex), (was.TextHex, want.TextHex, it.TextHex) }
+                .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !(MockupArt.Parse(c.Item3) is { } seenNow && Pixels.Distance(seenNow, MockupArt.Parse(c.Item2)!.Value) <= 24)).Select(c => c.Item2!)];
+            if (was.FillHex != want.FillHex || was.TextHex != want.TextHex)
+                Say(wrong.Length == 0, Words.Get("CheckColour", Name(it)), Words.Get("CheckColourTo", string.Join(", ", wrong)), it.Bounds, FlawSeverity.Major);
         }
         // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
         foreach (var was in before.Elements)

@@ -83,7 +83,7 @@ internal sealed class PinNote : Border
         _remove = new PaperButton(ButtonLook.Quiet, Words.Get("LiveRemove"), () =>
         {
             if (Pin?.Note is { } note) remove(note);
-        }) { Margin = new(0, 4, 0, 0) }.Id("RemoveNote");
+        }) { Margin = new(0, 4, 0, 0), Visibility = Visibility.Collapsed }.Id("RemoveNote");
         Background = Ink.Paper;
         BorderBrush = Ink.Iron;
         BorderThickness = new(2);

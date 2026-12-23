@@ -155,13 +155,24 @@ internal sealed class MockupEditor
     /// <summary>What lies on something turned is part of its picture, and no longer where its own box says.</summary>
     private bool IsTurnedAlong(MockupElement e) => State.IsLive && e.Angle == 0 && State.Elements.Any(p => p.Angle != 0 && LiveTree.Holds(p.Bounds, e.Bounds));
 
-    /// <summary>In a live page what lies on a thing goes with it, all the way down.</summary>
+    private LiveTree? _tree;
+
+    private IEnumerable<MockupElement> On(MockupElement top)
+    {
+        var tree = _tree ??= new(_history[0]);
+        return State.Elements.Where(e => LiveTree.Holds(top.Bounds, e.Bounds) && (tree.Around(e.Id).Contains(top.Id) || tree.Before(e.Id)?.Bounds != e.Bounds));
+    }
+
+    /// <summary>
+    /// In a live page what lies on a thing goes with it, all the way down: what lay on it from the start, and what the user put there.
+    /// Something it was only moved over stays where it is.
+    /// </summary>
     private HashSet<string> Family(IEnumerable<string> ids)
     {
         var family = ids.ToHashSet();
         if (State.IsLive)
             foreach (var top in family.Select(Find).OfType<MockupElement>().ToArray())
-                family.UnionWith(State.Elements.Where(e => LiveTree.Holds(top.Bounds, e.Bounds)).Select(e => e.Id));
+                family.UnionWith(On(top).Select(e => e.Id));
         return family;
     }
 
@@ -477,15 +488,18 @@ internal sealed class MockupEditor
         chosen = [.. chosen.Where(e => !chosen.Any(p => LiveTree.Holds(p.Bounds, e.Bounds)))];
         if (chosen.Count == 1)
         {
-            var on = State.Elements.Where(e => LiveTree.Holds(chosen[0].Bounds, e.Bounds)).ToList();
+            var on = On(chosen[0]).ToList();
             chosen = [.. on.Where(e => !on.Any(p => LiveTree.Holds(p.Bounds, e.Bounds)))];
         }
         if (chosen.Count < 2) return null;
+        if (Switched(chosen) is { } switched) return ([.. chosen.Select(e => new[] { e })], !switched.IsColumn);
         var across = Clumps(chosen, e => (e.Bounds.X, e.Bounds.X + e.Bounds.Width));
         if (across.Count > 1) return (across, true);
         var down = Clumps(chosen, e => (e.Bounds.Y, e.Bounds.Y + e.Bounds.Height));
         return down.Count > 1 ? (down, false) : null;
     }
+
+    private MockupArrangement? Switched(IEnumerable<MockupElement> things) => State.Arranged.FirstOrDefault(a => a.Ids.ToHashSet().SetEquals(things.Select(e => e.Id)));
 
     /// <summary>Things that overlap along one direction belong together, such as a picture with its words under it.</summary>
     private static List<IReadOnlyList<MockupElement>> Clumps(IEnumerable<MockupElement> things, Func<MockupElement, (int From, int To)> span)
@@ -513,10 +527,17 @@ internal sealed class MockupEditor
         var before = Union(boxes);
         int[] gaps = [.. boxes.Skip(1).Zip(boxes, (b, a) => isRow ? b.X - a.X - a.Width : b.Y - a.Y - a.Height).Order()];
         var gap = Math.Max(0, gaps[gaps.Length / 2]);
+        var back = Switched(things.SelectMany(t => t));
+        var was = back is null ? default : Union(back.Was);
         var moved = new Dictionary<string, MockupElement>();
         int x = before.X, y = before.Y;
         for (var i = 0; i < things.Count; i++)
         {
+            if (back is not null)
+            {
+                var old = back.Was[back.Ids.ToList().IndexOf(things[i][0].Id)];
+                (x, y) = (before.X + old.X - was.X, before.Y + old.Y - was.Y);
+            }
             int dx = x - boxes[i].X, dy = y - boxes[i].Y;
             foreach (var id in Family(things[i].Select(e => e.Id)))
                 if (Find(id) is { } e) moved[id] = e with { Bounds = e.Bounds with { X = e.Bounds.X + dx, Y = e.Bounds.Y + dy } };
@@ -528,11 +549,9 @@ internal sealed class MockupEditor
         // The panel they lie on keeps the same room around them.
         if (Selection.Count == 1 && Find(Selected) is { } panel)
             moved[panel.Id] = panel with { Bounds = panel.Bounds with { Width = Math.Max(Smallest, panel.Bounds.Width + after.Width - before.Width), Height = Math.Max(Smallest, panel.Bounds.Height + after.Height - before.Height) } };
-        string[] ids = [.. things.SelectMany(t => t.Select(e => e.Id))];
-        var others = State.Arranged.Where(a => !a.Ids.ToHashSet().SetEquals(ids)).ToArray();
+        MockupElement[] all = [.. things.SelectMany(t => t)];
         // Switched back is as if never switched.
-        var isBack = others.Length < State.Arranged.Count;
-        if (Commit(With(State, moved) with { Arranged = isBack ? others : [.. others, new(ids, isRow)] })) Arranges++;
+        if (Commit(With(State, moved) with { Arranged = back is null ? [.. State.Arranged, new([.. all.Select(e => e.Id)], isRow, [.. all.Select(e => e.Bounds)])] : [.. State.Arranged.Where(a => a != back)] })) Arranges++;
         Changed?.Invoke();
     }
 
