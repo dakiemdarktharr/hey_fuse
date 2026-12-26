@@ -129,6 +129,7 @@ impl BoardView {
         *self.changed.borrow_mut() = Some(told);
     }
 
+    #[cfg(test)]
     /// How the board is being looked at. Anything but normal covers the work, so a press there goes back to normal.
     pub fn fresh_view(&self) -> FreshView {
         self.fresh.get()
@@ -352,6 +353,7 @@ impl BoardView {
         input.focus();
         input.widget::<Input>().expect("made as one").select_all(&input);
     }
+    #[cfg(test)]
     /// The box of the note being written.
     pub fn writing(&self) -> Option<Field> {
         self.writing.borrow().as_ref().map(|w| w.field.clone())

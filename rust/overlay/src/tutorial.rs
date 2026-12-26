@@ -64,6 +64,7 @@ impl TutorialCard {
         if over <= 0.0 { size } else { at((1.0 - over / POSTER.h).max(0.4)) }
     }
 
+    #[cfg(test)]
     pub fn step(&self) -> TutorialStep {
         self.now.get()
     }
@@ -92,6 +93,7 @@ impl TutorialCard {
         self.poster.invalidate_paint();
     }
 
+    #[cfg(test)]
     /// While circling is the step, a dashed ring shows where.
     pub fn shows_target(&self) -> bool {
         self.poster.get_tag() == 1

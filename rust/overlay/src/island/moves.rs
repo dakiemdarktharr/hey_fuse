@@ -37,6 +37,7 @@ pub struct Showing {
 const NOTHING: Showing = Showing { opacity: 0.0, blur: BLUR };
 
 impl IslandMove {
+    #[cfg(test)]
     pub const fn new(from: Size, to: Size) -> Self {
         Self { from, to, has_old: true, is_appearing: false }
     }

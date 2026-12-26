@@ -1,6 +1,6 @@
 //! The nine sounds Fuse has, and what makes them.
 
-mod wav;
+pub mod wav;
 
 #[allow(unused_imports)]
 pub use wav::WavPlayer;
@@ -50,15 +50,9 @@ pub enum UiMoment {
     /// A keycap or any button is pressed.
     ButtonPressed,
     ReviewArrived,
-    AnswerArrived,
     /// The user sends an objection to the review.
     ObjectionSent,
     ObjectionAnswered,
-    /// The brush paints a guide step's target.
-    StepPainted,
-    MarksShown,
-    /// Something failed and the user is told.
-    ErrorShown,
 }
 
 impl UiMoment {
@@ -132,7 +126,7 @@ pub mod tests {
         }
     }
 
-    const MOMENTS: [UiMoment; 16] = [
+    const MOMENTS: [UiMoment; 12] = [
         UiMoment::IslandHovered,
         UiMoment::IslandLeft,
         UiMoment::MenuOpened,
@@ -143,12 +137,8 @@ pub mod tests {
         UiMoment::KeysHeld,
         UiMoment::ButtonPressed,
         UiMoment::ReviewArrived,
-        UiMoment::AnswerArrived,
         UiMoment::ObjectionSent,
         UiMoment::ObjectionAnswered,
-        UiMoment::StepPainted,
-        UiMoment::MarksShown,
-        UiMoment::ErrorShown,
     ];
 
     #[test]

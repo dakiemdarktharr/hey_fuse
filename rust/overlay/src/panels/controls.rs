@@ -132,6 +132,7 @@ impl PaperButton {
         Self { el }
     }
     /// The button this element is, if it is one.
+    #[cfg(test)]
     pub fn of(el: &El) -> Option<Self> {
         el.widget::<Face>().map(|_| Self { el: el.clone() })
     }
@@ -147,9 +148,6 @@ impl PaperButton {
 
     fn face(&self) -> &Face {
         self.el.widget().expect("only made with one")
-    }
-    pub fn look(&self) -> Look {
-        self.face().look
     }
     pub fn text(&self) -> String {
         self.face().text.borrow().clone()
@@ -180,6 +178,7 @@ impl PaperButton {
         *self.face().saying.borrow_mut() = Some((own, back));
     }
 
+    #[cfg(test)]
     pub fn is_selected(&self) -> bool {
         self.face().is_selected.get()
     }
@@ -238,7 +237,7 @@ impl Face {
     }
     fn paint_main(&self, el: &El, canvas: &mut Canvas) {
         let size = el.size();
-        let shape = hand::cut(PaperShape::Cut, size.w, size.h, &format!("main{}", self.length()), None);
+        let shape = hand::cut(PaperShape::Cut, size.w, size.h, &format!("main{}", self.length()));
         if !el.is_enabled() {
             canvas.stroke(&shape, &pen(ink::LINE, 2.0));
             self.sign(canvas, size, ink::MUTED, ink::LINE);
@@ -264,7 +263,7 @@ impl Face {
     fn paint_chip(&self, el: &El, canvas: &mut Canvas) {
         let size = el.size();
         let is_hot = self.is_selected.get() || el.is_hovered();
-        let shape = hand::cut(PaperShape::Cut, size.w, size.h, &format!("chip{}", self.length()), None);
+        let shape = hand::cut(PaperShape::Cut, size.w, size.h, &format!("chip{}", self.length()));
         let press = if el.is_pressed() { Matrix::scale_at(0.97, 0.97, pt(size.w / 2.0, size.h / 2.0)) } else { Matrix::IDENTITY };
         canvas.with_transform(press, |canvas| {
             canvas.with_transform(Matrix::shift(2.0, 3.0), |canvas| canvas.fill(&shape, ink::SOFT_CAST));
@@ -312,7 +311,7 @@ impl Widget for Face {
             Look::Tab => {
                 let is_open = self.is_selected.get();
                 if is_open {
-                    let shape = hand::cut(PaperShape::Cut, size.w, size.h, "tab", None);
+                    let shape = hand::cut(PaperShape::Cut, size.w, size.h, "tab");
                     canvas.fill(&shape, ink::ORANGE);
                     canvas.stroke(&shape, &pen(ink::IRON, 2.0));
                 }
@@ -376,6 +375,7 @@ impl PaperCheck {
         });
         Self { el }
     }
+    #[cfg(test)]
     pub fn of(el: &El) -> Option<Self> {
         el.widget::<Check>().map(|_| Self { el: el.clone() })
     }
@@ -427,7 +427,7 @@ impl Widget for Check {
                 smudge::SMALL.draw(canvas, "check", dab, scale, |c| c.fill_rect(dab, ink::ORANGE));
             }
             let seed = format!("check{}", self.text.encode_utf16().count());
-            canvas.stroke(&hand::cut(PaperShape::Square, 20.0, 20.0, &seed, None), &pen(ink::IRON, 2.0));
+            canvas.stroke(&hand::cut(PaperShape::Square, 20.0, 20.0, &seed), &pen(ink::IRON, 2.0));
             if self.is_on.get() {
                 canvas.stroke(&tick(), &pen(ink::IRON, 2.6));
             }
@@ -458,7 +458,7 @@ pub fn dab(number: usize, is_painted: bool, is_ticked: bool) -> El {
 
 /// The shape under a number: every other one cut by hand, the rest round.
 pub fn dab_shape(number: usize) -> Path {
-    if number.is_multiple_of(2) { hand::cut(PaperShape::Round, 28.0, 28.0, "dab", None) } else { Path::ellipse(pt(15.0, 15.0), 14.0, 14.0) }
+    if number.is_multiple_of(2) { hand::cut(PaperShape::Round, 28.0, 28.0, "dab") } else { Path::ellipse(pt(15.0, 15.0), 14.0, 14.0) }
 }
 pub fn paint_dab(canvas: &mut Canvas, number: usize) {
     let scale = canvas.scale();
@@ -488,6 +488,7 @@ pub fn set_plain(el: &El, said: &str) {
 pub fn change(el: &El, change: impl FnOnce(&mut TextSpec)) {
     el.widget::<Text>().expect("only asked of text").change(el, change);
 }
+#[cfg(test)]
 pub fn said(el: &El) -> Option<String> {
     el.widget::<Text>().map(Text::said)
 }

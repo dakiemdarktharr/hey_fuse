@@ -8,7 +8,7 @@ use std::rc::Rc;
 use fuse_ui::*;
 
 use super::colour_card::paper;
-use crate::panels::controls::{Field, Look, PaperButton, bold, paper_input, said, set_plain, spec};
+use crate::panels::controls::{Field, Look, PaperButton, bold, paper_input, set_plain, spec};
 use crate::panels::cord::Cord;
 use crate::panels::pasting::{self, Pasting};
 use crate::panels::view::Act;
@@ -158,9 +158,10 @@ impl NoteBox {
         set_plain(&self.problem, problem.unwrap_or_default());
         self.problem.show(problem.is_some());
     }
+    #[cfg(test)]
     /// What it says went wrong.
     pub fn problem(&self) -> Option<String> {
-        said(&self.problem).filter(|said| !said.is_empty())
+        crate::panels::controls::said(&self.problem).filter(|said| !said.is_empty())
     }
     fn refresh(&self) {
         self.send.el.set_enabled(self.is_ready());

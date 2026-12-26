@@ -13,20 +13,6 @@ pub enum PaperShape {
     Round,
     Pill,
     Square,
-    Card,
-    Sheet,
-    Slab,
-    Tray,
-    Ticket,
-    Scrap,
-    Bubble,
-}
-
-/// Which edge of a speech shape carries the tail, and whether it sits on the left.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Tail {
-    pub below: bool,
-    pub left: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -97,10 +83,10 @@ const fn corner(x: f64, y: f64, radius: f64) -> Corner {
 }
 
 /// A closed outline whose sides bow slightly, as if cut by hand. SVG path data, one decimal.
-pub fn cut_path(shape: PaperShape, w: f64, h: f64, seed: &str, bow_seed: &str, tail: Option<Tail>) -> String {
+pub fn cut_path(shape: PaperShape, w: f64, h: f64, seed: &str, bow_seed: &str) -> String {
     let length = |p: Point| if p.length() == 0.0 { 1.0 } else { p.length() };
     let toward = |a: Corner, b: Corner| a.at.lerp(b.at, (a.radius / length(b.at - a.at)).min(0.5));
-    let corners = outline(shape, w, h, &mut Random::new(seed), tail);
+    let corners = outline(shape, w, h, &mut Random::new(seed));
     let mut random = Random::new(bow_seed);
     let count = corners.len();
     let mut d = String::new();
@@ -128,11 +114,11 @@ fn pair(p: Point) -> String {
     format!("{} {}", n(p.x), n(p.y))
 }
 
-pub fn cut(shape: PaperShape, w: f64, h: f64, seed: &str, tail: Option<Tail>) -> Path {
-    svg_path::parse(&cut_path(shape, w, h, seed, &format!("bow{seed}"), tail)).expect("what was just written can be read")
+pub fn cut(shape: PaperShape, w: f64, h: f64, seed: &str) -> Path {
+    svg_path::parse(&cut_path(shape, w, h, seed, &format!("bow{seed}"))).expect("what was just written can be read")
 }
 
-fn outline(shape: PaperShape, w: f64, h: f64, random: &mut Random, tail: Option<Tail>) -> Vec<Corner> {
+fn outline(shape: PaperShape, w: f64, h: f64, random: &mut Random) -> Vec<Corner> {
     let mut boxed = |radius: f64, wander: f64| {
         [(0.0, 0.0), (w, 0.0), (w, h), (0.0, h)].map(|(x, y)| {
             // One after another, in the prototype's order.
@@ -155,42 +141,6 @@ fn outline(shape: PaperShape, w: f64, h: f64, random: &mut Random, tail: Option<
         PaperShape::Round => boxed(9.0, 1.1).into(),
         PaperShape::Pill => boxed(h / 2.0, 1.0).into(),
         PaperShape::Square => boxed(3.0, 1.4).into(),
-        PaperShape::Card => boxed(24.0, 2.4).into(),
-        PaperShape::Sheet => boxed(3.0, 3.0).into(),
-        PaperShape::Slab => vec![corner(4.0, 0.0, 20.0), corner(w, 5.0, 9.0), corner(w - 5.0, h, 22.0), corner(0.0, h - 4.0, 7.0)],
-        PaperShape::Tray => {
-            const C: f64 = 15.0;
-            vec![
-                corner(C, 1.0, 3.0),
-                corner(w - C, -1.0, 3.0),
-                corner(w + 1.0, C, 3.0),
-                corner(w - 1.0, h - C * 1.05, 3.0),
-                corner(w - C * 0.95, h + 1.0, 3.0),
-                corner(C, h - 1.0, 3.0),
-                corner(1.0, h - C, 3.0),
-                corner(-1.0, C * 1.06, 3.0),
-            ]
-        }
-        PaperShape::Ticket => {
-            const STEPS: u32 = 26;
-            let teeth = (0..=STEPS).map(|i| {
-                let x = w - w * i as f64 / STEPS as f64 + if i % STEPS != 0 { random.off(0.6) } else { 0.0 };
-                corner(x, h - if i % 2 != 0 { 8.0 + random.off(0.6) } else { 0.0 }, 0.8)
-            });
-            [corner(0.0, 1.0, 5.0), corner(w, -1.0, 5.0)].into_iter().chain(teeth).collect()
-        }
-        PaperShape::Scrap | PaperShape::Bubble => {
-            let mut p = boxed(if shape == PaperShape::Bubble { h * 0.46 } else { 19.0 }, 2.2).to_vec();
-            if let Some(tail) = tail {
-                let (tip, lean) = if tail.left { (w * 0.17, -7.0) } else { (w * 0.83, 7.0) };
-                if tail.below {
-                    p.splice(3..3, [corner(tip + 9.0, h, 2.0), corner(tip + lean, h + 12.0, 1.0), corner(tip - 9.0, h, 2.0)]);
-                } else {
-                    p.splice(1..1, [corner(tip - 9.0, 0.0, 2.0), corner(tip + lean, -12.0, 1.0), corner(tip + 9.0, 0.0, 2.0)]);
-                }
-            }
-            p
-        }
     }
 }
 
@@ -251,19 +201,17 @@ mod tests {
     fn every_shape_matches_the_prototype() {
         use PaperShape::*;
         let golden = golden();
-        let paths = golden["paths"].as_array().unwrap();
-        for path in paths {
+        let mut compared = 0;
+        for path in golden["paths"].as_array().unwrap() {
             let text = |name: &str| path[name].as_str().unwrap();
-            let shape = [Cut, Round, Pill, Square, Card, Sheet, Slab, Tray, Ticket, Scrap, Bubble]
-                .into_iter()
-                .find(|s| format!("{s:?}").eq_ignore_ascii_case(text("shape")))
-                .unwrap();
-            // The prototype names the side of the target, so "up" has the tail below.
-            let tail = path["side"].as_str().map(|side| Tail { below: side == "up", left: path["left"].as_bool().unwrap() });
+            // It has shapes that Fuse does not use.
+            let is_drawn = |s: &PaperShape| format!("{s:?}").eq_ignore_ascii_case(text("shape"));
+            let Some(shape) = [Cut, Round, Pill, Square].into_iter().find(is_drawn) else { continue };
+            compared += 1;
             let (w, h) = (path["w"].as_f64().unwrap(), path["h"].as_f64().unwrap());
-            assert_eq!(cut_path(shape, w, h, text("seed"), text("bow"), tail), text("d"), "{shape:?}");
+            assert_eq!(cut_path(shape, w, h, text("seed"), text("bow")), text("d"), "{shape:?}");
         }
-        assert_eq!(paths.len(), 33);
+        assert_eq!(compared, 12);
     }
 
     #[test]

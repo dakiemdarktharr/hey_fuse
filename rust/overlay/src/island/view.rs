@@ -298,9 +298,11 @@ impl IslandView {
     pub fn root(&self) -> &El {
         &self.root
     }
+    #[cfg(test)]
     pub fn pill(&self) -> &El {
         &self.pill
     }
+    #[cfg(test)]
     pub fn tia(&self) -> &El {
         &self.tia
     }
@@ -325,9 +327,11 @@ impl IslandView {
     pub fn surface(&self) -> Size {
         self.surface.get()
     }
+    #[cfg(test)]
     pub fn clock(&self) -> String {
         said(&self.clock)
     }
+    #[cfg(test)]
     pub fn shows_ask_label(&self) -> bool {
         self.ask.get_visibility() == fuse_ui::Visibility::Visible
     }
@@ -344,6 +348,7 @@ impl IslandView {
     pub fn set_motion_on(&self, is_on: bool) {
         self.is_motion_on.set(is_on);
     }
+    #[cfg(test)]
     pub fn set_driven(&self, is_driven: bool) {
         self.is_driven.set(is_driven);
     }
@@ -364,6 +369,10 @@ impl IslandView {
     }
     fn has_note(&self) -> bool {
         self.note.get_visibility() == fuse_ui::Visibility::Visible
+    }
+    /// What a click on the resting island does, as the line under the pointer says it.
+    pub fn set_offer(&self, word: &str) {
+        change_text(&self.ask, |t| t.text = words::get(word).to_owned());
     }
     pub fn set_note(&self, note: Option<&str>) {
         if note == self.note().as_deref() {
@@ -393,11 +402,13 @@ impl IslandView {
 
     // ---- The clock
 
+    #[cfg(test)]
     /// What the clock reads instead of this PC's time.
     pub fn set_time(&self, time: impl Fn() -> SYSTEMTIME + 'static) {
         *self.time.borrow_mut() = Rc::new(time);
         self.tick();
     }
+    #[cfg(test)]
     /// Whose way of writing the time the clock uses. None: the one set in Windows, as the taskbar's clock does.
     pub fn set_locale(&self, locale: Option<&'static str>) {
         *self.locale.borrow_mut() = locale;
@@ -414,6 +425,7 @@ impl IslandView {
         *self.tick.borrow_mut() = Some(after(wait, self.with_me(Self::tick)));
         self.lay();
     }
+    #[cfg(test)]
     pub fn next_tick(&self) -> Duration {
         self.next_tick.get()
     }
@@ -751,6 +763,7 @@ impl IslandView {
 
     // ---- Moving
 
+    #[cfg(test)]
     /// The move under way, if the shape is moving: for what lies over the island, which comes in when its content may.
     pub fn plan(&self) -> Option<IslandMove> {
         self.moving.borrow().as_ref().map(|m| m.plan)

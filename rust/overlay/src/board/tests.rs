@@ -12,6 +12,7 @@ use super::editor::{Editor, Element, Target};
 use super::window::{BoardWindow, Raw};
 use crate::drawing::fresh_eyes::FreshView;
 use crate::panels::controls::{PaperButton, said};
+use crate::panels::eyes::EyesButton;
 use crate::panels::factory::BoardTool;
 use crate::placement::MonitorArea;
 use crate::stage::offscreen::{Desktop, Sheet, color_at, plain, screen};
@@ -424,10 +425,11 @@ fn fresh_eyes_cover_the_area_until_the_board_is_pressed() {
     assert_ne!(seen(), gray);
 
     let before = board.state();
+    let eyes = EyesButton { el: board.panel.panel.el.find("FreshEyes").unwrap() };
     let host = desk.sheet().unwrap().host().clone();
     host.pointer_down(pt(300.0, 300.0), Button::Left, 1, NONE);
     host.pointer_up(pt(300.0, 300.0), Button::Left, NONE);
-    assert_eq!((board.view.fresh_view(), board.eyes.view()), (FreshView::Normal, FreshView::Normal));
+    assert_eq!((board.view.fresh_view(), eyes.view()), (FreshView::Normal, FreshView::Normal));
     assert!(board.state().is_same(&before));
 }
 

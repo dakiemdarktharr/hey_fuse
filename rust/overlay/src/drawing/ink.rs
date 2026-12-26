@@ -9,8 +9,6 @@ pub const ORANGE: Color = Color::rgb(0xFF, 0x5C, 0x00);
 pub const FLAME_CORE: Color = mix(ORANGE, PAPER, 0.50);
 pub const MUTED: Color = mix(IRON, PAPER, 0.72);
 pub const LINE: Color = mix(IRON, PAPER, 0.24);
-pub const TRAY: Color = mix(PAPER, Color::rgb(0xB8, 0x8A, 0x55), 0.86);
-pub const RING: Color = mix(PAPER, IRON, 0.70);
 pub const SOFT_CAST: Color = IRON.alpha(77);
 pub const SHADE: Color = IRON.alpha(120);
 pub const GROUND: Color = IRON.alpha(0x25);
@@ -68,7 +66,7 @@ mod tests {
 
     #[test]
     fn text_colors_are_readable() {
-        for (ink, on) in [(IRON, PAPER), (IRON, ORANGE), (MUTED, PAPER), (IRON, TRAY), (SOFT, IRON), (SAID, FIELD), (PAPER, CAP)] {
+        for (ink, on) in [(IRON, PAPER), (IRON, ORANGE), (MUTED, PAPER), (SOFT, IRON), (SAID, FIELD), (PAPER, CAP)] {
             assert!(contrast(ink, on) >= FOR_TEXT, "{ink:?} on {on:?}");
         }
         assert!((contrast(Color::BLACK, Color::WHITE) - 21.0).abs() < 1e-9);

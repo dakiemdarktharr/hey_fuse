@@ -5,7 +5,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 
 use fuse_contracts::*;
-use fuse_ui::{Color, El, Event, Image, Key, Size, Visibility};
+use fuse_ui::{Color, El, Event, Image, Key, Visibility};
 
 use super::art::{BoardArt, cut_filling, to_rect};
 use super::editor::{Editor, Element, Hole};
@@ -18,7 +18,7 @@ use crate::panels::eyes::EyesButton;
 use crate::panels::factory::BoardPanel;
 use crate::panels::view::Act;
 use crate::panels::words;
-use crate::placement::{self, MonitorArea, monitor_at};
+use crate::placement::{MonitorArea, monitor_at};
 use crate::stage::{Layer, Stage, StageEvent, Surface, Watch};
 
 /// The generators take no mask, so the hole is shown to them as a colour no background has.
@@ -54,7 +54,6 @@ pub struct BoardWindow {
     surface: Rc<dyn Surface>,
     pub view: Rc<BoardView>,
     pub panel: BoardPanel,
-    pub eyes: EyesButton,
     closed: Cancel,
     is_filling: Cell<bool>,
     encode: RefCell<Encode>,
@@ -169,7 +168,6 @@ impl BoardWindow {
             surface,
             view,
             panel,
-            eyes,
             closed: Cancel::new(),
             is_filling: Cell::default(),
             encode: RefCell::new(Arc::new(Raw::into_png)),
@@ -192,17 +190,6 @@ impl BoardWindow {
         let monitor = self.monitor();
         self.view.place(monitor);
         self.surface.show(monitor.bounds);
-    }
-
-    /// Off the region if she and the panel fit beside it, otherwise in the corner, where they hide the least.
-    pub fn tia_place(&self, now: PixelPoint) -> PixelPoint {
-        let monitor = self.monitor();
-        let at = placement::beside_region(self.region, Size::new(290.0, 240.0), now, &monitor);
-        if placement::overlap(placement::tia_body(at, &monitor), self.region) {
-            placement::keep_tia(PixelPoint::new(monitor.work.right(), monitor.work.bottom()), &monitor)
-        } else {
-            at
-        }
     }
 
     /// The board as it is now, for [`Self::restore`].

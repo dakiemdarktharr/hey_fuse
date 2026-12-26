@@ -175,6 +175,7 @@ impl CanvasView {
     pub fn on_faded(&self, faded: impl Fn() + 'static) {
         *self.faded.borrow_mut() = Rc::new(faded);
     }
+    #[cfg(test)]
     /// How many missed loops are still fading.
     pub fn missed(&self) -> usize {
         self.missed.borrow().len()

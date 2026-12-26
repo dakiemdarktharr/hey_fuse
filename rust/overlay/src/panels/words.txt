@@ -273,6 +273,7 @@ IdeasDrawing=Drawing layouts…
 IdeasHint=Pick one, circle a part you like, or paste a picture. Fuse chooses the colours and font you leave open.
 IdeasNoBrowser=This tab couldn't open here, so the page is in your browser. Copy or circle what you like there. ({0})
 IdeasNoPicture=Fuse couldn't take a picture of this page. Circle the part you like instead. ({0})
+IslandAdjust=Adjust
 IslandAdjustKey=Adjust page
 LiveHint=Drag anything. Circle a spot to write a note.
 LiveNote=What should change here?

@@ -10,7 +10,6 @@ pub enum TiaMotion {
     Still,
     Idle,
     Hop,
-    Splat,
     Stretch,
     Thinking,
     Point,
@@ -97,24 +96,6 @@ fn motion(motion: TiaMotion) -> Option<Motion> {
                         k(1.0),
                     ],
                     &[(0.0, 0.0), (0.19, 9.0), (0.39, -18.0), (0.63, 13.0), (0.83, -8.0), (1.0, 0.0)],
-                )
-            }
-        }
-        TiaMotion::Splat => {
-            const {
-                (
-                    1100.0,
-                    NONE,
-                    &[
-                        k(0.0),
-                        squashed(0.18, 0.9, 1.1),
-                        squashed(0.42, 1.48, 0.35),
-                        squashed(0.61, 1.45, 0.38),
-                        squashed(0.8, 0.78, 1.23),
-                        squashed(0.91, 1.08, 0.92),
-                        k(1.0),
-                    ],
-                    &[(0.0, 0.0), (0.47, -22.0), (0.65, -16.0), (0.87, 16.0), (1.0, 0.0)],
                 )
             }
         }

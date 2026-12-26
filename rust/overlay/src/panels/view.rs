@@ -168,6 +168,7 @@ impl PanelView {
     pub fn new_slips(&self) {
         self.frame().kept.borrow_mut().clear();
     }
+    #[cfg(test)]
     pub fn slips(&self) -> Vec<Slip> {
         self.frame().placed.borrow().iter().map(|p| p.1).collect()
     }

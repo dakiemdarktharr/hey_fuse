@@ -263,7 +263,7 @@ impl Widget for Mark {
         let own = el.ink_here();
         canvas.with_transform(Matrix::shift(3.0, 3.0), |canvas| {
             let frame = pen(own, if el.is_hovered() { 2.4 } else { 1.8 });
-            canvas.stroke(&hand::cut(PaperShape::Square, 20.0, 20.0, "include", None), &frame);
+            canvas.stroke(&hand::cut(PaperShape::Square, 20.0, 20.0, "include"), &frame);
             if self.is_on.get() {
                 canvas.stroke(&tick(), &pen(own, 2.6));
             }

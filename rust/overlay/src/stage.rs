@@ -18,8 +18,6 @@ pub enum Layer {
     Panel,
 }
 
-pub const LAYERS: [Layer; 5] = [Layer::Canvas, Layer::Board, Layer::Glow, Layer::Tia, Layer::Panel];
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StageEvent {
     /// Monitors were added, removed, moved or rescaled.

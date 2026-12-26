@@ -37,7 +37,7 @@ fn keep(name: &str, host: &Host) {
 fn every_window() {
     stop_the_clock();
     let now = FuseSettings { save_screenshots: true, keep_skill_log: true, ..Default::default() };
-    let settings = SettingsWindow::off_screen(Arc::new(Fixed(now)), Some(Arc::new(|| Ok(()))));
+    let settings = SettingsWindow::off_screen(Arc::new(Fixed(now)), Some(Arc::new(|| Ok(()))), false);
     keep("settings", settings.window.host());
     for (name, step) in [("circle", TutorialStep::Circle), ("done", TutorialStep::Done)] {
         let card = TutorialCard::new(|| {}, || {});

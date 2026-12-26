@@ -51,9 +51,11 @@ impl LayoutCard {
     pub fn idea(&self) -> &LayoutIdea {
         &self.own().idea
     }
+    #[cfg(test)]
     pub fn has_preview(&self) -> bool {
         self.own().preview.is_some()
     }
+    #[cfg(test)]
     pub fn is_chosen(&self) -> bool {
         self.own().is_chosen.get()
     }
@@ -104,7 +106,7 @@ impl Widget for Preview {
         }
         let is_chosen = self.is_chosen.get();
         if is_chosen || el.is_focused() {
-            let ring = hand::cut(PaperShape::Round, w + 10.0, h + 10.0, "chosen", None).transformed(Matrix::shift(-5.0, -5.0));
+            let ring = hand::cut(PaperShape::Round, w + 10.0, h + 10.0, "chosen").transformed(Matrix::shift(-5.0, -5.0));
             canvas.stroke(&ring, &pen(if is_chosen { ink::PAPER } else { ink::ORANGE }, 2.5));
         }
         // Under its picture, on the island's black.

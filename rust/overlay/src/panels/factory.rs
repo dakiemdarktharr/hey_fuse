@@ -285,7 +285,7 @@ pub enum BoardTool {
 
 /// The board's tools.
 pub struct BoardPanel {
-    pub panel: PanelView,
+    pub panel: Rc<PanelView>,
     pub use_it: PaperButton,
     /// Shows only when there is something to undo.
     pub undo: PaperButton,
@@ -312,7 +312,7 @@ impl BoardPanel {
         let eyes = eyes.map(|e| e.el.clone().slot((1, 0)));
         let actions = grid(&[Track::Share(1.0), Track::Auto], &[], [own].into_iter().chain(eyes)).margin(above(14.0));
         let content = column(0.0, [hint, tools, message.clone(), actions]);
-        let panel = PanelView::new(words::get("BoardTools"), content, Some(close)).escaped(escape).width(430.0);
+        let panel = Rc::new(PanelView::new(words::get("BoardTools"), content, Some(close)).escaped(escape).width(430.0));
         Self { panel, use_it, undo, message }
     }
     pub fn tell(&self, said: Option<&str>) {

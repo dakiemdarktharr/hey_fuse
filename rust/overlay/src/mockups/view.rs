@@ -17,7 +17,7 @@ use super::pins::{NOTE_WIDTH, PIN, Pin, PinNote};
 use crate::drawing::ink;
 use crate::drawing::pixels::distance;
 use crate::island::notch::is_side;
-use crate::panels::controls::{Look, PaperButton, said, set_plain, spec};
+use crate::panels::controls::{Look, PaperButton, set_plain, spec};
 use crate::panels::cord::{self, CordEnd};
 use crate::panels::view::Act;
 use crate::panels::words::get;
@@ -320,6 +320,7 @@ impl MockupView {
         self.face.invalidate_paint();
         self.draw();
     }
+    #[cfg(test)]
     /// Image pixels to units on this view.
     pub fn to_units(&self) -> Matrix {
         self.to_units.get()
@@ -481,6 +482,7 @@ impl MockupView {
         *self.playing.borrow_mut() = Some(Playing { since: now(), only, _timer: timer });
         self.face.invalidate_paint();
     }
+    #[cfg(test)]
     pub fn is_playing(&self) -> bool {
         self.playing.borrow().is_some()
     }
@@ -622,8 +624,9 @@ impl MockupView {
         set_plain(&self.told, line.unwrap_or_default());
         self.told.show(line.is_some());
     }
+    #[cfg(test)]
     pub fn told(&self) -> Option<String> {
-        said(&self.told).filter(|_| self.told.get_visibility() == Visibility::Visible)
+        crate::panels::controls::said(&self.told).filter(|_| self.told.get_visibility() == Visibility::Visible)
     }
 
     // ---- Pointer
@@ -740,6 +743,7 @@ impl MockupView {
             self.over.remove(&el);
         }
     }
+    #[cfg(test)]
     pub fn ending(&self) -> Option<CordEnd> {
         self.ending.borrow().as_ref().map(|e| e.0)
     }
@@ -780,6 +784,7 @@ impl MockupView {
         field.focus();
         field.widget::<Input>().expect("just made").select_all(&field);
     }
+    #[cfg(test)]
     /// The box the words of an element are being retyped in.
     pub fn retyping(&self) -> Option<El> {
         self.retyping.borrow().as_ref().map(|r| r.input.clone())

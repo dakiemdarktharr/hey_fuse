@@ -21,8 +21,6 @@ struct TiaArt {
 
 const BOX: f64 = 96.0;
 const TAIL_ORIGIN: Point = pt(48.0, 66.0);
-/// The end of her longest flame in the pointing pose, outline included.
-const POINTING_TIP: Point = pt(82.2, 3.8);
 
 fn source(mood: MascotMood) -> Option<&'static str> {
     macro_rules! tia {
@@ -84,19 +82,9 @@ fn recolor(color: Color) -> Color {
     }
 }
 
-/// Which way Tia points. Her drawing points up and to the right; the others are that drawing turned or mirrored.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum PointDirection {
-    #[default]
-    UpRight,
-    UpLeft,
-    DownRight,
-    DownLeft,
-}
-
 /// The part that counts as Tia for placement and dragging, inside the larger view.
 pub const BODY: Size = Size::new(76.0, 74.0);
-/// Room for the highest hop and the widest splat.
+/// Room for the highest hop and the widest stretch.
 pub const ROOM: Edges = edges(24.0, 48.0, 24.0, 14.0);
 pub const VIEW: Size = Size::new(BODY.w + ROOM.left + ROOM.right, BODY.h + ROOM.top + ROOM.bottom);
 
@@ -110,7 +98,6 @@ pub struct Tia {
     frame: Cell<RigFrame>,
     mood: Cell<MascotMood>,
     motion: Cell<TiaMotion>,
-    direction: Cell<PointDirection>,
     is_motion_on: Cell<bool>,
     last_frame: Cell<Duration>,
     frames: RefCell<Option<Timer>>,
@@ -123,7 +110,6 @@ pub fn tia() -> El {
         frame: Cell::new(RigFrame::REST),
         mood: Cell::new(MascotMood::Hidden),
         motion: Cell::default(),
-        direction: Cell::default(),
         is_motion_on: Cell::new(true),
         last_frame: Cell::default(),
         frames: RefCell::default(),
@@ -133,15 +119,15 @@ pub fn tia() -> El {
 }
 
 impl Tia {
+    #[cfg(test)]
     pub fn mood(&self) -> MascotMood {
         self.mood.get()
     }
+    #[cfg(test)]
     pub fn motion(&self) -> TiaMotion {
         self.motion.get()
     }
-    pub fn direction(&self) -> PointDirection {
-        self.direction.get()
-    }
+    #[cfg(test)]
     /// True while frames are being drawn. False means Tia costs nothing.
     pub fn is_moving(&self) -> bool {
         self.frames.borrow().is_some()
@@ -153,32 +139,19 @@ impl Tia {
         }
     }
 
-    pub fn show(&self, el: &El, mood: MascotMood, direction: PointDirection) {
+    pub fn show(&self, el: &El, mood: MascotMood) {
         if mood == MascotMood::Hidden {
             self.stop();
             self.mood.set(mood);
             self.motion.set(TiaMotion::Still);
             return;
         }
-        if mood == self.mood.get() && direction == self.direction.get() {
+        if mood == self.mood.get() {
             return;
         }
-        if mood != self.mood.get() {
-            *self.art.borrow_mut() = TiaArt::load(mood).map(Rc::new);
-        }
+        *self.art.borrow_mut() = TiaArt::load(mood).map(Rc::new);
         self.mood.set(mood);
-        self.direction.set(direction);
         self.play(el, rig::motion_for(mood));
-    }
-
-    /// Leaning while being dragged.
-    pub fn lean(&self, el: &El, units: f64) {
-        self.stop();
-        self.motion.set(TiaMotion::Still);
-        if self.is_motion_on.get() {
-            let actor = Pose { angle: (units / 6.0).clamp(-18.0, 18.0), scale_x: 0.9, scale_y: 1.1, ..Pose::REST };
-            self.draw(el, RigFrame { actor, tail_angle: (-units / 5.0).clamp(-22.0, 22.0), ..RigFrame::REST });
-        }
     }
 
     pub fn play(&self, el: &El, motion: TiaMotion) {
@@ -204,6 +177,7 @@ impl Tia {
         }));
     }
 
+    #[cfg(test)]
     /// Draws one moment of a motion without playing it.
     pub fn seek(&self, el: &El, motion: TiaMotion, time: Duration) {
         self.stop();
@@ -282,8 +256,7 @@ impl Tia {
     }
     /// From her own box to the view.
     fn turned(&self, frame: RigFrame) -> Matrix {
-        let turn = if self.mood.get() == MascotMood::Pointing { turn(self.direction.get()) } else { Matrix::IDENTITY };
-        turn.then(Matrix::scale(TO_ART, TO_ART))
+        Matrix::scale(TO_ART, TO_ART)
             .then(posed(frame.actor, pt(ART_SIZE / 2.0, ART_SIZE * 0.85)))
             .then(Matrix::shift(ROOM.left + ART_AT.x, ROOM.top + ART_AT.y))
     }
@@ -298,33 +271,6 @@ fn paint(part: &Part, canvas: &mut Canvas) {
 
 fn posed(p: Pose, origin: Point) -> Matrix {
     Matrix::scale_at(p.scale_x, p.scale_y, origin).then(Matrix::turn_at(p.angle, origin)).then(Matrix::shift(p.x, p.y))
-}
-
-/// Within the 96-unit box, so her body never leaves its place.
-fn turn(direction: PointDirection) -> Matrix {
-    let middle = pt(BOX / 2.0, BOX / 2.0);
-    let mut m = Matrix::IDENTITY;
-    if matches!(direction, PointDirection::DownRight | PointDirection::DownLeft) {
-        m = m.then(Matrix::turn_at(90.0, middle));
-    }
-    if matches!(direction, PointDirection::UpLeft | PointDirection::DownLeft) {
-        m = m.then(Matrix::scale_at(-1.0, 1.0, middle));
-    }
-    m
-}
-
-/// Where the pointing tip lands, measured from the body's top left corner.
-pub fn tip_offset(direction: PointDirection) -> Point {
-    ART_AT + turn(direction).apply(POINTING_TIP) * TO_ART
-}
-
-/// The loose end of her cord in this mood, measured from the body's top left corner: where the guide's brush cord comes out.
-pub fn cord_end(mood: MascotMood) -> Point {
-    let mood = if mood == MascotMood::Hidden { MascotMood::Idle } else { mood };
-    let art = TiaArt::load(mood).expect("every mood but hidden has a drawing");
-    let Some(Part::Group(cord)) = art.tail.parts.last() else { return ART_AT };
-    let end = cord.shape().map_or(Point::default(), |s| s.path.at_length(s.path.length()).0);
-    ART_AT + end * TO_ART
 }
 
 impl Widget for Tia {
@@ -361,7 +307,7 @@ mod tests {
         let el = tia();
         let t = el.widget::<Tia>().unwrap();
         t.set_motion_on(&el, moves);
-        t.show(&el, mood, PointDirection::UpRight);
+        t.show(&el, mood);
         // Room on every side, to see whether anything leaves the view.
         let host =
             Host::off_screen(layers([el.clone().margin(edges(10.0, 10.0, 10.0, 10.0))]), Size::new(VIEW.w + 20.0, VIEW.h + 20.0), 1.0);
@@ -390,7 +336,7 @@ mod tests {
             let bounds = drawn(&host);
             assert!(bounds.w > 40.0 && bounds.h > 40.0, "{mood:?}: {bounds:?}");
         }
-        for motion in [Still, Idle, Hop, Splat, Stretch, Thinking, Point, Confused, Talk, Wink, Startle] {
+        for motion in [Still, Idle, Hop, Stretch, Thinking, Point, Confused, Talk, Wink, Startle] {
             assert_eq!(rig::frame(motion, Duration::ZERO), RigFrame::REST);
             if !rig::loops(motion) {
                 assert_eq!(rig::frame(motion, Duration::from_secs(9)), RigFrame::REST);
@@ -403,7 +349,6 @@ mod tests {
     fn no_motion_leaves_the_room_around_tia() {
         for (mood, motion) in [
             (MascotMood::Happy, TiaMotion::Hop),
-            (MascotMood::Idle, TiaMotion::Splat),
             (MascotMood::Listening, TiaMotion::Stretch),
             (MascotMood::Confused, TiaMotion::Confused),
             (MascotMood::Pointing, TiaMotion::Point),
@@ -428,14 +373,6 @@ mod tests {
         assert!(!t.is_moving());
     }
 
-    #[test]
-    fn the_cord_ends_inside_her_body() {
-        for mood in MOODS {
-            let end = cord_end(mood);
-            assert!(Rect::at(Point::default(), BODY).contains(end), "{mood:?}: {end:?}");
-        }
-    }
-
     /// Writes a sheet of every mood, to be looked at, as raw BGRA.
     #[test]
     #[ignore = "makes a picture for a person"]
@@ -444,7 +381,7 @@ mod tests {
             let el = tia();
             let t = el.widget::<Tia>().unwrap();
             t.set_motion_on(&el, false);
-            t.show(&el, mood, PointDirection::UpRight);
+            t.show(&el, mood);
             el
         });
         let host = Host::off_screen(row(0.0, moods), Size::new(VIEW.w * 9.0, VIEW.h), 2.0);

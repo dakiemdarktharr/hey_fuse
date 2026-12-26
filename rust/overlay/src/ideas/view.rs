@@ -9,7 +9,7 @@ use fuse_ui::*;
 use super::look::LookStrip;
 use crate::drawing::art::Group;
 use crate::drawing::{ink, svg};
-use crate::panels::controls::{BAR, Look, PaperButton, bold, said, set_plain, spec};
+use crate::panels::controls::{BAR, Look, PaperButton, bold, set_plain, spec};
 use crate::panels::words;
 use crate::web::percent_encoded;
 
@@ -148,8 +148,9 @@ impl IdeasView {
     pub fn chosen(&self) -> Option<LayoutIdea> {
         self.cards.borrow().iter().find(|c| c.is_chosen()).map(|c| c.idea().clone())
     }
+    #[cfg(test)]
     pub fn note(&self) -> String {
-        said(&self.note).unwrap_or_default()
+        crate::panels::controls::said(&self.note).unwrap_or_default()
     }
 
     pub fn clear(&self) {

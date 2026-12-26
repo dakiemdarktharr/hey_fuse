@@ -59,13 +59,22 @@ impl<T: 'static> Home<T> {
     }
     /// Later, in the order asked.
     pub fn ask(&self, act: impl FnOnce(&Rc<T>) + Send + 'static) {
-        let id = self.id;
-        self.poster.post(move || {
+        self.poster.post(Self::job(self.id, act));
+    }
+    /// At once when already there, before all that was asked and still waits: for the end, when nothing posted runs any more.
+    pub fn ask_at_once(&self, act: impl FnOnce(&Rc<T>) + Send + 'static) {
+        if self.is_here() { Self::job(self.id, act)() } else { self.ask(act) }
+    }
+    pub fn is_here(&self) -> bool {
+        self.poster.is_here()
+    }
+    fn job(id: u64, act: impl FnOnce(&Rc<T>) + Send + 'static) -> impl FnOnce() + Send + 'static {
+        move || {
             let thing = AT_HOME.with_borrow(|(_, things)| things.get(&id).cloned());
             if let Some(thing) = thing.and_then(|thing| thing.downcast().ok()) {
                 act(&thing);
             }
-        });
+        }
     }
 }
 
@@ -101,5 +110,12 @@ mod tests {
         .unwrap();
         advance(Duration::ZERO);
         assert_eq!((count.get(), Rc::strong_count(&count)), (10, 1));
+
+        let home = Home::of(count.clone());
+        home.ask(|c| c.set(1));
+        home.ask_at_once(|c| c.set(2));
+        assert_eq!(count.get(), 2);
+        advance(Duration::ZERO);
+        assert_eq!(count.get(), 1);
     }
 }

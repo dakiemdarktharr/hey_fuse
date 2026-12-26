@@ -85,6 +85,13 @@ impl Clipboard {
         let from_png = self.bytes(png).and_then(|file| Image::decode(&file, None).ok());
         from_png.or_else(|| Image::decode(&bitmap_file(&self.bytes(CF_DIB.0 as u32)?)?, None).ok())
     }
+    /// As a PNG for the programs that know it, and as the plain bitmap all of them do, on white: that one has no see-through parts.
+    pub fn put_picture(&self, picture: &Image) -> Result<()> {
+        // SAFETY: a plain call with a constant name.
+        let png = unsafe { RegisterClipboardFormatW(w!("PNG")) };
+        self.put(png, &picture.encode_png()?)?;
+        self.put(CF_DIB.0 as u32, &bitmap(picture))
+    }
     pub fn text(&self) -> Option<String> {
         let bytes = self.bytes(CF_UNICODETEXT.0 as u32)?;
         let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).take_while(|u| *u != 0).collect();
@@ -112,6 +119,22 @@ fn file_list(block: &[u8]) -> Option<Vec<PathBuf>> {
     }
     let units: Vec<u16> = names.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes(*b)).collect();
     Some(units.split(|u| *u == 0).take_while(|n| !n.is_empty()).map(|n| OsString::from_wide(n).into()).collect())
+}
+
+/// 32 bits a pixel, the lowest row first.
+fn bitmap(picture: &Image) -> Vec<u8> {
+    let (width, height) = (picture.width(), picture.height());
+    let mut dib = Vec::with_capacity(40 + picture.pixels().len());
+    for part in [40, width, height, 1 | 32 << 16, 0, picture.pixels().len() as u32, 0, 0, 0, 0] {
+        dib.extend(part.to_le_bytes());
+    }
+    for row in picture.pixels().chunks_exact(width as usize * 4).rev() {
+        // The colours are already multiplied by how solid they are, so white fills up the rest.
+        dib.extend(
+            row.as_chunks::<4>().0.iter().flat_map(|[b, g, r, a]| [b, g, r].map(|c| c.saturating_add(255 - a)).into_iter().chain([255])),
+        );
+    }
+    dib
 }
 
 /// The same bitmap as a .bmp file, which only adds 14 bytes in front that say where the pixels start.
@@ -170,5 +193,14 @@ mod tests {
         dib.splice(40..40, masks);
         assert_eq!(read(&dib).pixels()[..4], [7, 8, 9, 255]);
         assert!(bitmap_file(&dib[..20]).is_none());
+    }
+
+    #[test]
+    fn a_picture_is_put_there_on_white_and_the_right_way_up() {
+        // Solid, see-through and half; then a second row.
+        let picture = Image::new(3, 2, vec![1, 2, 3, 255, 0, 0, 0, 0, 10, 20, 30, 128, 4, 5, 6, 255, 4, 5, 6, 255, 4, 5, 6, 255]);
+        let read = Image::decode(&bitmap_file(&bitmap(&picture)).unwrap(), None).unwrap();
+        assert_eq!((read.width(), read.height()), (3, 2));
+        assert_eq!(read.pixels()[..16], [1, 2, 3, 255, 255, 255, 255, 255, 137, 147, 157, 255, 4, 5, 6, 255]);
     }
 }

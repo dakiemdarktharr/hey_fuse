@@ -34,15 +34,19 @@ impl FlipPicture {
         set_slip(&el, SlipKind::Tilt);
         Self { el: el.focusable(true).click_focus(false).cursor(Some(Cursor::Hand)).across(Place::Start) }
     }
+    #[cfg(test)]
     pub fn of(el: &El) -> Option<Self> {
         el.widget::<Flip>().map(|_| Self { el: el.clone() })
     }
+    #[cfg(test)]
     fn flip(&self) -> &Flip {
         self.el.widget().expect("only made with one")
     }
+    #[cfg(test)]
     pub fn size(&self) -> Size {
         self.flip().size
     }
+    #[cfg(test)]
     pub fn is_showing_before(&self) -> bool {
         self.flip().is_before.get()
     }

@@ -221,6 +221,7 @@ impl Editor {
     pub fn height(&self) -> i32 {
         self.state().source.height
     }
+    #[cfg(test)]
     pub fn can_undo(&self) -> bool {
         self.now > 0
     }

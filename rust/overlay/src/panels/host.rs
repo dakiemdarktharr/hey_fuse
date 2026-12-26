@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
 
-use fuse_contracts::{Outcome, PixelPoint, PixelRect, ScreenEdge};
+use fuse_contracts::{Outcome, PixelRect, ScreenEdge};
 use fuse_ui::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::HOT_KEY_MODIFIERS;
 
@@ -107,13 +107,11 @@ impl PanelHost {
     pub fn current(&self) -> Option<Rc<PanelView>> {
         self.current.borrow().clone()
     }
-    pub fn is_current(&self, panel: &Rc<PanelView>) -> bool {
-        self.current().is_some_and(|c| Rc::ptr_eq(&c, panel))
-    }
     /// Holds every panel, for whoever listens to what happens in them.
     pub fn root(&self) -> &El {
         &self.root
     }
+    #[cfg(test)]
     /// Where the panel is, in screen pixels.
     pub fn placed(&self) -> PixelRect {
         self.placed.get()
@@ -122,6 +120,7 @@ impl PanelHost {
     pub fn end_cord(&self, end: CordEnd) {
         self.next_ending.set(Some(end));
     }
+    #[cfg(test)]
     pub fn ending(&self) -> Option<CordEnd> {
         self.ending.borrow().as_ref().map(|e| e.0)
     }
@@ -364,9 +363,4 @@ impl Widget for Backing {
     fn hits(&self, el: &El, at: Point) -> bool {
         notch::outline(el.size(), self.0.get()).contains(at)
     }
-}
-
-/// Where a point of the panel's window is on the screen.
-pub fn on_screen(at: Point, bounds: PixelRect, scale: f64) -> PixelPoint {
-    PixelPoint::new(bounds.x + (at.x * scale) as i32, bounds.y + (at.y * scale) as i32)
 }

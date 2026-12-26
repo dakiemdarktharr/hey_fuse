@@ -7,7 +7,8 @@ use windows::Win32::UI::HiDpi::{
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 use super::*;
-use crate::stage::LAYERS;
+
+const LAYERS: [Layer; 5] = [Layer::Canvas, Layer::Board, Layer::Glow, Layer::Tia, Layer::Panel];
 
 fn aware(of: DPI_AWARENESS_CONTEXT) {
     // SAFETY: changes only this test's own thread.

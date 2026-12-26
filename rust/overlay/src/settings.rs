@@ -27,16 +27,21 @@ pub struct SettingsWindow {
 }
 
 impl SettingsWindow {
-    /// `delete_skill_log`: None hides the button.
-    pub fn open(stage: &dyn Stage, settings: Arc<dyn SettingsStore>, delete_skill_log: Option<DeleteLog>) -> Outcome<Self> {
-        let page = Page::new(settings, delete_skill_log);
+    /// `delete_skill_log`: None hides the button. `adjust_only` leaves out what Adjust page never uses.
+    pub fn open(
+        stage: &dyn Stage,
+        settings: Arc<dyn SettingsStore>,
+        delete_skill_log: Option<DeleteLog>,
+        adjust_only: bool,
+    ) -> Outcome<Self> {
+        let page = Page::new(settings, delete_skill_log, adjust_only);
         let window = title_bar::dressed(stage, words::get("Settings"), page.el.clone())?;
         let _ = page.window.set(Rc::downgrade(&window));
         Ok(Self { page, window })
     }
     #[cfg(test)]
-    pub fn off_screen(settings: Arc<dyn SettingsStore>, delete_skill_log: Option<DeleteLog>) -> Self {
-        let page = Page::new(settings, delete_skill_log);
+    pub fn off_screen(settings: Arc<dyn SettingsStore>, delete_skill_log: Option<DeleteLog>, adjust_only: bool) -> Self {
+        let page = Page::new(settings, delete_skill_log, adjust_only);
         let window = title_bar::dressed_off_screen(words::get("Settings"), page.el.clone(), 1.0);
         Self { page, window }
     }
@@ -53,6 +58,7 @@ struct Page {
     window: OnceCell<Weak<Ordinary>>,
     error: El,
     delete_log: Option<DeleteLog>,
+    adjust_only: bool,
     is_log_deleted: Cell<bool>,
     /// Asked for while an earlier one is being saved, each with whether the page is built anew after it.
     waiting: RefCell<VecDeque<(Change, bool)>>,
@@ -61,7 +67,7 @@ struct Page {
 }
 
 impl Page {
-    fn new(settings: Arc<dyn SettingsStore>, delete_log: Option<DeleteLog>) -> Rc<Self> {
+    fn new(settings: Arc<dyn SettingsStore>, delete_log: Option<DeleteLog>, adjust_only: bool) -> Rc<Self> {
         let error = text(spec("", Font { weight: 600, ..ink::body(13.0) }, true)).id("SettingsError").role(Role::Status);
         let error = error.max_width(320.0).across(Place::Start);
         error.show(false);
@@ -72,6 +78,7 @@ impl Page {
             window: OnceCell::new(),
             error,
             delete_log,
+            adjust_only,
             is_log_deleted: Cell::default(),
             waiting: RefCell::default(),
             is_saving: Cell::default(),
@@ -101,8 +108,9 @@ impl Page {
             };
             Some(PaperCheck::new(words::get(key), is_on, changed).id(key).el)
         };
+        let in_all = |_: &El| !self.adjust_only;
         let rows = [
-            check("VoiceEnabled", now.voice_enabled, |s, on| s.voice_enabled = on, false),
+            check("VoiceEnabled", now.voice_enabled, |s, on| s.voice_enabled = on, false).filter(in_all),
             check("MenuKeyEnabled", now.menu_key_enabled, |s, on| s.menu_key_enabled = on, false),
             Some(self.summon_keys(now.summon_key)),
             check("StartWithWindows", now.start_with_windows, |s, on| s.start_with_windows = on, false),
@@ -110,9 +118,9 @@ impl Page {
             now.save_screenshots.then(|| self.folder(&now)),
             check("SoundEnabled", now.sound_enabled, |s, on| s.sound_enabled = on, true),
             now.sound_enabled.then(|| self.loudness(now.sound_volume)),
-            check("KeepBrand", now.keep_brand, |s, on| s.keep_brand = on, false),
-            check("KeepSkillLog", now.keep_skill_log, |s, on| s.keep_skill_log = on, false),
-            self.delete_log.as_ref().map(|_| self.log_row()),
+            check("KeepBrand", now.keep_brand, |s, on| s.keep_brand = on, false).filter(in_all),
+            check("KeepSkillLog", now.keep_skill_log, |s, on| s.keep_skill_log = on, false).filter(in_all),
+            self.delete_log.as_ref().map(|_| self.log_row()).filter(in_all),
             check("ShareUsage", now.share_usage, |s, on| s.share_usage = on, false),
             Some(self.error.clone()),
         ];
@@ -321,7 +329,7 @@ mod tests {
     fn opened(now: FuseSettings) -> (Arc<Store>, SettingsWindow) {
         stop_the_clock();
         let store = Arc::new(Store { now: now.into(), ..Default::default() });
-        (store.clone(), SettingsWindow::off_screen(store, None))
+        (store.clone(), SettingsWindow::off_screen(store, None, false))
     }
 
     #[test]
@@ -359,7 +367,7 @@ mod tests {
             stop_the_clock();
             let (write, gate): (Sender<Outcome<()>>, _) = channel();
             let store = Arc::new(Store { gate: Some(gate.into()), ..Default::default() });
-            let window = SettingsWindow::off_screen(store.clone(), None);
+            let window = SettingsWindow::off_screen(store.clone(), None, false);
             // The second comes before the first is on the disk.
             window.check("ShareUsage").set_on(false);
             window.check("SoundEnabled").set_on(false);
@@ -380,7 +388,7 @@ mod tests {
         stop_the_clock();
         let (write, gate) = channel();
         let store = Arc::new(Store { gate: Some(gate.into()), ..Default::default() });
-        let window = SettingsWindow::off_screen(store.clone(), None);
+        let window = SettingsWindow::off_screen(store.clone(), None, false);
         window.check("ShareUsage").set_on(false);
         window.check("VoiceEnabled").set_on(true);
         drop(window);
@@ -396,7 +404,7 @@ mod tests {
         let store = Arc::new(Store { now: FuseSettings { keep_skill_log: true, ..Default::default() }.into(), ..Default::default() });
         let answers = Arc::new(Mutex::new(vec![Ok(()), Err(Fail::new("tệp đang mở", ""))]));
         let left = answers.clone();
-        let window = SettingsWindow::off_screen(store.clone(), Some(Arc::new(move || left.lock().unwrap().pop().unwrap())));
+        let window = SettingsWindow::off_screen(store.clone(), Some(Arc::new(move || left.lock().unwrap().pop().unwrap())), false);
         assert!(window.check("KeepSkillLog").is_on());
         assert_eq!(window.button("DeleteSkillLog").text(), "Delete");
         window.get("DeleteSkillLog").press();
@@ -448,7 +456,7 @@ mod tests {
     fn everything_in_the_window_has_an_id() {
         stop_the_clock();
         let store = Arc::new(Store { now: FuseSettings { save_screenshots: true, ..Default::default() }.into(), ..Default::default() });
-        let window = SettingsWindow::off_screen(store, Some(Arc::new(|| Ok(()))));
+        let window = SettingsWindow::off_screen(store, Some(Arc::new(|| Ok(()))), false);
         let ids = "Minimize Close VoiceEnabled MenuKeyEnabled SummonKeyNone SummonKeyCapsLock SummonKeyRightCtrl SummonKeyRightAlt \
                    SummonKeyScrollLock SummonKeyPause StartWithWindows SaveScreenshots ChooseFolder SoundEnabled SoundQuiet SoundNormal \
                    SoundLoud KeepBrand KeepSkillLog DeleteSkillLog ShareUsage";

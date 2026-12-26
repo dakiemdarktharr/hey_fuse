@@ -8,7 +8,7 @@ use fuse_contracts::{MascotMood, MenuChoice, Outcome, PixelPoint, PixelRect, Scr
 use fuse_ui::{El, Image, Size, Timer, each_frame, every, now, pt};
 
 use crate::drawing::marks::{CanvasMark, CanvasView, GLOW, glow};
-use crate::drawing::tia::{PointDirection, Tia, tia};
+use crate::drawing::tia::{Tia, tia};
 use crate::island::moves::{HIT, IN, REST};
 use crate::island::notch::is_side;
 use crate::island::view::{EDGE_END, IslandEvent, IslandState, IslandView, idle_for, start_along};
@@ -325,6 +325,7 @@ impl ScreenLayer {
         let size = idle_for(self.island.edge());
         PixelRect::new(at.x, at.y, px(size.w, m), px(size.h, m))
     }
+    #[cfg(test)]
     /// How far along its edge the island sits, 0 to 1. The edge itself is the island's own.
     pub fn island_at(&self) -> f64 {
         self.along.get()
@@ -457,6 +458,7 @@ impl ScreenLayer {
         self.glow_surface.show(PixelRect::new(cursor.x - size / 2, cursor.y - size / 2, size, size));
     }
 
+    #[cfg(test)]
     /// Where the last trail was drawn, until it is taken: the area the answer is about, for the wait not to cover it.
     pub fn last_loop(&self) -> Option<PixelRect> {
         self.last_loop.get()
@@ -571,7 +573,7 @@ impl ScreenLayer {
     fn show_tia(&self) {
         // She is always home in the island; at rest she is simply idle.
         let mood = if self.mood() == MascotMood::Hidden { MascotMood::Idle } else { self.mood() };
-        self.tia().show(&self.tia, mood, PointDirection::default());
+        self.tia().show(&self.tia, mood);
         self.place_island(self.placed());
     }
     fn placed(&self) -> PixelPoint {

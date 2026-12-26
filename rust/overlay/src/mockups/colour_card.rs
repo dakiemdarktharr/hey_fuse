@@ -7,14 +7,15 @@ use fuse_ui::*;
 use super::art::parse;
 use crate::drawing::hand::{self, PaperShape};
 use crate::drawing::ink;
-use crate::panels::controls::{Field, paper_input, tip};
+use crate::panels::controls::{paper_input, tip};
 
 const ROOM: f64 = 34.0;
 const ACROSS: f64 = 5.0 * ROOM;
 
 pub struct ColourCard {
     pub el: El,
-    pub hex: Field,
+    #[cfg(test)]
+    pub hex: crate::panels::controls::Field,
 }
 
 impl ColourCard {
@@ -39,7 +40,11 @@ impl ColourCard {
         });
         let inside = column(0.0, [wrap(Size::default(), dabs).max_width(ACROSS), line]);
         let el = paper(8.0, edges(10.0, 8.0, 10.0, 10.0), inside).id("Colours");
-        Self { el, hex }
+        Self {
+            el,
+            #[cfg(test)]
+            hex,
+        }
     }
 }
 
@@ -52,7 +57,7 @@ pub fn paper(radius: f64, padding: Edges, inside: El) -> El {
 /// One colour, cut by hand.
 fn dab(hex: &str, pick: Rc<dyn Fn(&str)>) -> El {
     let color = parse(Some(hex)).expect("only the page's own, which were read");
-    let shape = hand::cut(PaperShape::Cut, ROOM - 8.0, ROOM - 8.0, hex, None);
+    let shape = hand::cut(PaperShape::Cut, ROOM - 8.0, ROOM - 8.0, hex);
     let (picked, said) = (hex.to_owned(), hex.to_owned());
     drawing(Size::new(ROOM, ROOM), move |el, canvas| {
         let is_lit = el.is_hovered() || el.is_focused();

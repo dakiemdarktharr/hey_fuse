@@ -78,7 +78,7 @@ impl Widget for Eye {
         let is_normal = self.view.get() == FreshView::Normal;
         let color = if is_normal { el.ink_here() } else { ink::IRON };
         if !is_normal || el.is_hovered() {
-            let pill = hand::cut(PaperShape::Pill, w, h, "eyes", None);
+            let pill = hand::cut(PaperShape::Pill, w, h, "eyes");
             if !is_normal {
                 canvas.fill(&pill, ink::ORANGE);
             }

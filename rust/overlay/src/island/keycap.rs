@@ -14,7 +14,6 @@ const GAP: f64 = 8.0;
 
 pub struct Keycap {
     pub el: El,
-    pub word: &'static str,
     shows_key: Rc<Cell<bool>>,
     is_selected: Rc<Cell<bool>>,
 }
@@ -57,8 +56,9 @@ impl Keycap {
             }
         });
         let el = el.role(Role::Button).name(word).id(id).on_click(press).focusable(false);
-        Self { el, word, shows_key, is_selected }
+        Self { el, shows_key, is_selected }
     }
+    #[cfg(test)]
     pub fn shows_key(&self) -> bool {
         self.shows_key.get()
     }

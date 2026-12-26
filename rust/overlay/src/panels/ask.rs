@@ -25,6 +25,7 @@ pub struct Draft {
 }
 
 impl Draft {
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.text.borrow().is_empty() && self.files.borrow().is_empty()
     }
