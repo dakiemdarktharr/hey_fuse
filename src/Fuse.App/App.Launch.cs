@@ -8,6 +8,9 @@ namespace Fuse.App;
 /// <summary>The launch edition: the island and Adjust page. Nothing here asks an AI, listens to the microphone or opens a port.</summary>
 public partial class App
 {
+    /// <summary>Long enough to be read by someone who was not looking: it is the only guide there is.</summary>
+    private static readonly TimeSpan HelloTime = TimeSpan.FromSeconds(30);
+
     private void ComposeLaunch()
     {
         var reader = new ScreenReader();
@@ -47,6 +50,6 @@ public partial class App
     {
         if (!isFirstLaunch) SayHelloAfterUpdate();
         // A problem at start has the island; the peek says "Adjust" anyway.
-        else if (!hasProblems) _overlay!.ShowHello("Open a page, then click here.", TimeSpan.FromSeconds(30));
+        else if (!hasProblems) _overlay!.ShowHello("Open a page, then click here.", HelloTime);
     }
 }

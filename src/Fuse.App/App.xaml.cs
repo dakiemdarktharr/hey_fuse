@@ -213,7 +213,8 @@ public partial class App : Application
             if (seen is null && _settings.Current.TutorialDone) return; // version tracking began with this build; nothing to announce
             _overlay!.ShowHello(Edition.IsLaunch
                 ? $"Fuse {Version} is Adjust page only. Open a page, then click here."
-                : $"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command.");
+                : $"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command.",
+                Edition.IsLaunch ? HelloTime : null);
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
