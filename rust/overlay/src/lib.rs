@@ -15,6 +15,7 @@ mod screen;
 mod settings;
 mod sounds;
 mod stage;
+mod terms;
 mod tutorial;
 mod web;
 mod windows;
