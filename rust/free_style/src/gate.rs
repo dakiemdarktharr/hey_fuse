@@ -55,6 +55,8 @@ pub struct Surroundings {
     pub typed_before: String,
     /// Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.
     pub has_own_copy: bool,
+    /// The text on the clipboard, in one line, when the line pastes it.
+    pub pasted: String,
     /// In an app or on a site known for its design canvas, where a nameless surface is that canvas.
     pub is_editor: bool,
     /// Whether the program is one made for design, whose own shortcuts are known.
@@ -299,7 +301,7 @@ pattern!(
 pattern!(UNDO, r"\b(undo|step back(ward)?|revert|hoàn tác)\b");
 pattern!(MESSAGE, r"\b(message|comment|reply|chat|post|tweet|email|mail|compose|tin nhắn|bình luận|trả lời)\b");
 pattern!(CARD_FIELD, r"\b(card number|cardnumber|cvv|cvc|security code|expiry|expiration|iban|số thẻ)\b");
-pattern!(DIGITS, r"\d(?:[ -]?\d){12,18}");
+pattern!(DIGITS, r"\d(?:[ -]*\d){12,}");
 pattern!(CARD_IN_FIELDS, r"\b(?:[2-6][0-9]{3}\t[0-9]{4}\t[0-9]{4}\t[0-9]{4}|3[0-9]{3}\t[0-9]{6}\t[0-9]{5})\b");
 pattern!(COPIES, r"\b(copy|cut|sao chép|cắt)\b");
 pattern!(PASTES, r"\b(paste|dán)\b");
@@ -377,7 +379,11 @@ pub fn judge(act: &Act, at: &Surroundings) -> Verdict {
     if !at.has_own_copy && pastes(act, at) {
         return refuse("The clipboard holds what the user copied, not you. Copy it yourself first, duplicate it in the app, or type it.");
     }
-    match act {
+    let enters = entered(act, at);
+    if completes_card_number(enters, at) {
+        return refuse(PAYMENT_DETAILS);
+    }
+    let verdict = match act {
         // The right button only opens a menu.
         Act::Click { button: MouseButton::Right, .. } => Verdict::Allow,
         // Pressing and letting go on a button presses it, however the line calls it. The first of the strictest answers counts.
@@ -385,9 +391,24 @@ pub fn judge(act: &Act, at: &Surroundings) -> Verdict {
             let verdicts = at.places.iter().rev().map(|place| pressing(place, at.is_editor));
             verdicts.max_by_key(Verdict::strictness).unwrap_or_else(|| refuse("Nobody said what is there."))
         }
-        Act::Type(text) => typing(text, at),
+        // A space presses the button that has the keyboard.
+        Act::Type(text) if text.contains(' ') => pressing(&at.focus, at.is_editor),
         Act::Press(keys) => chord(&names(keys), at),
         _ => Verdict::Allow,
+    };
+    if verdict == Verdict::Allow && may_be_card_number(enters, at) { ask("Put a long number in here?") } else { verdict }
+}
+
+/// What gets into the control that has the keyboard. Typed text has no line breaks and tabs: those are pressed, and judged, on their own.
+fn entered<'a>(act: &'a Act, at: &'a Surroundings) -> &'a str {
+    match act {
+        _ if pastes(act, at) => &at.pasted,
+        Act::Type(text) => text,
+        Act::Press(keys) => match keys.as_slice() {
+            [key] if key.name.len() == 1 => key.name,
+            _ => "",
+        },
+        _ => "",
     }
 }
 
@@ -436,15 +457,6 @@ fn pressing_named(on: &Control) -> Verdict {
     }
 }
 
-/// `text` has no line breaks and tabs: those are pressed, and judged, on their own.
-fn typing(text: &str, at: &Surroundings) -> Verdict {
-    if completes_card_number(text, at) {
-        return refuse(PAYMENT_DETAILS);
-    }
-    // A space presses the button that has the keyboard.
-    if text.contains(' ') { pressing(&at.focus, at.is_editor) } else { Verdict::Allow }
-}
-
 fn enter(on: &Control, is_editor: bool) -> Verdict {
     if holds_content(on) && says(&on.name, &MESSAGE) {
         ask(format!("Send what is written in \"{}\"?", shown(&on.name)))
@@ -491,9 +503,6 @@ fn chord(keys: &[&str], at: &Surroundings) -> Verdict {
             format!("{chord} may open something outside the design. Use the app's own buttons.")
         });
     }
-    if held.is_empty() && key.len() == 1 && completes_card_number(key, at) {
-        return refuse(PAYMENT_DETAILS);
-    }
     match *key {
         "enter" if !held.is_empty() && !held.contains(&"shift") => ask("Send this?"),
         "enter" => enter(&at.focus, at.is_editor),
@@ -517,16 +526,50 @@ fn completes_card_number(text: &str, at: &Surroundings) -> bool {
 
 /// 13 to 19 digits that pass the card check, however they are spaced, or in groups over fields of their own.
 fn has_card_number(text: &str) -> bool {
-    DIGITS.find_iter(text).chain(CARD_IN_FIELDS.find_iter(text)).any(|found| {
-        let digits: Vec<u32> = found.as_str().chars().filter_map(|c| c.to_digit(10)).collect();
-        if !(13..=19).contains(&digits.len()) || digits.iter().all(|d| *d == digits[0]) {
-            return false;
-        }
-        let doubled = |d: u32| if d * 2 > 9 { d * 2 - 9 } else { d * 2 };
-        let sum: u32 = digits.iter().rev().enumerate().map(|(i, d)| if i % 2 == 0 { *d } else { doubled(*d) }).sum();
-        sum % 10 == 0
-    })
+    let text = text.replace(MOVED, "");
+    let digits_of = |found: regex::Match| -> Vec<u32> { found.as_str().chars().filter_map(|c| c.to_digit(10)).collect() };
+    // Other digits around it, which may be deleted later, do not hide one.
+    let holds_one = |digits: Vec<u32>| {
+        passes_check(&digits) || (13..=19).any(|length| digits.windows(length).any(|some| is_issued(some) && passes_check(some)))
+    };
+    DIGITS.find_iter(&text).any(|found| holds_one(digits_of(found)))
+        || CARD_IN_FIELDS.find_iter(&text).any(|found| passes_check(&digits_of(found)))
 }
+
+fn passes_check(digits: &[u32]) -> bool {
+    if !(13..=19).contains(&digits.len()) || digits.iter().all(|d| *d == digits[0]) {
+        return false;
+    }
+    let doubled = |d: u32| if d * 2 > 9 { d * 2 - 9 } else { d * 2 };
+    let sum: u32 = digits.iter().rev().enumerate().map(|(i, d)| if i % 2 == 0 { *d } else { doubled(*d) }).sum();
+    sum % 10 == 0
+}
+
+/// Whether cards that begin like this have this many digits.
+fn is_issued(digits: &[u32]) -> bool {
+    match digits[0] {
+        2 | 5 => digits.len() == 16,
+        3 => (14..=16).contains(&digits.len()),
+        4 => matches!(digits.len(), 13 | 16 | 19),
+        6 => digits.len() >= 16,
+        _ => false,
+    }
+}
+
+/// Once the cursor was moved, nobody can say where digits went between those before, only that there are enough of them for a card number.
+fn may_be_card_number(text: &str, at: &Surroundings) -> bool {
+    let all = format!("{}{text}", at.typed_before);
+    let line = all.rsplit('\n').next().unwrap_or_default();
+    if !line.contains(MOVED) || !text.contains(|c: char| c.is_ascii_digit()) {
+        return false;
+    }
+    let fields = line.split('\t').map(|field| field.chars().filter(char::is_ascii_digit).count());
+    let counts: Vec<usize> = fields.filter(|count| *count > 0).collect();
+    counts.ends_with(&[4, 4, 4, 4]) || counts.ends_with(&[4, 6, 5]) || counts.last().is_some_and(|count| *count >= 13)
+}
+
+/// Stands in [`Typed`] where the cursor may have been moved.
+const MOVED: char = '\u{1}';
 
 /// What FreeStyle typed so far in this job, kept as long as it could be the start of a card number. Never logged.
 #[derive(Default)]
@@ -563,14 +606,18 @@ impl Typed {
             (_, ["backspace"]) if is_same => {
                 self.taken_back = taken_back.saturating_sub(1);
                 // Taking back what lies between two halves of a number joins them.
-                if !self.text.ends_with(['\t', '\n'])
+                if !self.text.ends_with(['\t', '\n', MOVED])
                     && let Some(last) = self.text.pop()
                     && !last.is_ascii()
                 {
                     self.text.truncate(self.text.trim_end_matches(|c: char| !c.is_ascii()).len());
                 }
             }
-            (_, ["tab"] | ["shift", "tab"]) => self.text.push_str(gap_before(focus)),
+            (_, ["tab"]) => self.text.push_str(gap_before(focus)),
+            (_, ["shift", "tab"]) => {
+                self.text.push_str(gap_before(focus));
+                self.text.push(MOVED);
+            }
             (_, ["enter"]) => self.text.push('\n'),
             (_, ["space"]) => {
                 self.enter(focus);
@@ -586,9 +633,24 @@ impl Typed {
                 self.text.push('!');
             }
             // Another place on a canvas is another text, but a field stays the same field wherever it is clicked.
-            (Act::Click { .. } | Act::Drag { .. }, _) if !is_field(&self.into) => self.text.push('\n'),
+            (Act::Click { .. } | Act::Drag { .. }, _) => self.text.push(if is_field(&self.into) { MOVED } else { '\n' }),
+            // These leave the cursor where it is, or make the next text take the place of all before it.
+            (_, ["ctrl", "a" | "b" | "c" | "i"]) => {}
+            (Act::Press(_), _) if !self.text.ends_with(MOVED) => self.text.push(MOVED),
             _ => {}
         }
+    }
+
+    /// Notes what a line pasted, after [`Self::note`]. A menu that pastes puts it where the keyboard was before.
+    pub fn note_pasted(&mut self, text: &str, act: &Act, focus: &Control) {
+        if matches!(act, Act::Press(_)) && !matches!(focus.kind, "MenuItem" | "Button") {
+            self.enter(focus);
+        }
+        self.text.push_str(text);
+    }
+
+    pub fn so_far(&self) -> &str {
+        &self.text
     }
 
     fn enter(&mut self, focus: &Control) {

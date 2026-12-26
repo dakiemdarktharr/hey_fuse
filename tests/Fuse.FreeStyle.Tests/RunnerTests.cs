@@ -66,6 +66,8 @@ public class RunnerTests
         public string? ProcessName(int process) => Program;
         public nint WindowInFront() => Window;
         public ClipboardState Clipboard() => Copied;
+        public string? CopiedText = "";
+        public Task<string?> CopiedTextAsync() => Task.FromResult(CopiedText);
         public string TitleInFront() => Title;
         public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => Task.FromResult(Control);
         public Task<Control?> FocusAsync(CancellationToken ct) => Task.FromResult(Focus);
@@ -353,6 +355,41 @@ public class RunnerTests
         await Run(w, agrees: true);
         Assert.Equal(["press ctrl+v", "press ctrl+v"], w.Did[1..]);
         Assert.Contains("refused", w.Turns[3].Results[0]);
+    }
+
+    [Fact]
+    public async Task A_card_number_is_not_pasted_either_nor_what_cannot_be_read()
+    {
+        static async Task<World> Copied(string? text, string lines)
+        {
+            var w = new World { Focus = new("Edit", "Notes", Site: Site), CopiedText = text }.Says("press ctrl+c", lines, "done \"ok\"");
+            w.OnHand = () => { if (w.Did.Count == 1) w.CopiedBy(Figma); };
+            await Run(w, agrees: true);
+            return w;
+        }
+        var w = await Copied("4242 4242\r\n4242 4242", "press ctrl+v");
+        Assert.Single(w.Did);
+        Assert.Contains("payment", w.Turns[2].Results[0]);
+        w = await Copied("4242 4242", "press ctrl+v\npress ctrl+v");
+        Assert.Equal(2, w.Did.Count);
+        Assert.Contains("payment", w.Turns[2].Results[1]);
+        w = await Copied(null, "press ctrl+v");
+        Assert.Single(w.Did);
+        Assert.Contains("could not be read", w.Turns[2].Results[0]);
+    }
+
+    [Fact]
+    public async Task Undoing_by_spaces_counts_also_when_the_keyboard_leaves()
+    {
+        var w = new World().Says(string.Concat(Enumerable.Repeat("paste\n", 20)) + $"type \"{new string(' ', 20)}\"", "press ctrl+z", "done \"ok\"");
+        w.OnHand = () =>
+        {
+            if (w.Did.Count == 20) w.Focus = new("Button", "Undo", Site: Site);
+            if (w.Did.Count == 21) w.Focus = new("Document", "", Site: Site);
+        };
+        await Run(w, new("x", Start, Paste: "<svg/>"), agrees: true);
+        Assert.Equal(21, w.Did.Count);
+        Assert.Contains("only a paste of yours", w.Turns[2].Results[0]);
     }
 
     [Fact]

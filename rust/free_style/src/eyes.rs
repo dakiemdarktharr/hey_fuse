@@ -25,6 +25,8 @@ pub trait Eyes {
     /// The window that has the keyboard; 0 when none has.
     fn window_in_front(&self) -> WindowHandle;
     fn clipboard(&self) -> Clipboard;
+    /// The text on the clipboard, empty when there is none; None when it cannot be read.
+    fn copied_text(&self) -> Option<String>;
     /// The title of the window that has the keyboard: a browser's says which page it shows.
     fn title_in_front(&self) -> String;
     /// The control under the point; None when Windows does not say in time.
@@ -75,6 +77,16 @@ impl Eyes for WindowsEyes {
     fn clipboard(&self) -> Clipboard {
         let (number, owner) = win::clipboard_state();
         Clipboard { number, owner }
+    }
+    fn copied_text(&self) -> Option<String> {
+        // Other programs hold the clipboard for a moment now and then.
+        for _ in 0..5 {
+            if let Ok(copied) = win::clipboard::copied() {
+                return Some(copied.map(|copied| copied.text).unwrap_or_default());
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+        None
     }
     fn title_in_front(&self) -> String {
         win::title(win::window_in_front())

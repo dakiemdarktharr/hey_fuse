@@ -566,13 +566,19 @@ impl Run<'_> {
                 Ok(now) => now,
                 Err(problem) => return Ok(problem),
             };
-            if now.places != around.places || now.focus != around.focus || now.has_own_copy != around.has_own_copy {
+            if now.places != around.places
+                || now.focus != around.focus
+                || now.has_own_copy != around.has_own_copy
+                || now.pasted != around.pasted
+            {
                 return Ok(did_not("the screen changed while the user was asked. Look again."));
             }
         }
 
         let stop = self.stop;
         let clipboard = self.eyes.clipboard();
+        // Before it is done: when it stops halfway, some of them may have been pressed.
+        self.pasted -= undoes;
         match (act, places) {
             (Act::Move(_), [at]) => self.hand.move_to(*at, stop)?,
             (Act::Click { button, count, shift, .. }, [at]) => self.hand.click(*at, *button, *count, *shift, stop)?,
@@ -593,7 +599,8 @@ impl Run<'_> {
         if !matches!(act, Act::Type(_)) {
             self.typed.note(act, &around.focus);
         }
-        self.pasted = if *act == Act::Paste { self.pasted + 1 } else { self.pasted - undoes };
+        self.typed.note_pasted(&around.pasted, act, &around.focus);
+        self.pasted += usize::from(*act == Act::Paste);
         if gate::copies(act, &around) {
             self.wait_for_copy(clipboard)?;
         }
@@ -684,7 +691,8 @@ impl Run<'_> {
             }
         }
         if !matches!(act, Act::Type(_) | Act::Press(_) | Act::Paste) {
-            return Ok(Ok(around));
+            around.typed_before = self.typed.so_far().into();
+            return Ok(self.with_pasted(act, around));
         }
         if self.eyes.process_in_front() != self.process && !self.eyes.bring_forward(self.begun_on.0, self.stop)? {
             return Ok(Err(did_not("the keyboard is not in this window. Click an empty part of it first.")));
@@ -697,9 +705,21 @@ impl Run<'_> {
             Some(focus) => {
                 around.just_typed = self.typed.is_taken_back_in(&focus);
                 around.typed_before = self.typed.before(&focus);
-                Ok(Ok(Surroundings { focus, ..around }))
+                Ok(self.with_pasted(act, Surroundings { focus, ..around }))
             }
             None => Ok(Err(did_not("Windows did not say where the keyboard is, so nothing was typed. Click the place first."))),
+        }
+    }
+
+    /// Reads what the line would paste, if it pastes FreeStyle's own copy: the rules look at that as at what is typed.
+    fn with_pasted(&self, act: &Act, around: Surroundings) -> Result<Surroundings, Step> {
+        if !around.has_own_copy || !gate::pastes(act, &around) {
+            return Ok(around);
+        }
+        match self.eyes.copied_text() {
+            // A field of one line joins the lines.
+            Some(text) => Ok(Surroundings { pasted: text.replace(['\r', '\n', '\t'], " "), ..around }),
+            None => Err(did_not("the clipboard could not be read, so nothing was pasted. Try again.")),
         }
     }
 

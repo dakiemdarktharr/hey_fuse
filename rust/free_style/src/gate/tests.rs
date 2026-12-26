@@ -226,6 +226,62 @@ fn a_card_number_in_parts_is_still_one() {
 }
 
 #[test]
+fn other_digits_around_a_card_number_do_not_hide_it() {
+    let box_ = || on("Edit", "Notes");
+    let text = |text: &str| (Act::Type(text.into()), box_());
+    let key = |keys: &str| (press(keys), box_());
+    assert_eq!(after(&[text("942424242"), text("42424242")]), "Refuse");
+    assert_eq!(after(&[text("1234567 4242 4242 4242 4242 99")]), "Refuse");
+    // The first digits are gone when the rest is typed over them.
+    assert_eq!(after(&[text("77"), key("ctrl+a"), text("4242 4242"), text(" 4242 4242")]), "Refuse");
+    assert_eq!(after(&[text("4242  4242 - 4242  4242")]), "Refuse");
+}
+
+#[test]
+fn digits_after_the_cursor_moved_are_asked_about_when_they_could_make_a_card_number() {
+    let click = || lines::parse("click 1 1", 800, 600).unwrap().act;
+    let text = |text: &str| (Act::Type(text.into()), on("Edit", "Notes"));
+    let key = |keys: &str| (press(keys), on("Edit", "Notes"));
+    // The second half first.
+    for moves in ["home", "left", "shift+left", "ctrl+left", "delete"] {
+        assert_eq!(after(&[text("4444 4443"), key(moves), text("5555 5555")]), "Ask", "{moves}");
+    }
+    assert_eq!(after(&[text("4444 4443"), (click(), Control::default()), text("5555 5555")]), "Ask");
+    assert_eq!(after(&[text("4444 444"), key("home"), text("55555"), key("5")]), "Ask");
+    let field = |i: usize, digits: &str| (Act::Type(digits.into()), on("Edit", ["1", "2", "3", "4"][i]));
+    let back = |i: usize| (press("shift+tab"), field(i, "").1);
+    assert_eq!(after(&[field(3, "1111"), back(3), field(2, "1111"), back(2), field(1, "1111"), back(1), field(0, "4111")]), "Ask");
+    // Numbers of a design are short, and words are no digits.
+    assert_eq!(after(&[text("1200"), key("up"), key("ctrl+a"), text("1440")]), "Allow");
+    assert_eq!(after(&[text("4444 4443 4444"), key("home"), text("Width")]), "Allow");
+}
+
+#[test]
+fn what_is_pasted_is_looked_at_like_what_is_typed() {
+    let box_ = || on("Edit", "Notes");
+    let mut typed = Typed::default();
+    let at = |typed: &Typed, pasted: &str| Surroundings {
+        focus: box_(),
+        typed_before: typed.before(&box_()),
+        pasted: pasted.into(),
+        has_own_copy: true,
+        site: None,
+        ..over("MenuItem", "Paste")
+    };
+    for line in ["press ctrl+v", "click 1 1"] {
+        assert_eq!(rule(line, &at(&typed, "4242 4242 4242 4242")), "Refuse", "{line}");
+        assert_eq!(rule(line, &at(&typed, "Spring sale")), "Allow", "{line}");
+    }
+    typed.note(&Act::Type("4242 4242 ".into()), &box_());
+    assert_eq!(rule("press ctrl+v", &at(&typed, "4242 4242")), "Refuse");
+    // Pasted first, typed after.
+    let mut typed = Typed::default();
+    typed.note(&press("ctrl+v"), &box_());
+    typed.note_pasted("4242 4242 ", &press("ctrl+v"), &box_());
+    assert_eq!(rule("type \"4242 4242\"", &at(&typed, "")), "Refuse");
+}
+
+#[test]
 fn numbers_that_have_nothing_to_do_with_each_other_are_no_card() {
     // Together these pass the card check.
     let halves = || (Act::Type("42424242".into()), Act::Type("42424242".into()));

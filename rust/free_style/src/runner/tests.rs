@@ -61,6 +61,7 @@ struct Stage {
     /// What that program is called.
     program: Option<String>,
     clipboard: Clipboard,
+    copied: Option<String>,
     let_goes: u32,
     control: Option<Control>,
     focus: Option<Control>,
@@ -105,6 +106,7 @@ fn world(answers: &[&str], change: impl FnOnce(&mut Stage)) -> Arc<World> {
         belongs_to: FIGMA,
         program: None,
         clipboard: Clipboard { number: 5, owner: OTHER },
+        copied: Some(String::new()),
         let_goes: 0,
         control: page.clone(),
         focus: page,
@@ -204,6 +206,9 @@ impl Eyes for World {
     }
     fn clipboard(&self) -> Clipboard {
         self.stage().clipboard
+    }
+    fn copied_text(&self) -> Option<String> {
+        self.stage().copied.clone()
     }
     fn title_in_front(&self) -> String {
         self.stage().title.clone()
@@ -612,6 +617,45 @@ fn what_freestyle_copied_can_be_pasted_until_somebody_else_copies() {
         assert_eq!(w.did()[1..], ["press ctrl+v", "press ctrl+v"], "{copy} {owner}");
         assert!(w.results(3)[0].contains("refused"));
     }
+}
+
+#[test]
+fn a_card_number_is_not_pasted_either_nor_what_cannot_be_read() {
+    let copied = |text: Option<&str>, lines: &str| {
+        let text = text.map(Into::into);
+        let w = world(&["press ctrl+c", lines, "done \"ok\""], |s| {
+            s.focus = Some(on_site("Edit", "Notes", SITE));
+            s.copied = text;
+        });
+        w.on_hand(|w| {
+            if w.did().len() == 1 {
+                copied_by(w, FIGMA);
+            }
+        });
+        run(&w, &job(), true).0.unwrap();
+        w
+    };
+    let w = copied(Some("4242 4242\r\n4242 4242"), "press ctrl+v");
+    assert!(w.did().len() == 1 && w.results(2)[0].contains("payment"));
+    let w = copied(Some("4242 4242"), "press ctrl+v\npress ctrl+v");
+    assert!(w.did().len() == 2 && w.results(2)[1].contains("payment"));
+    let w = copied(None, "press ctrl+v");
+    assert!(w.did().len() == 1 && w.results(2)[0].contains("could not be read"));
+}
+
+#[test]
+fn undoing_by_spaces_counts_also_when_the_keyboard_leaves() {
+    let spaces = " ".repeat(20);
+    let w = world(&[&format!("{}type \"{spaces}\"", "paste\n".repeat(20)), "press ctrl+z", "done \"ok\""], |_| {});
+    w.on_hand(|w| match w.did().len() {
+        20 => w.stage().focus = Some(on_site("Button", "Undo", SITE)),
+        21 => w.stage().focus = Some(on_site("Document", "", SITE)),
+        _ => {}
+    });
+    let job = FreeStyleJob { paste: Some("<svg/>".into()), ..job() };
+    run(&w, &job, true).0.unwrap();
+    assert_eq!(w.did().len(), 21);
+    assert!(w.results(2)[0].contains("only a paste of yours"));
 }
 
 #[test]

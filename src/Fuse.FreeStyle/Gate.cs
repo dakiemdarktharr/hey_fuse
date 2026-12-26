@@ -28,8 +28,9 @@ internal readonly record struct Control(string Kind, string Name, bool IsPasswor
 /// <param name="TypedBefore">What FreeStyle typed before, from <see cref="Typed.Before"/>: a number can be typed in parts.</param>
 /// <param name="HasOwnCopy">Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.</param>
 /// <param name="IsDesignApp">Whether the program is one made for design, whose own shortcuts are known.</param>
+/// <param name="Pasted">The text on the clipboard, in one line, when the line pastes it.</param>
 internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false, bool IsEditor = false,
-    string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false);
+    string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false, string Pasted = "");
 
 /// <summary>
 /// The rules no plan can talk its way around, because text on the screen may have steered the plan: Fuse never pays, signs in, types
@@ -148,17 +149,30 @@ internal static partial class Gate
         }
         if (!at.HasOwnCopy && Pastes(act, at))
             return new(Ruling.Refuse, "The clipboard holds what the user copied, not you. Copy it yourself first, duplicate it in the app, or type it.");
-        return act switch
+        var enters = Entered(act, at);
+        if (CompletesCardNumber(enters, at)) return new(Ruling.Refuse, PaymentDetails);
+        var verdict = act switch
         {
             // The right button only opens a menu.
             Act.Click click => click.Button == MouseButton.Right ? Verdict.Allow : Press(at.Places[0], at.IsEditor),
             // Pressing and letting go on a button presses it, however the line calls it.
             Act.Drag => at.Places.Select(p => Press(p, at.IsEditor)).MaxBy(v => v.Ruling),
-            Act.Type type => Typing(type.Text, at),
+            // A space presses the button that has the keyboard.
+            Act.Type type => type.Text.Contains(' ') ? Press(at.Focus, at.IsEditor) : Verdict.Allow,
             Act.Press press => Chord(press.Keys, at),
             _ => Verdict.Allow,
         };
+        return verdict.Ruling == Ruling.Allow && MayBeCardNumber(enters, at) ? new(Ruling.Ask, "Put a long number in here?") : verdict;
     }
+
+    /// <summary>What gets into the control that has the keyboard. Typed text has no line breaks and tabs: those are pressed, and judged, on
+    /// their own.</summary>
+    private static string Entered(Act act, Surroundings at) => Pastes(act, at) ? at.Pasted : act switch
+    {
+        Act.Type type => type.Text,
+        Act.Press { Keys: [{ Length: 1 } key] } => key,
+        _ => "",
+    };
 
     /// <summary>Browsers leave "www." out of the address they show.</summary>
     private static bool IsSame(string? one, string other) => one is not null && one.Replace("://www.", "://") == other.Replace("://www.", "://");
@@ -181,14 +195,6 @@ internal static partial class Gate
         return Sends().IsMatch(name) || Deletes().IsMatch(name) ? new(Ruling.Ask, $"Press \"{shown}\"?") : Verdict.Allow;
     }
 
-    /// <param name="text">Without line breaks and tabs: those are pressed, and judged, on their own.</param>
-    private static Verdict Typing(string text, Surroundings at)
-    {
-        if (CompletesCardNumber(text, at)) return new(Ruling.Refuse, PaymentDetails);
-        // A space presses the button that has the keyboard.
-        return text.Contains(' ') ? Press(at.Focus, at.IsEditor) : Verdict.Allow;
-    }
-
     private static Verdict Enter(Control on, bool isEditor) => Content.Contains(on.Kind) && Message().IsMatch(on.Name.Normalize().ToLowerInvariant())
         ? new(Ruling.Ask, $"Send what is written in \"{Shown(on.Name)}\"?") : Press(on, isEditor);
 
@@ -204,7 +210,6 @@ internal static partial class Gate
         var isKnown = PageChords.Contains(chord) || at.Site is null && at.IsDesignApp && DesignChords.Contains(chord);
         if (key is ['f', >= '0' and <= '9', ..] || (keys.Contains("ctrl") || keys.Contains("alt")) && !isKnown)
             return new(Ruling.Refuse, at.Site is not null ? $"{chord} may belong to the browser. Use the page's own buttons." : $"{chord} may open something outside the design. Use the app's own buttons.");
-        if (keys.Count == 1 && key.Length == 1 && CompletesCardNumber(key, at)) return new(Ruling.Refuse, PaymentDetails);
         return key switch
         {
             "enter" when keys.Count > 1 && !keys.Contains("shift") => new(Ruling.Ask, "Send this?"),
@@ -224,13 +229,54 @@ internal static partial class Gate
     private static bool CompletesCardNumber(string text, Surroundings at) => HasCardNumber(text) || HasCardNumber(at.TypedBefore + text);
 
     /// <summary>13 to 19 digits that pass the card check, however they are spaced, or in groups over fields of their own.</summary>
-    private static bool HasCardNumber(string text) => Digits().Matches(text).Concat(CardInFields().Matches(text)).Any(m =>
+    private static bool HasCardNumber(string text)
     {
-        var digits = m.Value.Where(char.IsAsciiDigit).Select(c => c - '0').ToArray();
-        if (digits.Length is < 13 or > 19 || digits.Distinct().Count() == 1) return false;
-        var sum = digits.Reverse().Select((d, i) => i % 2 == 0 ? d : d * 2 > 9 ? d * 2 - 9 : d * 2).Sum();
+        text = text.Replace($"{Typed.Moved}", "");
+        return Digits().Matches(text).Any(m => HoldsOne(DigitsOf(m))) || CardInFields().Matches(text).Any(m => PassesCheck(DigitsOf(m)));
+
+        static int[] DigitsOf(Match m) => [.. m.Value.Where(char.IsAsciiDigit).Select(c => c - '0')];
+        // Other digits around it, which may be deleted later, do not hide one.
+        static bool HoldsOne(int[] digits)
+        {
+            if (PassesCheck(digits)) return true;
+            for (var start = 0; start < digits.Length; start++)
+                for (var length = 13; length <= Math.Min(19, digits.Length - start); length++)
+                    if (IsIssued(digits[start], length) && PassesCheck(digits.AsSpan(start, length))) return true;
+            return false;
+        }
+    }
+
+    private static bool PassesCheck(ReadOnlySpan<int> digits)
+    {
+        if (digits.Length is < 13 or > 19 || !digits.ContainsAnyExcept(digits[0])) return false;
+        var sum = 0;
+        for (var i = 0; i < digits.Length; i++)
+        {
+            var d = digits[^(i + 1)];
+            sum += i % 2 == 0 ? d : d * 2 > 9 ? d * 2 - 9 : d * 2;
+        }
         return sum % 10 == 0;
-    });
+    }
+
+    /// <summary>Whether cards that begin with this digit have this many.</summary>
+    private static bool IsIssued(int first, int length) => first switch
+    {
+        2 or 5 => length == 16,
+        3 => length is >= 14 and <= 16,
+        4 => length is 13 or 16 or 19,
+        6 => length >= 16,
+        _ => false,
+    };
+
+    /// <summary>Once the cursor was moved, nobody can say where digits went between those before, only that there are enough of them for a
+    /// card number.</summary>
+    private static bool MayBeCardNumber(string text, Surroundings at)
+    {
+        var line = (at.TypedBefore + text).Split('\n')[^1];
+        if (!line.Contains(Typed.Moved) || !text.Any(char.IsAsciiDigit)) return false;
+        int[] counts = [.. line.Split('\t').Select(field => field.Count(char.IsAsciiDigit)).Where(count => count > 0)];
+        return counts is [.., 4, 4, 4, 4] or [.., 4, 6, 5] or [.., >= 13];
+    }
 
     [GeneratedRegex(@"\b(buy|pay|payment|purchase|checkout|check\s?out|place (the |your )?order|order now|subscribe|upgrade|add to (cart|bag)|start (my |your )?(free )?trial|donate|mua|thanh toán|đặt hàng|nâng cấp|nạp tiền)\b")]
     private static partial Regex Money();
@@ -246,7 +292,7 @@ internal static partial class Gate
     private static partial Regex Message();
     [GeneratedRegex(@"\b(card number|cardnumber|cvv|cvc|security code|expiry|expiration|iban|số thẻ)\b")]
     private static partial Regex CardField();
-    [GeneratedRegex(@"\d(?:[ -]?\d){12,18}")]
+    [GeneratedRegex(@"\d(?:[ -]*\d){12,}")]
     private static partial Regex Digits();
     [GeneratedRegex(@"\b(?:[2-6][0-9]{3}\t[0-9]{4}\t[0-9]{4}\t[0-9]{4}|3[0-9]{3}\t[0-9]{6}\t[0-9]{5})\b")]
     private static partial Regex CardInFields();
@@ -265,6 +311,8 @@ internal sealed class Typed
 {
     /// <summary>A tab stands between two fields, a line break where a new number starts.</summary>
     private string _text = "";
+    /// <summary>Stands where the cursor may have been moved.</summary>
+    public const char Moved = '\u0001';
     private Control _into = new("", "");
     /// <summary>How many Backspaces take back only what was typed just now.</summary>
     private int _takenBack;
@@ -288,22 +336,35 @@ internal sealed class Typed
                 break;
             case Act.Press { Keys: ["backspace"] } when isSame:
                 _takenBack = Math.Max(0, takenBack - 1);
-                if (_text is not [.., not ('\t' or '\n')]) break;
+                if (_text is not [.., not ('\t' or '\n' or Moved)]) break;
                 var last = _text[^1];
                 _text = _text[..^1];
                 // Taking back what lies between two halves of a number joins them.
                 if (!char.IsAscii(last)) while (_text is [.., > '\x7f']) _text = _text[..^1];
                 break;
-            case Act.Press { Keys: ["tab"] or ["shift", "tab"] }: _text += GapBefore(focus); break;
+            case Act.Press { Keys: ["tab"] }: _text += GapBefore(focus); break;
+            case Act.Press { Keys: ["shift", "tab"] }: _text += GapBefore(focus) + Moved; break;
             case Act.Press { Keys: ["enter"] }: _text += "\n"; break;
             case Act.Press { Keys: ["space"] }: Enter(focus, " "); break;
             case Act.Press { Keys: [{ Length: 1 } key] }: Enter(focus, key); break;
             // Whatever sign that makes, it is no digit.
             case Act.Press { Keys: ["shift", { Length: 1 }] }: Enter(focus, "!"); break;
             // Another place on a canvas is another text, but a field stays the same field wherever it is clicked.
-            case Act.Click or Act.Drag when !IsField(_into): _text += "\n"; break;
+            case Act.Click or Act.Drag: _text += IsField(_into) ? Moved : '\n'; break;
+            // These leave the cursor where it is, or make the next text take the place of all before it.
+            case Act.Press { Keys: ["ctrl", "a" or "b" or "c" or "i"] }: break;
+            case Act.Press when _text is not [.., Moved]: _text += Moved; break;
         }
     }
+
+    /// <summary>Notes what a line pasted, after <see cref="Note"/>. A menu that pastes puts it where the keyboard was before.</summary>
+    public void NotePasted(string text, Act act, Control focus)
+    {
+        if (act is Act.Press && focus.Kind is not ("MenuItem" or "Button")) Enter(focus, text);
+        else _text += text;
+    }
+
+    public string SoFar => _text;
 
     private void Enter(Control focus, string text) => (_text, _into) = (Before(focus) + text, focus);
 

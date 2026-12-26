@@ -322,10 +322,12 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 // The user agreed to what was there then; the screen had time to change.
                 (var now, problem) = await AroundAsync(act, places, title, ct);
                 if (now is null) return problem;
-                if (!now.Places.SequenceEqual(around.Places) || now.Focus != around.Focus || now.HasOwnCopy != around.HasOwnCopy) return (false, "the screen changed while the user was asked. Look again.");
+                if (!now.Places.SequenceEqual(around.Places) || now.Focus != around.Focus || now.HasOwnCopy != around.HasOwnCopy || now.Pasted != around.Pasted) return (false, "the screen changed while the user was asked. Look again.");
             }
 
             var clipboard = owner.Eyes.Clipboard();
+            // Before it is done: when it stops halfway, some of them may have been pressed.
+            _pasted -= undoes;
             switch (act)
             {
                 case Act.Move: await owner.Hand.MoveAsync(places[0], ct); break;
@@ -340,7 +342,8 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 case Act.Paste: return (false, "there is nothing to paste");
             }
             if (act is not Act.Type) _typed.Note(act, around.Focus);
-            _pasted += act is Act.Paste ? 1 : -undoes;
+            _typed.NotePasted(around.Pasted, act, around.Focus);
+            if (act is Act.Paste) _pasted++;
             if (Gate.Copies(act, around)) await WaitForCopyAsync(clipboard, ct);
             await Task.Delay(owner.SettleMs.Line, ct);
             NoteCopy(act, around, clipboard);
@@ -410,12 +413,21 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                     controls.Add(control);
                 }
             }
-            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, Site: _site, IsEditor: _isEditor, HasOwnCopy: hasOwnCopy, IsDesignApp: _isDesignApp), default);
+            if (act is not (Act.Type or Act.Press or Act.Paste)) return await WithPastedAsync(act, new(controls, Site: _site, IsEditor: _isEditor, TypedBefore: _typed.SoFar, HasOwnCopy: hasOwnCopy, IsDesignApp: _isDesignApp));
             if (owner.Eyes.ProcessInFront() != _process && !await owner.Eyes.BringForwardAsync(_begunOn.Window, ct)) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
             // A browser's title names its page. Another page may be another site, so the keys wait for the next look.
             if (_site is not null && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
             if (await owner.Eyes.FocusAsync(ct) is not { } focus) return (null, (false, "Windows did not say where the keyboard is, so nothing was typed. Click the place first."));
-            return (new(controls, focus, _site, _typed.IsTakenBackIn(focus), _isEditor, _typed.Before(focus), hasOwnCopy, _isDesignApp), default);
+            return await WithPastedAsync(act, new(controls, focus, _site, _typed.IsTakenBackIn(focus), _isEditor, _typed.Before(focus), hasOwnCopy, _isDesignApp));
+        }
+
+        /// <summary>Reads what the line would paste, if it pastes FreeStyle's own copy: the rules look at that as at what is typed.</summary>
+        private async Task<(Surroundings? Around, (bool Ok, string Result) Problem)> WithPastedAsync(Act act, Surroundings around)
+        {
+            if (!around.HasOwnCopy || !Gate.Pastes(act, around)) return (around, default);
+            if (await owner.Eyes.CopiedTextAsync() is not { } text) return (null, (false, "the clipboard could not be read, so nothing was pasted. Try again."));
+            // A field of one line joins the lines.
+            return (around with { Pasted = text.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ') }, default);
         }
 
         private (bool, string) Refuse(string reason)

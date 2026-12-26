@@ -19,6 +19,8 @@ internal interface IEyes
     /// <summary>The window that has the keyboard; 0 when none has.</summary>
     nint WindowInFront();
     ClipboardState Clipboard();
+    /// <summary>The text on the clipboard, empty when there is none; null when it cannot be read.</summary>
+    Task<string?> CopiedTextAsync();
     /// <summary>The title of the window that has the keyboard: a browser's says which page it shows.</summary>
     string TitleInFront();
     /// <summary>The control under the point; null when Windows does not say in time.</summary>
@@ -130,6 +132,18 @@ internal sealed class WindowsEyes : IEyes
     public nint WindowInFront() => GetForegroundWindow();
 
     public ClipboardState Clipboard() => new(GetClipboardSequenceNumber(), ProcessOf(GetClipboardOwner()));
+
+    public async Task<string?> CopiedTextAsync()
+    {
+        try
+        {
+            return (await WindowsHand.OnClipboard(new WindowsCopies().Read))?.Text ?? "";
+        }
+        catch (FreeStyleException)
+        {
+            return null;
+        }
+    }
 
     public string TitleInFront()
     {

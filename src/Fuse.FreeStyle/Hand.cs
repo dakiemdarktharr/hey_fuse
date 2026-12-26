@@ -189,7 +189,7 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
     }
 
     /// <summary>The clipboard belongs to one program at a time and wants a thread of its own kind.</summary>
-    private static Task<T> OnClipboard<T>(Func<T> use)
+    internal static Task<T> OnClipboard<T>(Func<T> use)
     {
         var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>

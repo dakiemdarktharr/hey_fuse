@@ -147,6 +147,53 @@ public class GateTests
     }
 
     [Fact]
+    public void Other_digits_around_a_card_number_do_not_hide_it()
+    {
+        var box = new Control("Edit", "Notes");
+        Assert.Equal(Ruling.Refuse, After((Text("942424242"), box), (Text("42424242"), box)));
+        Assert.Equal(Ruling.Refuse, After((Text("1234567 4242 4242 4242 4242 99"), box)));
+        // The first digits are gone when the rest is typed over them.
+        Assert.Equal(Ruling.Refuse, After((Text("77"), box), (Line("press ctrl+a"), box), (Text("4242 4242"), box), (Text(" 4242 4242"), box)));
+        Assert.Equal(Ruling.Refuse, After((Text("4242  4242 - 4242  4242"), box)));
+    }
+
+    [Fact]
+    public void Digits_after_the_cursor_moved_are_asked_about_when_they_could_make_a_card_number()
+    {
+        var box = new Control("Edit", "Notes");
+        // The second half first.
+        foreach (var moves in (string[])["press home", "press left", "press shift+left", "press ctrl+left", "press delete", "click 1 1"])
+            Assert.Equal((moves, Ruling.Ask), (moves, After((Text("4444 4443"), box), (Line(moves), box), (Text("5555 5555"), box))));
+        Assert.Equal(Ruling.Ask, After((Text("4444 444"), box), (Line("press home"), box), (Text("55555"), box), (Line("press 5"), box)));
+        (Act, Control) Four(int i, string digits) => (Text(digits), new("Edit", $"{i}"));
+        (Act, Control) Back(int i) => (Line("press shift+tab"), new("Edit", $"{i}"));
+        Assert.Equal(Ruling.Ask, After(Four(4, "1111"), Back(4), Four(3, "1111"), Back(3), Four(2, "1111"), Back(2), Four(1, "4111")));
+        // Numbers of a design are short, and words are no digits.
+        Assert.Equal(Ruling.Allow, After((Text("1200"), box), (Line("press up"), box), (Line("press ctrl+a"), box), (Text("1440"), box)));
+        Assert.Equal(Ruling.Allow, After((Text("4444 4443 4444"), box), (Line("press home"), box), (Text("Width"), box)));
+    }
+
+    [Fact]
+    public void What_is_pasted_is_looked_at_like_what_is_typed()
+    {
+        var box = new Control("Edit", "Notes");
+        Surroundings At(Typed typed, string pasted) => new([new("MenuItem", "Paste")], box, TypedBefore: typed.Before(box), HasOwnCopy: true, Pasted: pasted);
+        var typed = new Typed();
+        foreach (var line in (string[])["press ctrl+v", "click 1 1"])
+        {
+            Assert.Equal((line, Ruling.Refuse), (line, Judge(line, At(typed, "4242 4242 4242 4242"))));
+            Assert.Equal((line, Ruling.Allow), (line, Judge(line, At(typed, "Spring sale"))));
+        }
+        typed.Note(Text("4242 4242 "), box);
+        Assert.Equal(Ruling.Refuse, Judge("press ctrl+v", At(typed, "4242 4242")));
+        // Pasted first, typed after.
+        typed = new();
+        typed.Note(Line("press ctrl+v"), box);
+        typed.NotePasted("4242 4242 ", Line("press ctrl+v"), box);
+        Assert.Equal(Ruling.Refuse, Judge("type \"4242 4242\"", At(typed, "")));
+    }
+
+    [Fact]
     public void Numbers_that_have_nothing_to_do_with_each_other_are_no_card()
     {
         // Together these pass the card check.
