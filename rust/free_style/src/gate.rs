@@ -527,7 +527,13 @@ fn shown(name: &str) -> String {
 fn completes_card_number(text: &str, at: &Surroundings) -> bool {
     let (before, somewhere) = (&at.typed_before, &at.pasted_somewhere);
     // What was pasted somewhere is never only read as part of it: when it is not, it must not hide the number.
-    let readings = [format!("{before}{text}"), format!("{before}{somewhere}{text}"), format!("{}{text}", at.here_with_pastes)];
+    let here = before.rsplit(['\t', '\n']).next().unwrap_or_default();
+    let readings = [
+        format!("{before}{text}"),
+        format!("{before}{somewhere}{text}"),
+        format!("{somewhere}{here}{text}"),
+        format!("{}{text}", at.here_with_pastes),
+    ];
     has_card_number(text) || digits_in(text) > 0 && readings.iter().any(|reading| has_card_number(reading))
 }
 
@@ -595,7 +601,7 @@ const MOVED: char = '\u{1}';
 #[derive(Default)]
 pub struct Typed {
     /// What is in the fields left since the last Enter, the latest last. Going back to one goes on with what is in it.
-    left: Vec<(Control, String)>,
+    left: Vec<Left>,
     /// Where the text goes now, and what is there.
     now: Option<(Control, String)>,
     /// What is there if all that was pasted since went there too.
@@ -610,6 +616,15 @@ pub struct Typed {
     taken_back: usize,
 }
 
+/// A field the keyboard left.
+struct Left {
+    into: Control,
+    text: String,
+    /// [`Typed::now_with_pastes`] as it was, and how much of [`Typed::loose`] is in it.
+    with_pastes: String,
+    pasted: usize,
+}
+
 impl Typed {
     /// What the rules need to know when the keyboard is in `focus`: a tab between two fields, a line break where a new number starts, and
     /// all that is in `focus` at the end.
@@ -619,7 +634,7 @@ impl Typed {
         }
         let own = if self.is_in(focus) { self.now.as_ref().map_or(String::new(), |now| now.1.clone()) } else { self.begun_in(focus) };
         let mut others: Vec<&str> =
-            self.left.iter().filter(|field| self.is_new(focus) || field.0 != *focus).map(|field| field.1.as_str()).collect();
+            self.left.iter().filter(|field| self.is_new(focus) || field.into != *focus).map(|field| field.text.as_str()).collect();
         others.extend(self.now.iter().filter(|now| now.0 != *focus && is_field(&now.0)).map(|now| now.1.as_str()));
         let gap = if others.is_empty() { "" } else { gap_before(focus) };
         format!("{}{gap}{own}", others.join("\t"))
@@ -628,7 +643,7 @@ impl Typed {
     pub fn so_far(&self) -> String {
         match &self.now {
             Some((into, _)) => self.before(into),
-            None => self.left.iter().map(|field| format!("{}\t", field.1)).collect(),
+            None => self.left.iter().map(|field| format!("{}\t", field.text)).collect(),
         }
     }
     pub fn loose(&self) -> &str {
@@ -637,7 +652,7 @@ impl Typed {
     /// What `focus` holds if all pastes went into it; without one, the control the text goes into now.
     pub fn if_pasted_here(&self, focus: Option<&Control>) -> String {
         match focus.filter(|focus| !is_pressed(focus) && !self.is_in(focus)) {
-            Some(other) => self.begun_in(other) + &self.loose,
+            Some(other) => self.begun_with_pastes(other),
             None if self.now.is_some() => self.now_with_pastes.clone(),
             None => self.loose.clone(),
         }
@@ -651,8 +666,15 @@ impl Typed {
     }
     /// What is already in a control the keyboard comes to.
     fn begun_in(&self, focus: &Control) -> String {
-        let is_back_in = |field: &&(Control, String)| field.0 == *focus && !self.is_new(focus);
-        self.left.iter().filter(is_back_in).map(|field| format!("{}{MOVED}", field.1)).collect()
+        self.back_in(focus).map(|field| format!("{}{MOVED}", field.text)).collect()
+    }
+    /// The same if all pastes went there: each where it came, and those since it was left at the end.
+    fn begun_with_pastes(&self, focus: &Control) -> String {
+        let pasted = self.back_in(focus).map(|field| field.pasted).max().unwrap_or_default();
+        self.back_in(focus).map(|field| field.with_pastes.as_str()).chain([&self.loose[pasted..]]).collect()
+    }
+    fn back_in(&self, focus: &Control) -> impl Iterator<Item = &Left> {
+        self.left.iter().filter(|field| field.into == *focus && !self.is_new(focus))
     }
 
     pub fn is_taken_back_in(&self, focus: &Control) -> bool {
@@ -737,12 +759,12 @@ impl Typed {
             return self.lose(text);
         }
         if !self.is_in(focus) {
-            let begun = self.begun_in(focus);
+            let (begun, with_pastes) = (self.begun_in(focus), self.begun_with_pastes(focus));
             self.leave();
             if !self.is_new(focus) {
-                self.left.retain(|field| field.0 != *focus);
+                self.left.retain(|field| field.into != *focus);
             }
-            self.now_with_pastes = format!("{begun}{}", self.loose);
+            self.now_with_pastes = with_pastes;
             self.now = Some((focus.clone(), begun));
         }
         (self.tabbed, self.is_lost) = (None, false);
@@ -752,12 +774,15 @@ impl Typed {
         }
     }
     fn leave(&mut self) {
-        self.left.extend(self.now.take().filter(|now| is_field(&now.0)));
+        let with_pastes = std::mem::take(&mut self.now_with_pastes);
+        if let Some((into, text)) = self.now.take().filter(|now| is_field(&now.0)) {
+            self.left.push(Left { into, text, with_pastes, pasted: self.loose.len() });
+        }
     }
     /// The cursor may be somewhere else now, back in the field a Tab left too.
     fn moved(&mut self) {
         (self.tabbed, self.is_lost) = (None, true);
-        if let Some((_, text)) = self.now.as_mut().or(self.left.last_mut())
+        if let Some(text) = self.now.as_mut().map(|now| &mut now.1).or(self.left.last_mut().map(|field| &mut field.text))
             && !text.is_empty()
             && !text.ends_with(MOVED)
         {

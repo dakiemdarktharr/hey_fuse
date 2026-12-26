@@ -402,6 +402,17 @@ fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
     }
     typed.note(&press("backspace"), &a, &[]);
     assert_eq!(judged(&typed, &text("6467"), &a), refuse(PAYMENT_DETAILS));
+    // Back in a field after another: what was pasted before it was left is still in front, what came since is behind.
+    for pasted_since in ["", "80343"] {
+        let mut typed = Typed::default();
+        paste(&mut typed, "453914");
+        typed.note(&text(if pasted_since.is_empty() { "880343" } else { "8" }), &a, &[]);
+        typed.note(&text("x"), &b, &[]);
+        paste(&mut typed, pasted_since);
+        assert_eq!(judged(&typed, &text("6467"), &a), refuse(PAYMENT_DETAILS), "{pasted_since}");
+        typed.note(&text("64"), &a, &[]);
+        assert_eq!(judged(&typed, &text("67"), &a), refuse(PAYMENT_DETAILS), "{pasted_since}");
+    }
     // Keys pressed on a button leave what is on the canvas there.
     let mut typed = Typed::default();
     typed.note(&text("42424242"), &canvas, &[]);

@@ -235,7 +235,9 @@ internal static partial class Gate
     {
         var (before, somewhere) = (at.TypedBefore, at.PastedSomewhere);
         // What was pasted somewhere is never only read as part of it: when it is not, it must not hide the number.
-        return HasCardNumber(text) || DigitsIn(text) > 0 && (HasCardNumber(before + text) || HasCardNumber(before + somewhere + text) || HasCardNumber(at.HereWithPastes + text));
+        var here = before.Split('\t', '\n')[^1];
+        string[] readings = [before + text, before + somewhere + text, somewhere + here + text, at.HereWithPastes + text];
+        return HasCardNumber(text) || DigitsIn(text) > 0 && readings.Any(HasCardNumber);
     }
 
     private static int DigitsIn(string text) => text.Count(char.IsAsciiDigit);
@@ -328,7 +330,10 @@ internal sealed class Typed
     /// <summary>Stands where the cursor may have been moved.</summary>
     public const char Moved = '\u0001';
     /// <summary>What is in the fields left since the last Enter, the latest last. Going back to one goes on with what is in it.</summary>
-    private readonly List<(Control Into, string Text)> _left = [];
+    private readonly List<Left> _left = [];
+    /// <summary>A field the keyboard left, with <see cref="_nowWithPastes"/> as it was and how much of <see cref="_loose"/> is in it.</summary>
+    private sealed record Left(Control Into, string Text, string WithPastes, int Pasted);
+
     /// <summary>Where the text goes now, and what is there.</summary>
     private (Control Into, string Text)? _now;
     /// <summary>What is there if all that was pasted since went there too.</summary>
@@ -359,12 +364,18 @@ internal sealed class Typed
 
     /// <summary>What <paramref name="focus"/> holds if all pastes went into it; without one, the control the text goes into now.</summary>
     public string IfPastedHere(Control? focus) =>
-        focus is { } other && !Gate.IsPressed(other) && !IsIn(other) ? BegunIn(other) + _loose : _now is null ? _loose : _nowWithPastes;
+        focus is { } other && !Gate.IsPressed(other) && !IsIn(other) ? BegunWithPastes(other) : _now is null ? _loose : _nowWithPastes;
 
     private bool IsIn(Control focus) => _now is { } now && now.Into == focus;
 
     /// <summary>What is already in a control the keyboard comes to.</summary>
-    private string BegunIn(Control focus) => _tabbed == focus ? "" : string.Concat(_left.Where(f => f.Into == focus).Select(f => f.Text + Moved));
+    private string BegunIn(Control focus) => string.Concat(BackIn(focus).Select(f => f.Text + Moved));
+
+    /// <summary>The same if all pastes went there: each where it came, and those since it was left at the end.</summary>
+    private string BegunWithPastes(Control focus) =>
+        string.Concat(BackIn(focus).Select(f => f.WithPastes)) + _loose[BackIn(focus).Select(f => f.Pasted).DefaultIfEmpty().Max()..];
+
+    private IEnumerable<Left> BackIn(Control focus) => _left.Where(f => f.Into == focus && _tabbed != focus);
 
     public bool IsTakenBackIn(Control focus) => _takenBack > 0 && IsIn(focus);
 
@@ -457,11 +468,11 @@ internal sealed class Typed
         }
         if (!IsIn(focus))
         {
-            var begun = BegunIn(focus);
+            var (begun, withPastes) = (BegunIn(focus), BegunWithPastes(focus));
             Leave();
             if (_tabbed != focus) _left.RemoveAll(f => f.Into == focus);
             _now = (focus, begun);
-            _nowWithPastes = begun + _loose;
+            _nowWithPastes = withPastes;
         }
         (_now, _tabbed, _isLost) = ((focus, _now!.Value.Text + text), null, false);
         _nowWithPastes += text;
@@ -469,7 +480,7 @@ internal sealed class Typed
 
     private void Leave()
     {
-        if (_now is { } now && IsField(now.Into)) _left.Add(now);
+        if (_now is { } now && IsField(now.Into)) _left.Add(new(now.Into, now.Text, _nowWithPastes, _loose.Length));
         _now = null;
     }
 
@@ -478,7 +489,7 @@ internal sealed class Typed
     {
         (_tabbed, _isLost) = (null, true);
         if (_now is { } now) _now = (now.Into, Marked(now.Text));
-        else if (_left.Count > 0) _left[^1] = (_left[^1].Into, Marked(_left[^1].Text));
+        else if (_left.Count > 0) _left[^1] = _left[^1] with { Text = Marked(_left[^1].Text) };
         static string Marked(string text) => text is [.., not Moved] ? text + Moved : text;
     }
 

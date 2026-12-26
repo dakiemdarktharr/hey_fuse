@@ -305,6 +305,19 @@ public class GateTests
         parts.Note(Text("0343x"), a, []);
         parts.Note(Line("press backspace"), a, []);
         Assert.Equal(Ruling.Refuse, Gate.Judge(Text("6467"), new([], a, TypedBefore: parts.Before(a), PastedSomewhere: parts.Loose, HereWithPastes: parts.IfPastedHere(a))).Ruling);
+        // Back in a field after another: what was pasted before it was left is still in front, what came since is behind.
+        foreach (var since in new[] { "", "80343" })
+        {
+            var back = new Typed();
+            Ruling Now(string text) => Gate.Judge(Text(text), new([], a, TypedBefore: back.Before(a), PastedSomewhere: back.Loose, HereWithPastes: back.IfPastedHere(a))).Ruling;
+            Paste(back, "453914");
+            back.Note(Text(since.Length == 0 ? "880343" : "8"), a, []);
+            back.Note(Text("x"), b, []);
+            Paste(back, since);
+            Assert.Equal(Ruling.Refuse, Now("6467"));
+            back.Note(Text("64"), a, []);
+            Assert.Equal(Ruling.Refuse, Now("67"));
+        }
         // Keys pressed on a button leave what is on the canvas there.
         var button = new Typed();
         button.Note(Text("42424242"), canvas, []);
