@@ -3,6 +3,8 @@
 // Until everything that uses the drawing is here.
 #![allow(dead_code)]
 
+mod away;
+mod board;
 mod drawing;
 mod island;
 mod layer;
