@@ -87,11 +87,12 @@ internal sealed class NoteBox : Border
     public event Action? Sent;
     public event Action? Closed;
 
-    private bool Ready => !IsWaiting && (Note.Length > 0 || References.Count > 0);
+    /// <summary>There is something in it to send.</summary>
+    public bool IsReady => !IsWaiting && (Note.Length > 0 || References.Count > 0);
 
     private void Send()
     {
-        if (!Ready) return;
+        if (!IsReady) return;
         Sent?.Invoke();
     }
 
@@ -134,7 +135,7 @@ internal sealed class NoteBox : Border
         _problem.Visibility = message is null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void Refresh() => _send.IsEnabled = Ready;
+    private void Refresh() => _send.IsEnabled = IsReady;
 
     /// <summary>The cord burns under the words until Fuse answers; the words cannot change meanwhile.</summary>
     public void Wait()

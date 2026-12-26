@@ -68,7 +68,7 @@ internal static class AiBrief
         text.AppendLine(Words.Get("LiveAsk", now.Source.Width, now.Source.Height));
         if (picturePath is not null) text.AppendLine(Words.Get("BriefPicture", picturePath));
         text.AppendLine(Words.Get("LiveRules"));
-        if (now.Notes.Count > 0) text.AppendLine(Words.Get("LiveNotesInPicture"));
+        if (now.Notes.Count > 0 || flaws.Any(f => !f.IsDone) || LiveChanges(original, now).Count > 0) text.AppendLine(Words.Get("LiveNotesInPicture", now.Source.Width, now.Source.Height));
         text.AppendLine(Words.Get("LiveDataNote"));
         text.AppendLine().AppendLine(DataStart);
 

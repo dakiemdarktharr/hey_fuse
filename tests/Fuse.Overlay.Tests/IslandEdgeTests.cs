@@ -403,6 +403,14 @@ public sealed class IslandEdgeTests
         }
     });
 
+    /// <summary>Styles read off real windows covering a whole 1920 x 1200 screen whose taskbar hides itself.</summary>
+    [Theory]
+    [InlineData(0x15070000, true)] // Codex, maximized: no caption, it draws its own title bar
+    [InlineData(0x15C70000, true)] // Claude, maximized
+    [InlineData(0x94000000, false)] // a borderless popup, as games and videos are
+    [InlineData(0x95000000, false)] // the same, maximized
+    public void Only_a_window_without_a_frame_is_taken_for_a_game(long style, bool hasFrame) => Assert.Equal(hasFrame, WindowStage.HasFrame(style));
+
     [Fact]
     public void Coming_back_after_a_fullscreen_app_the_island_drops_out_of_the_edge_again() => Ui.Run(() =>
     {

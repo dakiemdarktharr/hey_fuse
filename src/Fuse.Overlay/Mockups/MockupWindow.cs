@@ -74,34 +74,17 @@ internal sealed class MockupWindow : IDisposable
     }
 
     /// <summary>What the user sees at rest, the size of the source picture.</summary>
-    public BitmapSource Picture()
-    {
-        var page = Art.Picture(Editor.State, Editor.InDrawingOrder, Editor.Homes);
-        return Editor.State.Notes.Count == 0 ? page : WithNotes(page, Editor.State.Notes);
-    }
+    public BitmapSource Picture() => Art.Picture(Editor.State, Editor.InDrawingOrder, Editor.Homes);
 
-    /// <summary>The user's notes as numbers on the picture, each with a line around its spot.</summary>
-    private static BitmapSource WithNotes(BitmapSource page, IReadOnlyList<MockupNote> notes)
-    {
-        var visual = new System.Windows.Media.DrawingVisual();
-        using (var dc = visual.RenderOpen())
-        {
-            dc.DrawImage(page, new(0, 0, page.PixelWidth, page.PixelHeight));
-            foreach (var (index, note) in notes.Index())
-            {
-                if (note.Area is not { } a) continue;
-                dc.DrawRectangle(null, Drawing.Ink.Pen(Drawing.Ink.Orange, 3, System.Windows.Media.PenLineCap.Flat, new([3, 2], 0)), new(a.X, a.Y, a.Width, a.Height));
-                System.Windows.Point at = new(Math.Clamp(a.X, 14, Math.Max(14, page.PixelWidth - 14)), Math.Clamp(a.Y, 14, Math.Max(14, page.PixelHeight - 14)));
-                dc.DrawEllipse(Drawing.Ink.Orange, Drawing.Ink.Pen(Drawing.Ink.Iron, 2), at, 13, 13);
-                var number = new System.Windows.Media.FormattedText((index + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), Words.Culture, System.Windows.FlowDirection.LeftToRight, new(Drawing.Ink.Body, System.Windows.FontStyles.Normal, System.Windows.FontWeights.Bold, System.Windows.FontStretches.Normal), 15, Drawing.Ink.Iron, 1);
-                dc.DrawText(number, new(at.X - number.Width / 2, at.Y - number.Height / 2));
-            }
-        }
-        var picture = new RenderTargetBitmap(page.PixelWidth, page.PixelHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
-        picture.Render(visual);
-        picture.Freeze();
-        return picture;
-    }
+    /// <summary>
+    /// The picture that is copied. On a live page it carries the user's circles, their notes and the list of changes too, because many
+    /// chats keep only the picture of a copy and drop the words that came with it.
+    /// </summary>
+    public BitmapSource CopiedPicture()
+        => Editor.State.IsLive ? NoteSheet.Draw(Picture(), Editor.State.Notes, [.. Left.Where(f => !f.IsDone).Select(f => f.Flaw.Title + (f.Flaw.Fix.Length > 0 ? ": " + f.Flaw.Fix : "")), .. AiBrief.LiveChanges(_rebuild, Editor.State)]) : Picture();
+
+    /// <summary>The review's flaws, or what an earlier check found still not right, without the user's own notes.</summary>
+    private PinState[] Left => [.. View.Pins.Where(p => p.Note is null).Select(p => new PinState(p.Number, p.Flaw, p.IsDone))];
 
     /// <summary>A live page was copied: as it was, and as the user wants it.</summary>
     public event Action<Mockup, Mockup>? Copied;
@@ -113,7 +96,9 @@ internal sealed class MockupWindow : IDisposable
     private void Copy()
     {
         View.FinishRetyping();
-        var picture = Picture();
+        // A note still open goes with the copy, as if it had been sent.
+        if (Editor.State.IsLive && View.Note is { IsReady: true } open) Send(open);
+        var picture = CopiedPicture();
         string? path = null, saveProblem = null;
         try
         {
@@ -144,8 +129,7 @@ internal sealed class MockupWindow : IDisposable
     /// <summary>The brief as it would be copied now, without saving or copying anything.</summary>
     internal string Brief(string? picturePath = null)
     {
-        PinState[] flaws = [.. View.Pins.Where(p => p.Note is null).Select(p => new PinState(p.Number, p.Flaw, p.IsDone))];
-        return Editor.State.IsLive ? AiBrief.WriteLive(_rebuild, Editor.State, flaws, picturePath) : AiBrief.Write(_rebuild, Editor.State, flaws, picturePath);
+        return Editor.State.IsLive ? AiBrief.WriteLive(_rebuild, Editor.State, Left, picturePath) : AiBrief.Write(_rebuild, Editor.State, Left, picturePath);
     }
 
     // ---- Telling Fuse
@@ -177,7 +161,7 @@ internal sealed class MockupWindow : IDisposable
         {
             // Nothing to wait for: the note goes with the copy.
             _notes++;
-            Editor.AddNote(new(note.Note, Editor.Focus, [.. note.References]));
+            Editor.AddNote(new(note.Note, Editor.Focus, [.. note.References]) { Loop = [.. Editor.Loop ?? []] });
             CloseNote();
             return;
         }

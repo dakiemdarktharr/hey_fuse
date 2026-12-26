@@ -72,8 +72,17 @@ internal sealed class WindowStage : IStage, IDisposable
         if (process == Environment.ProcessId || !Native.GetWindowRect(front, out var rect)) return false;
         PixelRect window = rect.ToPixels(), screen = monitor.Bounds;
         if (window.X > screen.X || window.Y > screen.Y || window.X + window.Width < screen.X + screen.Width || window.Y + window.Height < screen.Y + screen.Height) return false;
-        const long caption = 0x00C00000;
-        return (Native.GetWindowLongPtr(front, -16) & caption) != caption;
+        return !HasFrame(Native.GetWindowLongPtr(front, -16));
+    }
+
+    /// <summary>
+    /// Whether a window that covers its whole screen is an ordinary one, by its style. An app that draws its own title bar, as Codex does,
+    /// has no caption, and maximized while the taskbar hides itself it covers the screen exactly as a game does; it still has a sizing frame.
+    /// </summary>
+    internal static bool HasFrame(long style)
+    {
+        const long caption = 0x00C00000, sizing = 0x00040000, maximized = 0x01000000;
+        return (style & caption) == caption || (style & (sizing | maximized)) == (sizing | maximized);
     }
 
     public ISurface Create(FrameworkElement content, SurfaceLayer layer)

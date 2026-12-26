@@ -35,7 +35,11 @@ public sealed record MockupArrangement(IReadOnlyList<string> Ids, bool IsColumn,
 /// <summary>What the user wrote about a spot of a live page.</summary>
 /// <param name="Area">In image pixels; null for a note about the whole page.</param>
 /// <param name="Pictures">Pictures they added as an example, as file paths.</param>
-public sealed record MockupNote(string Text, PixelRect? Area, IReadOnlyList<string> Pictures);
+public sealed record MockupNote(string Text, PixelRect? Area, IReadOnlyList<string> Pictures)
+{
+    /// <summary>The line they drew round the spot, in image pixels, so the copied picture shows it as they drew it.</summary>
+    public IReadOnlyList<PixelPoint> Loop { get; init; } = [];
+}
 
 /// <summary>An editable copy of what Fuse saw: the user moves, resizes and retypes elements, and asks Fuse to change them.</summary>
 /// <param name="Source">The picture it was rebuilt from; element bounds are in its image pixels.</param>
