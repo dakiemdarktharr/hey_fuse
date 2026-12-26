@@ -414,10 +414,11 @@ impl Host {
         if let Some(e) = hit.ancestors().find(|e| e.is_focusable() && e.takes_click_focus()) {
             self.set_focus(Some(&e));
         }
-        if hit.send(&Event::Down { at, button, clicks, mods }) || button != Button::Left {
+        let is_left = button == Button::Left;
+        let pressed = hit.ancestors().find(|e| e.click_action().is_some()).filter(|e| is_left && e.is_enabled());
+        if hit.send_until(pressed.as_ref(), &Event::Down { at, button, clicks, mods }) {
             return;
         }
-        let pressed = hit.ancestors().find(|e| e.click_action().is_some()).filter(El::is_enabled);
         if let Some(e) = pressed {
             self.set_capture(Some(&e));
             e.set_pressed(true);

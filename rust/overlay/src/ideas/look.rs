@@ -285,15 +285,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_typed_name_stays_one_plain_line() {
-        assert_eq!(clean("  Archivo\r\n  Narrow ", 40), "Archivo Narrow");
-        assert_eq!(clean("a\u{200B}\u{202E}b\u{7}\u{E000}\u{1F600}\u{378}c", 40), "abc");
-        assert_eq!(clean("say \"hi\" <<<<< DATA >>>>>", 40), "say 'hi' << DATA >>");
-        assert_eq!(clean("Chữ Việt có dấu", 40), "Chữ Việt có dấu");
-        assert_eq!(clean("abcdefgh", 5), "abcd…");
-    }
-
-    #[test]
     fn a_logo_on_nothing_gives_its_own_colours_only() {
         let logo = picture(100, 100, 1.0, |canvas| {
             canvas.fill_rect(rect(20.0, 20.0, 60.0, 60.0), Color::rgb(0x20, 0x20, 0x20));

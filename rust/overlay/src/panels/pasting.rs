@@ -9,7 +9,9 @@ use std::rc::Rc;
 use fuse_ui::*;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
+use super::controls::{Look, PaperButton, spec, tip};
 use super::words;
+use crate::drawing::ink;
 
 /// What Ctrl+V would bring: a picture, or files copied in Explorer.
 #[derive(Default)]
@@ -59,15 +61,20 @@ impl Pasting {
     pub fn save(&self, image: &Image) -> io::Result<PathBuf> {
         let png = image.encode_png().map_err(io::Error::other)?;
         std::fs::create_dir_all(&self.folder)?;
-        // SAFETY: a plain call that only gives back the time.
-        let t = unsafe { GetLocalTime() };
-        let day = format!("{:04}{:02}{:02}", t.wYear, t.wMonth, t.wDay);
-        let time = format!("{:02}{:02}{:02}-{:03}", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds);
-        let any = RandomState::new().hash_one(&day) & 0xFF_FFFF;
-        let path = self.folder.join(format!("pasted-{day}-{time}-{any:06x}.png"));
+        let stamp = stamp();
+        let any = RandomState::new().hash_one(&stamp) & 0xFF_FFFF;
+        let path = self.folder.join(format!("pasted-{stamp}-{any:06x}.png"));
         std::fs::write(&path, png)?;
         Ok(path)
     }
+}
+
+/// This moment, for the name of a file.
+pub fn stamp() -> String {
+    // SAFETY: a plain call that only gives back the time.
+    let t = unsafe { GetLocalTime() };
+    let day = format!("{:04}{:02}{:02}", t.wYear, t.wMonth, t.wDay);
+    format!("{day}-{:02}{:02}{:02}-{:03}", t.wHour, t.wMinute, t.wSecond, t.wMilliseconds)
 }
 
 /// None when the clipboard holds text, or nothing Fuse would take as a picture or a file, or another app holds it this moment.
@@ -114,6 +121,16 @@ pub fn name(file: &Path) -> String {
 pub fn thumbnail(path: &Path, height: f64) -> Option<El> {
     let Read::Picture(picture) = read(path, (height * 2.0) as u32) else { return None };
     Some(image(picture).height(height).max_width(height * 2.0).margin(edges(0.0, 0.0, 8.0, 0.0)))
+}
+
+/// A file in a list: its picture, its name and a cross that takes it off. `number`: from 1.
+pub fn file_row(number: usize, file: &Path, height: f64, remove: impl Fn() + 'static) -> El {
+    let (name, whole) = (name(file), file.display().to_string());
+    let remove = PaperButton::new(Look::Close, &words::fill("RemoveFile", &[&name]), remove).id(&format!("RemoveFile{number}"));
+    let said = TextSpec { max_lines: Some(1), ..spec(&name, Font { weight: 600, ..ink::body(12.0) }, true) };
+    let said = text(said).down(Place::Center).slot((1, 0)).hit(HitTest::All).tip(move || tip(&whole));
+    let all = thumbnail(file, height).into_iter().chain([said, remove.el.slot((2, 0))]);
+    grid(&[Track::Auto, Track::Share(1.0), Track::Auto], &[], all)
 }
 
 /// The same file, however its name is written.

@@ -2,13 +2,18 @@
 
 mod art;
 mod brief;
+mod colour_card;
 mod editor;
 mod live_check;
 mod live_page;
 mod live_sheet;
 mod live_tree;
+mod note_box;
 mod note_sheet;
+mod pins;
 #[cfg(test)]
 mod samples;
 #[cfg(test)]
 mod tests;
+mod view;
+pub mod window;

@@ -848,17 +848,15 @@ impl El {
     pub(crate) fn send(&self, event: &Event) -> bool {
         self.send_until(None, event)
     }
-    /// The same, but what `last` is in does not hear of it: letting go of a pressed button is the button's own affair.
+    /// The same, but what `last` is in only hears of it beforehand: a press on a button is the button's own affair.
     pub(crate) fn send_until(&self, last: Option<&El>, event: &Event) -> bool {
-        let mut way: Vec<El> = self.ancestors().collect();
-        if let Some(at) = last.and_then(|last| way.iter().position(|e| e == last)) {
-            way.truncate(at + 1);
-        }
+        let way: Vec<El> = self.ancestors().collect();
+        let end = last.and_then(|last| way.iter().position(|e| e == last)).map_or(way.len(), |at| at + 1);
         let is_taken = |e: &El| {
             let first = e.0.first.borrow().clone();
             first.iter().any(|l| l(e, event))
         };
-        way.iter().rev().any(is_taken) || way.iter().any(|e| e.tell(event))
+        way.iter().rev().any(is_taken) || way[..end].iter().any(|e| e.tell(event))
     }
     /// Tells only it.
     pub(crate) fn tell(&self, event: &Event) -> bool {

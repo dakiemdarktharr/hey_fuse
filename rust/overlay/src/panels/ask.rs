@@ -10,7 +10,7 @@ use fuse_ui::*;
 
 use super::ask_fan::{AskFan, TALL};
 use super::commands;
-use super::controls::{BAR, Field, Look, PaperButton, iron_input, spec, tip};
+use super::controls::{BAR, Field, Look, PaperButton, iron_input, spec};
 use super::pasting::{self, Pasting};
 use super::view::{Act, PanelView};
 use super::words;
@@ -343,18 +343,14 @@ impl Ask {
         self.offer();
     }
     fn file_row(self: &Rc<Self>, number: usize, file: &Path) -> El {
-        let (name, me, gone) = (pasting::name(file), Rc::downgrade(self), file.to_owned());
-        let remove = PaperButton::new(Look::Close, &words::fill("RemoveFile", &[&name]), move || {
+        let (me, gone) = (Rc::downgrade(self), file.to_owned());
+        let row = pasting::file_row(number, file, 28.0, move || {
             if let Some(me) = me.upgrade() {
                 me.asks.draft.files.borrow_mut().retain(|f| *f != gone);
                 me.list_files();
             }
         });
-        let whole = file.display().to_string();
-        let said = TextSpec { max_lines: Some(1), ..spec(&name, Font { weight: 600, ..ink::body(12.0) }, true) };
-        let said = fuse_ui::text(said).down(Place::Center).slot((1, 0)).hit(HitTest::All).tip(move || tip(&whole));
-        let all = pasting::thumbnail(file, 28.0).into_iter().chain([said, remove.id(&format!("RemoveFile{number}")).el.slot((2, 0))]);
-        grid(&[Track::Auto, Track::Share(1.0), Track::Auto], &[], all).margin(edges(0.0, 4.0, 0.0, 0.0))
+        row.margin(edges(0.0, 4.0, 0.0, 0.0))
     }
 }
 

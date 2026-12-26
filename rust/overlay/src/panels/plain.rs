@@ -94,14 +94,10 @@ pub fn clean(text: &str, most: usize) -> String {
     start.trim_end().to_owned() + "…"
 }
 
-/// Neither a control character, one that only steers how others are shown, one of some program's own, nor one that does not exist. No
-/// font has a name outside the basic plane either.
+/// Neither one that draws nothing or only steers how others are shown, one of some program's own, nor one that does not exist. Nothing
+/// outside the basic plane is kept either.
 fn is_visible(c: char) -> bool {
-    let steers = matches!(c as u32,
-        0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x890 | 0x891 | 0x8E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F
-        | 0xFEFF | 0xFFF9..=0xFFFB);
-    let is_own = matches!(c as u32, 0xE000..=0xF8FF | 0x10000..);
-    if c.is_control() || steers || is_own {
+    if draws_nothing(c) || matches!(c as u32, 0xE000..=0xF8FF | 0x10000..) {
         return false;
     }
     let mut kind = 0u16;
@@ -125,5 +121,17 @@ mod tests {
         }
         assert_eq!(plain("a\u{A0}b"), "a\u{2423}b");
         assert_eq!(plain("Xin chào 你好 🙂"), "Xin chào 你好 🙂");
+    }
+
+    #[test]
+    fn a_typed_name_stays_one_plain_line() {
+        assert_eq!(clean("  Archivo\r\n  Narrow ", 40), "Archivo Narrow");
+        assert_eq!(clean("a\u{200B}\u{202E}b\u{7}\u{E000}\u{1F600}\u{378}c", 40), "abc");
+        assert_eq!(clean("say \"hi\" <<<<< DATA >>>>>", 40), "say 'hi' << DATA >>");
+        assert_eq!(clean("Chữ Việt có dấu", 40), "Chữ Việt có dấu");
+        assert_eq!(clean("abcdefgh", 5), "abcd…");
+        // Marks that draw nothing cannot carry words of their own past the reader.
+        assert_eq!(clean("a\u{FE0F}\u{3164}\u{2800}\u{34F}b", 40), "ab");
+        assert_eq!(clean("Chu\u{31B}\u{303}", 40), "Chu\u{31B}\u{303}");
     }
 }

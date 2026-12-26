@@ -113,6 +113,32 @@ fn a_press_counts_only_when_let_go_on_the_same_thing() {
 }
 
 #[test]
+fn a_button_on_paper_that_keeps_presses_to_itself_can_still_be_pressed() {
+    let (count, add) = counter();
+    let (kept, keep) = counter();
+    let (passed, pass) = counter();
+    let is_press = |event: &Event| matches!(event, Event::Down { .. });
+    let paper = layers([block(60.0, 60.0), block(40.0, 20.0).on_click(add)]).on(move |_, event| {
+        if is_press(event) {
+            keep();
+        }
+        is_press(event)
+    });
+    let behind = layers([paper]).on(move |_, event| {
+        if is_press(event) {
+            pass();
+        }
+        false
+    });
+    let host = shown(behind, 100.0, 100.0);
+    click(&host, pt(10.0, 10.0));
+    assert_eq!((count.get(), kept.get()), (1, 0));
+    // Beside the button it is the paper's, and what is behind the paper hears of neither.
+    click(&host, pt(50.0, 50.0));
+    assert_eq!((count.get(), kept.get(), passed.get()), (1, 1, 0));
+}
+
+#[test]
 fn a_turned_thing_is_pressed_where_it_is_seen() {
     let (count, add) = counter();
     let bar = block(80.0, 10.0).margin(edges(10.0, 45.0, 0.0, 0.0)).origin(pt(0.5, 0.5)).transform(Matrix::turn(90.0)).on_click(add);
