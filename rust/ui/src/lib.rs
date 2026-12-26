@@ -8,6 +8,7 @@ mod host;
 mod input;
 mod layout;
 mod ordinary;
+mod outline;
 mod paint;
 mod pictures;
 mod text;
