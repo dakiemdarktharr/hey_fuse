@@ -6,6 +6,7 @@
 mod away;
 mod board;
 mod drawing;
+mod ideas;
 mod island;
 mod layer;
 mod panels;
@@ -15,4 +16,5 @@ mod settings;
 mod sounds;
 mod stage;
 mod tutorial;
+mod web;
 mod windows;

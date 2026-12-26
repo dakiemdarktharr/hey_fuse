@@ -1,10 +1,13 @@
 //! The separate windows as pictures, to check by eye: `FUSE_SHEET=<folder> cargo test -p fuse-overlay windows::sheet -- --ignored`.
 
+use std::rc::Rc;
 use std::sync::Arc;
 
 use fuse_contracts::*;
 use fuse_ui::*;
 
+use crate::drawing::page_picture::{render, tests::PAGE};
+use crate::ideas::view::{Asks, IdeasView};
 use crate::settings::SettingsWindow;
 use crate::tutorial::TutorialCard;
 
@@ -42,4 +45,22 @@ fn every_window() {
         let size = card.fit(2000.0);
         keep(name, &Host::off_screen(card.el.clone(), size, 1.0));
     }
+    let asks = Asks {
+        close: Box::new(|| {}),
+        used: Rc::new(|| {}),
+        picture_wanted: Box::new(|| {}),
+        site_wanted: Box::new(|_| {}),
+        drag: Box::new(|| {}),
+    };
+    let ideas = IdeasView::new(drawing(Size::default(), |_, _| {}), asks);
+    let host = Host::off_screen(ideas.el.clone(), Size::new(1152.0, 720.0), 1.0);
+    let why = "Shows the tool at work before it says a word";
+    (1..5).for_each(|i| ideas.add(LayoutIdea { title: format!("Layout {i}"), why: why.into(), preview_svg: PAGE.into() }));
+    ideas.end_layouts(None);
+    ideas.cards()[1].el.press();
+    ["LookColours2", "FontCondensed"].iter().for_each(|id| host.root().find(id).unwrap().press());
+    keep("ideas", &host);
+    ideas.search("anything");
+    ideas.look.take_colours(&Image::decode(&render(PAGE).unwrap(), None).unwrap());
+    keep("ideas-with-picture", &host);
 }

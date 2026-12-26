@@ -33,6 +33,7 @@ pub struct Frame {
 }
 
 type Told = Rc<dyn Fn()>;
+type ToldWhich = Rc<dyn Fn(bool)>;
 
 pub struct Ordinary {
     host: Rc<Host>,
@@ -44,6 +45,7 @@ pub struct Ordinary {
     is_placing: Cell<bool>,
     closed: RefCell<Option<Told>>,
     moved: RefCell<Option<Told>>,
+    activated: RefCell<Option<ToldWhich>>,
 }
 
 impl Ordinary {
@@ -98,6 +100,7 @@ impl Ordinary {
             is_placing: Cell::default(),
             closed: RefCell::default(),
             moved: RefCell::default(),
+            activated: RefCell::default(),
         })
     }
 
@@ -120,6 +123,12 @@ impl Ordinary {
     /// Told whenever it has another place or size.
     pub fn on_moved(&self, told: impl Fn() + 'static) {
         *self.moved.borrow_mut() = Some(Rc::new(told));
+    }
+
+    /// Told true when it becomes the window the user works in, and false when another does. For a window of another kind inside it, which
+    /// Windows does not give the keyboard back to.
+    pub fn on_activated(&self, told: impl Fn(bool) + 'static) {
+        *self.activated.borrow_mut() = Some(Rc::new(told));
     }
 
     /// Where it is on the screen, in pixels.
@@ -307,6 +316,13 @@ impl Ordinary {
                 };
                 let s = self.scale.get();
                 Some(LRESULT(self.part_at(pt(at.x as f64 / s, at.y as f64 / s), self.host.size(), is_filling) as isize))
+            }
+            WM_ACTIVATE => {
+                let told = self.activated.borrow().clone();
+                if let Some(told) = told {
+                    told(w.0 & 0xFFFF != 0);
+                }
+                None
             }
             WM_ERASEBKGND => Some(LRESULT(1)),
             WM_PAINT => {

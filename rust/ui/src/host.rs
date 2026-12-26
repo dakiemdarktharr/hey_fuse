@@ -771,7 +771,8 @@ impl Host {
     }
 }
 
-fn mods() -> Mods {
+/// The keys held down now.
+pub fn mods() -> Mods {
     // SAFETY: plain questions.
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     Mods { ctrl: down(VK_CONTROL), shift: down(VK_SHIFT), alt: down(VK_MENU) }

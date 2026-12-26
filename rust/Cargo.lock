@@ -252,6 +252,7 @@ dependencies = [
  "quick-xml",
  "serde_json",
  "windows",
+ "windows-core",
 ]
 
 [[package]]
