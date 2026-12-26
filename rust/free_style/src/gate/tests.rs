@@ -288,12 +288,14 @@ fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
     let (a, b, canvas) = (on("Edit", "A"), on("Edit", "B"), on("Pane", ""));
     let judged = |typed: &Typed, act: &Act, focus: &Control| {
         let (typed_before, pasted_somewhere) = (typed.before(focus), typed.loose().to_owned());
-        judge(act, &Surroundings { focus: focus.clone(), typed_before, pasted_somewhere, ..Default::default() })
+        let here_with_pastes = typed.if_pasted_here(Some(focus));
+        judge(act, &Surroundings { focus: focus.clone(), typed_before, pasted_somewhere, here_with_pastes, ..Default::default() })
     };
     let paste = |typed: &mut Typed, pasted: &str| {
         let at = Surroundings {
             typed_before: typed.so_far(),
             pasted_somewhere: typed.loose().to_owned(),
+            here_with_pastes: typed.if_pasted_here(None),
             pasted: pasted.into(),
             has_own_copy: true,
             ..over("MenuItem", "Paste")
@@ -391,10 +393,20 @@ fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
         (0..tabs).for_each(|_| typed.note(&press("tab"), &a, &[]));
         assert!(!is_free(&typed, &text("42424242"), &a), "{tabs} tabs");
     }
+    // In parts of a field, one of them pasted by a menu: read where it came.
+    let mut typed = Typed::default();
+    typed.note(&text("4539"), &a, &[]);
+    paste(&mut typed, "148");
+    for part in ["8", "0343x"] {
+        typed.note(&text(part), &a, &[]);
+    }
+    typed.note(&press("backspace"), &a, &[]);
+    assert_eq!(judged(&typed, &text("6467"), &a), refuse(PAYMENT_DETAILS));
     // Keys pressed on a button leave what is on the canvas there.
     let mut typed = Typed::default();
     typed.note(&text("42424242"), &canvas, &[]);
     typed.note(&text("4 "), &on("Button", "Zoom"), &[]);
+    assert!(!typed.is_taken_back_in(&canvas));
     assert!(!is_free(&typed, &text("42424242"), &canvas));
     // Four groups, one of them in two goes, and something else among them.
     let mut typed = Typed::default();

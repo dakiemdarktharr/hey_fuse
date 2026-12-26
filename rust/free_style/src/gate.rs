@@ -55,6 +55,8 @@ pub struct Surroundings {
     pub typed_before: String,
     /// What menus and buttons pasted before, from [`Typed::loose`]. It may be in any control.
     pub pasted_somewhere: String,
+    /// What is in the control if all of that went into it, each where it came, from [`Typed::if_pasted_here`].
+    pub here_with_pastes: String,
     /// Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.
     pub has_own_copy: bool,
     /// All that the line pastes, in one line: the text on the clipboard as often as [`pastes`] says.
@@ -524,9 +526,8 @@ fn shown(name: &str) -> String {
 /// Whether the text is a card number, or makes one of what was typed before it.
 fn completes_card_number(text: &str, at: &Surroundings) -> bool {
     let (before, somewhere) = (&at.typed_before, &at.pasted_somewhere);
-    let here = before.rsplit(['\t', '\n']).next().unwrap_or_default();
     // What was pasted somewhere is never only read as part of it: when it is not, it must not hide the number.
-    let readings = [format!("{before}{text}"), format!("{before}{somewhere}{text}"), format!("{somewhere}{here}{text}")];
+    let readings = [format!("{before}{text}"), format!("{before}{somewhere}{text}"), format!("{}{text}", at.here_with_pastes)];
     has_card_number(text) || digits_in(text) > 0 && readings.iter().any(|reading| has_card_number(reading))
 }
 
@@ -597,6 +598,8 @@ pub struct Typed {
     left: Vec<(Control, String)>,
     /// Where the text goes now, and what is there.
     now: Option<(Control, String)>,
+    /// What is there if all that was pasted since went there too.
+    now_with_pastes: String,
     /// What menus and buttons pasted since, into nobody knows which control. Kept apart from what is known to be in one.
     loose: String,
     /// The field a Tab just left. When the next one is called the same, it is another field all the same.
@@ -631,6 +634,14 @@ impl Typed {
     pub fn loose(&self) -> &str {
         &self.loose
     }
+    /// What `focus` holds if all pastes went into it; without one, the control the text goes into now.
+    pub fn if_pasted_here(&self, focus: Option<&Control>) -> String {
+        match focus.filter(|focus| !is_pressed(focus) && !self.is_in(focus)) {
+            Some(other) => self.begun_in(other) + &self.loose,
+            None if self.now.is_some() => self.now_with_pastes.clone(),
+            None => self.loose.clone(),
+        }
+    }
 
     fn is_in(&self, focus: &Control) -> bool {
         self.now.as_ref().is_some_and(|now| now.0 == *focus)
@@ -655,17 +666,22 @@ impl Typed {
         match (act, keys_of(act).as_slice()) {
             (Act::Type(text), _) => {
                 self.put(focus, text);
-                self.taken_back = taken_back_by(text) + if is_same { taken_back } else { 0 };
+                // What a button took cannot be taken back from the control before it.
+                let earlier = if is_same { taken_back } else { 0 };
+                self.taken_back = if self.is_in(focus) { taken_back_by(text) + earlier } else { 0 };
             }
             (_, ["backspace"]) if is_same => {
                 self.taken_back = taken_back.saturating_sub(1);
                 // Taking back what lies between two halves of a number joins them.
                 if let Some((_, text)) = &mut self.now
                     && !text.ends_with(MOVED)
-                    && let Some(last) = text.pop()
-                    && !last.is_ascii()
                 {
-                    text.truncate(text.trim_end_matches(|c: char| !c.is_ascii()).len());
+                    let before = text.len();
+                    if text.pop().is_some_and(|last| !last.is_ascii()) {
+                        text.truncate(text.trim_end_matches(|c: char| !c.is_ascii()).len());
+                    }
+                    // Both end with what was typed last.
+                    self.now_with_pastes.truncate(self.now_with_pastes.len() - (before - text.len()));
                 }
             }
             (_, ["tab"]) => {
@@ -706,20 +722,19 @@ impl Typed {
         if text.is_empty() {
             return;
         }
-        if goes_somewhere(act, focus) {
-            self.moved();
-            self.loose.push_str(text);
-        } else {
-            self.put(focus, text);
-        }
+        if goes_somewhere(act, focus) { self.lose(text) } else { self.put(focus, text) }
+    }
+    /// Notes what went into nobody knows which control.
+    fn lose(&mut self, text: &str) {
+        self.moved();
+        self.loose.push_str(text);
+        self.now_with_pastes.push_str(text);
     }
 
     fn put(&mut self, focus: &Control, text: &str) {
         // A button takes no text. It presses it, or the program does something with it elsewhere.
         if is_pressed(focus) {
-            self.moved();
-            self.loose.push_str(text);
-            return;
+            return self.lose(text);
         }
         if !self.is_in(focus) {
             let begun = self.begun_in(focus);
@@ -727,11 +742,13 @@ impl Typed {
             if !self.is_new(focus) {
                 self.left.retain(|field| field.0 != *focus);
             }
+            self.now_with_pastes = format!("{begun}{}", self.loose);
             self.now = Some((focus.clone(), begun));
         }
         (self.tabbed, self.is_lost) = (None, false);
         if let Some(now) = &mut self.now {
             now.1.push_str(text);
+            self.now_with_pastes.push_str(text);
         }
     }
     fn leave(&mut self) {

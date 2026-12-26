@@ -413,12 +413,12 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                     controls.Add(control);
                 }
             }
-            if (act is not (Act.Type or Act.Press or Act.Paste)) return await WithPastedAsync(act, new(controls, Site: _site, IsEditor: _isEditor, TypedBefore: _typed.SoFar, HasOwnCopy: hasOwnCopy, IsDesignApp: _isDesignApp, PastedSomewhere: _typed.Loose));
+            if (act is not (Act.Type or Act.Press or Act.Paste)) return await WithPastedAsync(act, new(controls, Site: _site, IsEditor: _isEditor, TypedBefore: _typed.SoFar, HasOwnCopy: hasOwnCopy, IsDesignApp: _isDesignApp, PastedSomewhere: _typed.Loose, HereWithPastes: _typed.IfPastedHere(null)));
             if (owner.Eyes.ProcessInFront() != _process && !await owner.Eyes.BringForwardAsync(_begunOn.Window, ct)) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
             // A browser's title names its page. Another page may be another site, so the keys wait for the next look.
             if (_site is not null && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
             if (await owner.Eyes.FocusAsync(ct) is not { } focus) return (null, (false, "Windows did not say where the keyboard is, so nothing was typed. Click the place first."));
-            return await WithPastedAsync(act, new(controls, focus, _site, _typed.IsTakenBackIn(focus), _isEditor, _typed.Before(focus), hasOwnCopy, _isDesignApp, PastedSomewhere: _typed.Loose));
+            return await WithPastedAsync(act, new(controls, focus, _site, _typed.IsTakenBackIn(focus), _isEditor, _typed.Before(focus), hasOwnCopy, _isDesignApp, PastedSomewhere: _typed.Loose, HereWithPastes: _typed.IfPastedHere(focus)));
         }
 
         /// <summary>Reads what the line would paste, if it pastes FreeStyle's own copy: the rules look at that as at what is typed.</summary>

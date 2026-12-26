@@ -681,6 +681,7 @@ impl Run<'_> {
             is_editor: self.is_editor,
             is_design_app: self.is_design_app,
             pasted_somewhere: self.typed.loose().to_owned(),
+            here_with_pastes: self.typed.if_pasted_here(None),
             ..Default::default()
         };
         if matches!(act, Act::Click { .. } | Act::Drag { .. }) {
@@ -706,6 +707,7 @@ impl Run<'_> {
             Some(focus) => {
                 around.just_typed = self.typed.is_taken_back_in(&focus);
                 around.typed_before = self.typed.before(&focus);
+                around.here_with_pastes = self.typed.if_pasted_here(Some(&focus));
                 Ok(self.with_pasted(act, Surroundings { focus, ..around }))
             }
             None => Ok(Err(did_not("Windows did not say where the keyboard is, so nothing was typed. Click the place first."))),

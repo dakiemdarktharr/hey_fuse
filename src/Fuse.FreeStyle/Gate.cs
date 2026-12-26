@@ -30,8 +30,9 @@ internal readonly record struct Control(string Kind, string Name, bool IsPasswor
 /// <param name="IsDesignApp">Whether the program is one made for design, whose own shortcuts are known.</param>
 /// <param name="Pasted">All that the line pastes, in one line: the text on the clipboard as often as <see cref="Gate.Pastes"/> says.</param>
 /// <param name="PastedSomewhere">What menus and buttons pasted before, from <see cref="Typed.Loose"/>. It may be in any control.</param>
+/// <param name="HereWithPastes">What is in the control if all of that went into it, each where it came, from <see cref="Typed.IfPastedHere"/>.</param>
 internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false, bool IsEditor = false,
-    string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false, string Pasted = "", string PastedSomewhere = "");
+    string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false, string Pasted = "", string PastedSomewhere = "", string HereWithPastes = "");
 
 /// <summary>
 /// The rules no plan can talk its way around, because text on the screen may have steered the plan: Fuse never pays, signs in, types
@@ -233,9 +234,8 @@ internal static partial class Gate
     private static bool CompletesCardNumber(string text, Surroundings at)
     {
         var (before, somewhere) = (at.TypedBefore, at.PastedSomewhere);
-        var here = before.Split('\t', '\n')[^1];
         // What was pasted somewhere is never only read as part of it: when it is not, it must not hide the number.
-        return HasCardNumber(text) || DigitsIn(text) > 0 && (HasCardNumber(before + text) || HasCardNumber(before + somewhere + text) || HasCardNumber(somewhere + here + text));
+        return HasCardNumber(text) || DigitsIn(text) > 0 && (HasCardNumber(before + text) || HasCardNumber(before + somewhere + text) || HasCardNumber(at.HereWithPastes + text));
     }
 
     private static int DigitsIn(string text) => text.Count(char.IsAsciiDigit);
@@ -331,6 +331,8 @@ internal sealed class Typed
     private readonly List<(Control Into, string Text)> _left = [];
     /// <summary>Where the text goes now, and what is there.</summary>
     private (Control Into, string Text)? _now;
+    /// <summary>What is there if all that was pasted since went there too.</summary>
+    private string _nowWithPastes = "";
     /// <summary>What menus and buttons pasted since, into nobody knows which control. Kept apart from what is known to be in one.</summary>
     private string _loose = "";
     /// <summary>The field a Tab just left. When the next one is called the same, it is another field all the same.</summary>
@@ -355,6 +357,10 @@ internal sealed class Typed
 
     public string Loose => _loose;
 
+    /// <summary>What <paramref name="focus"/> holds if all pastes went into it; without one, the control the text goes into now.</summary>
+    public string IfPastedHere(Control? focus) =>
+        focus is { } other && !Gate.IsPressed(other) && !IsIn(other) ? BegunIn(other) + _loose : _now is null ? _loose : _nowWithPastes;
+
     private bool IsIn(Control focus) => _now is { } now && now.Into == focus;
 
     /// <summary>What is already in a control the keyboard comes to.</summary>
@@ -372,7 +378,8 @@ internal sealed class Typed
         {
             case Act.Type type:
                 Put(focus, type.Text);
-                _takenBack = Gate.TakenBackBy(type.Text) + (isSame ? takenBack : 0);
+                // What a button took cannot be taken back from the control before it.
+                _takenBack = IsIn(focus) ? Gate.TakenBackBy(type.Text) + (isSame ? takenBack : 0) : 0;
                 break;
             case Act.Press { Keys: ["backspace"] } when isSame:
                 _takenBack = Math.Max(0, takenBack - 1);
@@ -382,6 +389,8 @@ internal sealed class Typed
                 text = text[..^1];
                 // Taking back what lies between two halves of a number joins them.
                 if (!char.IsAscii(last)) while (text is [.., > '\x7f']) text = text[..^1];
+                // Both end with what was typed last.
+                _nowWithPastes = _nowWithPastes[..^(_now.Value.Text.Length - text.Length)];
                 _now = (focus, text);
                 break;
             case Act.Press { Keys: ["tab"] }:
@@ -423,8 +432,15 @@ internal sealed class Typed
             Put(focus, text);
             return;
         }
+        Lose(text);
+    }
+
+    /// <summary>Notes what went into nobody knows which control.</summary>
+    private void Lose(string text)
+    {
         MoveCursor();
         _loose += text;
+        _nowWithPastes += text;
     }
 
     /// <summary>Whether what it pastes or types goes to nobody knows which control: a menu or a button puts it where the keyboard was
@@ -436,8 +452,7 @@ internal sealed class Typed
         // A button takes no text. It presses it, or the program does something with it elsewhere.
         if (Gate.IsPressed(focus))
         {
-            MoveCursor();
-            _loose += text;
+            Lose(text);
             return;
         }
         if (!IsIn(focus))
@@ -446,8 +461,10 @@ internal sealed class Typed
             Leave();
             if (_tabbed != focus) _left.RemoveAll(f => f.Into == focus);
             _now = (focus, begun);
+            _nowWithPastes = begun + _loose;
         }
         (_now, _tabbed, _isLost) = ((focus, _now!.Value.Text + text), null, false);
+        _nowWithPastes += text;
     }
 
     private void Leave()

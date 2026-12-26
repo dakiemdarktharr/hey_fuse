@@ -198,11 +198,11 @@ public class GateTests
     {
         Control a = new("Edit", "A"), b = new("Edit", "B"), canvas = new("Pane", ""), menu = new("MenuItem", "Zoom in");
         var click = Line("click 1 1");
-        static bool IsFree(Typed typed, string text, Control focus) => Gate.Judge(Text(text), new([], focus, TypedBefore: typed.Before(focus), PastedSomewhere: typed.Loose)).Ruling == Ruling.Allow;
+        static bool IsFree(Typed typed, string text, Control focus) => Gate.Judge(Text(text), new([], focus, TypedBefore: typed.Before(focus), PastedSomewhere: typed.Loose, HereWithPastes: typed.IfPastedHere(focus))).Ruling == Ruling.Allow;
         Ruling Paste(Typed typed, string text)
         {
             Control paste = new("MenuItem", "Paste");
-            var ruling = Gate.Judge(click, new([paste], TypedBefore: typed.SoFar, HasOwnCopy: true, Pasted: text, PastedSomewhere: typed.Loose)).Ruling;
+            var ruling = Gate.Judge(click, new([paste], TypedBefore: typed.SoFar, HasOwnCopy: true, Pasted: text, PastedSomewhere: typed.Loose, HereWithPastes: typed.IfPastedHere(null))).Ruling;
             typed.Note(click, Nothing, [paste]);
             typed.NotePasted(text, click, Nothing);
             return ruling;
@@ -297,10 +297,19 @@ public class GateTests
             for (var i = 0; i < tabs; i++) round.Note(tab, a, []);
             Assert.False(IsFree(round, "42424242", a), $"{tabs} tabs");
         }
+        // In parts of a field, one of them pasted by a menu: read where it came.
+        var parts = new Typed();
+        parts.Note(Text("4539"), a, []);
+        Paste(parts, "148");
+        parts.Note(Text("8"), a, []);
+        parts.Note(Text("0343x"), a, []);
+        parts.Note(Line("press backspace"), a, []);
+        Assert.Equal(Ruling.Refuse, Gate.Judge(Text("6467"), new([], a, TypedBefore: parts.Before(a), PastedSomewhere: parts.Loose, HereWithPastes: parts.IfPastedHere(a))).Ruling);
         // Keys pressed on a button leave what is on the canvas there.
         var button = new Typed();
         button.Note(Text("42424242"), canvas, []);
         button.Note(Text("4 "), new("Button", "Zoom"), []);
+        Assert.False(button.IsTakenBackIn(canvas));
         Assert.False(IsFree(button, "42424242", canvas));
         // Four groups, one of them in two goes, and something else among them.
         var groups = new Typed();
