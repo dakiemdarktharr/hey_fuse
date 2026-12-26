@@ -148,18 +148,27 @@ fn decode(bytes: &[u8]) -> String {
     }
 }
 
-/// Stops with an error after this many characters of UTF-8.
-struct Limited<R> {
+/// Stops with an error after this many characters of UTF-8, or when the work is called off: one endless word would otherwise be read
+/// whole before anybody looks.
+struct Limited<'a, R> {
     from: R,
     left: usize,
+    /// Bytes that only go on with a character belong to one that was counted, at most three to each. More than that is not text.
+    owed: usize,
+    cancel: &'a Cancel,
 }
 
-impl<R: Read> Read for Limited<R> {
+impl<R: Read> Read for Limited<'_, R> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(io::Error::other("Called off."));
+        }
         let read = self.from.read(buffer)?;
+        let too_much = || io::Error::other("The document unpacks to too much.");
         // Every character has exactly one byte that does not start with 10.
         let characters = buffer[..read].iter().filter(|b| **b & 0xC0 != 0x80).count();
-        self.left = self.left.checked_sub(characters).ok_or_else(|| io::Error::other("The document unpacks to too much."))?;
+        self.left = self.left.checked_sub(characters).ok_or_else(too_much)?;
+        self.owed = (self.owed + 3 * characters).checked_sub(read - characters).ok_or_else(too_much)?;
         Ok(read)
     }
 }
@@ -169,13 +178,16 @@ fn read_word(file: File, name: &str, cancel: &Cancel) -> Result<String, Problem>
     let damaged = |e: &dyn ToString| Problem::Damaged(e.to_string());
     let mut zip = zip::ZipArchive::new(BufReader::new(file)).map_err(|e| damaged(&e))?;
     let document = zip.by_name("word/document.xml").map_err(|_| damaged(&"No word/document.xml in the file."))?;
-    let mut xml = NsReader::from_reader(BufReader::new(Limited { from: document, left: MAX_WORD_XML }));
+    let mut xml = NsReader::from_reader(BufReader::new(Limited { from: document, left: MAX_WORD_XML, owed: 0, cancel }));
     let mut reading = Word::default();
     let mut buffer = vec![];
     loop {
         cancel.check()?;
         buffer.clear();
-        let (namespace, event) = xml.read_resolved_event_into(&mut buffer).map_err(|e| damaged(&e))?;
+        let (namespace, event) = xml.read_resolved_event_into(&mut buffer).map_err(|e| match cancel.check() {
+            Ok(()) => damaged(&e),
+            Err(fail) => fail.into(),
+        })?;
         let is_word = namespace == ResolveResult::Bound(Namespace("http://schemas.openxmlformats.org/wordprocessingml/2006/main"));
         match event {
             Event::Start(element) => {

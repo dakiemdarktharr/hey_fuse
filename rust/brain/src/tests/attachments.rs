@@ -14,11 +14,11 @@ fn read_one(path: &Path) -> Outcome<Vec<Value>> {
 }
 
 /// A Word file with this text as its document, piece by piece.
-fn word<'a>(folder: &Folder, name: &str, pieces: impl IntoIterator<Item = &'a str>) -> PathBuf {
+fn word<'a, T: AsRef<[u8]> + ?Sized + 'a>(folder: &Folder, name: &str, pieces: impl IntoIterator<Item = &'a T>) -> PathBuf {
     let path = folder.join(name);
     let mut zip = ZipWriter::new(fs::File::create(&path).unwrap());
     zip.start_file("word/document.xml", SimpleFileOptions::default()).unwrap();
-    pieces.into_iter().for_each(|piece| zip.write_all(piece.as_bytes()).unwrap());
+    pieces.into_iter().for_each(|piece| zip.write_all(piece.as_ref()).unwrap());
     zip.finish().unwrap();
     path
 }
@@ -67,7 +67,11 @@ fn files_that_cannot_be_read_say_which_one_and_what_to_do() {
     // A few dozen KB that unpack to 40 MB.
     let spaces = " ".repeat(1_000_000);
     let bomb = std::iter::once("<a>").chain(std::iter::repeat_n(spaces.as_str(), 40)).chain(["</a>"]);
+    // The same of bytes that never begin a character, so counting characters alone would let any amount through.
+    let endless = vec![0x80; 1_000_000];
+    let endless = std::iter::once(b"<a>".as_slice()).chain(std::iter::repeat_n(endless.as_slice(), 40));
     for (path, expected) in [
+        (word(&folder, "endless.docx", endless), "Couldn't open \"endless.docx\""),
         (folder.write("deck.psd", [1]), "Save it as PDF"),
         (folder.join("gone.txt"), "Couldn't open \"gone.txt\""),
         (folder.write("broken.docx", [1, 2, 3]), "Couldn't open \"broken.docx\""),
