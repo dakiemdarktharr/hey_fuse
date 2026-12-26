@@ -44,14 +44,18 @@ pub const HELLO_STAYS: Duration = Duration::from_secs(6);
 /// A different one each time, so the words and the dropping of files are found without a button for them.
 const HINTS: [&str; 4] = ["AskHint", "AskHintWords", "AskHintFiles", "AskHintKeys"];
 
+type Copied = Result<(), String>;
+pub type CopyForAi = Rc<dyn Fn(&Image, &str) -> Copied>;
+type Practice = (Rc<TutorialCard>, Rc<dyn Surface>);
+
 /// What reaches beyond Fuse's own windows. Tests give their own, so they never touch the user's clipboard, folders or browser.
 pub struct Outside {
     pub events: Sink<OverlayEvent>,
     /// A line for the app's log, in English.
     pub noted: Sink<String>,
-    pub copy: Box<dyn Fn(&str) -> Result<(), String>>,
+    pub copy: Box<dyn Fn(&str) -> Copied>,
     /// Puts a picture and its brief on the clipboard as one copy, so a chat takes the picture and a terminal takes the words.
-    pub copy_for_ai: Rc<dyn Fn(&Image, &str) -> Result<(), String>>,
+    pub copy_for_ai: CopyForAi,
     pub pasting: Rc<Pasting>,
     /// Where copied pages are saved as files.
     pub export_folder: PathBuf,
@@ -165,7 +169,7 @@ pub struct Front {
     setup_now: RefCell<Option<ClaudeSetup>>,
     setup_closing: RefCell<Option<Timer>>,
     hello_closing: RefCell<Option<Timer>>,
-    tutorial: RefCell<Option<(Rc<TutorialCard>, Rc<dyn Surface>)>>,
+    tutorial: RefCell<Option<Practice>>,
     mockup: RefCell<Option<Rc<MockupWindow>>>,
     /// The page editor is open, for whoever asks from another thread.
     is_editing: Arc<AtomicBool>,
@@ -1405,3 +1409,6 @@ fn read_color(hex: &str) -> Option<Color> {
     let [_, r, g, b] = u32::from_str_radix(digits, 16).ok()?.to_be_bytes();
     Some(Color::rgb(r, g, b))
 }
+
+#[cfg(test)]
+mod tests;

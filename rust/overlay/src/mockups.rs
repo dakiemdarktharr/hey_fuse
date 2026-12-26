@@ -12,7 +12,7 @@ mod note_box;
 mod note_sheet;
 mod pins;
 #[cfg(test)]
-mod samples;
+pub mod samples;
 #[cfg(test)]
 mod tests;
 mod view;
