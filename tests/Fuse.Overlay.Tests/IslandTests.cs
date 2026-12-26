@@ -103,10 +103,10 @@ public partial class OverlayTests
         await Ui.Settle();
 
         // While the keys are held, the line names the whole combination.
-        desk.Stage.TakenElsewhere.Add((Key.C, ModifierKeys.Control | ModifierKeys.Windows | ModifierKeys.Alt));
+        desk.Stage.TakenElsewhere.Add((Key.D3, ModifierKeys.Control | ModifierKeys.Windows | ModifierKeys.Alt));
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
-        Assert.Equal("Key Ctrl+Win+Alt+C is taken by another app; click the island instead.", island.Note);
+        Assert.Equal("Key Ctrl+Win+Alt+3 is taken by another app; click the island instead.", island.Note);
         desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
         Assert.Null(island.Note);
@@ -120,7 +120,7 @@ public partial class OverlayTests
         desk.ClickTia();
         await Ui.Settle();
         Assert.Equal(IslandState.Menu, island.State);
-        foreach (var key in new[] { Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.C, Key.Escape }) Assert.Null(desk.Stage.Borrowed(key));
+        foreach (var key in new[] { Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.D3, Key.Escape }) Assert.Null(desk.Stage.Borrowed(key));
         // Calling Fuse with the menu open lends it the keys for as long as they are held, and a click made to circle does not end that.
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();

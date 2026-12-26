@@ -13,6 +13,7 @@ using Fuse.FreeStyle;
 using Fuse.Overlay;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Ideas;
+using Fuse.Overlay.Terms;
 using Fuse.Pointing;
 using Fuse.Voice;
 using Microsoft.Win32;
@@ -309,9 +310,14 @@ public partial class App : Application
         hands.Diagnostic += _log.Write;
         var freeStyle = new FreeStyleRunner(hands, capture, reader, activation);
         freeStyle.Diagnostic += _log.Write;
-        var ideas = new IdeasWindow(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "ideas"), OpenPage);
+        var browserFolder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Fuse", "ideas");
+        var ideas = new IdeasWindow(browserFolder, OpenPage);
         ideas.Noted += _log.Write;
         _owned.Add(ideas);
+        var terms = new TermsWindow(browserFolder, OpenPage);
+        terms.Noted += _log.Write;
+        terms.Failed += overlay.ShowError;
+        _owned.Add(terms);
         var studio = new StudioParts(designer, ideas, freeStyle.RunAsync, svg => Dispatcher.Invoke(() => PagePicture.Render(svg)),
             svg => PageSvg.Fill(svg, PagePicture.Mascot, PagePicture.Logo).Svg)
         {
@@ -335,7 +341,7 @@ public partial class App : Application
         var conductor = new Conductor(new(
             _settings, activation, capture, reader, new PointResolver(), brain, images, overlay, voice, editors, pictures,
             ct => brain.WarmUpAsync(ct), () => brain.ResetAsync(), Desktop.ActiveWindow, Desktop.Cursor, SavePicture,
-            OpenPage, _log.Write) { Studio = studio, Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track,
+            OpenPage, _log.Write) { Studio = studio, OpenTerms = terms.Open, Skills = new SkillLog(SkillLog.DefaultPath), Commands = commands, Mockups = mockups, Brand = new BrandMemory(BrandMemory.DefaultPath), ActiveTitle = Desktop.ActiveTitle, Track = Track,
                 ActiveHandle = Desktop.ActiveHandle, CaptureWindow = capture.CaptureWindowAsync, UserMessage = e => e is WindowCaptureException w ? w.Message : null });
         _owned.Add(conductor);
         _conductor = conductor;

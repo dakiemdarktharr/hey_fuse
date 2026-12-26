@@ -178,7 +178,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private MockupWindow? _mockup;
 
     public event Action<LayoutIdea>? IdeaChosen;
-    /// <summary>A keycap on the island's menu: ask, review the window, or circle an area.</summary>
+    /// <summary>A keycap on the island's menu: adjust the page, ask, or look up a term.</summary>
     public event Action<MenuChoice>? MenuChosen;
     public event Action<IReadOnlyList<DesignFlaw>>? FixRequested;
     public event Action? NextStepRequested;
@@ -241,7 +241,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             _layer.LastLoop = null;
         }
         _layer.SetGlow(on);
-        // The menu that opens while the keys are held answers 1, 2 and C with them still down. Letting go puts it away.
+        // The menu that opens while the keys are held answers 1, 2 and 3 with them still down. Letting go puts it away.
         if (on && _layer.Island.State == IslandState.Menu) WatchMenuKeys(Summoned(_settings.Current.SummonKey));
         else if (!on && _isMenuHeld) CloseMenu();
     });
@@ -1104,7 +1104,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     /// <summary>
     /// The three keycaps, answered by a click; a click elsewhere puts them away. Opened by a click, the menu borrows no keys: the user
-    /// may go back to typing in their app, and its 1, 2, C and Esc stay theirs. Keys choose only while the keys that called Fuse are held.
+    /// may go back to typing in their app, and its 1, 2, 3 and Esc stay theirs. Keys choose only while the keys that called Fuse are held.
     /// </summary>
     private void OpenMenu()
     {
@@ -1125,16 +1125,16 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     /// <summary>The menu's keys while the keys that called Fuse are down; letting go puts it away. Esc is not among them: Ctrl+Esc and its kin belong to Windows.</summary>
-    /// <param name="with">The modifier keys among those held, which 1, 2, 3 and C come with.</param>
+    /// <param name="with">The modifier keys among those held, which 1, 2 and 3 come with.</param>
     private void WatchMenuKeys(ModifierKeys with)
     {
         MenuMakesWay();
         _isMenuHeld = _layer.Island.KeysWork = true;
         var taken = new List<string>();
-        _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.D3, Key.NumPad3, Key.C], key =>
+        _menuKeys = _stage.WatchKeys([Key.D1, Key.NumPad1, Key.D2, Key.NumPad2, Key.D3, Key.NumPad3], key =>
         {
             _sounds.Play(UiMoment.ButtonPressed);
-            Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Ask : key is Key.D2 or Key.NumPad2 ? MenuChoice.Review : key is Key.D3 or Key.NumPad3 ? MenuChoice.Adjust : MenuChoice.Region);
+            Choose(key is Key.D1 or Key.NumPad1 ? MenuChoice.Adjust : key is Key.D2 or Key.NumPad2 ? MenuChoice.Ask : MenuChoice.Terms);
         }, with, (key, mods) =>
         {
             var name = KeyName(key, mods);

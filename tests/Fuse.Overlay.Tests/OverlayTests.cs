@@ -862,9 +862,9 @@ public partial class OverlayTests
     public Task The_menu_keys_and_keycaps_each_say_what_was_chosen() => OnUi(async desk =>
     {
         var island = desk.Overlay.Layer.Island;
-        Assert.Equal(["Ask", "Review window", "Adjust page", "Circle"], island.Keys.Select(k => k.Word));
-        Assert.Equal(["1", "2", "3", "C"], island.Keys.Select(k => k.Key));
-        foreach (var (key, choice) in new[] { (Key.D1, "Ask"), (Key.D2, "Review"), (Key.D3, "Adjust"), (Key.C, "Region") })
+        Assert.Equal(["Adjust page", "Ask", "Terminology"], island.Keys.Select(k => k.Word));
+        Assert.Equal(["1", "2", "3"], island.Keys.Select(k => k.Key));
+        foreach (var (key, choice) in new[] { (Key.D1, "Adjust"), (Key.D2, "Ask"), (Key.D3, "Terms") })
         {
             desk.Overlay.SetCursorGlow(true);
             await Ui.Settle();
@@ -880,7 +880,7 @@ public partial class OverlayTests
         await Ui.Settle();
         island.Keys[1].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
         await Ui.Settle();
-        Assert.Equal("menu Review", desk.Log.Last());
+        Assert.Equal("menu Ask", desk.Log.Last());
 
         // Holding the keys shows the same menu while she listens, and letting go puts it away.
         desk.Overlay.SetCursorGlow(true);
@@ -898,22 +898,22 @@ public partial class OverlayTests
         Assert.Null(desk.Stage.Borrowed(Key.Escape));
         desk.Stage.Borrowed(Key.D2)!();
         await Ui.Settle();
-        Assert.Equal("menu Review", desk.Log.Last());
+        Assert.Equal("menu Ask", desk.Log.Last());
         Assert.Equal(IslandState.Menu, island.State);
         desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
         Assert.Equal(IslandState.Idle, island.State);
 
-        // One key held alone: Right Alt comes with 1, 2 and C, CapsLock with nothing; the menu still goes when it is let go.
+        // One key held alone: Right Alt comes with 1, 2 and 3, CapsLock with nothing; the menu still goes when it is let go.
         Assert.Equal(ModifierKeys.Alt, FuseOverlay.Summoned(SummonKey.RightAlt));
         Assert.Equal(ModifierKeys.Control, FuseOverlay.Summoned(SummonKey.RightCtrl));
         await desk.Settings.SaveAsync(desk.Settings.Current with { SummonKey = SummonKey.CapsLock });
         desk.Overlay.SetCursorGlow(true);
         await Ui.Settle();
-        Assert.Equal(ModifierKeys.None, desk.Stage.HeldWith[Key.C]);
+        Assert.Equal(ModifierKeys.None, desk.Stage.HeldWith[Key.D3]);
         desk.Overlay.SetCursorGlow(false);
         await Ui.Settle();
-        Assert.Null(desk.Stage.Borrowed(Key.C));
+        Assert.Null(desk.Stage.Borrowed(Key.D3));
     });
 
     // ---- Review

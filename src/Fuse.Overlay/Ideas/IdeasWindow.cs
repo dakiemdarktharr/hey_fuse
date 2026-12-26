@@ -88,8 +88,7 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
             Dismissed?.Invoke();
         };
         var handle = new WindowInteropHelper(window).EnsureHandle();
-        var round = 2;
-        _ = DwmSetWindowAttribute(handle, 33, ref round, sizeof(int)); // Windows 10 has square corners and refuses
+        RoundCorners(handle);
         window.LocationChanged += (_, _) => Measure(handle);
         window.SizeChanged += (_, _) => Measure(handle);
         var place = Place(Placement.MonitorAt(Native.Monitors(), near));
@@ -198,11 +197,20 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
         view.Say(Words.Get("IdeasNoBrowser", site.Name));
     }
 
+    /// <summary>One browser for every window of Fuse's: two with different options cannot share a folder.</summary>
+    internal static Task<CoreWebView2Environment> BrowserAsync(string dataFolder) =>
+        // Little room on many system drives; a design page is looked at once.
+        CoreWebView2Environment.CreateAsync(null, dataFolder, new CoreWebView2EnvironmentOptions("--disk-cache-size=62914560"));
+
+    internal static void RoundCorners(nint handle)
+    {
+        var round = 2;
+        _ = DwmSetWindowAttribute(handle, 33, ref round, sizeof(int)); // Windows 10 has square corners and refuses
+    }
+
     private async Task StartAsync(WebView2 web)
     {
-        // Little room on many system drives; a design page is looked at once.
-        var options = new CoreWebView2EnvironmentOptions("--disk-cache-size=62914560");
-        await web.EnsureCoreWebView2Async(await CoreWebView2Environment.CreateAsync(null, _dataFolder, options));
+        await web.EnsureCoreWebView2Async(await BrowserAsync(_dataFolder));
         var core = web.CoreWebView2;
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreHostObjectsAllowed = false;

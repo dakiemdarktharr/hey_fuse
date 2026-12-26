@@ -42,7 +42,7 @@ public partial class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), Studio = Studio(), ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name),
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), Studio = Studio(), OpenTerms = _termsOpened.Add, ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name),
             ActiveHandle = () => 42, UserMessage = e => e is WindowCaptureException w ? w.Message : null,
             CaptureWindow = async (window, ct) =>
             {
@@ -347,6 +347,18 @@ public partial class ConductorTests
         await Type("tìm trên Pinterest");
         Assert.Equal("Pinterest: minimal poster", _overlay.SearchShown);
         Assert.Empty(_opened);
+    }
+
+    private readonly List<PixelPoint> _termsOpened = [];
+
+    [Fact]
+    public void The_menu_and_the_words_thuat_ngu_both_open_the_terminology_without_asking_Claude()
+    {
+        _overlay.Menu(MenuChoice.Terms);
+        Assert.Single(_termsOpened);
+        Assert.True(_commands.TryRunSpoken("thuật ngữ"));
+        Assert.Equal(2, _termsOpened.Count);
+        Assert.Empty(_brain.Requests);
     }
 
     [Fact]

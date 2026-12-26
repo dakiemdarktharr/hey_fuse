@@ -2,8 +2,11 @@ namespace Fuse.Contracts;
 
 public enum MascotMood { Hidden, Idle, Listening, Thinking, Talking, Pointing, Happy, Confused, Wink, Surprised }
 
-/// <summary>Ask opens the text box, Review looks at the window the user is working in, and Region lets them draw a loop without holding keys.</summary>
-public enum MenuChoice { Ask, Review, Region, Adjust }
+/// <summary>
+/// Fuse's three functions are Adjust, Ask and Terms. Review, which looks at the window the user is working in, and Region, which lets them
+/// draw a loop without holding keys, are commands in the box that Ask opens.
+/// </summary>
+public enum MenuChoice { Ask, Review, Region, Adjust, Terms }
 
 /// <summary>Everything Fuse draws. Safe to call from any thread. Never takes focus unless the user types or clicks in it.</summary>
 public interface IOverlay

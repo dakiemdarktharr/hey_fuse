@@ -133,10 +133,9 @@ internal sealed class IslandView : Grid
 
         Keys =
         [
-            new Keycap(Words.Get("IslandAskKey"), "1", () => Chosen?.Invoke(MenuChoice.Ask)).Id("IslandAsk"),
-            new Keycap(Words.Get("IslandReviewKey"), "2", () => Chosen?.Invoke(MenuChoice.Review)).Id("IslandReview"),
-            new Keycap(Words.Get("IslandAdjustKey"), "3", () => Chosen?.Invoke(MenuChoice.Adjust)).Id("IslandAdjust"),
-            new Keycap(Words.Get("IslandCircleKey"), "C", () => Chosen?.Invoke(MenuChoice.Region)).Id("IslandCircle"),
+            new Keycap(Words.Get("IslandAdjustKey"), "1", () => Chosen?.Invoke(MenuChoice.Adjust)).Id("IslandAdjust"),
+            new Keycap(Words.Get("IslandAskKey"), "2", () => Chosen?.Invoke(MenuChoice.Ask)).Id("IslandAsk"),
+            new Keycap(Words.Get("IslandTermsKey"), "3", () => Chosen?.Invoke(MenuChoice.Terms)).Id("IslandTerms"),
         ];
         Keys[0].IsSelected = true;
         _menu = new StackPanel { Orientation = Orientation.Horizontal, Height = MenuHeight, Visibility = Visibility.Collapsed };
@@ -780,7 +779,7 @@ internal sealed class IslandView : Grid
     public void Relabel()
     {
         _ask.Text = Words.Get("IslandAsk");
-        foreach (var (key, word) in Keys.Zip(new[] { "IslandAskKey", "IslandReviewKey", "IslandAdjustKey", "IslandCircleKey" }))
+        foreach (var (key, word) in Keys.Zip(new[] { "IslandAdjustKey", "IslandAskKey", "IslandTermsKey" }))
         {
             key.Word = Words.Get(word);
             AutomationProperties.SetName(key, key.Word);

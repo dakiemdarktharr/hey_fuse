@@ -19,10 +19,10 @@ Trạng thái: đang phát triển sớm. Fuse chạy từ đầu đến cuối,
 - Fuse không nghe "Hey Fuse" nếu chưa bật giọng nói.
 
 ## Menu
-Ba mục, cũng chọn được bằng phím 1, 2, C và mũi tên rồi Enter:
-- **Hỏi** (1): gõ câu hỏi về cửa sổ bạn đang làm.
-- **Nhận xét** (2): gợi ý cho cửa sổ đang mở ở trước.
-- **Khoanh vùng** (C): vẽ một vòng bằng chuột, không cần giữ phím. Esc để hủy.
+Ba mục, cũng chọn được bằng phím 1, 2, 3 và mũi tên rồi Enter:
+- **Adjust page** (1): trang web hay cửa sổ ở trước thành từng phần để kéo, đổi cỡ, đổi màu, ghi chú, rồi chép sang AI khác.
+- **Ask** (2): gõ câu hỏi, hoặc chọn lệnh: nhận xét cửa sổ, khoanh vùng, làm trang mới.
+- **Terminology** (3): 100 thuật ngữ UI, UX và chuyển động, mỗi mục có một clip minh họa.
 
 ## Sửa file
 - Với PowerPoint, Blender và Figma, Fuse đọc file đang mở, liệt kê từng bước định làm và chờ bạn duyệt một lần cho cả lượt.

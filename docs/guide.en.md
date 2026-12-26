@@ -19,10 +19,10 @@ Status: early development. Fuse runs end to end, but most of it has only been tr
 - Fuse does not hear "Hey Fuse" unless voice is on.
 
 ## The menu
-Three entries, also reachable by keys 1, 2, C and the arrow keys with Enter:
-- **Ask** (1): type a question about the window you are working in.
-- **Review** (2): suggestions for the window in front.
-- **Circle area** (C): draw one circle with the mouse, no key held. Esc cancels.
+Three entries, also reachable by keys 1, 2, 3 and the arrow keys with Enter:
+- **Adjust page** (1): the web page or window in front becomes parts you drag, resize, recolour and write notes on, then copy to another AI.
+- **Ask** (2): type a question, or pick a command: review the window, circle an area, make a page.
+- **Terminology** (3): 100 UI, UX and motion terms, each with a clip of it in action.
 
 ## Editing your file
 - For PowerPoint, Blender and Figma, Fuse reads the open file, lists each step it wants to take and waits for one approval for the whole plan.

@@ -40,6 +40,8 @@ internal sealed record Parts(
     public IMockupBrain? Mockups { get; init; }
     /// <summary>Designs whole pages and builds them in Figma; without it such requests are answered like any other.</summary>
     public StudioParts? Studio { get; init; }
+    /// <summary>Opens the terminology window on the monitor of a point.</summary>
+    public Action<PixelPoint> OpenTerms { get; init; } = _ => { };
     /// <summary>Each project's brand, used while the user keeps <see cref="FuseSettings.KeepBrand"/> on.</summary>
     public BrandMemory? Brand { get; init; }
     /// <summary>The foreground window's process and title, to know which project a rebuild is about.</summary>
@@ -140,6 +142,7 @@ internal sealed partial class Conductor : IDisposable
             () => _lastReview is not null, () => _canUndo ? 0 : 2));
         commands.Add(new("circle", "Circle an area", ["khoanh", "khoanh vùng", "circle", "circle an area"], () => OnMenu(MenuChoice.Region)));
         commands.Add(new("adjust", "Adjust this page", ["adjust", "adjust page", "chỉnh trang", "chỉnh tay", "check", "check page", "kiểm lại"], () => OnMenu(MenuChoice.Adjust), () => _parts.ActiveWindow() is not null));
+        commands.Add(new("terms", "Terminology", ["terminology", "terms", "term", "glossary", "encyclopedia", "thuật ngữ", "từ điển"], () => OnMenu(MenuChoice.Terms)));
         commands.Add(new("newConversation", "New conversation", ["hội thoại mới", "new conversation"], OnNewConversation));
         commands.Add(new("demo", "Show a sample", ["demo", "xem mẫu", "sample"], ShowDemo));
         if (_parts.Mockups is not null)
@@ -379,6 +382,9 @@ internal sealed partial class Conductor : IDisposable
                 break;
             case MenuChoice.Adjust:
                 Start(AdjustAsync);
+                break;
+            case MenuChoice.Terms:
+                _parts.OpenTerms(_parts.Cursor());
                 break;
             case MenuChoice.Review:
                 _parts.Overlay.ShowError("No window is open to review. Open your design, then try again.");

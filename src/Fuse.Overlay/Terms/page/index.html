@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Terms</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #000; color: #F4F0E6; font: 14px/1.45 "Segoe UI", sans-serif; user-select: none; }
+  header { position: sticky; top: 0; z-index: 2; display: flex; gap: 14px; align-items: center; padding: 14px 64px 12px 20px; background: #000; -webkit-app-region: drag; app-region: drag; }
+  header > * { -webkit-app-region: no-drag; app-region: no-drag; }
+  #find { flex: 0 1 230px; min-width: 120px; height: 36px; padding: 0 14px; border: 1.5px solid #5A5650; border-radius: 12px 14px 11px 15px; background: #2E2C29; color: inherit; font: inherit; outline: none; }
+  #find::placeholder { color: #C9C3B6; }
+  #find:focus { border-color: #FF5C00; }
+  nav { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+  nav button { padding: 7px 11px; border: 0; border-radius: 9px 11px 8px 12px; background: none; color: #C9C3B6; font: inherit; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  nav button:hover { color: #F4F0E6; }
+  nav button[aria-pressed=true] { background: #FF5C00; color: #000; }
+  #close { position: absolute; right: 14px; top: 14px; width: 36px; height: 36px; border: 0; border-radius: 11px 13px 10px 14px; background: none; color: #F4F0E6; font: 24px/1 "Segoe UI", sans-serif; cursor: pointer; }
+  #close:hover { background: #2E2C29; }
+  :focus-visible { outline: 2.5px solid #FF5C00; outline-offset: 2px; }
+  main { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 26px 20px; padding: 8px 20px 32px; }
+  article { min-width: 0; content-visibility: auto; contain-intrinsic-size: auto 260px; }
+  .clip { position: relative; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; background: #F4F0E6; color: #111; border-radius: 11px 14px 10px 15px; }
+  article:nth-child(3n) .clip { border-radius: 14px 10px 15px 11px; }
+  article:nth-child(4n) .clip { border-radius: 10px 15px 13px 11px; }
+  .stage { position: absolute; left: 0; top: 0; width: 320px; height: 180px; overflow: hidden; transform-origin: 0 0; pointer-events: none; }
+  h2 { margin: 11px 2px 2px; font-size: 16px; line-height: 1.25; font-weight: 700; user-select: text; }
+  p { margin: 0 2px; color: #C9C3B6; font-size: 13px; text-wrap: pretty; user-select: text; }
+  #none { padding: 60px 20px; color: #C9C3B6; text-align: center; }
+  ::-webkit-scrollbar { width: 12px; } ::-webkit-scrollbar-thumb { background: #5A5650; border: 3px solid #000; border-radius: 8px; }
+</style>
+<header><input id="find" type="search" placeholder="Find a term" autocomplete="off" spellcheck="false" aria-label="Find a term"><nav></nav><button id="close" aria-label="Close">×</button></header>
+<main></main>
+<div id="none" hidden></div>
+<script>/*SCRIPTS*/</script>
+</html>

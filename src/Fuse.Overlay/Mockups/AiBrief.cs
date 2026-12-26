@@ -81,7 +81,7 @@ internal static class AiBrief
         {
             if (changes.Count > 0) text.AppendLine();
             text.AppendLine(Words.Get("LiveLeft"));
-            foreach (var pin in left) text.Append("- ").Append(Quote(pin.Flaw.Title)).Append(pin.Flaw.Fix.Length > 0 ? ": " + Quote(pin.Flaw.Fix) : "").AppendLine(" " + Words.Get("LiveNoteAt", Box(pin.Flaw.Bounds)));
+            foreach (var pin in left) text.Append("- ").Append(Left(pin.Flaw)).AppendLine(" " + Words.Get("LiveNoteAt", Box(pin.Flaw.Bounds)));
         }
         if (now.Notes.Count > 0)
         {
@@ -104,6 +104,9 @@ internal static class AiBrief
         text.AppendLine(DataEnd);
         return text.ToString().TrimEnd() + Environment.NewLine;
     }
+
+    /// <summary>What is still not right, in quotes: it carries names read off the page. The picture shows the same words.</summary>
+    public static string Left(DesignFlaw flaw) => Quote(flaw.Title) + (flaw.Fix.Length > 0 ? ": " + Quote(flaw.Fix) : "");
 
     private const int MostWorks = 60;
 
