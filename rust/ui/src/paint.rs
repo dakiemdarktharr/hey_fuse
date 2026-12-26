@@ -78,6 +78,16 @@ pub enum Cap {
     #[default]
     Round,
     Flat,
+    Square,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Join {
+    #[default]
+    Round,
+    /// Pointed, up to four line widths.
+    Miter,
+    Bevel,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -85,13 +95,15 @@ pub struct Pen {
     pub brush: Brush,
     pub width: f64,
     pub cap: Cap,
-    /// Lengths of line and gap, in line widths. Dashes themselves have flat ends.
+    pub dash_cap: Cap,
+    pub join: Join,
+    /// Lengths of line and gap, in line widths.
     pub dash: Vec<f64>,
     pub dash_offset: f64,
 }
 
 pub fn pen(brush: impl Into<Brush>, width: f64) -> Pen {
-    Pen { brush: brush.into(), width, cap: Cap::Round, dash: vec![], dash_offset: 0.0 }
+    Pen { brush: brush.into(), width, cap: Cap::Round, dash_cap: Cap::Flat, join: Join::Round, dash: vec![], dash_offset: 0.0 }
 }
 
 impl Pen {
@@ -168,6 +180,29 @@ impl Path {
     pub fn rounded(r: Rect, radius: f64) -> Self {
         // SAFETY: as above.
         unsafe { Self(factory(|f| f.CreateRoundedRectangleGeometry(&rounded(r, radius))).expect("a rectangle needs only memory").into()) }
+    }
+    /// Corners that are rounder one way than the other.
+    pub fn rounded_xy(r: Rect, rx: f64, ry: f64) -> Self {
+        let shape = D2D1_ROUNDED_RECT { rect: rf(r), radiusX: rx as f32, radiusY: ry as f32 };
+        // SAFETY: as above.
+        unsafe { Self(factory(|f| f.CreateRoundedRectangleGeometry(&shape)).expect("a rectangle needs only memory").into()) }
+    }
+    /// Several shapes as one, filled wherever any of them is.
+    pub fn group(paths: &[Path]) -> Self {
+        let all: Vec<_> = paths.iter().map(|p| Some(p.0.clone())).collect();
+        // SAFETY: as above; the group keeps its own references.
+        unsafe { Self(factory(|f| f.CreateGeometryGroup(D2D1_FILL_MODE_WINDING, &all)).expect("a group needs only memory").into()) }
+    }
+    /// Drawn by someone who only knows Direct2D's own sink.
+    pub(crate) fn from_sink(draw: impl FnOnce(&ID2D1SimplifiedGeometrySink) -> Result<()>) -> Result<Self> {
+        // SAFETY: the sink is used only between Open and Close.
+        unsafe {
+            let path = factory(|f| f.CreatePathGeometry())?;
+            let sink = path.Open()?;
+            draw(&sink.cast()?)?;
+            sink.Close()?;
+            Ok(Self(path.into()))
+        }
     }
     pub fn ellipse(center: Point, rx: f64, ry: f64) -> Self {
         // SAFETY: as above.
@@ -315,6 +350,30 @@ impl Image {
     pub fn height(&self) -> u32 {
         self.0.height
     }
+    /// Smaller, each new pixel the average of all it stands for, so fine lines fade instead of breaking up.
+    pub fn shrunk(&self, width: u32, height: u32) -> Self {
+        let (w, h) = (width.clamp(1, self.width().max(1)), height.clamp(1, self.height().max(1)));
+        let (from_w, from_h) = (self.width() as usize, self.height() as usize);
+        let span = |i: u32, to: u32, from: usize| {
+            let at = |i: u32| i as usize * from / to as usize;
+            at(i)..at(i + 1).max(at(i) + 1)
+        };
+        let mut pixels = Vec::with_capacity((w * h * 4) as usize);
+        for y in 0..h {
+            for x in 0..w {
+                let (rows, columns) = (span(y, h, from_h), span(x, w, from_w));
+                let count = (rows.len() * columns.len()) as u32;
+                let mut sum = [0u32; 4];
+                for row in rows {
+                    for p in self.pixels()[(row * from_w + columns.start) * 4..(row * from_w + columns.end) * 4].as_chunks::<4>().0 {
+                        sum.iter_mut().zip(p).for_each(|(s, v)| *s += *v as u32);
+                    }
+                }
+                pixels.extend(sum.map(|s| ((s + count / 2) / count) as u8));
+            }
+        }
+        Self::new(w, h, pixels)
+    }
     pub fn pixels(&self) -> &[u8] {
         &self.0.pixels
     }
@@ -456,22 +515,28 @@ impl Painter {
 
     fn stroke(&self, pen: &Pen) -> Option<ID2D1StrokeStyle> {
         let mut hash = std::hash::DefaultHasher::new();
-        (pen.cap, pen.dash.iter().map(|d| d.to_bits()).collect::<Vec<_>>(), pen.dash_offset.to_bits()).hash(&mut hash);
+        (pen.cap, pen.dash_cap, pen.join, pen.dash.iter().map(|d| d.to_bits()).collect::<Vec<_>>(), pen.dash_offset.to_bits())
+            .hash(&mut hash);
         let key = StrokeKey(hash.finish());
         let mut strokes = self.strokes.borrow_mut();
         if let Some((_, found)) = strokes.iter().find(|(k, _)| *k == key) {
             return Some(found.clone());
         }
-        let cap = match pen.cap {
+        let cap = |c| match c {
             Cap::Round => D2D1_CAP_STYLE_ROUND,
             Cap::Flat => D2D1_CAP_STYLE_FLAT,
+            Cap::Square => D2D1_CAP_STYLE_SQUARE,
         };
         let properties = D2D1_STROKE_STYLE_PROPERTIES {
-            startCap: cap,
-            endCap: cap,
-            dashCap: D2D1_CAP_STYLE_FLAT,
-            lineJoin: D2D1_LINE_JOIN_ROUND,
-            miterLimit: 10.0,
+            startCap: cap(pen.cap),
+            endCap: cap(pen.cap),
+            dashCap: cap(pen.dash_cap),
+            lineJoin: match pen.join {
+                Join::Round => D2D1_LINE_JOIN_ROUND,
+                Join::Miter => D2D1_LINE_JOIN_MITER_OR_BEVEL,
+                Join::Bevel => D2D1_LINE_JOIN_BEVEL,
+            },
+            miterLimit: 4.0,
             dashStyle: if pen.dash.is_empty() { D2D1_DASH_STYLE_SOLID } else { D2D1_DASH_STYLE_CUSTOM },
             dashOffset: pen.dash_offset as f32,
         };

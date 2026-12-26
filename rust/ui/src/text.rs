@@ -1,13 +1,15 @@
 //! Words, laid out by DirectWrite.
 
-use std::cell::Cell;
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
 use std::ops::Range;
 
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::core::{BOOL, HSTRING, IUnknown, w};
+use windows::core::{BOOL, HSTRING, IUnknown, Ref, Result, implement, w};
 
 use crate::geometry::*;
-use crate::paint::Color;
+use crate::paint::{Color, Path};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Align {
@@ -19,7 +21,7 @@ pub enum Align {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Font {
-    pub family: &'static str,
+    pub family: Cow<'static, str>,
     pub size: f64,
     /// 100 to 950; 400 is regular.
     pub weight: u16,
@@ -84,7 +86,7 @@ impl TextLayout {
                 let slant = if spec.font.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
                 let format = f
                     .CreateTextFormat(
-                        &HSTRING::from(spec.font.family),
+                        &HSTRING::from(&*spec.font.family),
                         None::<&IDWriteFontCollection>,
                         DWRITE_FONT_WEIGHT(spec.font.weight as i32),
                         slant,
@@ -173,6 +175,24 @@ impl TextLayout {
         self.lines
     }
 
+    /// From the top to where the letters of the first line stand.
+    pub fn baseline(&self) -> f64 {
+        let mut each = vec![DWRITE_LINE_METRICS::default(); self.lines.max(1) as usize];
+        let mut count = 0;
+        // SAFETY: the results live through the call.
+        let _ = unsafe { self.raw.GetLineMetrics(Some(&mut each), &mut count) };
+        each[0].baseline as f64
+    }
+
+    /// The letters as shapes, with the top left of the text at zero. None when there is nothing to see.
+    pub fn outline(&self) -> Option<Path> {
+        let tracer: IDWriteTextRenderer = Tracer.into();
+        // SAFETY: the renderer lives through the call and is called on this thread only.
+        let _ = unsafe { self.raw.Draw(None, &tracer, 0.0, 0.0) };
+        let letters = TRACED.take();
+        (!letters.is_empty()).then(|| Path::group(&letters))
+    }
+
     /// The place in the string nearest to this point, in UTF-16 units.
     pub fn index_at(&self, p: Point) -> u32 {
         let (mut trailing, mut inside) = (BOOL::default(), BOOL::default());
@@ -209,6 +229,119 @@ impl TextLayout {
     }
 }
 
+/// The words Windows adds to the name of a family for each weight, which DirectWrite leaves out of it.
+const WEIGHTS: [(&str, u16); 9] = [
+    (" Thin", 100),
+    (" ExtraLight", 200),
+    (" Light", 300),
+    (" Semilight", 350),
+    (" Medium", 500),
+    (" SemiBold", 600),
+    (" ExtraBold", 800),
+    (" Black", 900),
+    (" Heavy", 900),
+];
+
+/// How DirectWrite calls this font, and the weight that was in its name. None when this PC does not have it.
+pub fn find_family(name: &str) -> Option<(String, Option<u16>)> {
+    let has = |name: &str| {
+        WRITE
+            .with(|f| {
+                let (mut fonts, mut index, mut exists) = (None, 0, BOOL::default());
+                // SAFETY: the results live through the calls.
+                unsafe {
+                    f.GetSystemFontCollection(&mut fonts, false).ok()?;
+                    fonts?.FindFamilyName(&HSTRING::from(name), &mut index, &mut exists).ok()?;
+                }
+                exists.as_bool().then_some(())
+            })
+            .is_some()
+    };
+    if has(name) {
+        return Some((name.into(), None));
+    }
+    WEIGHTS.iter().find_map(|(word, weight)| {
+        let at = name.len().checked_sub(word.len())?;
+        let family = name.get(..at).filter(|_| name.get(at..).is_some_and(|end| end.eq_ignore_ascii_case(word)))?;
+        has(family).then(|| (family.to_string(), Some(*weight)))
+    })
+}
+
+// Not in the tracer itself: COM objects must be fit for any thread, and shapes belong to this one.
+thread_local!(static TRACED: RefCell<Vec<Path>> = const { RefCell::new(vec![]) });
+
+/// Collects the outlines of letters instead of drawing them.
+#[implement(IDWriteTextRenderer)]
+struct Tracer;
+
+impl IDWriteTextRenderer_Impl for Tracer_Impl {
+    fn DrawGlyphRun(
+        &self,
+        _: *const c_void,
+        x: f32,
+        y: f32,
+        _: DWRITE_MEASURING_MODE,
+        run: *const DWRITE_GLYPH_RUN,
+        _: *const DWRITE_GLYPH_RUN_DESCRIPTION,
+        _: Ref<IUnknown>,
+    ) -> Result<()> {
+        // SAFETY: DirectWrite hands over a run whose arrays live through this call; missing ones are null.
+        unsafe {
+            let run = &*run;
+            let Some(face) = &*run.fontFace else { return Ok(()) };
+            let given = |p: *const f32| (!p.is_null()).then_some(p);
+            let offsets = (!run.glyphOffsets.is_null()).then_some(run.glyphOffsets);
+            let letters = Path::from_sink(|sink| {
+                let is_right_to_left = run.bidiLevel % 2 == 1;
+                face.GetGlyphRunOutline(
+                    run.fontEmSize,
+                    run.glyphIndices,
+                    given(run.glyphAdvances),
+                    offsets,
+                    run.glyphCount,
+                    run.isSideways.as_bool(),
+                    is_right_to_left,
+                    sink,
+                )
+            })?;
+            TRACED.with_borrow_mut(|t| t.push(letters.transformed(Matrix::shift(x as f64, y as f64))));
+        }
+        Ok(())
+    }
+    fn DrawUnderline(&self, _: *const c_void, _: f32, _: f32, _: *const DWRITE_UNDERLINE, _: Ref<IUnknown>) -> Result<()> {
+        Ok(())
+    }
+    fn DrawStrikethrough(&self, _: *const c_void, _: f32, _: f32, _: *const DWRITE_STRIKETHROUGH, _: Ref<IUnknown>) -> Result<()> {
+        Ok(())
+    }
+    fn DrawInlineObject(
+        &self,
+        _: *const c_void,
+        _: f32,
+        _: f32,
+        _: Ref<IDWriteInlineObject>,
+        _: BOOL,
+        _: BOOL,
+        _: Ref<IUnknown>,
+    ) -> Result<()> {
+        Ok(())
+    }
+}
+
+impl IDWritePixelSnapping_Impl for Tracer_Impl {
+    fn IsPixelSnappingDisabled(&self, _: *const c_void) -> Result<BOOL> {
+        Ok(true.into())
+    }
+    fn GetCurrentTransform(&self, _: *const c_void, transform: *mut DWRITE_MATRIX) -> Result<()> {
+        // SAFETY: DirectWrite's own place for the answer.
+        unsafe { *transform = DWRITE_MATRIX { m11: 1.0, m22: 1.0, ..Default::default() } };
+        Ok(())
+    }
+    fn GetPixelsPerDip(&self, _: *const c_void) -> Result<f32> {
+        Ok(1.0)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -216,7 +349,7 @@ mod tests {
     fn spec(text: &str) -> TextSpec {
         TextSpec {
             text: text.into(),
-            font: Font { family: "Segoe UI", size: 14.0, weight: 400, italic: false },
+            font: Font { family: "Segoe UI".into(), size: 14.0, weight: 400, italic: false },
             runs: vec![],
             max_width: f64::INFINITY,
             align: Align::Left,
@@ -238,6 +371,21 @@ mod tests {
             });
         assert_eq!(cut.line_count(), 2);
         assert!((cut.size().h - one.size().h * 2.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn letters_have_shapes_that_stand_on_the_baseline() {
+        let t = TextLayout::new(&TextSpec { font: Font { size: 100.0, ..spec("").font }, ..spec("HH") });
+        let shape = t.outline().unwrap().bounds();
+        assert!((shape.bottom() - t.baseline()).abs() < 1.0 && shape.w < t.size().w && shape.h > 60.0, "{shape:?}");
+        assert!(TextLayout::new(&spec("")).outline().is_none());
+    }
+
+    #[test]
+    fn fonts_are_found_by_the_name_windows_shows() {
+        assert_eq!(find_family("Segoe UI"), Some(("Segoe UI".into(), None)));
+        assert_eq!(find_family("Segoe UI Black"), Some(("Segoe UI".into(), Some(900))));
+        assert_eq!(find_family("No Such Face"), None);
     }
 
     #[test]

@@ -16,7 +16,7 @@ fn block(w: f64, h: f64) -> El {
 fn words(text: &str) -> TextSpec {
     TextSpec {
         text: text.into(),
-        font: Font { family: "Segoe UI", size: 14.0, weight: 400, italic: false },
+        font: Font { family: "Segoe UI".into(), size: 14.0, weight: 400, italic: false },
         runs: vec![],
         max_width: f64::INFINITY,
         align: Align::Left,
@@ -180,7 +180,7 @@ fn a_long_list_scrolls_and_shows_what_gets_the_keyboard() {
 }
 
 fn typing() -> (Rc<Host>, El) {
-    let e = input(Font { family: "Segoe UI", size: 14.0, weight: 400, italic: false }, Color::rgb(255, 92, 0));
+    let e = input(Font { family: "Segoe UI".into(), size: 14.0, weight: 400, italic: false }, Color::rgb(255, 92, 0));
     let host = shown(e.clone(), 200.0, 100.0);
     e.focus();
     (host, e)

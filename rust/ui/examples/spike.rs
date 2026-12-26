@@ -17,7 +17,7 @@ impl Handler for Notch {
         c.fill_rounded(r, 12.0, Color::BLACK);
         let t = TextLayout::new(&TextSpec {
             text: "Adjust page · Ask · Terminology — Nâng tương phản".into(),
-            font: Font { family: "Segoe UI", size: 14.0, weight: 600, italic: false },
+            font: Font { family: "Segoe UI".into(), size: 14.0, weight: 600, italic: false },
             runs: vec![Run { range: 0..11, color: Some(Color::rgb(255, 92, 0)), ..Default::default() }],
             max_width: r.w - 20.0,
             align: Align::Left,

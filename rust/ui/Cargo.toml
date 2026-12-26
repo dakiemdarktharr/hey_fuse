@@ -10,6 +10,7 @@ workspace = true
 
 [dependencies]
 fuse-contracts.workspace = true
+windows-core = "0.101"
 windows-numerics = "0.101"
 
 [dependencies.windows]

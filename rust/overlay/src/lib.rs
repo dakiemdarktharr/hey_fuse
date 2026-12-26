@@ -1,0 +1,7 @@
+//! Everything Fuse shows: the island, Tia, marks on the screen, panels and the page editors. Port of `src/Fuse.Overlay`.
+
+// Until everything that uses the drawing is here.
+#![allow(dead_code)]
+
+mod drawing;
+mod island;
