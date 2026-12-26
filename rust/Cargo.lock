@@ -241,6 +241,8 @@ name = "fuse-free-style"
 version = "0.8.0"
 dependencies = [
  "fuse-contracts",
+ "regex",
+ "windows",
 ]
 
 [[package]]
@@ -259,6 +261,8 @@ name = "fuse-pointing"
 version = "0.8.0"
 dependencies = [
  "fuse-contracts",
+ "regex",
+ "windows",
 ]
 
 [[package]]
