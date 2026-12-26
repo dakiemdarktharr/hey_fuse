@@ -222,3 +222,20 @@ fn a_failed_capture_says_what_is_really_in_the_way() {
     assert!(message(take(blank)).contains("Circle the part"));
     assert!(message(take(covered)).contains("Another window is over"));
 }
+
+/// Notifications, Start and search are not in Windows' ordinary list, so the walk that finds them must work on the real desktop.
+#[test]
+fn windows_that_are_not_listed_are_looked_for_in_front_of_the_target() {
+    let mut listed = vec![];
+    on_screen::each_window_beside(0, |w| {
+        listed.push(w);
+        true
+    })
+    .unwrap();
+    let Some(last) = listed.last().copied() else { return };
+    // With nothing known as listed, the walk must meet the ordinary windows too.
+    let met = on_screen::unlisted_in_front(last, &[]);
+    assert!(listed.iter().filter(|w| met.contains(w)).count() * 2 > listed.len());
+    let unlisted = on_screen::unlisted_in_front(last, &listed);
+    assert!(unlisted.len() < met.len() && unlisted.iter().all(|w| !listed.contains(w)));
+}

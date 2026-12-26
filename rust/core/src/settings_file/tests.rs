@@ -131,10 +131,22 @@ fn damaged_file_is_kept_aside_and_reported() {
         let folder = TempFolder::new();
         fs::write(folder.file("settings.json"), content).unwrap();
         let store = SettingsFile::open(folder.file("settings.json"));
-        assert_eq!(store.current(), FuseSettings::default());
+        // The user may have turned these off, and the file that said so is gone.
+        assert_eq!(store.current(), FuseSettings { keep_brand: false, share_usage: false, ..FuseSettings::default() });
         assert_eq!(fs::read_to_string(store.unreadable_file().unwrap()).unwrap(), content);
         assert!(!folder.file("settings.json").exists());
     }
+}
+
+#[test]
+fn settings_that_are_there_but_cannot_be_opened_are_not_a_first_launch() {
+    // A folder in the file's place: Windows refuses to read it, though something is there.
+    let folder = TempFolder::new();
+    let path = folder.file("settings.json");
+    fs::create_dir(&path).unwrap();
+    let store = SettingsFile::open_patiently(path.clone(), 2, Duration::ZERO);
+    assert!(store.read_problem().is_some() && !store.current().share_usage && !store.current().keep_brand);
+    assert!(store.save(english()).is_err() && path.is_dir());
 }
 
 #[test]

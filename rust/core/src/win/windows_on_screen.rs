@@ -12,10 +12,11 @@ use windows::Win32::System::StationsAndDesktops::{
     DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, EnumDesktopWindows, GetThreadDesktop, GetUserObjectInformationW, HDESK, OpenInputDesktop,
     UOI_NAME,
 };
+use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WINDOW_DISPLAY_AFFINITY,
-    WS_EX_LAYERED,
+    EnumWindows, FindWindowExW, GW_OWNER, GWL_EXSTYLE, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
+    WINDOW_DISPLAY_AFFINITY, WS_EX_LAYERED,
 };
 use windows::core::{BOOL, Owned, Result};
 
@@ -117,6 +118,23 @@ fn desktop_name(desktop: HDESK) -> Option<Vec<u16>> {
 pub fn each_window_beside(target: WindowHandle, mut each: impl FnMut(WindowHandle) -> bool) -> Result<()> {
     each_window(desktop_of(target), &mut each)
 }
+
+/// The windows in front of `target` that [`each_window_beside`] leaves out: notifications, Start, search and the like, which Windows
+/// does not list for ordinary programs. Only looked for on this thread's own desktop; Windows has no way to ask about another.
+pub fn unlisted_in_front(target: WindowHandle, listed: &[WindowHandle]) -> Vec<WindowHandle> {
+    // SAFETY: takes nothing.
+    let own = unsafe { GetThreadDesktop(GetCurrentThreadId()) }.ok().and_then(desktop_name);
+    if own.is_none() || own != desktop_of(target).and_then(desktop_name) {
+        return vec![];
+    }
+    // SAFETY: a window that closed meanwhile only ends the walk.
+    let next = |after: &HWND| unsafe { FindWindowExW(None, Some(*after), None, None) }.ok();
+    // The order can change under the walk, so it must not be able to go on for ever. Ending before the target counts too much, not too little.
+    let walk = std::iter::successors(next(&HWND::default()), next).take(MOST_WINDOWS).map(|w| w.0 as WindowHandle);
+    walk.take_while(|w| *w != target).filter(|w| !listed.contains(w)).collect()
+}
+
+const MOST_WINDOWS: usize = 20_000;
 
 /// `None` stands for this thread's desktop.
 fn each_window(desktop: Option<HDESK>, mut each: &mut dyn FnMut(WindowHandle) -> bool) -> Result<()> {

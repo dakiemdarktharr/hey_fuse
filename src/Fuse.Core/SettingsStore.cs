@@ -68,11 +68,18 @@ public sealed class SettingsStore : ISettingsStore
 
     private void Load()
     {
-        if (!File.Exists(_path)) return;
         string text;
-        using (var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
-        using (var reader = new StreamReader(file))
+        try
+        {
+            using var file = new FileStream(_path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(file);
             text = reader.ReadToEnd();
+        }
+        // Only a file that is truly not there means a first launch: one that Windows keeps from us may hold the user's choices.
+        catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return;
+        }
         try
         {
             var read = JsonSerializer.Deserialize<FuseSettings>(text, Json) ?? throw new JsonException("The file holds null.");
@@ -83,6 +90,8 @@ public sealed class SettingsStore : ISettingsStore
             var aside = $"{_path}.unreadable-{DateTime.Now:yyyyMMdd-HHmmss}";
             File.Move(_path, aside, overwrite: true);
             UnreadableFile = aside;
+            // What the user had turned off is lost with the file, so nothing is shared or remembered until they say so again.
+            _current = _saved = new(KeepBrand: false, ShareUsage: false);
         }
     }
 

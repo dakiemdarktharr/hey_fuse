@@ -69,6 +69,7 @@ internal static class Native
     [DllImport("user32", EntryPoint = "GetMonitorInfoW")] public static extern bool GetMonitorInfo(nint monitor, ref MonitorInfo info);
     [DllImport("user32")] public static extern int GetSystemMetrics(int index);
     [DllImport("user32")] public static extern bool EnumWindows(EnumWindowsProc proc, nint lParam);
+    [DllImport("user32", EntryPoint = "FindWindowExW")] public static extern nint FindWindowEx(nint parent, nint after, nint className, nint title);
     [DllImport("user32")] public static extern bool EnumDesktopWindows(nint desktop, EnumWindowsProc proc, nint lParam);
     [DllImport("user32")] public static extern nint GetThreadDesktop(uint thread);
     [DllImport("user32")] public static extern nint OpenInputDesktop(uint flags, bool inherit, uint access);

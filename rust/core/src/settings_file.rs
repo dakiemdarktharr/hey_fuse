@@ -79,7 +79,8 @@ impl SettingsFile {
             Ok(Loaded::Settings(settings)) => *settings,
             Ok(Loaded::Damaged { kept_at }) => {
                 unreadable_file = Some(kept_at);
-                FuseSettings::default()
+                // What the user had turned off is lost with the file, so nothing is shared or remembered until they say so again.
+                FuseSettings { keep_brand: false, share_usage: false, ..FuseSettings::default() }
             }
             Err(e) => {
                 let message = format!(
@@ -232,10 +233,12 @@ enum Loaded {
 
 /// Only fails when Windows does not let the file be read, or a damaged one be moved.
 fn load(path: &Path) -> io::Result<Loaded> {
-    if !path.is_file() {
-        return Ok(Loaded::Settings(Box::default()));
-    }
-    if let Ok(mut settings) = json::read(&fs::read(path)?) {
+    let bytes = match fs::read(path) {
+        // Only a file that is truly not there means a first launch: one that Windows keeps from us may hold the user's choices.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Loaded::Settings(Box::default())),
+        read => read?,
+    };
+    if let Ok(mut settings) = json::read(&bytes) {
         // From before Fuse spoke only English.
         settings.language = settings.language.map(|_| UiLanguage::English);
         return Ok(Loaded::Settings(Box::new(settings)));

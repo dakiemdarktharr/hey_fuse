@@ -103,29 +103,26 @@ pub fn screen_shows_only_it(window: WindowHandle, visible: PixelRect, own_proces
 
 /// The top-level windows over the target on its own desktop, topmost first.
 fn windows_above(target: WindowHandle, own_process: u32) -> Result<Vec<WindowAbove>, Trouble> {
-    let mut above = vec![];
-    let mut is_found = false;
-    let gone_through = on_screen::each_window_beside(target, |window| {
-        if window == target {
-            is_found = true;
-            return false;
-        }
-        above.push(WindowAbove {
-            handle: window,
-            bounds: on_screen::frame(window),
-            is_visible: on_screen::is_visible(window),
-            is_minimized: on_screen::is_minimized(window),
-            is_cloaked: on_screen::is_cloaked(window),
-            is_fuse: on_screen::process_of(window) == own_process,
-            is_owned_by_target: on_screen::is_owned_by(window, target),
-        });
+    let mut listed = vec![];
+    on_screen::each_window_beside(target, |window| {
+        listed.push(window);
         true
-    });
-    if is_found {
-        return Ok(above);
-    }
-    gone_through?;
-    Err(Trouble::Failed("The window is not among the windows on its desktop.".into()))
+    })?;
+    let Some(place) = listed.iter().position(|w| *w == target) else {
+        return Err(Trouble::Failed("The window is not among the windows on its desktop.".into()));
+    };
+    let mut above = on_screen::unlisted_in_front(target, &listed);
+    above.extend(&listed[..place]);
+    let look = |window| WindowAbove {
+        handle: window,
+        bounds: on_screen::frame(window),
+        is_visible: on_screen::is_visible(window),
+        is_minimized: on_screen::is_minimized(window),
+        is_cloaked: on_screen::is_cloaked(window),
+        is_fuse: on_screen::process_of(window) == own_process,
+        is_owned_by_target: on_screen::is_owned_by(window, target),
+    };
+    Ok(above.into_iter().map(look).collect())
 }
 
 /// The window's own pixels inside `visible`, as the window draws them, whatever covers it. Needs [`DpiView::physical_pixels`].

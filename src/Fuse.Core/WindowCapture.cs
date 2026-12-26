@@ -103,37 +103,50 @@ internal static class WindowCapture
         {
             Native.CloseDesktop(input);
         }
+    }
 
-        static string? Name(nint desktop)
-        {
-            var text = new char[256];
-            return desktop != 0 && Native.GetUserObjectInformation(desktop, 2, text, text.Length * 2, out var bytes)
-                ? new string(text, 0, Math.Max(0, bytes / 2 - 1)) : null;
-        }
+    private static string? Name(nint desktop)
+    {
+        var text = new char[256];
+        return desktop != 0 && Native.GetUserObjectInformation(desktop, 2, text, text.Length * 2, out var bytes)
+            ? new string(text, 0, Math.Max(0, bytes / 2 - 1)) : null;
     }
 
     /// <summary>The top-level windows over the target on its own desktop, topmost first.</summary>
     internal static List<WindowAbove> Above(nint target, int ownProcess)
     {
         var desktop = Native.GetThreadDesktop(Native.GetWindowThreadProcessId(target, out _));
-        var above = new List<WindowAbove>();
-        var found = false;
+        var listed = new List<nint>();
         Native.EnumWindowsProc each = (hwnd, _) =>
         {
-            if (hwnd == target)
-            {
-                found = true;
-                return false;
-            }
-            Native.GetWindowThreadProcessId(hwnd, out var process);
-            above.Add(new(hwnd, Bounds(hwnd) ?? default, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), IsCloaked(hwnd),
-                process == ownProcess, IsOwnedBy(hwnd, target)));
+            listed.Add(hwnd);
             return true;
         };
-        if (!(desktop != 0 ? Native.EnumDesktopWindows(desktop, each, 0) : Native.EnumWindows(each, 0)) && !found)
-            throw new Win32Exception();
+        if (!(desktop != 0 ? Native.EnumDesktopWindows(desktop, each, 0) : Native.EnumWindows(each, 0))) throw new Win32Exception();
         GC.KeepAlive(each);
-        return found ? above : throw new InvalidOperationException("The window is not among the windows on its desktop.");
+        var place = listed.IndexOf(target);
+        if (place < 0) throw new InvalidOperationException("The window is not among the windows on its desktop.");
+        return [.. UnlistedInFront(target, desktop, [.. listed]).Concat(listed.Take(place)).Select(hwnd =>
+        {
+            Native.GetWindowThreadProcessId(hwnd, out var process);
+            return new WindowAbove(hwnd, Bounds(hwnd) ?? default, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), IsCloaked(hwnd),
+                process == ownProcess, IsOwnedBy(hwnd, target));
+        })];
+    }
+
+    /// <summary>
+    /// The windows in front of the target that Windows does not list for ordinary programs: notifications, Start, search and the like.
+    /// Only looked for on this thread's own desktop; Windows has no way to ask about another.
+    /// </summary>
+    private static List<nint> UnlistedInFront(nint target, nint desktop, HashSet<nint> listed)
+    {
+        var unlisted = new List<nint>();
+        if (Name(Native.GetThreadDesktop(Native.GetCurrentThreadId())) is not { } own || own != Name(desktop)) return unlisted;
+        // The order can change under the walk, so it must not be able to go on for ever. Ending before the target counts too much, not too little.
+        var at = Native.FindWindowEx(0, 0, 0, 0);
+        for (var i = 0; i < 20_000 && at != 0 && at != target; i++, at = Native.FindWindowEx(0, at, 0, 0))
+            if (!listed.Contains(at)) unlisted.Add(at);
+        return unlisted;
     }
 
     private static bool IsOwnedBy(nint hwnd, nint target)

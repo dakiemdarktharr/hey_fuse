@@ -46,13 +46,27 @@ public class SettingsStoreTests
         Assert.Equal(new FuseSettings(UiLanguage.English), new SettingsStore(folder.File("settings.json")).Current);
     }
 
+    [Fact]
+    public async Task Settings_that_are_there_but_cannot_be_opened_are_not_a_first_launch()
+    {
+        // A folder in the file's place: Windows refuses to read it, though something is there.
+        using var folder = new TempFolder();
+        Directory.CreateDirectory(folder.File("settings.json"));
+        var store = new SettingsStore(folder.File("settings.json"), tries: 2, pause: TimeSpan.Zero);
+        Assert.NotNull(store.ReadProblem);
+        Assert.False(store.Current.ShareUsage);
+        Assert.False(store.Current.KeepBrand);
+        await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new(UiLanguage.English)));
+    }
+
     [Theory, InlineData(""), InlineData("null"), InlineData("{ \"Language\": \"Eng"), InlineData("{ \"Language\": \"Klingon\" }")]
     public void Damaged_file_is_kept_aside_and_reported(string content)
     {
         using var folder = new TempFolder();
         File.WriteAllText(folder.File("settings.json"), content);
         var store = new SettingsStore(folder.File("settings.json"));
-        Assert.Equal(new FuseSettings(), store.Current);
+        // The user may have turned these off, and the file that said so is gone.
+        Assert.Equal(new FuseSettings(KeepBrand: false, ShareUsage: false), store.Current);
         Assert.Equal(content, File.ReadAllText(store.UnreadableFile!));
     }
 
