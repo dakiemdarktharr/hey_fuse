@@ -1,0 +1,15 @@
+[package]
+name = "fuse-design"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+fuse-contracts.workspace = true
+image.workspace = true
+regex.workspace = true
+serde_json.workspace = true
