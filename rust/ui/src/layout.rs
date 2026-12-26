@@ -138,6 +138,42 @@ impl Widget for Layers {
     }
 }
 
+/// Rows of equal cells, each as large as the largest child needs. The cells share out any more room there is.
+pub struct Uniform {
+    columns: usize,
+}
+
+pub fn uniform(columns: usize, children: impl IntoIterator<Item = El>) -> El {
+    El::new(Uniform { columns: columns.max(1) }).with(children)
+}
+
+impl Uniform {
+    fn count(&self, el: &El) -> (f64, f64) {
+        let shown = el.children().iter().filter(|c| c.get_visibility() != Visibility::Collapsed).count();
+        (self.columns as f64, shown.div_ceil(self.columns).max(1) as f64)
+    }
+}
+
+impl Widget for Uniform {
+    any!();
+    fn measure(&self, el: &El, room: Size) -> Size {
+        let (columns, rows) = self.count(el);
+        let cell = Size::new(room.w / columns, room.h / rows);
+        let most = el.children().iter().fold(Size::default(), |most, c| most.max(c.measure(cell)));
+        Size::new(most.w * columns, most.h * rows)
+    }
+    fn arrange(&self, el: &El, size: Size) {
+        let (columns, rows) = self.count(el);
+        let (w, h) = (size.w / columns, size.h / rows);
+        for (i, child) in el.children().iter().filter(|c| c.get_visibility() != Visibility::Collapsed).enumerate() {
+            child.arrange(rect((i % self.columns) as f64 * w, (i / self.columns) as f64 * h, w, h));
+        }
+    }
+    fn hits(&self, _: &El, _: Point) -> bool {
+        no_hit()
+    }
+}
+
 /// Each where its `at` says, as large as it wants. Takes no room of its own.
 pub struct Free;
 

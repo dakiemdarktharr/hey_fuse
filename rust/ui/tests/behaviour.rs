@@ -367,3 +367,71 @@ fn a_tip_comes_when_the_pointer_rests_and_goes_with_it() {
     advance(Duration::from_secs(3));
     assert!(host.tip().is_none());
 }
+
+#[test]
+fn an_even_grid_gives_every_child_the_room_of_the_largest() {
+    let cell = |w: f64, h: f64| drawing(Size::new(w, h), |_, _| {});
+    let hidden = cell(300.0, 5.0);
+    hidden.show(false);
+    let all = uniform(2, [cell(20.0, 10.0), hidden, cell(50.0, 30.0), cell(5.0, 5.0)]).place(Place::Start, Place::Start);
+    let host = Host::off_screen(layers([all.clone()]), Size::new(400.0, 300.0), 1.0);
+    host.lay_out();
+    assert_eq!(all.size(), Size::new(100.0, 60.0));
+    let places: Vec<_> = all.children().iter().map(El::rect).collect();
+    assert_eq!((places[0], places[2], places[3]), (rect(0.0, 0.0, 50.0, 30.0), rect(50.0, 0.0, 50.0, 30.0), rect(0.0, 30.0, 50.0, 30.0)));
+}
+
+#[test]
+fn what_is_cut_away_is_neither_seen_nor_clicked() {
+    let el = drawing(Size::new(40.0, 40.0), |el, canvas| canvas.fill_rect(Rect::at(pt(0.0, 0.0), el.size()), Color::WHITE));
+    let el = el.place(Place::Start, Place::Start).on_click(|| {});
+    let round = Path::ellipse(pt(20.0, 20.0), 20.0, 20.0);
+    el.set_cut(Some(round.shared(&Path::rect(rect(0.0, 0.0, 40.0, 20.0)))));
+    let host = Host::off_screen(layers([el.clone()]), Size::new(40.0, 40.0), 1.0);
+    host.lay_out();
+    let seen = host.snapshot().unwrap().to_image();
+    let alpha = |x: usize, y: usize| seen.pixels()[(y * 40 + x) * 4 + 3];
+    assert_eq!((alpha(20, 10), alpha(1, 1), alpha(20, 30)), (255, 0, 0));
+    host.pointer_moved(pt(20.0, 10.0), Mods::default());
+    assert!(el.is_hovered());
+    host.pointer_moved(pt(20.0, 30.0), Mods::default());
+    assert!(!el.is_hovered());
+}
+
+#[test]
+fn a_box_of_one_line_slides_instead_of_wrapping() {
+    let e = input(Font { family: "Segoe UI".into(), size: 14.0, weight: 400, italic: false }, Color::rgb(255, 92, 0));
+    let widget = e.widget::<Input>().unwrap();
+    widget.keep_to_one_line();
+    let host = Host::off_screen(layers([e.clone().width(80.0).place(Place::Start, Place::Start)]), Size::new(200.0, 100.0), 1.0);
+    host.lay_out();
+    let one = e.size().h;
+    widget.set_text(&e, "words that are much longer than the box they are in");
+    host.lay_out();
+    assert_eq!(e.size(), Size::new(80.0, one));
+    assert!(widget.is_on_last_line());
+    // The end is in view, so a click near the right edge lands near the end of the text.
+    host.pointer_down(e.to_window().apply(pt(78.0, 5.0)), Button::Left, 1, Mods::default());
+    host.pointer_up(e.to_window().apply(pt(78.0, 5.0)), Button::Left, Mods::default());
+    host.text("!");
+    assert!(widget.text().find('!').unwrap() > 45, "{}", widget.text());
+}
+
+#[test]
+fn letting_go_of_a_button_is_not_a_tap_on_what_it_is_in() {
+    let taps = Rc::new(Cell::new(0));
+    let (to, button) = (taps.clone(), block(20.0, 20.0).on_click(|| {}).place(Place::Start, Place::Start));
+    let row = card(Some(Color::WHITE.into()), None, 0.0, edges(0.0, 0.0, 0.0, 0.0), button).on(move |_, event| {
+        if matches!(event, Event::Up { .. }) {
+            to.set(to.get() + 1);
+        }
+        false
+    });
+    let host = Host::off_screen(row, Size::new(100.0, 100.0), 1.0);
+    host.lay_out();
+    for (at, expected) in [(pt(10.0, 10.0), 0), (pt(60.0, 60.0), 1)] {
+        host.pointer_down(at, Button::Left, 1, Mods::default());
+        host.pointer_up(at, Button::Left, Mods::default());
+        assert_eq!(taps.get(), expected);
+    }
+}

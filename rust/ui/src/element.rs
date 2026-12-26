@@ -134,6 +134,8 @@ pub struct Node {
     origin: Cell<Point>,
     blur: Cell<f64>,
     clips: Cell<bool>,
+    /// Only what lies in this shape shows and can be clicked, in its own units.
+    cut: RefCell<Option<Path>>,
     /// How far it may draw past its own edges, in units: shadows, rings, crooked corners.
     bleed: Cell<f64>,
     ink: Cell<Option<Color>>,
@@ -156,6 +158,7 @@ pub struct Node {
 
     role: Cell<Role>,
     name: RefCell<Rc<str>>,
+    status: RefCell<Rc<str>>,
     id: RefCell<Rc<str>>,
     /// Free for the owner's use.
     tag: Cell<u32>,
@@ -237,6 +240,7 @@ impl El {
             origin: Cell::default(),
             blur: Cell::default(),
             clips: Cell::default(),
+            cut: RefCell::default(),
             bleed: Cell::new(12.0),
             ink: Cell::default(),
             hit: Cell::default(),
@@ -254,6 +258,7 @@ impl El {
             focused: Cell::default(),
             role: Cell::default(),
             name: RefCell::new("".into()),
+            status: RefCell::new("".into()),
             id: RefCell::new("".into()),
             tag: Cell::default(),
             measured_for: Cell::default(),
@@ -365,6 +370,17 @@ impl El {
             self.invalidate_paint();
         }
     }
+    /// Shows only what lies in this shape, in its own units. None shows all of it.
+    pub fn set_cut(&self, cut: Option<Path>) {
+        let had = self.0.cut.borrow().is_some();
+        if had || cut.is_some() {
+            *self.0.cut.borrow_mut() = cut;
+            self.invalidate_paint();
+        }
+    }
+    pub fn get_cut(&self) -> Option<Path> {
+        self.0.cut.borrow().clone()
+    }
     pub fn set_enabled(&self, enabled: bool) {
         if self.0.enabled.replace(enabled) != enabled {
             self.invalidate_paint();
@@ -384,6 +400,10 @@ impl El {
     }
     pub fn set_name(&self, name: &str) {
         *self.0.name.borrow_mut() = name.into();
+    }
+    /// What a screen reader adds about how it is now.
+    pub fn set_status(&self, status: &str) {
+        *self.0.status.borrow_mut() = status.into();
     }
     /// How tests and assistive tools find it. Not shown to anybody.
     pub fn id(self, id: &str) -> Self {
@@ -464,11 +484,17 @@ impl El {
     pub fn get_visibility(&self) -> Visibility {
         self.0.visibility.get()
     }
+    pub fn get_hit(&self) -> HitTest {
+        self.0.hit.get()
+    }
     pub fn get_role(&self) -> Role {
         self.0.role.get()
     }
     pub fn get_name(&self) -> Rc<str> {
         self.0.name.borrow().clone()
+    }
+    pub fn get_status(&self) -> Rc<str> {
+        self.0.status.borrow().clone()
     }
     pub fn get_id(&self) -> Rc<str> {
         self.0.id.borrow().clone()
@@ -780,7 +806,13 @@ impl El {
             }
             n.widget.paint_over(self, canvas);
         };
-        if n.clips.get() { canvas.with_clip(Rect::at(Point::default(), self.size()), all) } else { all(canvas) }
+        let all = |canvas: &mut Canvas| {
+            if n.clips.get() { canvas.with_clip(Rect::at(Point::default(), self.size()), all) } else { all(canvas) }
+        };
+        match self.get_cut() {
+            Some(cut) => canvas.with_shape(&cut, all),
+            None => all(canvas),
+        }
     }
 
     /// The front-most element at this place, which is in its parent's units.
@@ -790,7 +822,7 @@ impl El {
             return None;
         }
         let at = self.to_parent().inverse()?.apply(at);
-        if n.clips.get() && !Rect::at(Point::default(), self.size()).contains(at) {
+        if n.clips.get() && !Rect::at(Point::default(), self.size()).contains(at) || self.get_cut().is_some_and(|c| !c.contains(at)) {
             return None;
         }
         self.in_order().iter().rev().find_map(|c| c.element_at(at)).or_else(|| n.widget.hits(self, at).then(|| self.clone()))
@@ -798,7 +830,14 @@ impl El {
 
     /// Tells it, and then its parents until one has dealt with it.
     pub(crate) fn send(&self, event: &Event) -> bool {
-        let way: Vec<El> = self.ancestors().collect();
+        self.send_until(None, event)
+    }
+    /// The same, but what `last` is in does not hear of it: letting go of a pressed button is the button's own affair.
+    pub(crate) fn send_until(&self, last: Option<&El>, event: &Event) -> bool {
+        let mut way: Vec<El> = self.ancestors().collect();
+        if let Some(at) = last.and_then(|last| way.iter().position(|e| e == last)) {
+            way.truncate(at + 1);
+        }
         let is_taken = |e: &El| {
             let first = e.0.first.borrow().clone();
             first.iter().any(|l| l(e, event))

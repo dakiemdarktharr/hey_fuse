@@ -225,6 +225,14 @@ impl Path {
         unsafe { Self(factory(|f| f.CreateTransformedGeometry(&self.0, &mx(m))).expect("a moved path needs only memory").into()) }
     }
 
+    /// What it and another shape both cover.
+    pub fn shared(&self, other: &Path) -> Self {
+        // SAFETY: a plain call; both shapes outlive it.
+        let made =
+            Self::from_sink(|sink| unsafe { self.0.CombineWithGeometry(&other.0, D2D1_COMBINE_MODE_INTERSECT, None, TOLERANCE, sink) });
+        made.unwrap_or_else(|_| Self::lines(&[], false))
+    }
+
     pub fn bounds(&self) -> Rect {
         // SAFETY: a plain call.
         unsafe { self.0.GetBounds(None) }.map_or(Rect::default(), from_rf)

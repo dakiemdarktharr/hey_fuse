@@ -57,6 +57,9 @@ pub struct Input {
     undo: RefCell<Vec<State>>,
     redo: RefCell<Vec<State>>,
     doing: Cell<Doing>,
+    /// Everything on one line, which slides along to keep the caret in view instead of wrapping.
+    is_line: Cell<bool>,
+    slide: Cell<f64>,
     is_lit: Cell<bool>,
     blink: RefCell<Option<Timer>>,
     is_selecting: Cell<bool>,
@@ -78,6 +81,8 @@ pub fn input(font: Font, selection: Color) -> El {
         undo: RefCell::default(),
         redo: RefCell::default(),
         doing: Cell::new(Doing::Other),
+        is_line: Cell::default(),
+        slide: Cell::default(),
         is_lit: Cell::default(),
         blink: RefCell::default(),
         is_selecting: Cell::default(),
@@ -147,6 +152,23 @@ impl Input {
         String::from_utf16_lossy(&s.text[s.selection()])
     }
 
+    /// One line only, however long the text gets.
+    pub fn keep_to_one_line(&self) {
+        self.is_line.set(true);
+    }
+    /// The caret is on the last line, so Down has nowhere to go in the box.
+    pub fn is_on_last_line(&self) -> bool {
+        let layout = self.layout();
+        let (at, h) = layout.caret(self.state.borrow().caret as u32);
+        at.y + h * 1.5 >= layout.size().h
+    }
+    fn follow_caret(&self, width: f64) {
+        let layout = self.layout();
+        let caret = layout.caret(self.shown().1 as u32).0.x;
+        let most = (layout.size().w + 1.0 - width).max(0.0);
+        self.slide.set(self.slide.get().max(caret + 1.0 - width).min(caret).clamp(0.0, most));
+    }
+
     /// What is seen: the text with what an input method has open put in at the caret.
     fn shown(&self) -> (Vec<u16>, usize, Range<usize>) {
         let (s, c) = (self.state.borrow(), self.composing.borrow());
@@ -164,9 +186,9 @@ impl Input {
             text: String::from_utf16_lossy(&text),
             font: self.font.clone(),
             runs: vec![Run { range: open.start as u32..open.end as u32, underline: true, ..Default::default() }],
-            max_width: self.width.get(),
+            max_width: if self.is_line.get() { f64::INFINITY } else { self.width.get() },
             align: Align::Left,
-            wrap: true,
+            wrap: !self.is_line.get(),
             line_height: None,
             max_lines: None,
         }));
@@ -176,7 +198,7 @@ impl Input {
     /// In its own units.
     fn caret_box(&self) -> Rect {
         let (at, h) = self.layout().caret(self.shown().1 as u32);
-        rect(at.x, at.y, 1.0, h)
+        rect(at.x - self.slide.get(), at.y, 1.0, h)
     }
 
     fn after_change(&self, el: &El) {
@@ -196,6 +218,10 @@ impl Input {
         later(move || {
             let (Some(host), Some(me)) = (el.host(), el.widget::<Input>()) else { return };
             host.lay_out();
+            if me.is_line.get() {
+                me.follow_caret(el.size().w);
+                el.invalidate_paint();
+            }
             let caret = me.caret_box();
             for around in el.ancestors().skip(1) {
                 if let (Some(scroll), Some(m)) = (around.widget::<crate::Scroll>(), el.to(&around)) {
@@ -469,7 +495,23 @@ impl Input {
 
     fn index_at(&self, el: &El, at: Point) -> usize {
         let own = el.to_window().inverse().map_or(at, |m| m.apply(at));
-        (self.layout().index_at(own) as usize).min(self.state.borrow().text.len())
+        (self.layout().index_at(own + pt(self.slide.get(), 0.0)) as usize).min(self.state.borrow().text.len())
+    }
+
+    /// The words, what is selected of them, and the caret.
+    fn paint_words(&self, el: &El, canvas: &mut Canvas) {
+        let layout = self.layout();
+        let start = pt(-self.slide.get(), 0.0);
+        let selection = self.state.borrow().selection();
+        if el.is_focused() && self.composing.borrow().0.is_empty() {
+            for b in layout.boxes(selection.start as u32..selection.end as u32) {
+                canvas.fill_rect(b.shift(start), self.selection);
+            }
+        }
+        canvas.text(start, &layout, el.ink_here());
+        if self.is_lit.get() && el.is_focused() {
+            canvas.fill_rect(self.caret_box(), el.ink_here());
+        }
     }
 }
 
@@ -484,9 +526,13 @@ impl Widget for Input {
             *self.layout.borrow_mut() = None;
         }
         let size = self.layout().size();
-        Size::new(size.w + 1.0, size.h)
+        Size::new(if self.is_line.get() { (size.w + 1.0).min(room.w) } else { size.w + 1.0 }, size.h)
     }
     fn arrange(&self, _: &El, size: Size) {
+        if self.is_line.get() {
+            self.follow_caret(size.w);
+            return;
+        }
         let width = (size.w - 1.0).max(1.0);
         if self.width.get() > width && self.layout().size().w > width {
             self.width.set(width);
@@ -494,16 +540,11 @@ impl Widget for Input {
         }
     }
     fn paint(&self, el: &El, canvas: &mut Canvas) {
-        let layout = self.layout();
-        let selection = self.state.borrow().selection();
-        if el.is_focused() && self.composing.borrow().0.is_empty() {
-            for b in layout.boxes(selection.start as u32..selection.end as u32) {
-                canvas.fill_rect(b, self.selection);
-            }
-        }
-        canvas.text(Point::default(), &layout, el.ink_here());
-        if self.is_lit.get() && el.is_focused() {
-            canvas.fill_rect(self.caret_box(), el.ink_here());
+        if self.is_line.get() {
+            let Size { w, h } = el.size();
+            canvas.with_clip(rect(0.0, -4.0, w, h + 8.0), |canvas| self.paint_words(el, canvas));
+        } else {
+            self.paint_words(el, canvas);
         }
     }
     fn event(&self, el: &El, event: &Event) -> bool {

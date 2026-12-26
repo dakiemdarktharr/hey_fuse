@@ -431,7 +431,7 @@ impl Host {
             self.set_capture(None);
         }
         if let Some(e) = target {
-            e.send(&Event::Up { at, button, mods });
+            e.send_until(pressed.as_ref(), &Event::Up { at, button, mods });
         }
         if let Some(e) = pressed.filter(|e| self.is_over(e, at)) {
             e.press();
