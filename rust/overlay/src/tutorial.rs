@@ -103,6 +103,7 @@ fn draw_card(canvas: &mut Canvas, size: Size) {
     let h = EDGE / 2.0;
     let (left, top, right, bottom) = (h, h, size.w - h, size.h - h);
     let shape = Path::build(|b| {
+        b.move_to(pt(left, top + 14.0));
         let mut corner = |from: Point, to: Point, r: f64| {
             b.line_to(from);
             b.arc_to(to, r, r, 0.0, false, true);

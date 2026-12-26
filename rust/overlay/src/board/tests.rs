@@ -603,3 +603,26 @@ fn only_what_changed_is_drawn_again() {
     board.view.place(left());
     assert!(sheet.host().snapshot().unwrap().to_image().pixels() == whole.pixels());
 }
+
+/// `FUSE_SHEET=<folder> cargo test -p fuse-overlay board::tests::a_board_to_look_at -- --ignored`
+#[test]
+#[ignore = "draws a picture to look at"]
+fn a_board_to_look_at() {
+    let desk = Desk::new();
+    let (board, _) = desk.open_with(Some(Painter::new().0));
+    board.view.edit(|e| {
+        e.choose(BoardTool::Pen);
+        for x in 0..6 {
+            drag(e, at(330 + x * 20, 90), at(340 + x * 20, 110));
+        }
+        e.choose(BoardTool::Arrow);
+        drag(e, at(420, 320), at(330, 260));
+        e.write(None, at(400, 180), "Make this larger, and give it room on both sides");
+        e.choose(BoardTool::Select);
+        drag(e, at(250, 200), at(280, 170));
+        e.point(at(170, 110));
+    });
+    let host = desk.sheet().unwrap().host().clone();
+    let picture = host.snapshot().unwrap().to_image().encode_png().unwrap();
+    std::fs::write(format!("{}/board.png", std::env::var("FUSE_SHEET").unwrap()), picture).unwrap();
+}
