@@ -11,6 +11,8 @@ mod layer;
 mod panels;
 mod placement;
 mod screen;
+mod settings;
 mod sounds;
 mod stage;
+mod tutorial;
 mod windows;
