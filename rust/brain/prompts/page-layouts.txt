@@ -1,0 +1,3 @@
+Give 4 different layout directions for this page. They must differ in idea and structure, not in colour. For each:
+IDEA: a name of 2 to 4 words | one short sentence on why it suits this product
+then the first screen of the page as an SVG with viewBox="0 0 720 450", real headline included, at most 60 elements. No code fences, nothing else.

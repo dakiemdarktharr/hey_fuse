@@ -1,0 +1,4 @@
+The page is for Fuse itself, and the user wants Fuse on it. Name the product Fuse everywhere. Leave these places, which Fuse fills with its own artwork:
+- <rect id="fuse-logo" x y width height/> in the header where the logo goes, 44 high and 132 wide.
+- <rect id="fuse-mascot" x y width height/> once or twice, square, where the mascot helps the page: large in the opening, at least 220, standing on or leaning over something. Nothing may cover it.
+Its colours are black #000000, paper #F4F0E6 and flame orange #FF5C00: bring the page to them. Fuse is a small lit fuse, a design buddy that sits on the screen.

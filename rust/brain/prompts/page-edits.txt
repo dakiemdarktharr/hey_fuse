@@ -1,0 +1,5 @@
+Answer with only the lines that change, because a whole page takes minutes to write. For each run of lines, from top to bottom:
+EDIT 12-14
+<the elements that take the place of lines 12 to 14, one a line, without numbers; nothing here removes them>
+END
+To add before line 12 write EDIT 12-11. Give a line whole, even if one number in it changes. A <g> and its </g> stand on lines of their own: keep them in pairs. No code fences, nothing else.

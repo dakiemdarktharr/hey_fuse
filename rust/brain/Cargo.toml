@@ -10,3 +10,35 @@ workspace = true
 
 [dependencies]
 fuse-contracts.workspace = true
+serde_json.workspace = true
+quick-xml.workspace = true
+regex.workspace = true
+# Pictures and PDFs travel to Claude Code inside JSON.
+base64 = "0.23"
+# A Word file is a zip, and its text is compressed. Reading needs only plain Deflate.
+zip = { version = "9", default-features = false, features = ["deflate-flate2"] }
+flate2 = "1"
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Imaging",
+    "Win32_Security",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Ole",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+]
+
+[dev-dependencies]
+# Reviews are read with the real rules, as in Fuse itself.
+fuse-design.workspace = true
