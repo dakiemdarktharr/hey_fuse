@@ -308,3 +308,62 @@ fn a_listener_may_change_the_tree_it_is_in() {
     assert!(all.children().is_empty());
     holder.borrow_mut().take();
 }
+
+#[test]
+fn whoever_is_around_something_may_take_its_events_first() {
+    let heard = Rc::new(RefCell::new(String::new()));
+    let note = |c: char| {
+        let heard = heard.clone();
+        move |_: &El, e: &Event| {
+            if matches!(e, Event::KeyDown { .. }) {
+                heard.borrow_mut().push(c);
+            }
+            c == 'b' && matches!(e, Event::KeyDown { key: Key::ESCAPE, .. })
+        }
+    };
+    let inside = block(10.0, 10.0).focusable(true).on(note('d'));
+    let root = column(0.0, [column(0.0, [inside.clone()]).on_first(note('b')).on(note('e'))]).on_first(note('a'));
+    let host = shown(root, 100.0, 100.0);
+    inside.focus();
+    host.key_down(Key::HOME, NONE, false);
+    host.key_down(Key::ESCAPE, NONE, false);
+    assert_eq!(*heard.borrow(), "abdeab");
+}
+
+#[test]
+fn a_press_that_is_called_off_does_not_count() {
+    let (count, press) = counter();
+    let e = block(10.0, 10.0).on_click(press);
+    let host = shown(e.clone(), 100.0, 100.0);
+    let at = pt(5.0, 5.0);
+    host.pointer_down(at, Button::Left, 1, NONE);
+    e.cancel_press();
+    assert!(!e.is_pressed());
+    host.pointer_up(at, Button::Left, NONE);
+    assert_eq!(count.get(), 0);
+    host.key_down(Key::SPACE, NONE, false);
+    e.cancel_press();
+    host.key_up(Key::SPACE, NONE);
+    advance(Duration::from_millis(50));
+    assert_eq!(count.get(), 0);
+    click(&host, at);
+    assert_eq!(count.get(), 1);
+}
+
+#[test]
+fn a_tip_comes_when_the_pointer_rests_and_goes_with_it() {
+    let e = block(10.0, 10.0).tip(|| block(40.0, 20.0).id("card"));
+    let host = shown(e, 100.0, 100.0);
+    host.pointer_moved(pt(5.0, 5.0), NONE);
+    advance(Duration::from_millis(900));
+    assert!(host.tip().is_none());
+    host.pointer_moved(pt(6.0, 5.0), NONE);
+    advance(Duration::from_millis(200));
+    assert_eq!(host.tip().map(|t| t.size()), Some(Size::new(40.0, 20.0)));
+    host.pointer_moved(pt(50.0, 50.0), NONE);
+    assert!(host.tip().is_none());
+    host.pointer_moved(pt(5.0, 5.0), NONE);
+    click(&host, pt(5.0, 5.0));
+    advance(Duration::from_secs(3));
+    assert!(host.tip().is_none());
+}

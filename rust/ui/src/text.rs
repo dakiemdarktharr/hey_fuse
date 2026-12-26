@@ -39,6 +39,9 @@ pub struct Run {
     pub color: Option<Color>,
     pub italic: bool,
     pub underline: bool,
+    pub strike: bool,
+    /// Painted behind it.
+    pub back: Option<Color>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -120,6 +123,9 @@ impl TextLayout {
                 }
                 if run.italic {
                     let _ = raw.SetFontStyle(DWRITE_FONT_STYLE_ITALIC, r);
+                }
+                if run.strike {
+                    let _ = raw.SetStrikethrough(true, r);
                 }
                 if run.underline {
                     let _ = raw.SetUnderline(true, r);

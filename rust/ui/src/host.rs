@@ -2,9 +2,11 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
+use std::time::Duration;
 
 use fuse_contracts::{PixelPoint, PixelRect};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
 use windows::Win32::UI::Input::Ime::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -15,10 +17,13 @@ use crate::element::*;
 use crate::events::*;
 use crate::geometry::*;
 use crate::paint::*;
-use crate::timing::later;
+use crate::timing::{Timer, after, later};
 use crate::window::{Handler, Window};
 
 type Hook = Rc<dyn Fn(u32, WPARAM, LPARAM) -> Option<LRESULT>>;
+
+/// How long the pointer rests on something before its tip comes, as in the rest of Windows' own programs.
+const TIP_AFTER: Duration = Duration::from_secs(1);
 
 /// A window with a tree in it. Without a window, as in tests, it works the same and is drawn only when asked.
 pub struct Host {
@@ -43,6 +48,12 @@ pub struct Host {
     last_press: Cell<(u32, Point, u32)>,
     high_surrogate: Cell<u16>,
     hook: RefCell<Option<Hook>>,
+    laid_out: RefCell<Option<Rc<dyn Fn()>>>,
+    is_telling: Cell<bool>,
+    /// What has the tip that is showing or on its way.
+    tipped: RefCell<Option<El>>,
+    tip_timer: RefCell<Option<Timer>>,
+    tip: RefCell<Option<Rc<Host>>>,
 }
 
 impl Host {
@@ -83,6 +94,11 @@ impl Host {
             last_press: Cell::default(),
             high_surrogate: Cell::default(),
             hook: RefCell::default(),
+            laid_out: RefCell::default(),
+            is_telling: Cell::default(),
+            tipped: RefCell::default(),
+            tip_timer: RefCell::default(),
+            tip: RefCell::default(),
         });
         root.set_host(&host);
         host
@@ -157,6 +173,20 @@ impl Host {
         }
     }
     pub fn lay_out(&self) {
+        while self.needs_layout.get() {
+            self.settle();
+            let told = self.laid_out.borrow().clone();
+            let Some(told) = told.filter(|_| !self.is_telling.replace(true)) else { return };
+            told();
+            self.is_telling.set(false);
+        }
+    }
+    /// Called each time something was laid out, before it is drawn, so that whoever asks can fit the window to it. What it changes is laid
+    /// out too, and heard of again: it must come to rest.
+    pub fn on_laid_out(&self, told: impl Fn() + 'static) {
+        *self.laid_out.borrow_mut() = Some(Rc::new(told));
+    }
+    fn settle(&self) {
         // Laying out may change something that needs laying out again, but never forever.
         for _ in 0..4 {
             if !self.needs_layout.replace(false) {
@@ -241,6 +271,66 @@ impl Host {
             e.set_hovered(true);
             e.tell(&Event::Enter);
         }
+        self.wait_for_tip(new.into_iter().find(|e| e.get_tip().is_some()));
+    }
+
+    fn wait_for_tip(&self, over: Option<El>) {
+        if *self.tipped.borrow() == over {
+            return;
+        }
+        self.drop_tip();
+        if over.is_none() {
+            return;
+        }
+        *self.tipped.borrow_mut() = over;
+        let me = self.me.clone();
+        *self.tip_timer.borrow_mut() = Some(after(TIP_AFTER, move || {
+            if let Some(me) = me.upgrade() {
+                me.show_tip();
+            }
+        }));
+    }
+    fn drop_tip(&self) {
+        *self.tip_timer.borrow_mut() = None;
+        *self.tip.borrow_mut() = None;
+        *self.tipped.borrow_mut() = None;
+    }
+    fn show_tip(&self) {
+        let make = self.tipped.borrow().as_ref().and_then(El::get_tip);
+        let (Some(make), Some(at)) = (make, self.pointer.get()) else { return };
+        let card = make();
+        // Room for its shadow and for text that is a hair wider than it says.
+        let size = card.measure(Size::new(f64::INFINITY, f64::INFINITY));
+        let Some(window) = &self.window else {
+            *self.tip.borrow_mut() = Some(Self::off_screen(card, size, self.scale.get()));
+            return;
+        };
+        let Ok(tip) = Self::on_screen(card, WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOPMOST | WS_EX_TOOLWINDOW) else { return };
+        let scale = self.scale.get();
+        let mut own = RECT::default();
+        // SAFETY: windows of ours, and the results live through the calls.
+        unsafe {
+            let _ = GetWindowRect(window.hwnd(), &mut own);
+            let mut m = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let (w, h) = ((size.w * scale).ceil() as i32, (size.h * scale).ceil() as i32);
+            let (px, py) = (own.left + (at.x * scale) as i32, own.top + (at.y * scale) as i32);
+            let on = MonitorFromPoint(POINT { x: px, y: py }, MONITOR_DEFAULTTONEAREST);
+            let (mut x, mut y) = (px, py + (20.0 * scale) as i32);
+            if GetMonitorInfoW(on, &mut m).as_bool() {
+                x = x.min(m.rcWork.right - w).max(m.rcWork.left);
+                if y + h > m.rcWork.bottom {
+                    y = py - h - (4.0 * scale) as i32;
+                }
+            }
+            tip.place(PixelRect::new(x, y, w, h), scale);
+            tip.show();
+            let _ = SetWindowPos(tip.window.as_ref().expect("made on the screen").hwnd(), Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE);
+        }
+        *self.tip.borrow_mut() = Some(tip);
+    }
+    /// The card of what the pointer rests on, while it shows.
+    pub fn tip(&self) -> Option<El> {
+        self.tip.borrow().as_ref().map(|t| t.root.clone())
     }
     /// What the mouse is on, front-most first, then all it is in.
     pub fn under_pointer(&self) -> Vec<El> {
@@ -251,6 +341,14 @@ impl Host {
     }
     fn target(&self) -> Option<El> {
         self.captured.borrow().clone().or_else(|| self.under.borrow().first().cloned())
+    }
+    pub(crate) fn cancel_press(&self, e: &El) {
+        let is_its = self.pressing.borrow().as_ref() == Some(e);
+        if is_its {
+            *self.pressing.borrow_mut() = None;
+            e.set_pressed(false);
+            e.release_capture();
+        }
     }
     pub(crate) fn has_capture(&self, e: &El) -> bool {
         self.captured.borrow().as_ref() == Some(e)
@@ -296,6 +394,7 @@ impl Host {
         self.root.element_at(at).is_some_and(|hit| hit.ancestors().any(|a| a == *e))
     }
     pub fn pointer_left(&self) {
+        self.drop_tip();
         self.pointer.set(None);
         for e in self.under.take() {
             e.set_hovered(false);
@@ -304,10 +403,13 @@ impl Host {
     }
     pub fn pointer_down(&self, at: Point, button: Button, clicks: u32, mods: Mods) {
         self.pointer_moved(at, mods);
+        // Pressed, it has said enough. It comes back when the pointer does.
+        *self.tip_timer.borrow_mut() = None;
+        *self.tip.borrow_mut() = None;
         self.set_keyboard(false);
         let Some(hit) = self.target() else { return };
         // The keyboard goes to the nearest thing that takes it; a click on bare paper leaves it where it was.
-        if let Some(e) = hit.ancestors().find(|e| e.is_focusable()) {
+        if let Some(e) = hit.ancestors().find(|e| e.is_focusable() && e.takes_click_focus()) {
             self.set_focus(Some(&e));
         }
         if hit.send(&Event::Down { at, button, clicks, mods }) || button != Button::Left {

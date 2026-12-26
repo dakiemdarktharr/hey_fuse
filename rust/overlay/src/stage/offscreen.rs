@@ -38,9 +38,11 @@ pub struct Desktop {
     pub held_with: RefCell<Vec<(Key, HOT_KEY_MODIFIERS)>>,
     borrowed: RefCell<Vec<Borrowing>>,
     clicks: RefCell<Listeners<dyn Fn()>>,
-    listeners: RefCell<Listeners<dyn Fn(&StageEvent)>>,
+    listeners: RefCell<Told>,
     next: Cell<u64>,
 }
+
+type Told = Listeners<dyn Fn(&StageEvent)>;
 
 impl Desktop {
     pub fn new(monitors: &[MonitorArea]) -> Rc<Self> {

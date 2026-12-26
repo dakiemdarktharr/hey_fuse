@@ -39,7 +39,7 @@ enum Doing {
     Other,
 }
 
-type Hook = RefCell<Option<Rc<dyn Fn()>>>;
+type Hooks = RefCell<Vec<Rc<dyn Fn()>>>;
 type Question = RefCell<Option<Rc<dyn Fn() -> bool>>>;
 
 pub struct Input {
@@ -60,7 +60,7 @@ pub struct Input {
     is_lit: Cell<bool>,
     blink: RefCell<Option<Timer>>,
     is_selecting: Cell<bool>,
-    changed: Hook,
+    changed: Hooks,
     pasting: Question,
 }
 
@@ -124,7 +124,7 @@ impl Input {
         self.after_change(el);
     }
     pub fn on_change(&self, changed: impl Fn() + 'static) {
-        *self.changed.borrow_mut() = Some(Rc::new(changed));
+        self.changed.borrow_mut().push(Rc::new(changed));
     }
     /// Asked before text is pasted; true means it took what is on the clipboard itself, such as a picture.
     pub fn on_paste(&self, pasting: impl Fn() -> bool + 'static) {
@@ -185,9 +185,7 @@ impl Input {
         el.invalidate_layout();
         self.after_move(el);
         let changed = self.changed.borrow().clone();
-        if let Some(changed) = changed {
-            changed();
-        }
+        changed.iter().for_each(|c| c());
     }
     fn after_move(&self, el: &El) {
         self.goal.set(None);

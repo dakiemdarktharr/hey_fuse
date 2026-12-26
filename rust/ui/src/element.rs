@@ -141,10 +141,14 @@ pub struct Node {
     hit: Cell<HitTest>,
     enabled: Cell<bool>,
     focusable: Cell<bool>,
+    click_focus: Cell<bool>,
     tab_stop: Cell<bool>,
     cursor: Cell<Option<Cursor>>,
     click: RefCell<Option<Rc<dyn Fn()>>>,
     listeners: RefCell<Vec<Listener>>,
+    /// Told before anything inside it, from the root down.
+    first: RefCell<Vec<Listener>>,
+    tip: RefCell<Option<Rc<dyn Fn() -> El>>>,
 
     pub(crate) hovered: Cell<bool>,
     pub(crate) pressed: Cell<bool>,
@@ -238,10 +242,13 @@ impl El {
             hit: Cell::default(),
             enabled: Cell::new(true),
             focusable: Cell::default(),
+            click_focus: Cell::new(true),
             tab_stop: Cell::new(true),
             cursor: Cell::default(),
             click: RefCell::default(),
             listeners: RefCell::default(),
+            first: RefCell::default(),
+            tip: RefCell::default(),
             hovered: Cell::default(),
             pressed: Cell::default(),
             focused: Cell::default(),
@@ -275,6 +282,8 @@ impl El {
         ink, set_ink: Option<Color> => invalidate_paint;
         hit, set_hit: HitTest => no_effect;
         focusable, set_focusable: bool => no_effect;
+        /// Whether a click on it brings it the keyboard, if it takes the keyboard at all.
+        click_focus, set_click_focus: bool => no_effect;
         tab_stop, set_tab_stop: bool => no_effect;
         cursor, set_cursor: Option<Cursor> => no_effect;
         role, set_role: Role => no_effect;
@@ -394,6 +403,19 @@ impl El {
         self.0.listeners.borrow_mut().push(Rc::new(listener));
         self
     }
+    /// Hears events meant for it or anything in it, before they get there. Answer true to keep it from them.
+    pub fn on_first(self, listener: impl Fn(&El, &Event) -> bool + 'static) -> Self {
+        self.0.first.borrow_mut().push(Rc::new(listener));
+        self
+    }
+    /// A small card shown beside the pointer when it rests here.
+    pub fn tip(self, make: impl Fn() -> El + 'static) -> Self {
+        *self.0.tip.borrow_mut() = Some(Rc::new(make));
+        self
+    }
+    pub(crate) fn get_tip(&self) -> Option<Rc<dyn Fn() -> El>> {
+        self.0.tip.borrow().clone()
+    }
     pub fn with(self, children: impl IntoIterator<Item = El>) -> Self {
         self.set_children(children);
         self
@@ -420,6 +442,9 @@ impl El {
     }
     pub fn get_margin(&self) -> Edges {
         self.0.margin.get()
+    }
+    pub fn get_max(&self) -> Size {
+        self.0.max.get()
     }
     pub fn get_slot(&self) -> (u16, u16) {
         self.0.slot.get()
@@ -463,6 +488,9 @@ impl El {
     /// Focused by someone using the keyboard. A ring after every click would be noise.
     pub fn shows_focus(&self) -> bool {
         self.is_focused() && self.host().is_some_and(|h| h.is_keyboard_in_use())
+    }
+    pub(crate) fn takes_click_focus(&self) -> bool {
+        self.0.click_focus.get()
     }
     pub(crate) fn is_focusable(&self) -> bool {
         self.0.focusable.get() && self.is_enabled()
@@ -770,7 +798,12 @@ impl El {
 
     /// Tells it, and then its parents until one has dealt with it.
     pub(crate) fn send(&self, event: &Event) -> bool {
-        self.ancestors().any(|e| e.tell(event))
+        let way: Vec<El> = self.ancestors().collect();
+        let is_taken = |e: &El| {
+            let first = e.0.first.borrow().clone();
+            first.iter().any(|l| l(e, event))
+        };
+        way.iter().rev().any(is_taken) || way.iter().any(|e| e.tell(event))
     }
     /// Tells only it.
     pub(crate) fn tell(&self, event: &Event) -> bool {
@@ -793,6 +826,16 @@ impl El {
         if let Some(host) = self.host() {
             host.set_capture(Some(self));
         }
+    }
+    /// A press on it that is under way will not count when it is let go.
+    pub fn cancel_press(&self) {
+        if let Some(host) = self.host() {
+            host.cancel_press(self);
+        }
+    }
+    /// It or something in it has the keyboard.
+    pub fn has_focus_inside(&self) -> bool {
+        self.host().and_then(|h| h.focused()).is_some_and(|f| f.ancestors().any(|e| e == *self))
     }
     pub fn release_capture(&self) {
         if let Some(host) = self.host().filter(|h| h.has_capture(self)) {

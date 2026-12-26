@@ -52,8 +52,11 @@ impl Widget for Stack {
         let mut gap = 0.0;
         for child in el.children().iter().filter(|c| c.get_visibility() != Visibility::Collapsed) {
             let d = child.measure(inner);
-            size =
-                if self.is_row.get() { Size::new(size.w + gap + d.w, size.h.max(d.h)) } else { Size::new(size.w.max(d.w), size.h + gap + d.h) };
+            size = if self.is_row.get() {
+                Size::new(size.w + gap + d.w, size.h.max(d.h))
+            } else {
+                Size::new(size.w.max(d.w), size.h + gap + d.h)
+            };
             gap = self.gap.get();
         }
         size
@@ -440,6 +443,11 @@ impl Widget for Text {
     fn paint(&self, el: &El, canvas: &mut Canvas) {
         let ready = self.ready.borrow().clone();
         if let Some(words) = ready {
+            for run in &self.spec.borrow().runs {
+                if let Some(back) = run.back {
+                    words.boxes(run.range.clone()).into_iter().for_each(|b| canvas.fill_rect(b, back));
+                }
+            }
             canvas.text(Point::default(), &words, el.ink_here());
         }
     }
