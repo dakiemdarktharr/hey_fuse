@@ -59,10 +59,12 @@ pub struct Host {
 impl Host {
     /// On the real desktop, hidden until [`Self::show`].
     pub fn on_screen(root: El, extra: WINDOW_EX_STYLE) -> Result<Rc<Self>> {
-        let window = Window::new(extra)?;
+        Ok(Self::in_window(root, Window::new(extra)?))
+    }
+    pub(crate) fn in_window(root: El, window: Rc<Window>) -> Rc<Self> {
         let host = Self::make(root, Some(window.clone()));
         window.set_handler(Rc::new(Ear(Rc::downgrade(&host))));
-        Ok(host)
+        host
     }
 
     /// Without a window.
@@ -769,7 +771,8 @@ impl Host {
     }
 }
 
-fn mods() -> Mods {
+/// The keys held down now.
+pub fn mods() -> Mods {
     // SAFETY: plain questions.
     let down = |k: VIRTUAL_KEY| unsafe { GetKeyState(k.0 as i32) } < 0;
     Mods { ctrl: down(VK_CONTROL), shift: down(VK_SHIFT), alt: down(VK_MENU) }

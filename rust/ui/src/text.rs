@@ -87,13 +87,14 @@ impl TextLayout {
         unsafe {
             let raw = WRITE.with(|f| {
                 let slant = if spec.font.italic { DWRITE_FONT_STYLE_ITALIC } else { DWRITE_FONT_STYLE_NORMAL };
+                let (family, stretch) = narrow(&spec.font.family);
                 let format = f
                     .CreateTextFormat(
-                        &HSTRING::from(&*spec.font.family),
+                        &HSTRING::from(family),
                         None::<&IDWriteFontCollection>,
                         DWRITE_FONT_WEIGHT(spec.font.weight as i32),
                         slant,
-                        DWRITE_FONT_STRETCH_NORMAL,
+                        stretch,
                         spec.font.size.max(0.1) as f32,
                         w!("en-US"),
                     )
@@ -271,6 +272,15 @@ pub fn find_family(name: &str) -> Option<(String, Option<u16>)> {
         let family = name.get(..at).filter(|_| name.get(at..).is_some_and(|end| end.eq_ignore_ascii_case(word)))?;
         has(family).then(|| (family.to_string(), Some(*weight)))
     })
+}
+
+/// DirectWrite keeps the narrow faces in their family, and leaves the word out of its name.
+fn narrow(name: &str) -> (&str, DWRITE_FONT_STRETCH) {
+    let family = name.strip_suffix(" Condensed").or_else(|| name.strip_suffix(" Narrow"));
+    match family.filter(|family| find_family(name).is_none() && find_family(family).is_some()) {
+        Some(family) => (family, DWRITE_FONT_STRETCH_CONDENSED),
+        None => (name, DWRITE_FONT_STRETCH_NORMAL),
+    }
 }
 
 // Not in the tracer itself: COM objects must be fit for any thread, and shapes belong to this one.

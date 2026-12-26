@@ -62,6 +62,18 @@ impl TiaArt {
     }
 }
 
+/// Her resting face, this large, with its corner here. For places where she only stands beside words.
+pub fn draw_idle(canvas: &mut Canvas, corner: Point, size: f64) {
+    thread_local!(static IDLE: TiaArt = TiaArt::load(MascotMood::Idle).expect("she has a resting face"));
+    let place = Matrix::scale(size / BOX, size / BOX).then(Matrix::shift(corner.x, corner.y));
+    canvas.with_transform(place, |canvas| {
+        IDLE.with(|tia| {
+            tia.tail.draw(canvas);
+            tia.head.draw(canvas);
+        })
+    });
+}
+
 fn recolor(color: Color) -> Color {
     match (color.r, color.g, color.b) {
         (0x43, 0x16, 0x0A) | (0xB4, 0x55, 0x2A) => ink::IRON,

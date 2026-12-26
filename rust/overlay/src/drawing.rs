@@ -7,6 +7,7 @@ pub(crate) mod hand;
 pub(crate) mod hole_fill;
 pub(crate) mod ink;
 pub(crate) mod marks;
+pub(crate) mod page_picture;
 pub(crate) mod pixels;
 pub(crate) mod rig;
 pub(crate) mod smudge;

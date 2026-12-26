@@ -648,6 +648,13 @@ impl El {
             host.ask_paint(self.bounds_in_window());
         }
     }
+    /// Only this part of it, in its own units, looks different. For something as large as a screen.
+    pub fn invalidate_part(&self, part: Rect) {
+        let Some(host) = self.host() else { return };
+        if self.is_shown() {
+            host.ask_paint(self.to_window().bounds(part));
+        }
+    }
 
     /// The size it wants in this much room, with its margin.
     pub fn measure(&self, room: Size) -> Size {

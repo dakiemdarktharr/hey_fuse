@@ -246,6 +246,9 @@ impl Path {
         // SAFETY: a plain call.
         unsafe { self.0.FillContainsPoint(v(p), None, TOLERANCE) }.is_ok_and(|b| b.as_bool())
     }
+    pub(crate) fn raw(&self) -> &ID2D1Geometry {
+        &self.0
+    }
     pub fn length(&self) -> f64 {
         // SAFETY: a plain call.
         unsafe { self.0.ComputeLength(None, TOLERANCE) }.unwrap_or(0.0) as f64

@@ -9,7 +9,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Result, w};
+use windows::core::{PCWSTR, Result, w};
 
 use crate::geometry::*;
 use crate::paint::*;
@@ -23,6 +23,8 @@ pub trait Handler {
 
 pub struct Window {
     hwnd: Cell<HWND>,
+    /// Blended over the screen by Windows. An ordinary window is painted instead.
+    is_layered: bool,
     bounds: Cell<PixelRect>,
     scale: Cell<f64>,
     surface: RefCell<Option<Surface>>,
@@ -41,6 +43,14 @@ thread_local! {
 impl Window {
     /// A hidden window. `extra` is added to a layered tool window's style.
     pub fn new(extra: WINDOW_EX_STYLE) -> Result<Rc<Self>> {
+        let me = Self::create(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | extra, WS_POPUP, w!("Fuse"))?;
+        // Keeps Windows from treating a screen-sized drawing as a full-screen app, which would hide the taskbar.
+        // SAFETY: a plain value on a window of ours.
+        unsafe { SetPropW(me.hwnd(), w!("NonRudeHWND"), Some(HANDLE(std::ptr::without_provenance_mut(1))))? };
+        Ok(me)
+    }
+
+    pub(crate) fn create(extra: WINDOW_EX_STYLE, style: WINDOW_STYLE, title: PCWSTR) -> Result<Rc<Self>> {
         let class = w!("Fuse surface");
         // SAFETY: the class is registered once per process (a second time fails harmlessly) and its procedure is a function of ours.
         // The window holds a weak pointer to its owner, taken back in WM_NCDESTROY.
@@ -56,30 +66,16 @@ impl Window {
             });
             let me = Rc::new(Self {
                 hwnd: Cell::default(),
+                is_layered: extra.contains(WS_EX_LAYERED),
                 bounds: Cell::default(),
                 scale: Cell::new(1.0),
                 surface: RefCell::default(),
                 dirty: Cell::default(),
                 handler: RefCell::default(),
             });
-            let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | extra,
-                class,
-                w!("Fuse"),
-                WS_POPUP,
-                0,
-                0,
-                1,
-                1,
-                None,
-                None,
-                Some(instance),
-                None,
-            )?;
+            let hwnd = CreateWindowExW(extra, class, title, style, 0, 0, 1, 1, None, None, Some(instance), None)?;
             me.hwnd.set(hwnd);
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Rc::downgrade(&me).into_raw() as isize);
-            // Keeps Windows from treating a screen-sized drawing as a full-screen app, which would hide the taskbar.
-            SetPropW(hwnd, w!("NonRudeHWND"), Some(HANDLE(std::ptr::without_provenance_mut(1))))?;
             Ok(me)
         }
     }
@@ -154,6 +150,15 @@ impl Window {
                 }
             })
         })?;
+        if !self.is_layered {
+            // SAFETY: a window of ours, whose DC is given back at once.
+            unsafe {
+                let to = GetDC(Some(self.hwnd()));
+                let done = copy(on, to, dirty);
+                ReleaseDC(Some(self.hwnd()), to);
+                return done;
+            }
+        }
         let size = SIZE { cx: on.width(), cy: on.height() };
         let (at, from) = (POINT { x: b.x, y: b.y }, POINT::default());
         let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
@@ -173,6 +178,22 @@ impl Window {
         unsafe { UpdateLayeredWindowIndirect(self.hwnd(), &info).ok() }
     }
 
+    /// Answers WM_PAINT of an ordinary window with the picture it has; without one it is drawn first.
+    pub(crate) fn repaint(&self) -> Result<()> {
+        if self.surface.borrow().is_none() {
+            self.invalidate_all();
+        }
+        self.flush()?;
+        let mut paint = PAINTSTRUCT::default();
+        // SAFETY: BeginPaint and EndPaint belong together, and the structure lives through both.
+        unsafe {
+            let to = BeginPaint(self.hwnd(), &mut paint);
+            let done = self.surface.borrow().as_ref().map_or(Ok(()), |from| copy(from, to, paint.rcPaint));
+            let _ = EndPaint(self.hwnd(), &paint);
+            done
+        }
+    }
+
     /// Lets go of the picture while the window is hidden; it is drawn anew when shown.
     pub fn forget_picture(&self) {
         *self.surface.borrow_mut() = None;
@@ -189,6 +210,14 @@ impl Window {
     pub fn pixels(&self) -> RECT {
         rect_of(self.bounds.get())
     }
+}
+
+/// # Safety
+/// `to` must be a DC that lives through the call.
+unsafe fn copy(from: &Surface, to: HDC, part: RECT) -> Result<()> {
+    let (w, h) = (part.right - part.left, part.bottom - part.top);
+    // SAFETY: the surface has its own DC as long as it lives.
+    unsafe { BitBlt(to, part.left, part.top, w, h, Some(from.dc()), part.left, part.top, SRCCOPY) }
 }
 
 impl Drop for Window {
