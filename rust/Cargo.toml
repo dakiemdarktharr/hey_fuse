@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["contracts", "core", "pointing", "free_style", "design", "brain", "editing", "voice", "ui", "overlay"]
+
+[workspace.package]
+version = "0.8.0"
+edition = "2024"
+license-file = "../LICENSE"
+publish = false
+
+[workspace.dependencies]
+fuse-contracts = { path = "contracts" }
+fuse-core = { path = "core" }
+fuse-pointing = { path = "pointing" }
+fuse-free-style = { path = "free_style" }
+fuse-design = { path = "design" }
+fuse-brain = { path = "brain" }
+fuse-editing = { path = "editing" }
+fuse-voice = { path = "voice" }
+fuse-ui = { path = "ui" }
+windows = "0.101"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+regex = "1"
+quick-xml = "0.43"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
