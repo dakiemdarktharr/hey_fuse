@@ -222,6 +222,9 @@ internal sealed class SeverityDab(int number, FlawSeverity severity) : Framework
         }
     }
 
+    /// <summary>Dark on its orange dab. A minor flaw has only an outline, so its number takes the ink of the place it stands on: iron on the black island cannot be read.</summary>
+    internal Brush NumberInk => severity == FlawSeverity.Minor ? System.Windows.Documents.TextElement.GetForeground(this) : Ink.Iron;
+
     protected override Size MeasureOverride(Size availableSize) => new(30, 30);
 
     protected override void OnRender(DrawingContext dc)
@@ -248,7 +251,7 @@ internal sealed class SeverityDab(int number, FlawSeverity severity) : Framework
                 dc.DrawGeometry(null, Ink.Pen(Ink.Orange, 2.4), new EllipseGeometry(new Point(15, 15), 11, 11));
                 break;
         }
-        var text = Paper.Format(this, number.ToString(CultureInfo.InvariantCulture), severity == FlawSeverity.Minor ? 12.5 : 14, Ink.Iron, FontWeights.Black, Ink.Display);
+        var text = Paper.Format(this, number.ToString(CultureInfo.InvariantCulture), severity == FlawSeverity.Minor ? 12.5 : 14, NumberInk, FontWeights.Black, Ink.Display);
         dc.DrawText(text, new Point((30 - text.Width) / 2, (30 - text.Height) / 2));
     }
 }

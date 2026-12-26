@@ -33,6 +33,7 @@ internal sealed class FlawPin : ButtonBase
         Cursor = Cursors.Hand;
         _tick = new TextBlock { Text = "✓", FontSize = 17, FontWeight = FontWeights.Black, Foreground = Ink.Iron, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
         _face = new Grid { Width = Size, Height = Size, Children = { new SeverityDab(number, flaw.Severity), _tick } };
+        System.Windows.Documents.TextElement.SetForeground(_face, Ink.Iron);
         Content = _face;
         AutomationProperties.SetName(this, flaw.Title);
         AutomationProperties.SetItemStatus(this, Words.Get("Severity" + flaw.Severity));
