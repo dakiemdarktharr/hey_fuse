@@ -5,6 +5,7 @@
 
 mod drawing;
 mod island;
+mod layer;
 mod panels;
 mod placement;
 mod screen;

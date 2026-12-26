@@ -5,6 +5,7 @@ mod color_names;
 pub(crate) mod fresh_eyes;
 pub(crate) mod hand;
 pub(crate) mod ink;
+pub(crate) mod marks;
 pub(crate) mod rig;
 pub(crate) mod smudge;
 pub(crate) mod svg;

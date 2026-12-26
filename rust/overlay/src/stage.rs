@@ -98,3 +98,6 @@ pub trait Surface {
     fn keep_app_in_front(&self, keep: bool);
     fn on_deactivated(&self, listener: Rc<dyn Fn()>);
 }
+
+#[cfg(test)]
+pub mod offscreen;
