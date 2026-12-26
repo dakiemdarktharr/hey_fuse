@@ -325,6 +325,25 @@ fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
             assert!(is_free(&typed, &text("Width"), &a));
         }
     }
+    // Back into the field a Tab left, by any way there is.
+    for back in [line("click 1 1"), press("shift+tab"), press("tab"), press("left")] {
+        let mut typed = Typed::default();
+        typed.note(&text("42424242"), &a, &[]);
+        typed.note(&press("tab"), &a, &[]);
+        typed.note(&back, &b, std::slice::from_ref(&a));
+        assert!(!is_free(&typed, &text("42424242"), &a), "{back:?}");
+    }
+    // A menu pasted into one field, and another was typed in before the rest came there.
+    for click in [true, false] {
+        let mut typed = Typed::default();
+        typed.note(&line("click 1 1"), &nothing(), &[on("MenuItem", "Paste")]);
+        typed.note_pasted("42424242", &line("click 1 1"), &nothing());
+        typed.note(&text("x"), &b, &[]);
+        if click {
+            typed.note(&line("click 1 1"), &nothing(), std::slice::from_ref(&a));
+        }
+        assert!(!is_free(&typed, &text("42424242"), &a));
+    }
     // Four groups, one of them in two goes, and something else among them.
     let mut typed = Typed::default();
     let fields = ["1", "2", "3", "4", "Name"].map(|name| on("Edit", name));

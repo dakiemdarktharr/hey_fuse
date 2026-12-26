@@ -232,6 +232,25 @@ public class GateTests
                 Assert.False(IsFree(left, "55555555", a));
                 Assert.True(IsFree(left, "Width", a));
             }
+        // Back into the field a Tab left, by any way there is.
+        foreach (var way in (string[])["click 1 1", "press shift+tab", "press tab", "press left"])
+        {
+            var back = new Typed();
+            back.Note(Text("42424242"), a, []);
+            back.Note(Line("press tab"), a, []);
+            back.Note(Line(way), b, [a]);
+            Assert.False(IsFree(back, "42424242", a), way);
+        }
+        // A menu pasted into one field, and another was typed in before the rest came there.
+        foreach (var isClicked in (bool[])[true, false])
+        {
+            var pasted = new Typed();
+            pasted.Note(click, Nothing, [new("MenuItem", "Paste")]);
+            pasted.NotePasted("42424242", click, Nothing);
+            pasted.Note(Text("x"), b, []);
+            if (isClicked) pasted.Note(click, Nothing, [a]);
+            Assert.False(IsFree(pasted, "42424242", a));
+        }
         // Four groups, one of them in two goes, and something else among them.
         var groups = new Typed();
         foreach (var (name, digits) in ((string, string)[])[("1", "4111"), ("2", "11"), ("Name", "7"), ("3", "1111"), ("4", "1112")]) groups.Note(Text(digits), new("Edit", name), []);

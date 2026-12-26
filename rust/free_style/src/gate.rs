@@ -583,7 +583,7 @@ pub struct Typed {
     left: Vec<(Control, String)>,
     /// Where the text goes now, and what is there.
     now: Option<(Control, String)>,
-    /// What a menu or button pasted since, into nobody knows which control. It counts in the next one that is typed in.
+    /// What menus and buttons pasted since, into nobody knows which control. It counts in every one the keyboard comes to later.
     loose: String,
     /// The field a Tab just left. When the next one is called the same, it is another field all the same.
     tabbed: Option<Control>,
@@ -649,7 +649,8 @@ impl Typed {
             }
             (_, ["tab"]) => {
                 self.leave();
-                self.tabbed = Some(focus.clone());
+                // After a second one the keyboard may be back where it was.
+                self.tabbed = if self.tabbed.is_none() { Some(focus.clone()) } else { None };
             }
             (_, ["shift", "tab"]) => {
                 self.moved();
@@ -702,7 +703,6 @@ impl Typed {
             self.now = Some((focus.clone(), begun));
         }
         self.tabbed = None;
-        self.loose.clear();
         if let Some(now) = &mut self.now {
             now.1.push_str(text);
         }
@@ -710,8 +710,9 @@ impl Typed {
     fn leave(&mut self) {
         self.left.extend(self.now.take().filter(|now| is_field(&now.0)));
     }
-    /// The cursor may be somewhere else now.
+    /// The cursor may be somewhere else now, back in the field a Tab left too.
     fn moved(&mut self) {
+        self.tabbed = None;
         let now = self.now.as_mut().or(self.left.last_mut()).map(|(_, text)| text);
         for text in now.into_iter().chain([&mut self.loose]) {
             if !text.is_empty() && !text.ends_with(MOVED) {

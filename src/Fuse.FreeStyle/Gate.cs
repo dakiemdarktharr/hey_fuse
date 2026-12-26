@@ -320,7 +320,7 @@ internal sealed class Typed
     private readonly List<(Control Into, string Text)> _left = [];
     /// <summary>Where the text goes now, and what is there.</summary>
     private (Control Into, string Text)? _now;
-    /// <summary>What a menu or button pasted since, into nobody knows which control. It counts in the next one that is typed in.</summary>
+    /// <summary>What menus and buttons pasted since, into nobody knows which control. It counts in every one the keyboard comes to later.</summary>
     private string _loose = "";
     /// <summary>The field a Tab just left. When the next one is called the same, it is another field all the same.</summary>
     private Control? _tabbed;
@@ -370,7 +370,8 @@ internal sealed class Typed
                 break;
             case Act.Press { Keys: ["tab"] }:
                 Leave();
-                _tabbed = focus;
+                // After a second one the keyboard may be back where it was.
+                _tabbed = _tabbed is null ? focus : null;
                 break;
             case Act.Press { Keys: ["shift", "tab"] }:
                 MoveCursor();
@@ -419,7 +420,7 @@ internal sealed class Typed
             if (_tabbed != focus) _left.RemoveAll(f => f.Into == focus);
             _now = (focus, begun);
         }
-        (_now, _loose, _tabbed) = ((focus, _now!.Value.Text + text), "", null);
+        (_now, _tabbed) = ((focus, _now!.Value.Text + text), null);
     }
 
     private void Leave()
@@ -428,9 +429,10 @@ internal sealed class Typed
         _now = null;
     }
 
-    /// <summary>The cursor may be somewhere else now.</summary>
+    /// <summary>The cursor may be somewhere else now, back in the field a Tab left too.</summary>
     private void MoveCursor()
     {
+        _tabbed = null;
         if (_now is { } now) _now = (now.Into, Marked(now.Text));
         else if (_left.Count > 0) _left[^1] = (_left[^1].Into, Marked(_left[^1].Text));
         _loose = Marked(_loose);
