@@ -60,7 +60,6 @@ public class GateTests
     [InlineData("press backspace", "Ask")]
     [InlineData("press ctrl+x", "Ask")]
     [InlineData("press ctrl+z", "Allow")]
-    [InlineData("press ctrl+v", "Allow")]
     [InlineData("press shift+1", "Allow")]
     [InlineData("press enter", "Allow")]
     public void Keys(string line, string ruling) => Assert.Equal(ruling, Judge(line, new([], Nothing, Site)).ToString());
@@ -86,6 +85,101 @@ public class GateTests
     [Fact]
     public void Backspace_right_after_typing_only_corrects() => Assert.Equal(Ruling.Allow, Judge("press backspace", new([], Nothing, JustTyped: true)));
 
+    [Fact]
+    public void A_backspace_that_takes_a_whole_word_is_asked_about_even_then() => Assert.Equal(Ruling.Ask, Judge("press ctrl+backspace", new([], Nothing, JustTyped: true)));
+
+    [Fact]
+    public void In_a_desktop_app_only_known_shortcuts_are_pressed()
+    {
+        static Surroundings In(bool isDesignApp) => new([], new("Pane", ""), IsDesignApp: isDesignApp);
+        // Office's macro editor and list, Blender's console and text editor, developer tools, other files, printing.
+        foreach (var keys in (string[])["alt+f11", "alt+f8", "shift+f4", "shift+f11", "f5", "f3", "f12", "ctrl+f9", "ctrl+alt+i", "ctrl+shift+i", "ctrl+shift+j", "ctrl+pagedown", "ctrl+o", "ctrl+p"])
+            Assert.Equal((keys, Ruling.Refuse, Ruling.Refuse), (keys, Judge("press " + keys, In(true)), Judge("press " + keys, In(false))));
+        foreach (var keys in (string[])["ctrl+a", "ctrl+c", "ctrl+d", "ctrl+g", "ctrl+j", "ctrl+r", "ctrl+t", "ctrl+s", "ctrl+z", "ctrl+shift+g", "ctrl+shift+.", "ctrl+]", "alt+right", "shift+a", "shift+d", "shift+1", "shift+2", "g", "f", "tab", "enter"])
+            Assert.Equal((keys, Ruling.Allow), (keys, Judge("press " + keys, In(true))));
+        // What a shortcut does in an app Fuse does not know, nobody can say.
+        Assert.Equal((Ruling.Refuse, Ruling.Allow), (Judge("press ctrl+e", In(false)), Judge("press ctrl+b", In(false))));
+    }
+
+    [Theory]
+    [InlineData(false, "Refuse")]
+    [InlineData(true, "Allow")]
+    public void Only_what_freestyle_copied_is_pasted(bool hasOwnCopy, string expected)
+    {
+        var ruling = Enum.Parse<Ruling>(expected);
+        foreach (var line in (string[])["press ctrl+v", "press ctrl+shift+v", "press shift+insert"])
+            Assert.Equal((line, ruling), (line, Judge(line, new([], new("Document", ""), HasOwnCopy: hasOwnCopy, IsDesignApp: true))));
+        Assert.Equal(ruling, Judge("press ctrl+v", new([], Nothing, Site, HasOwnCopy: hasOwnCopy)));
+        Assert.Equal(ruling, Judge("press enter", Into("Paste", "MenuItem") with { HasOwnCopy = hasOwnCopy }));
+        Assert.Equal(ruling, Judge("click 1 1", On("Paste here", "MenuItem") with { HasOwnCopy = hasOwnCopy }));
+        Assert.Equal(ruling, Judge("click 1 1", On("Dán", "MenuItem") with { HasOwnCopy = hasOwnCopy }));
+        // Fuse's own design is no copy of the user's.
+        Assert.Equal(Ruling.Allow, Judge("paste"));
+    }
+
+    private static Act Line(string line) => Lines.Parse(line, 800, 600)!;
+    private static Act Text(string text) => new Act.Type(text, "");
+
+    /// <summary>What is said about the last of the acts, when the ones before were done. Each in the control beside it.</summary>
+    private static Ruling After(params (Act Act, Control Focus)[] acts)
+    {
+        var typed = new Typed();
+        foreach (var (act, focus) in acts[..^1]) typed.Note(act, focus);
+        var last = acts[^1];
+        return Gate.Judge(last.Act, new([], last.Focus, TypedBefore: typed.Before(last.Focus))).Ruling;
+    }
+
+    [Fact]
+    public void A_card_number_in_parts_is_still_one()
+    {
+        var box = new Control("Edit", "Notes");
+        Assert.Equal(Ruling.Refuse, After((Text("4242 4242 "), box), (Text("4242 4242"), box)));
+        Assert.Equal(Ruling.Refuse, After((Text("555555555555444"), box), (Line("press 4"), box)));
+        Assert.Equal(Ruling.Refuse, After((Text("42424242"), box), (Line("press space"), box), (Text("4242"), box), (Line("press ctrl+b"), box), (Text("4242"), box)));
+        // What stood between the halves was taken back.
+        Assert.Equal(Ruling.Refuse, After((Text("42424242x"), box), (Line("press backspace"), box), (Text("42424242"), box)));
+        Assert.Equal(Ruling.Refuse, After((Text("42424242👍🏽"), box), (Line("press backspace"), box), (Text("42424242"), box)));
+        // One group in each field, reached by Tab or by the page itself.
+        (Act, Control) Four(int i) => (Text("4242"), new("Edit", $"{i}"));
+        (Act, Control) Tab(int i) => (Line("press tab"), new("Edit", $"{i}"));
+        Assert.Equal(Ruling.Refuse, After(Four(1), Four(2), Four(3), Four(4)));
+        Assert.Equal(Ruling.Refuse, After(Four(1), Tab(1), Four(2), Tab(2), Four(3), Tab(3), Four(4)));
+    }
+
+    [Fact]
+    public void Numbers_that_have_nothing_to_do_with_each_other_are_no_card()
+    {
+        // Together these pass the card check.
+        var half = Text("42424242");
+        Control x = new("Edit", "X"), canvas = new("Pane", "");
+        Assert.Equal(Ruling.Allow, After((half, x), (half, new("Edit", "Y"))));
+        Assert.Equal(Ruling.Allow, After((half, x), (Line("press enter"), x), (half, x)));
+        // Two texts on a canvas, which is one control for Windows.
+        Assert.Equal(Ruling.Allow, After((half, canvas), (Line("click 1 1"), default), (half, canvas)));
+    }
+
+    [Fact]
+    public void Backspaces_are_counted_and_only_in_the_same_control()
+    {
+        Control here = new("Edit", "Title"), there = new("Edit", "Name");
+        var typed = new Typed();
+        typed.Note(Text("ab"), here);
+        typed.Note(Text("c"), here);
+        Assert.False(typed.IsTakenBackIn(there));
+        for (var i = 0; i < 3; i++)
+        {
+            Assert.True(typed.IsTakenBackIn(here));
+            typed.Note(Line("press backspace"), here);
+        }
+        Assert.False(typed.IsTakenBackIn(here));
+        // Anything else in between may have moved the cursor.
+        typed.Note(Text("ab"), here);
+        typed.Note(Line("press left"), here);
+        Assert.False(typed.IsTakenBackIn(here));
+        // An app may take a sign of several parts back at once.
+        Assert.Equal([3, 3, 1, 3], new[] { "bạn", "ba\u0323n", "👩‍❤️‍👩!", "a b" }.Select(Gate.TakenBackBy));
+    }
+
     [Theory]
     [InlineData("chrome", DesignApp.FigmaWeb, "Allow")]
     [InlineData("POWERPNT", DesignApp.PowerPoint, "Allow")]
@@ -95,6 +189,7 @@ public class GateTests
     [InlineData("explorer", DesignApp.Unknown, "Refuse")]
     [InlineData("WindowsTerminal", DesignApp.Unknown, "Refuse")]
     [InlineData("SystemSettings", DesignApp.Unknown, "Refuse")]
+    [InlineData("ApplicationFrameHost", DesignApp.Unknown, "Refuse")]
     [InlineData("Fuse", DesignApp.Unknown, "Refuse")]
     [InlineData("", DesignApp.Unknown, "Refuse")]
     public void Unknown_programs_are_asked_about_and_some_are_out_of_bounds(string process, DesignApp app, string ruling) => Assert.Equal(ruling, Gate.WorkIn(process, app).ToString());

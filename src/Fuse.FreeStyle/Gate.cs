@@ -24,8 +24,12 @@ internal readonly record struct Control(string Kind, string Name, bool IsPasswor
 /// <param name="Focus">The control that has the keyboard, for lines that use it.</param>
 /// <param name="Site">In a browser, the one site the work is on; null in other apps.</param>
 /// <param name="IsEditor">In an app or on a site known for its design canvas, where a nameless surface is that canvas.</param>
-/// <param name="JustTyped">Whether the line before this one typed text, so a Backspace only corrects it.</param>
-internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false, bool IsEditor = false);
+/// <param name="JustTyped">Whether what a Backspace takes back was typed by FreeStyle just now, into this same control, so it only corrects.</param>
+/// <param name="TypedBefore">What FreeStyle typed before, from <see cref="Typed.Before"/>: a number can be typed in parts.</param>
+/// <param name="HasOwnCopy">Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.</param>
+/// <param name="IsDesignApp">Whether the program is one made for design, whose own shortcuts are known.</param>
+internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false, bool IsEditor = false,
+    string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false);
 
 /// <summary>
 /// The rules no plan can talk its way around, because text on the screen may have steered the plan: Fuse never pays, signs in, types
@@ -34,12 +38,17 @@ internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus
 /// </summary>
 internal static partial class Gate
 {
+    /// <summary>The program that draws the window around Store apps.</summary>
+    public const string FrameHost = "applicationframehost";
+
     /// <summary>Programs FreeStyle never works in, whatever was asked: they can change the PC itself or hold secrets.</summary>
     private static readonly HashSet<string> Barred = new(StringComparer.OrdinalIgnoreCase)
     {
         "", "fuse", "explorer", "cmd", "powershell", "pwsh", "powershell_ise", "windowsterminal", "openconsole", "conhost", "wsl", "bash", "mintty", "wezterm-gui", "alacritty", "putty",
         "regedit", "mmc", "taskmgr", "systemsettings", "control", "msconfig", "securityhealthui", "consent", "credentialuibroker", "gpedit",
         "1password", "bitwarden", "keepass", "keepassxc", "lastpass", "dashlane", "nordpass", "proton pass",
+        // The frame around every Store app, Windows Settings too. It counts as the app in it, and is only met here when that is not known.
+        FrameHost,
     };
 
     /// <summary>Apps made for design. Any other is worked in only after the user agreed to it by name.</summary>
@@ -65,6 +74,22 @@ internal static partial class Gate
         "ctrl+shift+[", "ctrl+shift+]", "ctrl+shift+left", "ctrl+shift+right", "ctrl+alt+g",
     ];
 
+    /// <summary>
+    /// What may be pressed in an app made for design, besides what may be in a page. A list here too, because other shortcuts open macro
+    /// editors and script consoles, or leave the design: other files, printing, settings. Function keys are never among them. Left out on
+    /// purpose, although design apps have them: ctrl+shift+c, i and j and ctrl+alt+i, which open the developer tools of apps made as pages,
+    /// and ctrl+pageup and pagedown, which in Blender lead to the workspace with its console.
+    /// </summary>
+    private static readonly HashSet<string> DesignChords =
+    [
+        "ctrl+d", "ctrl+e", "ctrl+f", "ctrl+j", "ctrl+l", "ctrl+m", "ctrl+r", "ctrl+s", "ctrl+t", "ctrl+u", "ctrl+1", "ctrl+2", "ctrl+3", "ctrl+4",
+        "ctrl+5", "ctrl+6", "ctrl+7", "ctrl+8", "ctrl+9", "ctrl+;", "ctrl+space", "ctrl+delete", "ctrl+insert", "ctrl+shift+a", "ctrl+shift+b", "ctrl+shift+d", "ctrl+shift+e", "ctrl+shift+l",
+        "ctrl+shift+n", "ctrl+shift+r", "ctrl+shift+t", "ctrl+shift+u", "ctrl+shift+,", "ctrl+shift+.", "ctrl+shift+=", "ctrl+shift+-", "ctrl+shift+;", "ctrl+shift+up", "ctrl+shift+down", "ctrl+shift+home", "ctrl+shift+end", "ctrl+alt+0",
+        "ctrl+alt+z", "ctrl+alt+shift+e", "alt+backspace", "alt+delete", "alt+left", "alt+right", "alt+up", "alt+down", "alt+shift+left", "alt+shift+right", "alt+shift+up", "alt+shift+down", "alt+shift+=", "alt+shift+-",
+    ];
+
+    private const string PaymentDetails = "This looks like payment details. Fuse never enters those.";
+
     /// <summary>Refuse is final; Ask means the user agrees to this program first, once per job.</summary>
     public static Ruling WorkIn(string process, DesignApp app) =>
         Barred.Contains(process) ? Ruling.Refuse : app != DesignApp.Unknown || Design.Contains(process) ? Ruling.Allow : Ruling.Ask;
@@ -78,18 +103,34 @@ internal static partial class Gate
     }
 
     /// <summary>How many steps it takes back in the app, by the shortcut or by a button or menu that says so.</summary>
-    public static int Undoes(Act act, Surroundings at) => act switch
-    {
-        Act.Press press when press.Keys[^1] is "enter" or "space" => Says(at.Focus) ? 1 : 0,
-        Act.Press press => press.Keys[^1] == "z" && press.Keys.Contains("ctrl") && !press.Keys.Contains("shift") || press.Keys is ["alt", "backspace"] ? 1 : 0,
-        // Each space presses the button once more.
-        Act.Type type => Says(at.Focus) ? type.Text.Count(c => c == ' ') : 0,
-        Act.Click click => Says(at.Places[0]) ? click.Count : 0,
-        Act.Drag => at.Places.Any(Says) ? 1 : 0,
-        _ => 0,
-    };
+    public static int Undoes(Act act, Surroundings at) =>
+        act is Act.Press { Keys: ["alt", "backspace"] } || act is Act.Press { Keys: [.., "z"] } press && press.Keys.Contains("ctrl") && !press.Keys.Contains("shift") ? 1 : Presses(act, at, Undo());
 
-    private static bool Says(Control on) => !Content.Contains(on.Kind) && Undo().IsMatch(on.Name.Normalize().ToLowerInvariant());
+    /// <summary>Whether it copies or cuts, by the shortcut or by a button or menu that says so.</summary>
+    public static bool Copies(Act act, Surroundings at) => act is Act.Press { Keys: ["ctrl", "c" or "x" or "insert"] or ["shift", "delete"] } || Presses(act, at, CopyWord()) > 0;
+
+    /// <summary>Whether it puts in what is on the clipboard, by the shortcut or by a button or menu that says so. The line "paste" does
+    /// not: that is Fuse's own design.</summary>
+    public static bool Pastes(Act act, Surroundings at) =>
+        act is Act.Press press && (press.Keys[^1] == "v" && press.Keys.Contains("ctrl") || press.Keys[^1] == "insert" && press.Keys.Contains("shift")) || Presses(act, at, PasteWord()) > 0;
+
+    /// <summary>How often it presses a button or menu whose name holds one of the words.</summary>
+    private static int Presses(Act act, Surroundings at, Regex words)
+    {
+        return act switch
+        {
+            Act.Press { Keys: [.., "enter" or "space"] } => IsNamed(at.Focus) ? 1 : 0,
+            // Each space presses the button once more.
+            Act.Type type => IsNamed(at.Focus) ? type.Text.Count(c => c == ' ') : 0,
+            Act.Click click => IsNamed(at.Places[0]) ? click.Count : 0,
+            Act.Drag => at.Places.Any(IsNamed) ? 1 : 0,
+            _ => 0,
+        };
+        bool IsNamed(Control on) => !Content.Contains(on.Kind) && words.IsMatch(on.Name.Normalize().ToLowerInvariant());
+    }
+
+    /// <summary>How many Backspaces surely take back only this text. When in doubt fewer, and then the user is asked.</summary>
+    public static int TakenBackBy(string text) => TakenBackOneByOne().Count(text);
 
     public static Verdict Judge(Act act, Surroundings at)
     {
@@ -103,8 +144,10 @@ internal static partial class Gate
             // In an open menu a letter runs the command it stands for, whatever the highlighted one is called.
             if (at.Focus.Kind is "MenuItem" or "Menu" or "MenuBar" && (act is Act.Type || act is Act.Press { Keys: [{ Length: 1 }] or ["shift", { Length: 1 }] }))
                 return new(Ruling.Refuse, "A letter in an open menu runs a command unseen. Click the command instead.");
-            if (CardField().IsMatch(at.Focus.Name.Normalize().ToLowerInvariant())) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
+            if (CardField().IsMatch(at.Focus.Name.Normalize().ToLowerInvariant())) return new(Ruling.Refuse, PaymentDetails);
         }
+        if (!at.HasOwnCopy && Pastes(act, at))
+            return new(Ruling.Refuse, "The clipboard holds what the user copied, not you. Copy it yourself first, duplicate it in the app, or type it.");
         return act switch
         {
             // The right button only opens a menu.
@@ -141,7 +184,7 @@ internal static partial class Gate
     /// <param name="text">Without line breaks and tabs: those are pressed, and judged, on their own.</param>
     private static Verdict Typing(string text, Surroundings at)
     {
-        if (HasCardNumber(text)) return new(Ruling.Refuse, "This looks like payment details. Fuse never enters those.");
+        if (CompletesCardNumber(text, at)) return new(Ruling.Refuse, PaymentDetails);
         // A space presses the button that has the keyboard.
         return text.Contains(' ') ? Press(at.Focus, at.IsEditor) : Verdict.Allow;
     }
@@ -158,14 +201,17 @@ internal static partial class Gate
         var key = keys[^1];
         // They open menus and the letters over a ribbon, where the next key runs a command unseen.
         if (key == "f10" || keys[0] == "alt" && key.Length == 1) return new(Ruling.Refuse, $"{chord} opens a menu by letter. Click the menu instead.");
-        if (at.Site is not null && (key is ['f', >= '0' and <= '9', ..] || (keys.Contains("ctrl") || keys.Contains("alt")) && !PageChords.Contains(chord)))
-            return new(Ruling.Refuse, $"{chord} may belong to the browser. Use the page's own buttons.");
+        var isKnown = PageChords.Contains(chord) || at.Site is null && at.IsDesignApp && DesignChords.Contains(chord);
+        if (key is ['f', >= '0' and <= '9', ..] || (keys.Contains("ctrl") || keys.Contains("alt")) && !isKnown)
+            return new(Ruling.Refuse, at.Site is not null ? $"{chord} may belong to the browser. Use the page's own buttons." : $"{chord} may open something outside the design. Use the app's own buttons.");
+        if (keys.Count == 1 && key.Length == 1 && CompletesCardNumber(key, at)) return new(Ruling.Refuse, PaymentDetails);
         return key switch
         {
             "enter" when keys.Count > 1 && !keys.Contains("shift") => new(Ruling.Ask, "Send this?"),
             "enter" => Enter(at.Focus, at.IsEditor),
             "space" => Press(at.Focus, at.IsEditor),
-            "backspace" when at.JustTyped => Verdict.Allow,
+            // With Ctrl it takes a whole word, which may have begun before.
+            "backspace" when keys.Count == 1 && at.JustTyped => Verdict.Allow,
             "delete" or "backspace" => new(Ruling.Ask, "Delete what is selected?"),
             "x" when chord == "ctrl+x" => new(Ruling.Ask, "Cut what is selected?"),
             _ => Verdict.Allow,
@@ -174,8 +220,11 @@ internal static partial class Gate
 
     private static string Shown(string name) => name.Length <= 80 ? name : name[..80] + "…";
 
-    /// <summary>13 to 19 digits that pass the card check, however they are spaced.</summary>
-    private static bool HasCardNumber(string text) => Digits().Matches(text).Any(m =>
+    /// <summary>Whether the text is a card number, or makes one of what was typed before it.</summary>
+    private static bool CompletesCardNumber(string text, Surroundings at) => HasCardNumber(text) || HasCardNumber(at.TypedBefore + text);
+
+    /// <summary>13 to 19 digits that pass the card check, however they are spaced, or in groups over fields of their own.</summary>
+    private static bool HasCardNumber(string text) => Digits().Matches(text).Concat(CardInFields().Matches(text)).Any(m =>
     {
         var digits = m.Value.Where(char.IsAsciiDigit).Select(c => c - '0').ToArray();
         if (digits.Length is < 13 or > 19 || digits.Distinct().Count() == 1) return false;
@@ -199,4 +248,68 @@ internal static partial class Gate
     private static partial Regex CardField();
     [GeneratedRegex(@"\d(?:[ -]?\d){12,18}")]
     private static partial Regex Digits();
+    [GeneratedRegex(@"\b(?:[2-6][0-9]{3}\t[0-9]{4}\t[0-9]{4}\t[0-9]{4}|3[0-9]{3}\t[0-9]{6}\t[0-9]{5})\b")]
+    private static partial Regex CardInFields();
+    [GeneratedRegex(@"\b(copy|cut|sao chép|cắt)\b")]
+    private static partial Regex CopyWord();
+    [GeneratedRegex(@"\b(paste|dán)\b")]
+    private static partial Regex PasteWord();
+    /// <summary>One Backspace takes away one of these. Accents, emoji and other signs of several parts are left out: how many it takes
+    /// differs by app.</summary>
+    [GeneratedRegex(@"[^\p{M}\p{C}\p{So}]")]
+    private static partial Regex TakenBackOneByOne();
+}
+
+/// <summary>What FreeStyle typed so far in this job, kept as long as it could be the start of a card number. Never logged.</summary>
+internal sealed class Typed
+{
+    /// <summary>A tab stands between two fields, a line break where a new number starts.</summary>
+    private string _text = "";
+    private Control _into = new("", "");
+    /// <summary>How many Backspaces take back only what was typed just now.</summary>
+    private int _takenBack;
+
+    /// <summary>What the rules need to know when the keyboard is in <paramref name="focus"/>.</summary>
+    public string Before(Control focus) => focus == _into || _text is [.., '\t' or '\n'] ? _text : _text + GapBefore(focus);
+
+    public bool IsTakenBackIn(Control focus) => _takenBack > 0 && focus == _into;
+
+    /// <summary>Notes what was done with the keyboard in <paramref name="focus"/>, or with the mouse.</summary>
+    public void Note(Act act, Control focus)
+    {
+        var takenBack = _takenBack;
+        _takenBack = 0;
+        var isSame = focus == _into;
+        switch (act)
+        {
+            case Act.Type type:
+                Enter(focus, type.Text);
+                _takenBack = Gate.TakenBackBy(type.Text) + (isSame ? takenBack : 0);
+                break;
+            case Act.Press { Keys: ["backspace"] } when isSame:
+                _takenBack = Math.Max(0, takenBack - 1);
+                if (_text is not [.., not ('\t' or '\n')]) break;
+                var last = _text[^1];
+                _text = _text[..^1];
+                // Taking back what lies between two halves of a number joins them.
+                if (!char.IsAscii(last)) while (_text is [.., > '\x7f']) _text = _text[..^1];
+                break;
+            case Act.Press { Keys: ["tab"] or ["shift", "tab"] }: _text += GapBefore(focus); break;
+            case Act.Press { Keys: ["enter"] }: _text += "\n"; break;
+            case Act.Press { Keys: ["space"] }: Enter(focus, " "); break;
+            case Act.Press { Keys: [{ Length: 1 } key] }: Enter(focus, key); break;
+            // Whatever sign that makes, it is no digit.
+            case Act.Press { Keys: ["shift", { Length: 1 }] }: Enter(focus, "!"); break;
+            // Another place on a canvas is another text, but a field stays the same field wherever it is clicked.
+            case Act.Click or Act.Drag when !IsField(_into): _text += "\n"; break;
+        }
+    }
+
+    private void Enter(Control focus, string text) => (_text, _into) = (Before(focus) + text, focus);
+
+    private static bool IsField(Control on) => on.Kind is "Edit" or "ComboBox" or "Spinner";
+
+    /// <summary>Pages ask for a card number in one field or in several, one after the other. Numbers in other places have nothing to do
+    /// with each other.</summary>
+    private static string GapBefore(Control field) => IsField(field) ? "\t" : "\n";
 }

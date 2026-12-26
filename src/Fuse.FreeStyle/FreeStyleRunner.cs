@@ -28,12 +28,17 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
     internal const int MaxTurns = 40, MaxRefusals = 6, MaxSameTurns = 3;
     /// <summary>Screen pixels. Less than this and Windows calls it a click.</summary>
     private const int MinDrag = 8;
+    /// <summary>Characters typed between two looks at where the keyboard is: about a seventh of a second.</summary>
+    private const int TypedAtOnce = 16;
     private static readonly TimeSpan ReadBudget = TimeSpan.FromMilliseconds(800);
 
     internal IEyes Eyes { get; init; } = new WindowsEyes();
     internal IHand Hand { get; init; } = new WindowsHand();
     /// <summary>After a line, for the app to react; after the last one, for it to redraw before the next look.</summary>
     internal (int Line, int Turn) SettleMs { get; init; } = (140, 500);
+
+    /// <summary>How long the app may take to put on the clipboard what it was told to copy.</summary>
+    internal TimeSpan CopyPatience { get; init; } = TimeSpan.FromSeconds(1);
 
     /// <summary>How long the user has to bring the window back when Fuse cannot.</summary>
     internal TimeSpan ReturnPatience { get; init; } = TimeSpan.FromMinutes(2);
@@ -83,7 +88,10 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         /// <summary>Pastes that can still be undone. An undo beyond them could take back the user's work. A paste alone counts, because it
         /// surely makes a step to undo; a drag that caught nothing or a key that did nothing makes none, and Fuse cannot tell.</summary>
         private int _pasted;
-        private bool _justTyped, _isEditor;
+        private readonly Typed _typed = new();
+        /// <summary>The number the clipboard had when FreeStyle's own copy was on it; 0 when it never was. Any later number is somebody else's copy.</summary>
+        private uint _ownCopy;
+        private bool _isEditor, _isDesignApp;
         /// <summary>In a browser, what the work was started, and perhaps agreed to, on: this window, this app, this site.</summary>
         private string? _site;
         private (nint Window, DesignApp App) _begunOn;
@@ -202,27 +210,31 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         private async Task SettleAsync(ForegroundApp app, CancellationToken ct)
         {
             _process = owner.Eyes.ProcessOf(app.WindowHandle);
-            if (_process == 0 || app.WindowHandle == 0) throw new FreeStyleException("There's no window here to work in. Open your design, then ask again.", "No window at the starting point");
+            var isStoreApp = app.ProcessName.Equals(Gate.FrameHost, StringComparison.OrdinalIgnoreCase);
+            // When the app in the frame cannot be told, the frame's own name stays, and that is barred.
+            var process = (isStoreApp ? owner.Eyes.ProcessName(_process) : null) ?? app.ProcessName;
+            if (_process == 0 && !isStoreApp || app.WindowHandle == 0) throw new FreeStyleException("There's no window here to work in. Open your design, then ask again.", "No window at the starting point");
             _begunOn = (app.WindowHandle, app.App);
-            if (_process == Environment.ProcessId || Gate.WorkIn(app.ProcessName, app.App) == Ruling.Refuse)
-                throw new FreeStyleException("FreeStyle works in design apps only. Click your design, then ask again.", $"Barred: {app.ProcessName}");
+            if (_process == Environment.ProcessId || Gate.WorkIn(process, app.App) == Ruling.Refuse)
+                throw new FreeStyleException("FreeStyle works in design apps only. Click your design, then ask again.", $"Barred: {process}");
             // A web editor in a program of an unknown name is still a page in a browser, and so is any program that shows a page.
-            var isBrowser = Browsers.IsBrowser(app.ProcessName) || app.App is DesignApp.FigmaWeb or DesignApp.Canva && app.ProcessName.ToLowerInvariant() is not ("figma" or "canva");
-            if (isBrowser || Gate.WorkIn(app.ProcessName, app.App) == Ruling.Ask) _site = await SiteAsync(app, isBrowser, ct);
+            var isBrowser = Browsers.IsBrowser(process) || app.App is DesignApp.FigmaWeb or DesignApp.Canva && process.ToLowerInvariant() is not ("figma" or "canva");
+            if (isBrowser || Gate.WorkIn(process, app.App) == Ruling.Ask) _site = await SiteAsync(app, isBrowser, process, ct);
             if (isBrowser && _site is null)
-                throw new FreeStyleException("Fuse couldn't read which page this is. Click inside the page, then ask again.", $"No page address at the starting point in {app.ProcessName}");
+                throw new FreeStyleException("Fuse couldn't read which page this is. Click inside the page, then ask again.", $"No page address at the starting point in {process}");
             // The address decides which app a page is, not its title.
             var on = _site is null ? app.App : Gate.AppOn(_site);
             _isEditor = on is DesignApp.FigmaWeb or DesignApp.Canva;
+            _isDesignApp = Gate.WorkIn(process, on) == Ruling.Allow;
             if (job.StaysOn is { } wanted && on != wanted)
-                throw new FreeStyleException($"Open {(wanted == DesignApp.FigmaWeb ? "a Figma file" : wanted.ToString())} first, then ask again.", $"Expected {wanted}, found {on} in {app.ProcessName}");
+                throw new FreeStyleException($"Open {(wanted == DesignApp.FigmaWeb ? "a Figma file" : wanted.ToString())} first, then ask again.", $"Expected {wanted}, found {on} in {process}");
             var name = app.WindowTitle.Length <= 80 ? app.WindowTitle : app.WindowTitle[..80] + "…";
-            if (Gate.WorkIn(app.ProcessName, on) == Ruling.Ask && !await AskAsync(_site is null ? $"Let Fuse work in \"{name}\"?" : $"Let Fuse work on {new Uri(_site).Host}?", ct))
-                throw new FreeStyleException("Fuse didn't touch this window. Open your design app, then ask again.", $"The user said no to {app.ProcessName}");
+            if (Gate.WorkIn(process, on) == Ruling.Ask && !await AskAsync(_site is null ? $"Let Fuse work in \"{name}\"?" : $"Let Fuse work on {new Uri(_site).Host}?", ct))
+                throw new FreeStyleException("Fuse didn't touch this window. Open your design app, then ask again.", $"The user said no to {process}");
         }
 
         /// <summary>A browser starts describing its pages only once somebody asks, so the first answers may lack the page.</summary>
-        private async Task<string?> SiteAsync(ForegroundApp app, bool isBrowser, CancellationToken ct)
+        private async Task<string?> SiteAsync(ForegroundApp app, bool isBrowser, string process, CancellationToken ct)
         {
             for (var i = 0; i < 4; i++)
             {
@@ -230,7 +242,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 if (await owner.Eyes.ControlAtAsync(job.At, ct) is { Site: { } site }) return site;
             }
             // What lies at the point did not lead to the page, so look for the page in the window, then at the browser's address bar.
-            var found = await owner.Eyes.SiteInAsync(app.WindowHandle, job.At, isBrowser && Browsers.IsBrowser(app.ProcessName), ct);
+            var found = await owner.Eyes.SiteInAsync(app.WindowHandle, job.At, isBrowser && Browsers.IsBrowser(process), ct);
             owner.Diagnostic?.Invoke($"FreeStyle: the page's address came from {(found is null ? "nowhere" : "the window, not from the point")}.");
             return found;
         }
@@ -276,19 +288,13 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 else places.Add(screen.ToScreen(new(spot.X, spot.Y)));
             }
             if (act is Act.Drag && Math.Abs(places[0].X - places[1].X) + Math.Abs(places[0].Y - places[1].Y) < MinDrag) return (false, "that is a click, not a drag");
-            if (act is not Act.Type type)
-            {
-                var done = await StepAsync(act, places, title, ct);
-                if (done.Ok) _justTyped = _justTyped && act is Act.Press { Keys: ["backspace"] };
-                return Counted(done);
-            }
+            if (act is not Act.Type type) return Counted(await StepAsync(act, places, title, ct));
 
             // Enter and Tab move to another field or send, so each part of the text is judged where it lands.
             foreach (var part in Breaks().Split(type.Text.Replace("\r\n", "\n")).Where(p => p.Length > 0))
             {
                 var step = await StepAsync(part is "\n" or "\t" ? new Act.Press([part == "\n" ? "enter" : "tab"], type.Line) : new Act.Type(part, type.Line), places, title, ct);
                 if (!step.Ok) return step;
-                _justTyped = part is not ("\n" or "\t");
             }
             return Counted((true, "ok"));
         }
@@ -316,23 +322,74 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 // The user agreed to what was there then; the screen had time to change.
                 (var now, problem) = await AroundAsync(act, places, title, ct);
                 if (now is null) return problem;
-                if (!now.Places.SequenceEqual(around.Places) || now.Focus != around.Focus) return (false, "the screen changed while the user was asked. Look again.");
+                if (!now.Places.SequenceEqual(around.Places) || now.Focus != around.Focus || now.HasOwnCopy != around.HasOwnCopy) return (false, "the screen changed while the user was asked. Look again.");
             }
 
+            var clipboard = owner.Eyes.Clipboard();
             switch (act)
             {
                 case Act.Move: await owner.Hand.MoveAsync(places[0], ct); break;
                 case Act.Click click: await owner.Hand.ClickAsync(places[0], click.Button, click.Count, click.Shift, ct); break;
                 case Act.Drag drag: await owner.Hand.DragAsync(places[0], places[1], drag.Shift, ct); break;
                 case Act.Scroll scroll: await owner.Hand.ScrollAsync(places[0], scroll.Right, scroll.Down, ct); break;
-                case Act.Type type: await owner.Hand.TypeAsync(type.Text, ct); break;
+                case Act.Type type:
+                    if (await TypeAsync(type, around.Focus, title, ct) is { } stopped) return stopped;
+                    break;
                 case Act.Press press: await owner.Hand.PressAsync(press.Keys, ct); break;
                 case Act.Paste when job.Paste is { } design: await owner.Hand.PasteAsync(design, ct); break;
                 case Act.Paste: return (false, "there is nothing to paste");
             }
+            if (act is not Act.Type) _typed.Note(act, around.Focus);
             _pasted += act is Act.Paste ? 1 : -undoes;
+            if (Gate.Copies(act, around)) await WaitForCopyAsync(clipboard, ct);
             await Task.Delay(owner.SettleMs.Line, ct);
+            NoteCopy(act, around, clipboard);
             return (true, "ok");
+        }
+
+        /// <summary>Types a little at a time and looks in between, because a window that comes up meanwhile gets the rest of the keys.
+        /// What was typed is noted as it goes, so it counts also when the rest is not. Null when all of it was typed.</summary>
+        private async Task<(bool Ok, string Result)?> TypeAsync(Act.Type type, Control focus, string title, CancellationToken ct)
+        {
+            var window = owner.Eyes.WindowInFront();
+            var text = type.Text;
+            for (var done = 0; done < text.Length;)
+            {
+                if (done > 0 && !await IsStillInAsync(window, focus, title, ct))
+                    return (false, $"the keyboard left this place after {done} characters, so the rest was not typed. Look again, then type what is missing.");
+                var end = Math.Min(done + TypedAtOnce, text.Length);
+                // The two halves of an emoji stay together.
+                if (end < text.Length && char.IsLowSurrogate(text[end])) end++;
+                var some = text[done..end];
+                await owner.Hand.TypeAsync(some, ct);
+                _typed.Note(type with { Text = some }, focus);
+                done = end;
+            }
+            return null;
+        }
+
+        /// <summary>Whether the keyboard is where it was when the text was judged. Never fetches the window: what came up may need the user.</summary>
+        private async Task<bool> IsStillInAsync(nint window, Control focus, string title, CancellationToken ct) =>
+            owner.Eyes.WindowInFront() == window && owner.Eyes.ProcessInFront() == _process && (_site is null || owner.Eyes.TitleInFront() == title)
+            && await owner.Eyes.FocusAsync(ct) == focus;
+
+        private async Task WaitForCopyAsync(ClipboardState before, CancellationToken ct)
+        {
+            var until = Environment.TickCount64 + (long)owner.CopyPatience.TotalMilliseconds;
+            while (owner.Eyes.Clipboard().Number == before.Number && Environment.TickCount64 < until) await Task.Delay(40, ct);
+        }
+
+        /// <summary>Remembers the clipboard as FreeStyle's own when it made this app put something there.</summary>
+        private void NoteCopy(Act act, Surroundings around, ClipboardState before)
+        {
+            var now = owner.Eyes.Clipboard();
+            if (now.Number == before.Number) return;
+            var isByApp = now.Owner == _process;
+            // Some apps do not say that it was them. That will do right after a copy, when nobody else is expected.
+            var isCopied = Gate.Copies(act, around) && (isByApp || now.Owner == 0);
+            // Some apps put the real thing there only when it is first pasted, which counts as a change too.
+            var isDelivered = around.HasOwnCopy && Gate.Pastes(act, around) && isByApp && before.Owner == now.Owner;
+            if (isCopied || isDelivered) _ownCopy = now.Number;
         }
 
         private async Task<(Surroundings? Around, (bool Ok, string Result) Problem)> AroundAsync(Act act, IReadOnlyList<PixelPoint> places, string title, CancellationToken ct)
@@ -344,6 +401,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 return (null, Refuse(there == Environment.ProcessId ? "Fuse's own panel lies over this place. Use another place." : "another program's window is there. Stay in this one."));
             }
             var controls = new List<Control>();
+            var hasOwnCopy = _ownCopy != 0 && _ownCopy == owner.Eyes.Clipboard().Number;
             if (act is Act.Click or Act.Drag)
             {
                 foreach (var place in places)
@@ -352,12 +410,12 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                     controls.Add(control);
                 }
             }
-            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, Site: _site, IsEditor: _isEditor), default);
+            if (act is not (Act.Type or Act.Press or Act.Paste)) return (new(controls, Site: _site, IsEditor: _isEditor, HasOwnCopy: hasOwnCopy, IsDesignApp: _isDesignApp), default);
             if (owner.Eyes.ProcessInFront() != _process && !await owner.Eyes.BringForwardAsync(_begunOn.Window, ct)) return (null, (false, "the keyboard is not in this window. Click an empty part of it first."));
             // A browser's title names its page. Another page may be another site, so the keys wait for the next look.
             if (_site is not null && owner.Eyes.TitleInFront() != title) return (null, (false, "the page changed. Look again."));
             if (await owner.Eyes.FocusAsync(ct) is not { } focus) return (null, (false, "Windows did not say where the keyboard is, so nothing was typed. Click the place first."));
-            return (new(controls, focus, _site, _justTyped, _isEditor), default);
+            return (new(controls, focus, _site, _typed.IsTakenBackIn(focus), _isEditor, _typed.Before(focus), hasOwnCopy, _isDesignApp), default);
         }
 
         private (bool, string) Refuse(string reason)

@@ -49,16 +49,27 @@ pub struct Surroundings {
     pub focus: Control,
     /// In a browser, the one site the work is on; None in other apps.
     pub site: Option<String>,
-    /// Whether the line before this one typed text, so a Backspace only corrects it.
+    /// Whether what a Backspace takes back was typed by FreeStyle just now, into this same control, so it only corrects.
     pub just_typed: bool,
+    /// What FreeStyle typed before, as `typed_here` wants it: a number can be typed in parts.
+    pub typed_before: String,
+    /// Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.
+    pub has_own_copy: bool,
     /// In an app or on a site known for its design canvas, where a nameless surface is that canvas.
     pub is_editor: bool,
+    /// Whether the program is one made for design, whose own shortcuts are known.
+    pub is_design_app: bool,
 }
 
+/// The program that draws the window around Store apps.
+pub const FRAME_HOST: &str = "applicationframehost";
+
 /// Programs FreeStyle never works in, whatever was asked: they can change the PC itself or hold secrets.
-const BARRED: [&str; 34] = [
+const BARRED: [&str; 35] = [
     "",
     "fuse",
+    // The frame around every Store app, Windows Settings too. It counts as the app in it, and is only met here when that is not known.
+    FRAME_HOST,
     "explorer",
     "cmd",
     "powershell",
@@ -183,6 +194,69 @@ const PAGE_CHORDS: [&str; 33] = [
     "ctrl+alt+g",
 ];
 
+/// What may be pressed in an app made for design, besides what may be in a page. A list here too, because other shortcuts open macro
+/// editors and script consoles, or leave the design: other files, printing, settings. Function keys are never among them. Left out on
+/// purpose, although design apps have them: ctrl+shift+c, i and j and ctrl+alt+i, which open the developer tools of apps made as pages,
+/// and ctrl+pageup and pagedown, which in Blender lead to the workspace with its console.
+const DESIGN_CHORDS: [&str; 56] = [
+    "ctrl+d",
+    "ctrl+e",
+    "ctrl+f",
+    "ctrl+j",
+    "ctrl+l",
+    "ctrl+m",
+    "ctrl+r",
+    "ctrl+s",
+    "ctrl+t",
+    "ctrl+u",
+    "ctrl+1",
+    "ctrl+2",
+    "ctrl+3",
+    "ctrl+4",
+    "ctrl+5",
+    "ctrl+6",
+    "ctrl+7",
+    "ctrl+8",
+    "ctrl+9",
+    "ctrl+;",
+    "ctrl+space",
+    "ctrl+delete",
+    "ctrl+insert",
+    "ctrl+shift+a",
+    "ctrl+shift+b",
+    "ctrl+shift+d",
+    "ctrl+shift+e",
+    "ctrl+shift+l",
+    "ctrl+shift+n",
+    "ctrl+shift+r",
+    "ctrl+shift+t",
+    "ctrl+shift+u",
+    "ctrl+shift+,",
+    "ctrl+shift+.",
+    "ctrl+shift+=",
+    "ctrl+shift+-",
+    "ctrl+shift+;",
+    "ctrl+shift+up",
+    "ctrl+shift+down",
+    "ctrl+shift+home",
+    "ctrl+shift+end",
+    "ctrl+alt+0",
+    "ctrl+alt+z",
+    "ctrl+alt+shift+e",
+    "alt+backspace",
+    "alt+delete",
+    "alt+left",
+    "alt+right",
+    "alt+up",
+    "alt+down",
+    "alt+shift+left",
+    "alt+shift+right",
+    "alt+shift+up",
+    "alt+shift+down",
+    "alt+shift+=",
+    "alt+shift+-",
+];
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Leave {
     Allow,
@@ -226,6 +300,11 @@ pattern!(UNDO, r"\b(undo|step back(ward)?|revert|hoàn tác)\b");
 pattern!(MESSAGE, r"\b(message|comment|reply|chat|post|tweet|email|mail|compose|tin nhắn|bình luận|trả lời)\b");
 pattern!(CARD_FIELD, r"\b(card number|cardnumber|cvv|cvc|security code|expiry|expiration|iban|số thẻ)\b");
 pattern!(DIGITS, r"\d(?:[ -]?\d){12,18}");
+pattern!(CARD_IN_FIELDS, r"\b(?:[2-6][0-9]{3}\t[0-9]{4}\t[0-9]{4}\t[0-9]{4}|3[0-9]{3}\t[0-9]{6}\t[0-9]{5})\b");
+pattern!(COPIES, r"\b(copy|cut|sao chép|cắt)\b");
+pattern!(PASTES, r"\b(paste|dán)\b");
+// One Backspace takes away one of these. Accents, emoji and other signs of several parts are left out: how many it takes differs by app.
+pattern!(TAKEN_BACK_ONE_BY_ONE, r"[^\p{M}\p{C}\p{So}\x{10000}-\x{10FFFF}]");
 
 /// Whether a name holds one of the words. A name Windows cannot read counts as holding them all, so it gets the strictest answer.
 fn says(name: &str, words: &Regex) -> bool {
@@ -234,20 +313,50 @@ fn says(name: &str, words: &Regex) -> bool {
 
 /// How many steps it takes back in the app, by the shortcut or by a button or menu that says so.
 pub fn undoes(act: &Act, at: &Surroundings) -> usize {
-    let is_undo = |on: &Control| !holds_content(on) && says(&on.name, &UNDO);
+    let is_shortcut = match keys_of(act).as_slice() {
+        ["alt", "backspace"] => true,
+        [held @ .., "z"] => held.contains(&"ctrl") && !held.contains(&"shift"),
+        _ => false,
+    };
+    if is_shortcut { 1 } else { presses(act, at, &UNDO) }
+}
+
+/// Whether it copies or cuts, by the shortcut or by a button or menu that says so.
+pub fn copies(act: &Act, at: &Surroundings) -> bool {
+    matches!(keys_of(act).as_slice(), ["ctrl", "c" | "x" | "insert"] | ["shift", "delete"]) || presses(act, at, &COPIES) > 0
+}
+
+/// Whether it puts in what is on the clipboard, by the shortcut or by a button or menu that says so. The line "paste" does not: that is
+/// Fuse's own design.
+pub fn pastes(act: &Act, at: &Surroundings) -> bool {
+    let is_shortcut = match keys_of(act).as_slice() {
+        [held @ .., "v"] => held.contains(&"ctrl"),
+        [held @ .., "insert"] => held.contains(&"shift"),
+        _ => false,
+    };
+    is_shortcut || presses(act, at, &PASTES) > 0
+}
+
+/// How often it presses a button or menu whose name holds one of the words.
+fn presses(act: &Act, at: &Surroundings, words: &Regex) -> usize {
+    let is_named = |on: &Control| !holds_content(on) && says(&on.name, words);
     match act {
-        Act::Press(keys) => match names(keys).as_slice() {
-            [.., "enter" | "space"] => usize::from(is_undo(&at.focus)),
-            ["alt", "backspace"] => 1,
-            [held @ .., "z"] => usize::from(held.contains(&"ctrl") && !held.contains(&"shift")),
-            _ => 0,
-        },
+        Act::Press(keys) => usize::from(keys.last().is_some_and(|key| matches!(key.name, "enter" | "space")) && is_named(&at.focus)),
         // Each space presses the button once more.
-        Act::Type(text) if is_undo(&at.focus) => text.matches(' ').count(),
-        Act::Click { count, .. } if at.places.iter().any(is_undo) => *count,
-        Act::Drag { .. } => usize::from(at.places.iter().any(is_undo)),
+        Act::Type(text) if is_named(&at.focus) => text.matches(' ').count(),
+        Act::Click { count, .. } if at.places.iter().any(is_named) => *count,
+        Act::Drag { .. } => usize::from(at.places.iter().any(is_named)),
         _ => 0,
     }
+}
+
+/// How many Backspaces surely take back only this text. When in doubt fewer, and then the user is asked.
+pub fn taken_back_by(text: &str) -> usize {
+    TAKEN_BACK_ONE_BY_ONE.find_iter(text).count()
+}
+
+fn keys_of(act: &Act) -> Vec<&'static str> {
+    if let Act::Press(keys) = act { names(keys) } else { vec![] }
 }
 
 fn names(keys: &[Key]) -> Vec<&'static str> {
@@ -265,6 +374,9 @@ pub fn judge(act: &Act, at: &Surroundings) -> Verdict {
     if uses_keys && let Some(why) = keeps_out(act, &at.focus) {
         return refuse(why);
     }
+    if !at.has_own_copy && pastes(act, at) {
+        return refuse("The clipboard holds what the user copied, not you. Copy it yourself first, duplicate it in the app, or type it.");
+    }
     match act {
         // The right button only opens a menu.
         Act::Click { button: MouseButton::Right, .. } => Verdict::Allow,
@@ -279,9 +391,11 @@ pub fn judge(act: &Act, at: &Surroundings) -> Verdict {
     }
 }
 
+const PAYMENT_DETAILS: &str = "This looks like payment details. Fuse never enters those.";
+
 /// Why nothing may get into the control that has the keyboard, however it would: typed, pasted, or one key at a time.
 fn keeps_out(act: &Act, focus: &Control) -> Option<&'static str> {
-    let keys = if let Act::Press(keys) = act { names(keys) } else { vec![] };
+    let keys = keys_of(act);
     if matches!(keys.as_slice(), ["tab"] | ["shift", "tab"]) {
         return None;
     }
@@ -293,7 +407,7 @@ fn keeps_out(act: &Act, focus: &Control) -> Option<&'static str> {
     if matches!(focus.kind, "MenuItem" | "Menu" | "MenuBar") && is_letter {
         return Some("A letter in an open menu runs a command unseen. Click the command instead.");
     }
-    says(&focus.name, &CARD_FIELD).then_some("This looks like payment details. Fuse never enters those.")
+    says(&focus.name, &CARD_FIELD).then_some(PAYMENT_DETAILS)
 }
 
 fn pressing(on: &Control, is_editor: bool) -> Verdict {
@@ -324,8 +438,8 @@ fn pressing_named(on: &Control) -> Verdict {
 
 /// `text` has no line breaks and tabs: those are pressed, and judged, on their own.
 fn typing(text: &str, at: &Surroundings) -> Verdict {
-    if has_card_number(text) {
-        return refuse("This looks like payment details. Fuse never enters those.");
+    if completes_card_number(text, at) {
+        return refuse(PAYMENT_DETAILS);
     }
     // A space presses the button that has the keyboard.
     if text.contains(' ') { pressing(&at.focus, at.is_editor) } else { Verdict::Allow }
@@ -368,14 +482,24 @@ fn chord(keys: &[&str], at: &Surroundings) -> Verdict {
     }
     let is_function_key = key.len() > 1 && key.starts_with('f');
     let is_shortcut = held.iter().any(|key| matches!(*key, "ctrl" | "alt"));
-    if at.site.is_some() && (is_function_key || is_shortcut && !PAGE_CHORDS.contains(&chord.as_str())) {
-        return refuse(format!("{chord} may belong to the browser. Use the page's own buttons."));
+    let is_known =
+        PAGE_CHORDS.contains(&chord.as_str()) || at.site.is_none() && at.is_design_app && DESIGN_CHORDS.contains(&chord.as_str());
+    if is_function_key || is_shortcut && !is_known {
+        return refuse(if at.site.is_some() {
+            format!("{chord} may belong to the browser. Use the page's own buttons.")
+        } else {
+            format!("{chord} may open something outside the design. Use the app's own buttons.")
+        });
+    }
+    if held.is_empty() && key.len() == 1 && completes_card_number(key, at) {
+        return refuse(PAYMENT_DETAILS);
     }
     match *key {
         "enter" if !held.is_empty() && !held.contains(&"shift") => ask("Send this?"),
         "enter" => enter(&at.focus, at.is_editor),
         "space" => pressing(&at.focus, at.is_editor),
-        "backspace" if at.just_typed => Verdict::Allow,
+        // With Ctrl it takes a whole word, which may have begun before.
+        "backspace" if held.is_empty() && at.just_typed => Verdict::Allow,
         "delete" | "backspace" => ask("Delete what is selected?"),
         "x" if chord == "ctrl+x" => ask("Cut what is selected?"),
         _ => Verdict::Allow,
@@ -386,9 +510,14 @@ fn shown(name: &str) -> String {
     text::cut(name, 80, 80)
 }
 
-/// 13 to 19 digits that pass the card check, however they are spaced.
+/// Whether the text is a card number, or makes one of what was typed before it.
+fn completes_card_number(text: &str, at: &Surroundings) -> bool {
+    has_card_number(text) || has_card_number(&format!("{}{text}", at.typed_before))
+}
+
+/// 13 to 19 digits that pass the card check, however they are spaced, or in groups over fields of their own.
 fn has_card_number(text: &str) -> bool {
-    DIGITS.find_iter(text).any(|found| {
+    DIGITS.find_iter(text).chain(CARD_IN_FIELDS.find_iter(text)).any(|found| {
         let digits: Vec<u32> = found.as_str().chars().filter_map(|c| c.to_digit(10)).collect();
         if !(13..=19).contains(&digits.len()) || digits.iter().all(|d| *d == digits[0]) {
             return false;
@@ -397,6 +526,84 @@ fn has_card_number(text: &str) -> bool {
         let sum: u32 = digits.iter().rev().enumerate().map(|(i, d)| if i % 2 == 0 { *d } else { doubled(*d) }).sum();
         sum % 10 == 0
     })
+}
+
+/// What FreeStyle typed so far in this job, kept as long as it could be the start of a card number. Never logged.
+#[derive(Default)]
+pub struct Typed {
+    /// A tab stands between two fields, a line break where a new number starts.
+    text: String,
+    into: Control,
+    /// How many Backspaces take back only what was typed just now.
+    taken_back: usize,
+}
+
+impl Typed {
+    /// What the rules need to know when the keyboard is in `focus`.
+    pub fn before(&self, focus: &Control) -> String {
+        let goes_on = *focus == self.into || self.text.ends_with(['\t', '\n']);
+        let gap = if goes_on { "" } else { gap_before(focus) };
+        format!("{}{gap}", self.text)
+    }
+
+    pub fn is_taken_back_in(&self, focus: &Control) -> bool {
+        self.taken_back > 0 && *focus == self.into
+    }
+
+    /// Notes what was done with the keyboard in `focus`, or with the mouse.
+    pub fn note(&mut self, act: &Act, focus: &Control) {
+        let taken_back = std::mem::take(&mut self.taken_back);
+        let is_same = *focus == self.into;
+        match (act, keys_of(act).as_slice()) {
+            (Act::Type(text), _) => {
+                self.enter(focus);
+                self.text.push_str(text);
+                self.taken_back = taken_back_by(text) + if is_same { taken_back } else { 0 };
+            }
+            (_, ["backspace"]) if is_same => {
+                self.taken_back = taken_back.saturating_sub(1);
+                // Taking back what lies between two halves of a number joins them.
+                if !self.text.ends_with(['\t', '\n'])
+                    && let Some(last) = self.text.pop()
+                    && !last.is_ascii()
+                {
+                    self.text.truncate(self.text.trim_end_matches(|c: char| !c.is_ascii()).len());
+                }
+            }
+            (_, ["tab"] | ["shift", "tab"]) => self.text.push_str(gap_before(focus)),
+            (_, ["enter"]) => self.text.push('\n'),
+            (_, ["space"]) => {
+                self.enter(focus);
+                self.text.push(' ');
+            }
+            (_, [key]) if key.len() == 1 => {
+                self.enter(focus);
+                self.text.push_str(key);
+            }
+            // Whatever sign that makes, it is no digit.
+            (_, ["shift", key]) if key.len() == 1 => {
+                self.enter(focus);
+                self.text.push('!');
+            }
+            // Another place on a canvas is another text, but a field stays the same field wherever it is clicked.
+            (Act::Click { .. } | Act::Drag { .. }, _) if !is_field(&self.into) => self.text.push('\n'),
+            _ => {}
+        }
+    }
+
+    fn enter(&mut self, focus: &Control) {
+        self.text = self.before(focus);
+        self.into = focus.clone();
+    }
+}
+
+fn is_field(on: &Control) -> bool {
+    matches!(on.kind, "Edit" | "ComboBox" | "Spinner")
+}
+
+/// Pages ask for a card number in one field or in several, one after the other. Numbers in other places have nothing to do with each other.
+fn gap_before(field: &Control) -> &'static str {
+    if is_field(field) { "\t" } else { "\n" }
 }
 
 #[cfg(test)]

@@ -18,7 +18,13 @@ pub trait Eyes {
     fn process_at(&self, at: PixelPoint) -> u32;
     /// The program whose window has the keyboard.
     fn process_in_front(&self) -> u32;
+    /// The program a window belongs to. For a Store app that is the app, not the frame Windows draws around it; 0 when it cannot be told.
     fn process_of(&self, window: WindowHandle) -> u32;
+    /// None when Windows does not tell.
+    fn process_name(&self, process: u32) -> Option<String>;
+    /// The window that has the keyboard; 0 when none has.
+    fn window_in_front(&self) -> WindowHandle;
+    fn clipboard(&self) -> Clipboard;
     /// The title of the window that has the keyboard: a browser's says which page it shows.
     fn title_in_front(&self) -> String;
     /// The control under the point; None when Windows does not say in time.
@@ -30,6 +36,15 @@ pub trait Eyes {
     fn site_in(&self, window: WindowHandle, at: PixelPoint, has_address_bar: bool, cancel: &Cancel) -> Outcome<Option<String>>;
     /// Gives the window the keyboard again. False when Windows does not allow it.
     fn bring_forward(&self, window: WindowHandle, cancel: &Cancel) -> Outcome<bool>;
+}
+
+/// The clipboard without what is on it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Clipboard {
+    /// Goes up with every change; 0 when Windows does not tell.
+    pub number: u32,
+    /// The program that changed it last; 0 when that did not say who it is.
+    pub owner: u32,
 }
 
 /// An app that stopped answering must not hold Fuse up.
@@ -50,6 +65,16 @@ impl Eyes for WindowsEyes {
     }
     fn process_of(&self, window: WindowHandle) -> u32 {
         win::process_of(window)
+    }
+    fn process_name(&self, process: u32) -> Option<String> {
+        win::process_name(process)
+    }
+    fn window_in_front(&self) -> WindowHandle {
+        win::window_in_front()
+    }
+    fn clipboard(&self) -> Clipboard {
+        let (number, owner) = win::clipboard_state();
+        Clipboard { number, owner }
     }
     fn title_in_front(&self) -> String {
         win::title(win::window_in_front())

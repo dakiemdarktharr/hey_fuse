@@ -8,7 +8,8 @@ use fuse_contracts::{Cancel, Fail, Outcome, PixelPoint};
 
 use crate::keys::{self, Key};
 use crate::lines::MouseButton;
-use crate::win::{self, clipboard};
+use crate::win;
+use crate::win::clipboard::{self, Copied};
 
 pub trait Hand {
     fn move_to(&mut self, to: PixelPoint, cancel: &Cancel) -> Outcome<()>;
@@ -52,10 +53,11 @@ pub trait Desk: Send {
     /// Fails, with a detail for the log, when Windows did not take every event.
     fn send(&mut self, events: &[Event]) -> Result<(), String>;
     fn pause(&mut self, time: Duration, cancel: &Cancel) -> Outcome<()>;
-    fn copied_text(&mut self) -> Result<Option<String>, String>;
-    fn copy(&mut self, text: &str) -> Result<(), String>;
+    /// None when what was copied is no text.
+    fn copied(&mut self) -> Result<Option<Copied>, String>;
+    fn copy(&mut self, what: &Copied) -> Result<(), String>;
     /// Copies `theirs`, but only while `ours` is still what was copied last.
-    fn put_back(&mut self, ours: &str, theirs: &str) -> Result<(), String>;
+    fn put_back(&mut self, ours: &str, theirs: &Copied) -> Result<(), String>;
 }
 
 pub struct RealDesk;
@@ -70,14 +72,14 @@ impl Desk for RealDesk {
     fn pause(&mut self, time: Duration, cancel: &Cancel) -> Outcome<()> {
         cancel.sleep(time)
     }
-    fn copied_text(&mut self) -> Result<Option<String>, String> {
-        patiently(clipboard::text)
+    fn copied(&mut self) -> Result<Option<Copied>, String> {
+        patiently(clipboard::copied)
     }
-    fn copy(&mut self, text: &str) -> Result<(), String> {
-        patiently(|| clipboard::set_text(text))
+    fn copy(&mut self, what: &Copied) -> Result<(), String> {
+        patiently(|| clipboard::set(what))
     }
-    fn put_back(&mut self, ours: &str, theirs: &str) -> Result<(), String> {
-        patiently(|| clipboard::replace_text(ours, theirs))
+    fn put_back(&mut self, ours: &str, theirs: &Copied) -> Result<(), String> {
+        patiently(|| clipboard::replace(ours, theirs))
     }
 }
 
@@ -241,8 +243,8 @@ impl<D: Desk> Hand for WindowsHand<D> {
     }
 
     fn paste(&mut self, text: &str, cancel: &Cancel) -> Outcome<()> {
-        let before = self.desk.copied_text().map_err(clipboard_is_held)?;
-        self.desk.copy(text).map_err(clipboard_is_held)?;
+        let before = self.desk.copied().map_err(clipboard_is_held)?;
+        self.desk.copy(&Copied::in_passing(text)).map_err(clipboard_is_held)?;
         let pasted = self.press(&[keys::CTRL, keys::V], cancel).and_then(|()| self.desk.pause(CLIPBOARD_READ, cancel));
         // Also after a stop. Losing the user's own text is worth telling before anything else.
         if let Some(before) = before {
@@ -276,14 +278,14 @@ mod tests {
     #[derive(Default)]
     struct Paper {
         sent: Vec<Event>,
-        clipboard: Option<String>,
+        clipboard: Option<Copied>,
         /// What the clipboard held each time Ctrl+V was pressed.
-        pasted: Vec<Option<String>>,
+        pasted: Vec<Option<Copied>>,
         refuses: bool,
         /// Cancelled when the left button goes down.
         stops_at_button: Option<Cancel>,
         /// Copied by the user while Fuse waits for the app to paste.
-        user_copies: Option<String>,
+        user_copies: Option<Copied>,
     }
 
     impl Desk for Paper {
@@ -311,16 +313,16 @@ mod tests {
             }
             cancel.check()
         }
-        fn copied_text(&mut self) -> Result<Option<String>, String> {
+        fn copied(&mut self) -> Result<Option<Copied>, String> {
             Ok(self.clipboard.clone())
         }
-        fn copy(&mut self, text: &str) -> Result<(), String> {
-            self.clipboard = Some(text.into());
+        fn copy(&mut self, what: &Copied) -> Result<(), String> {
+            self.clipboard = Some(what.clone());
             Ok(())
         }
-        fn put_back(&mut self, ours: &str, theirs: &str) -> Result<(), String> {
-            if self.clipboard.as_deref() == Some(ours) {
-                self.clipboard = Some(theirs.into());
+        fn put_back(&mut self, ours: &str, theirs: &Copied) -> Result<(), String> {
+            if self.clipboard.as_ref().is_some_and(|now| now.text == ours) {
+                self.clipboard = Some(theirs.clone());
             }
             Ok(())
         }
@@ -370,21 +372,32 @@ mod tests {
 
     #[test]
     fn a_paste_gives_the_user_their_own_text_back() {
-        let paper = |mine: Option<&str>| Paper { clipboard: mine.map(Into::into), ..Default::default() };
-        let mut hand = WindowsHand::at(paper(Some("theirs")));
+        let theirs = Copied::unmarked("theirs");
+        let paper = || Paper { clipboard: Some(theirs.clone()), ..Default::default() };
+        let mut hand = WindowsHand::at(paper());
         hand.paste("<svg/>", &Cancel::new()).unwrap();
-        assert_eq!((hand.desk.pasted.clone(), hand.desk.clipboard.as_deref()), (vec![Some("<svg/>".into())], Some("theirs")));
+        assert_eq!(hand.desk.pasted.iter().flatten().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["<svg/>"]);
+        assert_eq!(hand.desk.clipboard.as_ref(), Some(&theirs));
 
         // Also when stopped half-way.
-        let mut hand = WindowsHand::at(paper(Some("theirs")));
+        let mut hand = WindowsHand::at(paper());
         let stop = Cancel::new();
         stop.cancel();
         assert_eq!(hand.paste("<svg/>", &stop), Err(Fail::Cancelled));
-        assert_eq!(hand.desk.clipboard.as_deref(), Some("theirs"));
+        assert_eq!(hand.desk.clipboard.as_ref(), Some(&theirs));
 
         // But not over something they copied since.
-        let mut hand = WindowsHand::at(Paper { user_copies: Some("newer".into()), ..paper(Some("theirs")) });
+        let mut hand = WindowsHand::at(Paper { user_copies: Some(Copied::unmarked("newer")), ..paper() });
         hand.paste("<svg/>", &Cancel::new()).unwrap();
-        assert_eq!(hand.desk.clipboard.as_deref(), Some("newer"));
+        assert_eq!(hand.desk.clipboard, Some(Copied::unmarked("newer")));
+    }
+
+    #[test]
+    fn a_secret_copy_stays_out_of_the_clipboard_history_and_so_does_what_fuse_pastes() {
+        let secret = Copied::in_passing("hunter2");
+        let mut hand = WindowsHand::at(Paper { clipboard: Some(secret.clone()), ..Default::default() });
+        hand.paste("<svg/>", &Cancel::new()).unwrap();
+        assert_eq!(hand.desk.pasted, [Some(Copied::in_passing("<svg/>"))]);
+        assert_eq!(hand.desk.clipboard, Some(secret));
     }
 }

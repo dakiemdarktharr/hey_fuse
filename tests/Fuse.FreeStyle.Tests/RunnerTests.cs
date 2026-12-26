@@ -26,6 +26,13 @@ public class RunnerTests
         public DesignApp App = DesignApp.FigmaWeb;
         public string Process = "chrome";
         public int InFront = Figma, Under = Figma, LetGoes;
+        /// <summary>The program every window belongs to; 0 for a Store app that Windows cannot tell.</summary>
+        public int BelongsTo = Figma;
+        /// <summary>What that program is called.</summary>
+        public string? Program;
+        public ClipboardState Copied = new(5, Other);
+        /// <summary>Changes the clipboard, as the program with that number does.</summary>
+        public void CopiedBy(int owner) => Copied = new(Copied.Number + 1, owner);
         public Control? Control = new("Document", "", Site: Site), Focus = new("Document", "", Site: Site);
         public nint Window = 1;
         public string Title = "Page - Figma";
@@ -33,7 +40,7 @@ public class RunnerTests
         public Action? OnHand;
         public UiElement[] Elements = [new(3, "Button", "Frame", new(1000, 1000, 40, 20))];
 
-        public FreeStyleRunner Runner() => new(this, this, this, Watch) { Eyes = this, Hand = this, SettleMs = (0, 0), ReturnPatience = Patience };
+        public FreeStyleRunner Runner() => new(this, this, this, Watch) { Eyes = this, Hand = this, SettleMs = (0, 0), CopyPatience = TimeSpan.Zero, ReturnPatience = Patience };
         public TimeSpan Patience = TimeSpan.Zero;
         public string? SiteInWindow;
         /// <summary>What happens when Fuse fetches its window; null when Windows does not allow it.</summary>
@@ -55,7 +62,10 @@ public class RunnerTests
             Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(Window, Process, "Page - Figma", App, null), Elements));
         public int ProcessAt(PixelPoint at) => Under;
         public int ProcessInFront() => InFront;
-        public int ProcessOf(nint window) => Figma;
+        public int ProcessOf(nint window) => BelongsTo;
+        public string? ProcessName(int process) => Program;
+        public nint WindowInFront() => Window;
+        public ClipboardState Clipboard() => Copied;
         public string TitleInFront() => Title;
         public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => Task.FromResult(Control);
         public Task<Control?> FocusAsync(CancellationToken ct) => Task.FromResult(Focus);
@@ -307,6 +317,117 @@ public class RunnerTests
         Assert.Equal(["type Ann", "press tab"], w.Did);
         Assert.Contains("password", w.Turns[1].Results[0]);
         Assert.DoesNotContain("secret", string.Join(' ', w.Turns[1].Results));
+    }
+
+    [Fact]
+    public async Task What_the_user_copied_is_never_pasted()
+    {
+        var w = new World().Says("press ctrl+v", "press ctrl+c\npress ctrl+v", "done \"ok\"");
+        await Run(w);
+        // Nothing was selected, so the copying changed nothing.
+        Assert.Equal(["press ctrl+c"], w.Did);
+        Assert.Contains("refused", w.Turns[1].Results[0]);
+        Assert.Contains("refused", w.Turns[2].Results[1]);
+
+        // Another program put something there instead of this one.
+        w = new World().Says("press ctrl+c\npress ctrl+v", "done \"ok\"");
+        w.OnHand = () => w.CopiedBy(Other);
+        await Run(w);
+        Assert.Equal(["press ctrl+c"], w.Did);
+    }
+
+    [Theory]
+    [InlineData("press ctrl+c", Figma)]
+    [InlineData("press ctrl+c", 0)]
+    [InlineData("press ctrl+x", Figma)]
+    [InlineData("click 1 1", Figma)]
+    public async Task What_freestyle_copied_can_be_pasted_until_somebody_else_copies(string copy, int owner)
+    {
+        var w = new World { Control = new("MenuItem", "Copy", Site: Site) }.Says(copy, "press ctrl+v\npress ctrl+v", "press ctrl+v", "done \"ok\"");
+        w.OnHand = () =>
+        {
+            // Some apps deliver what they copied only when it is pasted.
+            if (w.Did.Count == 1 || w.Did.Count == 2 && owner == Figma) w.CopiedBy(owner);
+            if (w.Did.Count == 3) w.CopiedBy(Other);
+        };
+        await Run(w, agrees: true);
+        Assert.Equal(["press ctrl+v", "press ctrl+v"], w.Did[1..]);
+        Assert.Contains("refused", w.Turns[3].Results[0]);
+    }
+
+    [Fact]
+    public async Task A_copy_the_user_makes_while_asked_is_not_pasted()
+    {
+        var w = new World().Says("press ctrl+c\nask \"Paste it?\"\npress ctrl+v", "done \"ok\"");
+        w.OnHand = () => w.CopiedBy(Figma);
+        await w.Runner().RunAsync(new("x", Start), _ => { }, (_, _) => { w.CopiedBy(Figma); return Task.FromResult(true); });
+        Assert.Equal(["press ctrl+c"], w.Did);
+    }
+
+    [Fact]
+    public async Task A_store_app_is_judged_by_its_own_name_and_not_worked_in_without_one()
+    {
+        static World Framed(string? program, int belongsTo) => new World
+        {
+            Process = "ApplicationFrameHost", App = DesignApp.Unknown, Control = new("Pane", ""), Program = program, BelongsTo = belongsTo,
+        }.Says("click 1 1", "done \"ok\"");
+        var asked = new List<string>();
+        foreach (var w in (World[])[Framed("SystemSettings", Figma), Framed(null, Figma), Framed(null, 0)])
+        {
+            Assert.Contains("design apps", (await Assert.ThrowsAsync<FreeStyleException>(() => Run(w, agrees: true, asked: asked))).UserMessage);
+            Assert.Empty(w.Did);
+        }
+        Assert.Empty(asked);
+        var other = Framed("SomeSketchApp", Figma);
+        Assert.Equal(FreeStyleEnd.Done, (await Run(other, agrees: true, asked: asked)).End);
+        Assert.Equal((1, 1), (asked.Count, other.Did.Count));
+    }
+
+    [Fact]
+    public async Task A_card_number_in_several_lines_is_not_finished()
+    {
+        var w = new World { Focus = new("Edit", "Notes", Site: Site) }.Says("type \"5555 5555\"\ntype \" 5555 444\"\npress 4", "done \"ok\"");
+        await Run(w, agrees: true);
+        Assert.Equal(["type 5555 5555", "type  5555 444"], w.Did);
+        Assert.Contains("payment", w.Turns[1].Results[2]);
+        Assert.DoesNotContain("5555", string.Join(' ', w.Turns[1].Results));
+    }
+
+    [Fact]
+    public async Task More_backspaces_than_letters_are_asked_about()
+    {
+        var asked = new List<string>();
+        var w = new World().Says("type \"abc\"\npress backspace\npress backspace\npress backspace\npress backspace", "done \"ok\"");
+        await Run(w, asked: asked);
+        Assert.Equal((1, 4), (asked.Count, w.Did.Count));
+
+        // Not even the first one when the keyboard has moved on by itself.
+        asked.Clear();
+        w = new World().Says("type \"abc\"\npress backspace", "done \"ok\"");
+        w.OnHand = () => w.Focus = new("Edit", "Name", Site: Site);
+        await Run(w, asked: asked);
+        Assert.Equal((1, 1), (asked.Count, w.Did.Count));
+    }
+
+    [Fact]
+    public async Task Long_text_stops_when_the_keyboard_is_somewhere_else()
+    {
+        var text = new string('a', 100);
+        foreach (var change in (Action<World>[])[w => w.Focus = new("Edit", "Search", Site: Site), w => w.Focus = null, w => w.InFront = Other, w => w.Window = 2, w => w.Title = "Another page"])
+        {
+            var w = new World().Says($"type \"{text}\"", "done \"ok\"");
+            w.OnHand = () => { if (w.Did.Count == 2) change(w); };
+            var log = new List<string>();
+            var runner = w.Runner();
+            runner.Diagnostic += log.Add;
+            // Another window ends the work at the next look.
+            try { await runner.RunAsync(new("x", Start), _ => { }, (_, _) => Task.FromResult(false)); } catch (FreeStyleException) { }
+            Assert.Equal(2, w.Did.Count);
+            Assert.Contains(log, line => line.Contains("after 32 characters"));
+        }
+        var whole = new World().Says($"type \"{text}\"", "done \"ok\"");
+        await Run(whole);
+        Assert.Equal(text, string.Concat(whole.Did.Select(what => what["type ".Length..])));
     }
 
     [Fact]

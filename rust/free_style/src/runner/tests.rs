@@ -56,6 +56,11 @@ struct Stage {
     process: String,
     in_front: u32,
     under: u32,
+    /// The program every window belongs to; 0 for a Store app that Windows cannot tell.
+    belongs_to: u32,
+    /// What that program is called.
+    program: Option<String>,
+    clipboard: Clipboard,
     let_goes: u32,
     control: Option<Control>,
     focus: Option<Control>,
@@ -97,6 +102,9 @@ fn world(answers: &[&str], change: impl FnOnce(&mut Stage)) -> Arc<World> {
         process: "chrome".into(),
         in_front: FIGMA,
         under: FIGMA,
+        belongs_to: FIGMA,
+        program: None,
+        clipboard: Clipboard { number: 5, owner: OTHER },
         let_goes: 0,
         control: page.clone(),
         focus: page,
@@ -186,7 +194,16 @@ impl Eyes for World {
         self.stage().in_front
     }
     fn process_of(&self, _: WindowHandle) -> u32 {
-        FIGMA
+        self.stage().belongs_to
+    }
+    fn process_name(&self, _: u32) -> Option<String> {
+        self.stage().program.clone()
+    }
+    fn window_in_front(&self) -> WindowHandle {
+        self.stage().window
+    }
+    fn clipboard(&self) -> Clipboard {
+        self.stage().clipboard
     }
     fn title_in_front(&self) -> String {
         self.stage().title.clone()
@@ -264,7 +281,7 @@ fn run_with(w: &Arc<World>, job: &FreeStyleJob, say: Say, ask: Ask, cancel: &Can
         watch: Arc::new(w.watch.clone()),
         diagnostic: Arc::new(move |what| log.stage().log.push(what)),
     };
-    let pace = Pace { line: Duration::ZERO, turn: Duration::ZERO, return_patience: w.stage().patience };
+    let pace = Pace { line: Duration::ZERO, turn: Duration::ZERO, copy: Duration::ZERO, return_patience: w.stage().patience };
     runner.run_with(&**w, &mut Notes(w.clone()), pace, job, say, ask, cancel)
 }
 
@@ -555,6 +572,128 @@ fn text_is_judged_again_after_each_enter_and_tab() {
     // What was to be typed is neither told back nor logged.
     assert!(!w.results(1).join(" ").contains("secret"));
     assert!(!w.stage().log.join(" ").contains("secret"));
+}
+
+/// Changes the clipboard, as the program with that number does.
+fn copied_by(w: &World, owner: u32) {
+    let clipboard = &mut w.stage().clipboard;
+    *clipboard = Clipboard { number: clipboard.number + 1, owner };
+}
+
+#[test]
+fn what_the_user_copied_is_never_pasted() {
+    let w = world(&["press ctrl+v", "press ctrl+c\npress ctrl+v", "done \"ok\""], |_| {});
+    run(&w, &job(), false).0.unwrap();
+    // Nothing was selected, so the copying changed nothing.
+    assert_eq!(w.did(), ["press ctrl+c"]);
+    assert!(w.results(1)[0].contains("refused") && w.results(2)[1].contains("refused"));
+
+    // Another program put something there instead of this one.
+    let w = world(&["press ctrl+c\npress ctrl+v", "done \"ok\""], |_| {});
+    w.on_hand(|w| copied_by(w, OTHER));
+    run(&w, &job(), false).0.unwrap();
+    assert_eq!(w.did(), ["press ctrl+c"]);
+}
+
+#[test]
+fn what_freestyle_copied_can_be_pasted_until_somebody_else_copies() {
+    for (copy, owner) in [("press ctrl+c", FIGMA), ("press ctrl+c", 0), ("press ctrl+x", FIGMA), ("click 1 1", FIGMA)] {
+        let w = world(&[copy, "press ctrl+v\npress ctrl+v", "press ctrl+v", "done \"ok\""], |s| {
+            s.control = Some(on_site("MenuItem", "Copy", SITE));
+        });
+        w.on_hand(move |w| match w.did().len() {
+            1 => copied_by(w, owner),
+            // Some apps deliver what they copied only when it is pasted.
+            2 if owner == FIGMA => copied_by(w, owner),
+            3 => copied_by(w, OTHER),
+            _ => {}
+        });
+        run(&w, &job(), true).0.unwrap();
+        assert_eq!(w.did()[1..], ["press ctrl+v", "press ctrl+v"], "{copy} {owner}");
+        assert!(w.results(3)[0].contains("refused"));
+    }
+}
+
+#[test]
+fn a_copy_the_user_makes_while_asked_is_not_pasted() {
+    let w = world(&["press ctrl+c\nask \"Paste it?\"\npress ctrl+v", "done \"ok\""], |_| {});
+    w.on_hand(|w| copied_by(w, FIGMA));
+    let mut ask = |_: &str, _: &Cancel| {
+        copied_by(&w, FIGMA);
+        Ok(true)
+    };
+    run_with(&w, &job(), &mut |_| {}, &mut ask, &Cancel::new()).unwrap();
+    assert_eq!(w.did(), ["press ctrl+c"]);
+}
+
+#[test]
+fn a_store_app_is_judged_by_its_own_name_and_not_worked_in_without_one() {
+    let framed = |program: Option<&str>, belongs_to| {
+        let program = program.map(Into::into);
+        world(&["click 1 1", "done \"ok\""], |s| {
+            in_photoshop("Pane", "")(s);
+            s.process = "ApplicationFrameHost".into();
+            (s.program, s.belongs_to) = (program, belongs_to);
+        })
+    };
+    for w in [framed(Some("SystemSettings"), FIGMA), framed(None, FIGMA), framed(None, 0)] {
+        let (end, asked) = run(&w, &job(), true);
+        assert!(why(end).contains("design apps"));
+        assert!(asked.is_empty() && w.did().is_empty());
+    }
+    let w = framed(Some("SomeSketchApp"), FIGMA);
+    let (end, asked) = run(&w, &job(), true);
+    assert_eq!((end.unwrap().end, asked.len(), w.did().len()), (FreeStyleEnd::Done, 1, 1));
+}
+
+#[test]
+fn a_card_number_in_several_lines_is_not_finished() {
+    let answers = ["type \"5555 5555\"\ntype \" 5555 444\"\npress 4", "done \"ok\""];
+    let w = world(&answers, |s| s.focus = Some(on_site("Edit", "Notes", SITE)));
+    run(&w, &job(), true).0.unwrap();
+    assert_eq!(w.did(), ["type 5555 5555", "type  5555 444"]);
+    assert!(w.results(1)[2].contains("payment"));
+    assert!(!w.stage().log.join(" ").contains("5555"));
+}
+
+#[test]
+fn more_backspaces_than_letters_are_asked_about() {
+    let w = world(&["type \"abc\"\npress backspace\npress backspace\npress backspace\npress backspace", "done \"ok\""], |_| {});
+    let asked = run(&w, &job(), false).1;
+    assert_eq!((asked.len(), w.did().len()), (1, 4));
+
+    // Not even the first one when the keyboard has moved on by itself.
+    let w = world(&["type \"abc\"\npress backspace", "done \"ok\""], |_| {});
+    w.on_hand(|w| w.stage().focus = Some(on_site("Edit", "Name", SITE)));
+    assert_eq!((run(&w, &job(), false).1.len(), w.did().len()), (1, 1));
+}
+
+#[test]
+fn long_text_stops_when_the_keyboard_is_somewhere_else() {
+    type Change = fn(&mut Stage);
+    let changes: [Change; 5] = [
+        |s| s.focus = Some(on_site("Edit", "Search", SITE)),
+        |s| s.focus = None,
+        |s| s.in_front = OTHER,
+        |s| s.window = 2,
+        |s| s.title = "Another page".into(),
+    ];
+    let text = "a".repeat(100);
+    for (i, change) in changes.into_iter().enumerate() {
+        let w = world(&[&format!("type \"{text}\""), "done \"ok\""], |_| {});
+        w.on_hand(move |w| {
+            if w.did().len() == 2 {
+                change(&mut w.stage());
+            }
+        });
+        // The window that came up is not fetched away from the user before they are told.
+        let _ = run(&w, &job(), false);
+        assert_eq!(w.did().len(), 2, "{i}");
+        assert!(w.stage().log.iter().any(|line| line.contains("after 32 characters")), "{i}");
+    }
+    let w = world(&[&format!("type \"{text}\""), "done \"ok\""], |_| {});
+    run(&w, &job(), false).0.unwrap();
+    assert_eq!(w.did().iter().map(|what| what.strip_prefix("type ").unwrap()).collect::<String>(), text);
 }
 
 #[test]

@@ -6,9 +6,12 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use fuse_contracts::{OWN_INPUT_MARKER, PixelPoint, PixelRect, WindowHandle};
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
+use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Globalization::{NormalizationC, NormalizeString};
-use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::System::DataExchange::{GetClipboardOwner, GetClipboardSequenceNumber};
+use windows::Win32::System::Threading::{
+    AttachThreadInput, GetCurrentThreadId, OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE,
@@ -17,12 +20,12 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     MOUSEEVENTF_WHEEL, MOUSEINPUT, MapVirtualKeyW, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextW, GetWindowThreadProcessId, IsGUIThread, IsIconic, IsWindow, IsWindowVisible, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SetForegroundWindow, SetWindowLongPtrW, ShowWindow, WS_EX_TRANSPARENT,
-    WindowFromPoint,
+    EnumWindows, FindWindowExW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsGUIThread, IsIconic, IsWindow, IsWindowVisible,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SetForegroundWindow, SetWindowLongPtrW,
+    ShowWindow, WS_EX_TRANSPARENT, WindowFromPoint,
 };
-use windows::core::{BOOL, Error};
+use windows::core::{BOOL, Error, PCWSTR, PWSTR, w};
 
 use crate::hand::Event;
 use crate::lines::MouseButton;
@@ -69,9 +72,44 @@ pub fn process_at(at: PixelPoint) -> u32 {
     process_of(window_at(at).0 as WindowHandle)
 }
 
-/// 0 when there is no such window.
+/// 0 when there is no such window, and for the frame of a Store app when the app in it cannot be told.
 pub fn process_of(window: WindowHandle) -> u32 {
-    owner(window).1
+    let top = unsafe { GetAncestor(hwnd(window), GA_ROOT) };
+    let (frame, process) = (owner(top.0 as WindowHandle).1, owner(window).1);
+    // One program of Windows draws the frames of all Store apps, Settings among them, so the frame alone says nothing. The app's own
+    // window inside it, if that is what was asked about, does.
+    if process == 0 || process != frame || class_name(top) != "ApplicationFrameWindow" {
+        return process;
+    }
+    let app = unsafe { FindWindowExW(Some(top), None, w!("Windows.UI.Core.CoreWindow"), PCWSTR::null()) };
+    app.map_or(0, |app| owner(app.0 as WindowHandle).1)
+}
+
+fn class_name(window: HWND) -> String {
+    let mut name = [0; 256];
+    let length = unsafe { GetClassNameW(window, &mut name) };
+    String::from_utf16_lossy(&name[..length.max(0) as usize])
+}
+
+/// The program's file name without ".exe"; None when Windows does not tell.
+pub fn process_name(process: u32) -> Option<String> {
+    let mut path = [0; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the buffer is passed with its length, and the handle is closed here.
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let told = QueryFullProcessImageNameW(handle, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(handle);
+        told.ok()?;
+    }
+    let path = String::from_utf16_lossy(&path[..length as usize]);
+    Some(std::path::Path::new(&path).file_stem()?.to_string_lossy().into_owned())
+}
+
+/// How often the clipboard has changed (0 when Windows does not tell), and the program that changed it last, if it says who it is.
+pub fn clipboard_state() -> (u32, u32) {
+    let owner = unsafe { GetClipboardOwner() }.map_or(0, |window| process_of(window.0 as WindowHandle));
+    (unsafe { GetClipboardSequenceNumber() }, owner)
 }
 
 /// The window's thread and process.

@@ -12,7 +12,13 @@ internal interface IEyes
     int ProcessAt(PixelPoint at);
     /// <summary>The program whose window has the keyboard.</summary>
     int ProcessInFront();
+    /// <summary>The program a window belongs to. For a Store app that is the app, not the frame Windows draws around it; 0 when it cannot be told.</summary>
     int ProcessOf(nint window);
+    /// <summary>Null when Windows does not tell.</summary>
+    string? ProcessName(int process);
+    /// <summary>The window that has the keyboard; 0 when none has.</summary>
+    nint WindowInFront();
+    ClipboardState Clipboard();
     /// <summary>The title of the window that has the keyboard: a browser's says which page it shows.</summary>
     string TitleInFront();
     /// <summary>The control under the point; null when Windows does not say in time.</summary>
@@ -25,6 +31,11 @@ internal interface IEyes
     /// <summary>Gives the window the keyboard again. False when Windows does not allow it.</summary>
     Task<bool> BringForwardAsync(nint window, CancellationToken ct);
 }
+
+/// <summary>The clipboard without what is on it.</summary>
+/// <param name="Number">Goes up with every change; 0 when Windows does not tell.</param>
+/// <param name="Owner">The program that changed it last; 0 when that did not say who it is.</param>
+internal readonly record struct ClipboardState(uint Number, int Owner);
 
 /// <param name="CanInvoke">Whether it says that pressing it does something.</param>
 /// <param name="Address">A page's own address, when it tells.</param>
@@ -89,9 +100,36 @@ internal sealed class WindowsEyes : IEyes
     public int ProcessOf(nint window)
     {
         if (window == 0) return 0;
-        GetWindowThreadProcessId(window, out var process);
-        return process;
+        const uint root = 2;
+        var top = GetAncestor(window, root);
+        var process = ProcessId(window);
+        // One program of Windows draws the frames of all Store apps, Settings among them, so the frame alone says nothing. The app's own
+        // window inside it, if that is what was asked about, does.
+        if (process == 0 || process != ProcessId(top) || ClassName(top) != "ApplicationFrameWindow") return process;
+        var app = FindWindowExW(top, 0, "Windows.UI.Core.CoreWindow", null);
+        return app == 0 ? 0 : ProcessId(app);
     }
+
+    private static string ClassName(nint window)
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetClassNameW(window, name, name.Capacity) > 0 ? name.ToString() : "";
+    }
+
+    public string? ProcessName(int process)
+    {
+        if (process == 0) return null;
+        try
+        {
+            using var running = System.Diagnostics.Process.GetProcessById(process);
+            return running.ProcessName;
+        }
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException) { return null; } // it closed
+    }
+
+    public nint WindowInFront() => GetForegroundWindow();
+
+    public ClipboardState Clipboard() => new(GetClipboardSequenceNumber(), ProcessOf(GetClipboardOwner()));
 
     public string TitleInFront()
     {
@@ -250,6 +288,10 @@ internal sealed class WindowsEyes : IEyes
     [DllImport("user32")] private static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);
     [DllImport("user32")] private static extern nint WindowFromPoint(Point p);
     [DllImport("user32")] private static extern nint GetForegroundWindow();
+    [DllImport("user32")] private static extern uint GetClipboardSequenceNumber();
+    [DllImport("user32")] private static extern nint GetClipboardOwner();
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetClassNameW(nint hwnd, System.Text.StringBuilder name, int max);
+    [DllImport("user32", CharSet = CharSet.Unicode)] private static extern nint FindWindowExW(nint parent, nint after, string type, string? title);
     [DllImport("user32")] private static extern bool SetForegroundWindow(nint hwnd);
     [DllImport("user32")] private static extern bool ShowWindow(nint hwnd, int how);
     [DllImport("user32")] private static extern bool IsIconic(nint hwnd);

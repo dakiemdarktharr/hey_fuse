@@ -12,8 +12,8 @@ use fuse_contracts::{
 };
 
 use crate::controls::Control;
-use crate::eyes::{Eyes, WindowsEyes};
-use crate::gate::{self, Leave, Surroundings, Verdict};
+use crate::eyes::{Clipboard, Eyes, WindowsEyes};
+use crate::gate::{self, Leave, Surroundings, Typed, Verdict};
 use crate::hand::{Hand, WindowsHand};
 use crate::keys;
 use crate::lines::{self, Act, Line, Spot};
@@ -25,6 +25,8 @@ const MAX_REFUSALS: u32 = 6;
 const MAX_SAME_TURNS: u32 = 3;
 /// Screen pixels. Less than this and Windows calls it a click.
 const MIN_DRAG: i32 = 8;
+/// Characters typed between two looks at where the keyboard is: about a seventh of a second.
+const TYPED_AT_ONCE: usize = 16;
 const READ_BUDGET: Duration = Duration::from_millis(800);
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -80,12 +82,18 @@ struct Pace {
     line: Duration,
     /// After the last line, for the app to redraw before the next look.
     turn: Duration,
+    /// How long the app may take to put on the clipboard what it was told to copy.
+    copy: Duration,
     /// How long the user has to bring the window back when Fuse cannot.
     return_patience: Duration,
 }
 
-const USUAL_PACE: Pace =
-    Pace { line: Duration::from_millis(140), turn: Duration::from_millis(500), return_patience: Duration::from_secs(120) };
+const USUAL_PACE: Pace = Pace {
+    line: Duration::from_millis(140),
+    turn: Duration::from_millis(500),
+    copy: Duration::from_secs(1),
+    return_patience: Duration::from_secs(120),
+};
 
 impl FreeStyleRunner {
     /// Fails when it could not start or go on, and with `Cancelled` when `cancel` was. The user taking over is a result.
@@ -126,8 +134,10 @@ impl FreeStyleRunner {
             process: 0,
             refusals: 0,
             pasted: 0,
-            just_typed: false,
+            typed: Typed::default(),
+            own_copy: 0,
             is_editor: false,
+            is_design_app: false,
             site: None,
             begun_on: (0, DesignApp::Unknown),
             question: None,
@@ -202,8 +212,11 @@ struct Run<'a> {
     /// Pastes that can still be undone. An undo beyond them could take back the user's work. A paste alone counts, because it surely
     /// makes a step to undo; a drag that caught nothing or a key that did nothing makes none, and Fuse cannot tell.
     pasted: usize,
-    just_typed: bool,
+    typed: Typed,
+    /// The number the clipboard had when FreeStyle's own copy was on it; 0 when it never was. Any later number is somebody else's copy.
+    own_copy: u32,
     is_editor: bool,
+    is_design_app: bool,
     /// In a browser, what the work was started, and perhaps agreed to, on: this site, and this window and app.
     site: Option<String>,
     begun_on: (WindowHandle, DesignApp),
@@ -371,9 +384,12 @@ impl Run<'_> {
 
     /// Decides at the first look whether Fuse may work here, and remembers where that is.
     fn settle(&mut self, app: &ForegroundApp) -> Outcome<()> {
-        let process = app.process_name.as_str();
         self.process = self.eyes.process_of(app.window);
-        if self.process == 0 || app.window == 0 {
+        let is_store_app = app.process_name.eq_ignore_ascii_case(gate::FRAME_HOST);
+        let store_app = if is_store_app { self.eyes.process_name(self.process) } else { None };
+        // When the app in the frame cannot be told, the frame's own name stays, and that is barred.
+        let process = store_app.as_deref().unwrap_or(&app.process_name);
+        if self.process == 0 && !is_store_app || app.window == 0 {
             return Err(Fail::new(
                 "There's no window here to work in. Open your design, then ask again.",
                 "No window at the starting point",
@@ -387,7 +403,7 @@ impl Run<'_> {
         let is_own_app = matches!(process.to_lowercase().as_str(), "figma" | "canva");
         let shows_page = is_browser(process) || is_web_editor(app.app) && !is_own_app;
         if shows_page || gate::work_in(process, app.app) == Leave::Ask {
-            self.site = self.find_site(app, shows_page)?;
+            self.site = self.find_site(app, shows_page, process)?;
         }
         if shows_page && self.site.is_none() {
             return Err(Fail::new(
@@ -398,6 +414,7 @@ impl Run<'_> {
         // The address decides which app a page is, not its title.
         let on = self.site.as_deref().map_or(app.app, address::app_on);
         self.is_editor = is_web_editor(on);
+        self.is_design_app = gate::work_in(process, on) == Leave::Allow;
         if let Some(wanted) = self.job.stays_on
             && on != wanted
         {
@@ -423,7 +440,7 @@ impl Run<'_> {
     }
 
     /// A browser starts describing its pages only once somebody asks, so the first answers may lack the page.
-    fn find_site(&self, app: &ForegroundApp, shows_page: bool) -> Outcome<Option<String>> {
+    fn find_site(&self, app: &ForegroundApp, shows_page: bool, process: &str) -> Outcome<Option<String>> {
         for i in 0..4 {
             if i > 0 {
                 self.stop.sleep(self.pace.turn)?;
@@ -433,7 +450,7 @@ impl Run<'_> {
             }
         }
         // What lies at the point did not lead to the page, so look for the page in the window, then at the browser's address bar.
-        let has_address_bar = shows_page && is_browser(&app.process_name);
+        let has_address_bar = shows_page && is_browser(process);
         let found = self.eyes.site_in(app.window, self.job.at, has_address_bar, self.stop)?;
         let from = if found.is_none() { "nowhere" } else { "the window, not from the point" };
         self.owner.log(format!("FreeStyle: the page's address came from {from}."));
@@ -493,13 +510,7 @@ impl Run<'_> {
         let title = &look.app.window_title;
         let step = match act {
             Act::Type(text) => self.type_text(text, title)?,
-            _ => {
-                let step = self.step(act, &places, title)?;
-                if step.is_ok {
-                    self.just_typed &= matches!(act, Act::Press(keys) if matches!(keys.as_slice(), [key] if key.name == "backspace"));
-                }
-                step
-            }
+            _ => self.step(act, &places, title)?,
         };
         self.actions += u32::from(step.is_ok);
         Ok(step)
@@ -521,7 +532,6 @@ impl Run<'_> {
                 if !step.is_ok {
                     return Ok(step);
                 }
-                self.just_typed = matches!(act, Act::Type(_));
             }
         }
         Ok(did("ok"))
@@ -556,18 +566,23 @@ impl Run<'_> {
                 Ok(now) => now,
                 Err(problem) => return Ok(problem),
             };
-            if now.places != around.places || now.focus != around.focus {
+            if now.places != around.places || now.focus != around.focus || now.has_own_copy != around.has_own_copy {
                 return Ok(did_not("the screen changed while the user was asked. Look again."));
             }
         }
 
         let stop = self.stop;
+        let clipboard = self.eyes.clipboard();
         match (act, places) {
             (Act::Move(_), [at]) => self.hand.move_to(*at, stop)?,
             (Act::Click { button, count, shift, .. }, [at]) => self.hand.click(*at, *button, *count, *shift, stop)?,
             (Act::Drag { shift, .. }, [from, to]) => self.hand.drag(*from, *to, *shift, stop)?,
             (Act::Scroll { right, down, .. }, [at]) => self.hand.scroll(*at, *right, *down, stop)?,
-            (Act::Type(text), _) => self.hand.write(text, stop)?,
+            (Act::Type(text), _) => {
+                if let Some(problem) = self.write(text, &around.focus, title)? {
+                    return Ok(problem);
+                }
+            }
             (Act::Press(keys), _) => self.hand.press(keys, stop)?,
             (Act::Paste, _) => match &self.job.paste {
                 Some(design) => self.hand.paste(design, stop)?,
@@ -575,9 +590,67 @@ impl Run<'_> {
             },
             _ => unreachable!("lines that touch nothing were handled before, and the places fit the line"),
         }
+        if !matches!(act, Act::Type(_)) {
+            self.typed.note(act, &around.focus);
+        }
         self.pasted = if *act == Act::Paste { self.pasted + 1 } else { self.pasted - undoes };
+        if gate::copies(act, &around) {
+            self.wait_for_copy(clipboard)?;
+        }
         stop.sleep(self.pace.line)?;
+        self.note_copy(act, &around, clipboard);
         Ok(did("ok"))
+    }
+
+    /// Types a little at a time and looks in between, because a window that comes up meanwhile gets the rest of the keys. What was typed
+    /// is noted as it goes, so it counts also when the rest is not.
+    fn write(&mut self, text: &str, focus: &Control, title: &str) -> Outcome<Option<Step>> {
+        let window = self.eyes.window_in_front();
+        let letters: Vec<char> = text.chars().collect();
+        for (i, some) in letters.chunks(TYPED_AT_ONCE).enumerate() {
+            if i > 0 && !self.is_still_in(window, focus, title)? {
+                let typed = text::length(&String::from_iter(&letters[..i * TYPED_AT_ONCE]));
+                return Ok(Some(did_not(format!(
+                    "the keyboard left this place after {typed} characters, so the rest was not typed. Look again, then type what is missing."
+                ))));
+            }
+            let some = String::from_iter(some);
+            self.hand.write(&some, self.stop)?;
+            self.typed.note(&Act::Type(some), focus);
+        }
+        Ok(None)
+    }
+
+    /// Whether the keyboard is where it was when the text was judged. Never fetches the window: what came up may need the user.
+    fn is_still_in(&self, window: WindowHandle, focus: &Control, title: &str) -> Outcome<bool> {
+        Ok(self.eyes.window_in_front() == window
+            && self.eyes.process_in_front() == self.process
+            && (self.site.is_none() || self.eyes.title_in_front() == title)
+            && self.eyes.focus(self.stop)?.as_ref() == Some(focus))
+    }
+
+    fn wait_for_copy(&self, before: Clipboard) -> Outcome<()> {
+        let started = Instant::now();
+        while self.eyes.clipboard().number == before.number && started.elapsed() < self.pace.copy {
+            self.stop.sleep(Duration::from_millis(40))?;
+        }
+        Ok(())
+    }
+
+    /// Remembers the clipboard as FreeStyle's own when it made this app put something there.
+    fn note_copy(&mut self, act: &Act, around: &Surroundings, before: Clipboard) {
+        let now = self.eyes.clipboard();
+        if now.number == before.number {
+            return;
+        }
+        let is_by_app = now.owner == self.process;
+        // Some apps do not say that it was them. That will do right after a copy, when nobody else is expected.
+        let is_copied = gate::copies(act, around) && (is_by_app || now.owner == 0);
+        // Some apps put the real thing there only when it is first pasted, which counts as a change too.
+        let is_delivered = around.has_own_copy && gate::pastes(act, around) && is_by_app && before.owner == now.owner;
+        if is_copied || is_delivered {
+            self.own_copy = now.number;
+        }
     }
 
     /// What is there right now, or why the line cannot be done.
@@ -595,7 +668,13 @@ impl Run<'_> {
                     .map(Err);
             }
         }
-        let mut around = Surroundings { site: self.site.clone(), is_editor: self.is_editor, ..Default::default() };
+        let mut around = Surroundings {
+            site: self.site.clone(),
+            has_own_copy: self.own_copy != 0 && self.own_copy == self.eyes.clipboard().number,
+            is_editor: self.is_editor,
+            is_design_app: self.is_design_app,
+            ..Default::default()
+        };
         if matches!(act, Act::Click { .. } | Act::Drag { .. }) {
             for place in places {
                 match self.eyes.control_at(*place, self.stop)? {
@@ -614,9 +693,12 @@ impl Run<'_> {
         if self.site.is_some() && self.eyes.title_in_front() != title {
             return Ok(Err(did_not("the page changed. Look again.")));
         }
-        around.just_typed = self.just_typed;
         match self.eyes.focus(self.stop)? {
-            Some(focus) => Ok(Ok(Surroundings { focus, ..around })),
+            Some(focus) => {
+                around.just_typed = self.typed.is_taken_back_in(&focus);
+                around.typed_before = self.typed.before(&focus);
+                Ok(Ok(Surroundings { focus, ..around }))
+            }
             None => Ok(Err(did_not("Windows did not say where the keyboard is, so nothing was typed. Click the place first."))),
         }
     }

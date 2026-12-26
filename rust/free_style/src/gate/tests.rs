@@ -87,7 +87,6 @@ fn keys_that_leave_the_page_are_refused_and_those_that_delete_are_asked_about() 
         ("press backspace", "Ask"),
         ("press ctrl+x", "Ask"),
         ("press ctrl+z", "Allow"),
-        ("press ctrl+v", "Allow"),
         ("press shift+1", "Allow"),
         ("press enter", "Allow"),
     ] {
@@ -118,6 +117,149 @@ fn backspace_right_after_typing_only_corrects() {
 }
 
 #[test]
+fn a_backspace_that_takes_a_whole_word_is_asked_about_even_then() {
+    let at = Surroundings { focus: nothing(), just_typed: true, ..Default::default() };
+    assert_eq!(rule("press ctrl+backspace", &at), "Ask");
+}
+
+#[test]
+fn in_a_desktop_app_only_known_shortcuts_are_pressed() {
+    let in_app = |is_design_app| Surroundings { focus: on("Pane", ""), is_design_app, ..Default::default() };
+    for line in [
+        "press alt+f11", // the macro editor and list of Office
+        "press alt+f8",
+        "press shift+f4", // Blender's console and text editor
+        "press shift+f11",
+        "press f5",
+        "press f3",
+        "press f12",
+        "press ctrl+f9",
+        "press ctrl+alt+i", // developer tools
+        "press ctrl+shift+i",
+        "press ctrl+shift+j",
+        "press ctrl+pagedown",
+        "press ctrl+o",
+        "press ctrl+p",
+    ] {
+        assert_eq!((rule(line, &in_app(true)), rule(line, &in_app(false))), ("Refuse", "Refuse"), "{line}");
+    }
+    for line in [
+        "press ctrl+a",
+        "press ctrl+c",
+        "press ctrl+d",
+        "press ctrl+g",
+        "press ctrl+j",
+        "press ctrl+r",
+        "press ctrl+t",
+        "press ctrl+s",
+        "press ctrl+z",
+        "press ctrl+shift+g",
+        "press ctrl+shift+.",
+        "press ctrl+]",
+        "press alt+right",
+        "press shift+a",
+        "press shift+d",
+        "press shift+1",
+        "press shift+2",
+        "press g",
+        "press f",
+        "press tab",
+        "press enter",
+    ] {
+        assert_eq!(rule(line, &in_app(true)), "Allow", "{line}");
+    }
+    // What a shortcut does in an app Fuse does not know, nobody can say.
+    assert_eq!((rule("press ctrl+e", &in_app(false)), rule("press ctrl+b", &in_app(false))), ("Refuse", "Allow"));
+}
+
+#[test]
+fn only_what_freestyle_copied_is_pasted() {
+    let at = |focus, has_own_copy| Surroundings { focus, has_own_copy, is_design_app: true, ..Default::default() };
+    for line in ["press ctrl+v", "press ctrl+shift+v", "press shift+insert"] {
+        assert_eq!((rule(line, &at(nothing(), false)), rule(line, &at(nothing(), true)).len()), ("Refuse", 5), "{line}");
+    }
+    for has_own_copy in [false, true] {
+        let expected = if has_own_copy { "Allow" } else { "Refuse" };
+        assert_eq!(rule("press ctrl+v", &Surroundings { has_own_copy, ..in_page(vec![], nothing()) }), expected);
+        assert_eq!(rule("press enter", &at(on("MenuItem", "Paste"), has_own_copy)), expected);
+        assert_eq!(rule("click 1 1", &Surroundings { has_own_copy, ..over("MenuItem", "Paste here") }), expected);
+        assert_eq!(rule("click 1 1", &Surroundings { has_own_copy, ..over("MenuItem", "Dán") }), expected);
+    }
+    // Fuse's own design is no copy of the user's.
+    assert_eq!(rule("paste", &at(nothing(), false)), "Allow");
+}
+
+fn press(keys: &str) -> Act {
+    lines::parse(&format!("press {keys}"), 800, 600).unwrap().act
+}
+
+/// What is said about the last of the acts, when the ones before were done. Each in the control beside it.
+fn after(acts: &[(Act, Control)]) -> &'static str {
+    let mut typed = Typed::default();
+    let ((last, focus), before) = acts.split_last().unwrap();
+    before.iter().for_each(|(act, focus)| typed.note(act, focus));
+    let at = Surroundings { focus: focus.clone(), typed_before: typed.before(focus), ..Default::default() };
+    match judge(last, &at) {
+        Verdict::Allow => "Allow",
+        Verdict::Ask(_) => "Ask",
+        Verdict::Refuse(_) => "Refuse",
+    }
+}
+
+#[test]
+fn a_card_number_in_parts_is_still_one() {
+    let box_ = || on("Edit", "Notes");
+    let text = |text: &str| (Act::Type(text.into()), box_());
+    let key = |keys: &str| (press(keys), box_());
+    assert_eq!(after(&[text("4242 4242 "), text("4242 4242")]), "Refuse");
+    assert_eq!(after(&[text("555555555555444"), key("4")]), "Refuse");
+    assert_eq!(after(&[text("42424242"), key("space"), text("4242"), key("ctrl+b"), text("4242")]), "Refuse");
+    // What stood between the halves was taken back.
+    assert_eq!(after(&[text("42424242x"), key("backspace"), text("42424242")]), "Refuse");
+    assert_eq!(after(&[text("42424242👍🏽"), key("backspace"), text("42424242")]), "Refuse");
+    // One group in each field, reached by Tab or by the page itself.
+    let field = |i: usize, digits: &str| (Act::Type(digits.into()), on("Edit", ["1", "2", "3", "4"][i]));
+    let four = |i| field(i, "4242");
+    let tab = |i: usize| (press("tab"), field(i, "").1);
+    assert_eq!(after(&[four(0), four(1), four(2), four(3)]), "Refuse");
+    assert_eq!(after(&[four(0), tab(0), four(1), tab(1), four(2), tab(2), four(3)]), "Refuse");
+}
+
+#[test]
+fn numbers_that_have_nothing_to_do_with_each_other_are_no_card() {
+    // Together these pass the card check.
+    let halves = || (Act::Type("42424242".into()), Act::Type("42424242".into()));
+    let (one, two) = halves();
+    assert_eq!(after(&[(one, on("Edit", "Width")), (two, on("Edit", "Height"))]), "Allow");
+    let (one, two) = halves();
+    assert_eq!(after(&[(one, on("Edit", "X")), (press("enter"), on("Edit", "X")), (two, on("Edit", "X"))]), "Allow");
+    // Two texts on a canvas, which is one control for Windows.
+    let (one, two) = halves();
+    let click = lines::parse("click 1 1", 800, 600).unwrap().act;
+    assert_eq!(after(&[(one, on("Pane", "")), (click, Control::default()), (two, on("Pane", ""))]), "Allow");
+}
+
+#[test]
+fn backspaces_are_counted_and_only_in_the_same_control() {
+    let (here, there) = (on("Edit", "Title"), on("Edit", "Name"));
+    let mut typed = Typed::default();
+    typed.note(&Act::Type("ab".into()), &here);
+    typed.note(&Act::Type("c".into()), &here);
+    assert!(!typed.is_taken_back_in(&there));
+    for _ in 0..3 {
+        assert!(typed.is_taken_back_in(&here));
+        typed.note(&press("backspace"), &here);
+    }
+    assert!(!typed.is_taken_back_in(&here));
+    // Anything else in between may have moved the cursor.
+    typed.note(&Act::Type("ab".into()), &here);
+    typed.note(&press("left"), &here);
+    assert!(!typed.is_taken_back_in(&here));
+    // An app may take a sign of several parts back at once.
+    assert_eq!(["bạn", "ba\u{323}n", "👩‍❤️‍👩!", "a b"].map(taken_back_by), [3, 3, 1, 3]);
+}
+
+#[test]
 fn unknown_programs_are_asked_about_and_some_are_out_of_bounds() {
     for (process, app, expected) in [
         ("chrome", DesignApp::FigmaWeb, Leave::Allow),
@@ -128,6 +270,7 @@ fn unknown_programs_are_asked_about_and_some_are_out_of_bounds() {
         ("explorer", DesignApp::Unknown, Leave::Refuse),
         ("WindowsTerminal", DesignApp::Unknown, Leave::Refuse),
         ("SystemSettings", DesignApp::Unknown, Leave::Refuse),
+        ("ApplicationFrameHost", DesignApp::Unknown, Leave::Refuse),
         ("Fuse", DesignApp::Unknown, Leave::Refuse),
         ("", DesignApp::Unknown, Leave::Refuse),
     ] {

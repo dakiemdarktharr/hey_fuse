@@ -1,3 +1,4 @@
+using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using Fuse.Contracts;
@@ -19,9 +20,56 @@ internal interface IHand
     void LetGo();
 }
 
+/// <summary>Text as it was copied, with the marks it had.</summary>
+/// <param name="Marks">What each of <see cref="MarkNames"/> holds, for those that are there.</param>
+internal sealed record Copied(string Text, IReadOnlyDictionary<string, byte[]> Marks)
+{
+    /// <summary>Formats that tell clipboard managers, Windows' own history and its cloud to leave a copy alone. Password managers set them.</summary>
+    public static readonly string[] MarkNames = ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
+
+    /// <summary>A number of 32 bits. For the last two marks it means no; the first only has to be there.</summary>
+    private static byte[] No => new byte[4];
+
+    /// <summary>Text that nobody may keep.</summary>
+    public static Copied InPassing(string text) => new(text, MarkNames.ToDictionary(name => name, _ => No));
+
+    /// <summary>Null when what was copied is no text.</summary>
+    public static Copied? From(IDataObject? data)
+    {
+        if (data?.GetDataPresent(DataFormats.UnicodeText) != true || data.GetData(DataFormats.UnicodeText) is not string text) return null;
+        return new(text, MarkNames.Where(name => data.GetDataPresent(name, autoConvert: false)).ToDictionary(name => name, name =>
+        {
+            // A mark that holds no number still means that somebody wanted the copy left alone.
+            var held = data.GetData(name, autoConvert: false) switch { MemoryStream stream => stream.ToArray(), byte[] bytes => bytes, _ => [] };
+            return held.Length < No.Length ? No : held;
+        }));
+    }
+
+    public DataObject ToData()
+    {
+        var data = new DataObject(DataFormats.UnicodeText, Text);
+        foreach (var (name, held) in Marks) data.SetData(name, new MemoryStream(held), autoConvert: false);
+        return data;
+    }
+}
+
+/// <summary>The user's clipboard. Called on a thread of the kind it wants; tests keep a clipboard of their own.</summary>
+internal interface ICopies
+{
+    /// <summary>Null when what was copied is no text.</summary>
+    Copied? Read();
+    void Put(Copied copied);
+}
+
+internal sealed class WindowsCopies : ICopies
+{
+    public Copied? Read() => Copied.From(Clipboard.GetDataObject());
+    public void Put(Copied copied) => Clipboard.SetDataObject(copied.ToData(), copy: true);
+}
+
 /// <summary>Through SendInput, each event marked as Fuse's own. After freefall's clients/windows/src/win/input.rs (MIT).</summary>
 /// <param name="send">Hands events to Windows and says how many it took; tests keep them instead.</param>
-internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, Func<int, CancellationToken, Task>? pause = null) : IHand
+internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, Func<int, CancellationToken, Task>? pause = null, ICopies? copies = null) : IHand
 {
     private const uint MouseType = 0, KeyType = 1;
     private const uint MoveFlag = 0x0001, LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010, MiddleDown = 0x0020, MiddleUp = 0x0040,
@@ -33,6 +81,7 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
 
     private readonly Func<Input[], int> _send = send ?? (i => (int)SendInput((uint)i.Length, i, Marshal.SizeOf<Input>()));
     private readonly Func<int, CancellationToken, Task> _pause = pause ?? Task.Delay;
+    private readonly ICopies _copies = copies ?? new WindowsCopies();
     private readonly HashSet<string> _keysDown = [];
     private MouseButton? _buttonDown;
 
@@ -112,8 +161,8 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
 
     public async Task PasteAsync(string text, CancellationToken ct)
     {
-        var before = await OnClipboard(() => Clipboard.ContainsText() ? Clipboard.GetText() : null);
-        await OnClipboard(() => { Clipboard.SetDataObject(new DataObject(DataFormats.UnicodeText, text), copy: true); return true; });
+        var before = await OnClipboard(_copies.Read);
+        await OnClipboard(() => { _copies.Put(Copied.InPassing(text)); return true; });
         try
         {
             await PressAsync(["ctrl", "v"], ct);
@@ -121,7 +170,7 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
         }
         finally
         {
-            if (before is not null) await OnClipboard(() => { if (Clipboard.ContainsText() && Clipboard.GetText() == text) Clipboard.SetDataObject(before, copy: true); return true; });
+            if (before is not null) await OnClipboard(() => { if (_copies.Read()?.Text == text) _copies.Put(before); return true; });
         }
     }
 
