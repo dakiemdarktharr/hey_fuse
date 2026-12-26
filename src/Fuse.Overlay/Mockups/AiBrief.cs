@@ -165,6 +165,8 @@ internal static class AiBrief
         {
             var kind = CharUnicodeInfo.GetUnicodeCategory(c);
             if (kind is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Surrogate or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned) continue;
+            // Marks of other kinds that draw nothing either: words hidden in them would reach the AI unseen.
+            if (PanelFactory.DrawsNothing(new Rune(c))) continue;
             var next = char.IsWhiteSpace(c) ? ' ' : c == '"' ? '\'' : c;
             // No double spaces, and at most two angle brackets in a row.
             if (next == ' ' && kept.Length > 0 && kept[^1] == ' ') continue;

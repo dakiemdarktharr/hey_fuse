@@ -404,7 +404,7 @@ internal static class PanelFactory
     }
 
     /// <summary>Besides controls and formats, Unicode has letters, marks and symbols without a shape: joiners, Hangul fillers, variation selectors and the empty Braille cell.</summary>
-    private static bool DrawsNothing(Rune r) => Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
+    internal static bool DrawsNothing(Rune r) => Rune.GetUnicodeCategory(r) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator
         || r.Value is 0x034F or 0x115F or 0x1160 or 0x17B4 or 0x17B5 or (>= 0x180B and <= 0x180F) or 0x2065 or 0x2800 or 0x3164 or (>= 0xFE00 and <= 0xFE0F) or 0xFFA0 or (>= 0xFFF0 and <= 0xFFF8) or (>= 0xE0000 and <= 0xE0FFF);
 
     public static PanelView Search(string query, Action<SearchPermission> answer)

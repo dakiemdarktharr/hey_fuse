@@ -411,6 +411,7 @@ public partial class OverlayTests
         // Invisible characters go: zero-width space and joiner, a right-to-left override, a bell.
         Assert.Equal("\"Chữnhạt\"", AiBrief.Quote("Chữ\u200Bnh\u200Dạt\u202E\u0007"));
         // Too long is cut, with an ellipsis, at 200.
+        Assert.Equal("ab", AiBrief.Clean("a\uFE0F\u3164\u2800\u034Fb"));
         var cut = AiBrief.Clean(new string('x', 500));
         Assert.Equal(200, cut.Length);
         Assert.EndsWith("…", cut);
