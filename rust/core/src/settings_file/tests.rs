@@ -135,6 +135,12 @@ fn damaged_file_is_kept_aside_and_reported() {
         assert_eq!(store.current(), FuseSettings { keep_brand: false, share_usage: false, ..FuseSettings::default() });
         assert_eq!(fs::read_to_string(store.unreadable_file().unwrap()).unwrap(), content);
         assert!(!folder.file("settings.json").exists());
+        // Opened again before anything was saved, it still does not know what the user chose.
+        let again = SettingsFile::open(folder.file("settings.json"));
+        assert_eq!((again.current(), again.unreadable_file()), (store.current(), None));
+        // Their next choice counts.
+        assert_eq!(again.save(FuseSettings { share_usage: true, ..again.current() }), Ok(()));
+        assert!(SettingsFile::open(folder.file("settings.json")).current().share_usage);
     }
 }
 

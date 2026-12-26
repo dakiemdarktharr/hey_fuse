@@ -2,6 +2,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use fuse_contracts::{Fail, FuseSettings, Outcome, ScreenCapture, Screenshot};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{GW_CHILD, GetWindow};
 
 use super::*;
 use crate::screen_capture::DesktopCapture;
@@ -234,8 +236,16 @@ fn windows_that_are_not_listed_are_looked_for_in_front_of_the_target() {
     .unwrap();
     let Some(last) = listed.last().copied() else { return };
     // With nothing known as listed, the walk must meet the ordinary windows too.
-    let met = on_screen::unlisted_in_front(last, &[]);
+    let met = on_screen::unlisted_in_front(last, &[]).unwrap();
     assert!(listed.iter().filter(|w| met.contains(w)).count() * 2 > listed.len());
-    let unlisted = on_screen::unlisted_in_front(last, &listed);
+    let unlisted = on_screen::unlisted_in_front(last, &listed).unwrap();
     assert!(unlisted.len() < met.len() && unlisted.iter().all(|w| !listed.contains(w)));
+    // A walk that never meets its target has not seen everything, and says so.
+    let child = listed.iter().find_map(|w| {
+        // SAFETY: a plain question; a window that closed meanwhile has no child.
+        unsafe { GetWindow(HWND(std::ptr::without_provenance_mut(*w as usize)), GW_CHILD) }.ok()
+    });
+    if let Some(child) = child {
+        assert_eq!(on_screen::unlisted_in_front(child.0 as WindowHandle, &listed), None);
+    }
 }

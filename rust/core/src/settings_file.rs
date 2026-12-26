@@ -80,7 +80,7 @@ impl SettingsFile {
             Ok(Loaded::Damaged { kept_at }) => {
                 unreadable_file = Some(kept_at);
                 // What the user had turned off is lost with the file, so nothing is shared or remembered until they say so again.
-                FuseSettings { keep_brand: false, share_usage: false, ..FuseSettings::default() }
+                nothing_shared()
             }
             Err(e) => {
                 let message = format!(
@@ -235,7 +235,10 @@ enum Loaded {
 fn load(path: &Path) -> io::Result<Loaded> {
     let bytes = match fs::read(path) {
         // Only a file that is truly not there means a first launch: one that Windows keeps from us may hold the user's choices.
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Loaded::Settings(Box::default())),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let was_damaged = has_damaged_one(path)?;
+            return Ok(Loaded::Settings(Box::new(if was_damaged { nothing_shared() } else { FuseSettings::default() })));
+        }
         read => read?,
     };
     if let Ok(mut settings) = json::read(&bytes) {
@@ -249,6 +252,26 @@ fn load(path: &Path) -> io::Result<Loaded> {
         .push(format!(".unreadable-{:04}{:02}{:02}-{:02}{:02}{:02}", now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond));
     fs::rename(path, &kept_at)?;
     Ok(Loaded::Damaged { kept_at: kept_at.into() })
+}
+
+fn nothing_shared() -> FuseSettings {
+    FuseSettings { keep_brand: false, share_usage: false, ..FuseSettings::default() }
+}
+
+/// Whether damaged settings were put aside here and none were saved since: what the user had chosen is still unknown then.
+fn has_damaged_one(path: &Path) -> io::Result<bool> {
+    let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else { return Ok(false) };
+    let start = format!("{}.unreadable-", name.to_string_lossy());
+    let files = match fs::read_dir(folder) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        files => files?,
+    };
+    for file in files {
+        if file?.file_name().to_string_lossy().starts_with(&start) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Writes the whole file beside the old one and then swaps them.

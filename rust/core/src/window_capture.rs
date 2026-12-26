@@ -87,7 +87,8 @@ fn covers(above: &[WindowAbove], visible: PixelRect) -> bool {
 }
 
 fn is_covered(window: WindowHandle, visible: PixelRect, own_process: u32) -> Result<bool, Trouble> {
-    Ok(covers(&windows_above(window, own_process)?, visible))
+    // When Windows cannot say what is above, something may be.
+    Ok(windows_above(window, own_process)?.is_none_or(|above| covers(&above, visible)))
 }
 
 /// Whether a screen copy of the visible part would show this window and nothing else. Not when anything lies over it,
@@ -101,8 +102,8 @@ pub fn screen_shows_only_it(window: WindowHandle, visible: PixelRect, own_proces
     Ok(is_plain && !is_covered(window, visible, own_process)?)
 }
 
-/// The top-level windows over the target on its own desktop, topmost first.
-fn windows_above(target: WindowHandle, own_process: u32) -> Result<Vec<WindowAbove>, Trouble> {
+/// The top-level windows over the target on its own desktop, topmost first. None when they would not stand still to be counted.
+fn windows_above(target: WindowHandle, own_process: u32) -> Result<Option<Vec<WindowAbove>>, Trouble> {
     let mut listed = vec![];
     on_screen::each_window_beside(target, |window| {
         listed.push(window);
@@ -111,7 +112,7 @@ fn windows_above(target: WindowHandle, own_process: u32) -> Result<Vec<WindowAbo
     let Some(place) = listed.iter().position(|w| *w == target) else {
         return Err(Trouble::Failed("The window is not among the windows on its desktop.".into()));
     };
-    let mut above = on_screen::unlisted_in_front(target, &listed);
+    let Some(mut above) = on_screen::unlisted_in_front(target, &listed) else { return Ok(None) };
     above.extend(&listed[..place]);
     let look = |window| WindowAbove {
         handle: window,
@@ -122,7 +123,7 @@ fn windows_above(target: WindowHandle, own_process: u32) -> Result<Vec<WindowAbo
         is_fuse: on_screen::process_of(window) == own_process,
         is_owned_by_target: on_screen::is_owned_by(window, target),
     };
-    Ok(above.into_iter().map(look).collect())
+    Ok(Some(above.into_iter().map(look).collect()))
 }
 
 /// The window's own pixels inside `visible`, as the window draws them, whatever covers it. Needs [`DpiView::physical_pixels`].

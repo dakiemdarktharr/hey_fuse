@@ -109,6 +109,18 @@ public class WindowCaptureTests
         Assert.Equal(Visible.Width * Visible.Height, Count(later.Png).Red);
     }
 
+    /// <summary>A window that is never met among the others, as when they keep changing places: nobody can say what is in front of it.</summary>
+    [Fact]
+    public void A_look_over_the_windows_that_does_not_reach_the_target_says_so()
+    {
+        const uint child = 5;
+        var desktop = Native.GetThreadDesktop(Native.GetCurrentThreadId());
+        nint inside = 0;
+        for (var at = Native.FindWindowEx(0, 0, 0, 0); at != 0 && inside == 0; at = Native.FindWindowEx(0, at, 0, 0)) inside = Native.GetWindow(at, child);
+        Assert.NotEqual(0, inside);
+        Assert.Null(WindowCapture.UnlistedInFront(inside, desktop, []));
+    }
+
     /// <summary>
     /// Real windows on a desktop of their own, so nothing shows on the user's screen: a red one and a blue one partly over it.
     /// Only the covered path runs here; a screen copy would read the user's own desktop.
@@ -124,7 +136,7 @@ public class WindowCaptureTests
         await desktop.Ready();
 
         // Checked first: an uncovered window would be copied from the screen, which here is the user's own desktop.
-        Assert.True(WindowCapture.IsCovered(target, Visible, NotFuse), string.Join("\n", WindowCapture.Above(target, NotFuse)));
+        Assert.True(WindowCapture.IsCovered(target, Visible, NotFuse), string.Join("\n", WindowCapture.Above(target, NotFuse) ?? []));
         var shot = await new ScreenCapture(new TestSettings()) { OwnProcess = NotFuse }.CaptureWindowAsync(target);
 
         Assert.Equal(Visible, shot.ScreenBounds);
@@ -178,7 +190,7 @@ public class WindowCaptureTests
         desktop.Window(new(150, 150, 100, 100), Blue, owner: target);
         desktop.Window(new(600, 100, 100, 100), Blue);
         await desktop.Ready();
-        Assert.False(WindowCapture.IsCovered(target, Visible, NotFuse), string.Join("\n", WindowCapture.Above(target, NotFuse)));
+        Assert.False(WindowCapture.IsCovered(target, Visible, NotFuse), string.Join("\n", WindowCapture.Above(target, NotFuse) ?? []));
     }
 
     [Fact]

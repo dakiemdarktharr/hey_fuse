@@ -78,6 +78,8 @@ public sealed class SettingsStore : ISettingsStore
         // Only a file that is truly not there means a first launch: one that Windows keeps from us may hold the user's choices.
         catch (Exception e) when (e is FileNotFoundException or DirectoryNotFoundException)
         {
+            // Damaged settings put aside, and none saved since: what the user had chosen is still unknown.
+            if (e is FileNotFoundException && Directory.EnumerateFiles(Path.GetDirectoryName(_path)!, Path.GetFileName(_path) + ".unreadable-*").Any()) _current = _saved = NothingShared;
             return;
         }
         try
@@ -91,9 +93,11 @@ public sealed class SettingsStore : ISettingsStore
             File.Move(_path, aside, overwrite: true);
             UnreadableFile = aside;
             // What the user had turned off is lost with the file, so nothing is shared or remembered until they say so again.
-            _current = _saved = new(KeepBrand: false, ShareUsage: false);
+            _current = _saved = NothingShared;
         }
     }
+
+    private static readonly FuseSettings NothingShared = new(KeepBrand: false, ShareUsage: false);
 
     public FuseSettings Current
     {

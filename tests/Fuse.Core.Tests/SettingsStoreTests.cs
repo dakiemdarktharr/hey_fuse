@@ -60,7 +60,7 @@ public class SettingsStoreTests
     }
 
     [Theory, InlineData(""), InlineData("null"), InlineData("{ \"Language\": \"Eng"), InlineData("{ \"Language\": \"Klingon\" }")]
-    public void Damaged_file_is_kept_aside_and_reported(string content)
+    public async Task Damaged_file_is_kept_aside_and_reported(string content)
     {
         using var folder = new TempFolder();
         File.WriteAllText(folder.File("settings.json"), content);
@@ -68,6 +68,11 @@ public class SettingsStoreTests
         // The user may have turned these off, and the file that said so is gone.
         Assert.Equal(new FuseSettings(KeepBrand: false, ShareUsage: false), store.Current);
         Assert.Equal(content, File.ReadAllText(store.UnreadableFile!));
+        // Opened again before anything was saved, it still does not know what the user chose. Their next choice counts.
+        var again = new SettingsStore(folder.File("settings.json"));
+        Assert.Equal(store.Current, again.Current);
+        await again.SaveAsync(again.Current with { ShareUsage = true });
+        Assert.True(new SettingsStore(folder.File("settings.json")).Current.ShareUsage);
     }
 
     [Fact]

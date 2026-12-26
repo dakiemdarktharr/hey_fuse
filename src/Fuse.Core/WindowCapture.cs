@@ -73,7 +73,9 @@ internal static class WindowCapture
         w.Visible && !w.Minimized && !w.Cloaked && !w.IsFuse && !w.OwnedByTarget && Intersect(w.Bounds, visible) is not null);
 
     /// <param name="ownProcess">Fuse's process, whose windows captures leave out.</param>
-    public static bool IsCovered(nint window, PixelRect visible, int ownProcess) => IsCovered(visible, Above(window, ownProcess));
+    public static bool IsCovered(nint window, PixelRect visible, int ownProcess) =>
+        // When Windows cannot say what is above, something may be.
+        Above(window, ownProcess) is not { } above || IsCovered(visible, above);
 
     /// <summary>
     /// Whether a screen copy of the visible part would show this window and nothing else. Not when anything lies over it,
@@ -112,8 +114,8 @@ internal static class WindowCapture
             ? new string(text, 0, Math.Max(0, bytes / 2 - 1)) : null;
     }
 
-    /// <summary>The top-level windows over the target on its own desktop, topmost first.</summary>
-    internal static List<WindowAbove> Above(nint target, int ownProcess)
+    /// <summary>The top-level windows over the target on its own desktop, topmost first. Null when they would not stand still to be counted.</summary>
+    internal static List<WindowAbove>? Above(nint target, int ownProcess)
     {
         var desktop = Native.GetThreadDesktop(Native.GetWindowThreadProcessId(target, out _));
         var listed = new List<nint>();
@@ -126,7 +128,8 @@ internal static class WindowCapture
         GC.KeepAlive(each);
         var place = listed.IndexOf(target);
         if (place < 0) throw new InvalidOperationException("The window is not among the windows on its desktop.");
-        return [.. UnlistedInFront(target, desktop, [.. listed]).Concat(listed.Take(place)).Select(hwnd =>
+        if (UnlistedInFront(target, desktop, [.. listed]) is not { } unlisted) return null;
+        return [.. unlisted.Concat(listed.Take(place)).Select(hwnd =>
         {
             Native.GetWindowThreadProcessId(hwnd, out var process);
             return new WindowAbove(hwnd, Bounds(hwnd) ?? default, Native.IsWindowVisible(hwnd), Native.IsIconic(hwnd), IsCloaked(hwnd),
@@ -136,17 +139,24 @@ internal static class WindowCapture
 
     /// <summary>
     /// The windows in front of the target that Windows does not list for ordinary programs: notifications, Start, search and the like.
-    /// Only looked for on this thread's own desktop; Windows has no way to ask about another.
+    /// Only looked for on this thread's own desktop; Windows has no way to ask about another. Null when the windows kept changing places,
+    /// so that nobody can say what is in front.
     /// </summary>
-    private static List<nint> UnlistedInFront(nint target, nint desktop, HashSet<nint> listed)
+    internal static List<nint>? UnlistedInFront(nint target, nint desktop, HashSet<nint> listed)
     {
-        var unlisted = new List<nint>();
-        if (Name(Native.GetThreadDesktop(Native.GetCurrentThreadId())) is not { } own || own != Name(desktop)) return unlisted;
-        // The order can change under the walk, so it must not be able to go on for ever. Ending before the target counts too much, not too little.
-        var at = Native.FindWindowEx(0, 0, 0, 0);
-        for (var i = 0; i < 20_000 && at != 0 && at != target; i++, at = Native.FindWindowEx(0, at, 0, 0))
-            if (!listed.Contains(at)) unlisted.Add(at);
-        return unlisted;
+        if (Name(Native.GetThreadDesktop(Native.GetCurrentThreadId())) is not { } own || own != Name(desktop)) return [];
+        // The order can change under the walk, so it must not be able to go on for ever. One that ends before the target has not seen all.
+        for (var walk = 0; walk < 4; walk++)
+        {
+            var unlisted = new List<nint>();
+            var at = Native.FindWindowEx(0, 0, 0, 0);
+            for (var i = 0; i < 20_000 && at != 0; i++, at = Native.FindWindowEx(0, at, 0, 0))
+            {
+                if (at == target) return unlisted;
+                if (!listed.Contains(at)) unlisted.Add(at);
+            }
+        }
+        return null;
     }
 
     private static bool IsOwnedBy(nint hwnd, nint target)
