@@ -23,27 +23,37 @@ fn no_hit() -> bool {
 
 /// One after another, down or across, with the same gap between each two that show.
 pub struct Stack {
-    is_row: bool,
+    is_row: Cell<bool>,
     gap: Cell<f64>,
 }
 
 pub fn column(gap: f64, children: impl IntoIterator<Item = El>) -> El {
-    El::new(Stack { is_row: false, gap: Cell::new(gap) }).with(children)
+    El::new(Stack { is_row: Cell::new(false), gap: Cell::new(gap) }).with(children)
 }
 pub fn row(gap: f64, children: impl IntoIterator<Item = El>) -> El {
-    El::new(Stack { is_row: true, gap: Cell::new(gap) }).with(children)
+    El::new(Stack { is_row: Cell::new(true), gap: Cell::new(gap) }).with(children)
+}
+
+impl Stack {
+    /// Lays the same things out the other way.
+    pub fn turn(&self, el: &El, is_row: bool, gap: f64) {
+        if self.is_row.replace(is_row) != is_row || self.gap.replace(gap) != gap {
+            self.gap.set(gap);
+            el.invalidate_layout();
+        }
+    }
 }
 
 impl Widget for Stack {
     any!();
     fn measure(&self, el: &El, room: Size) -> Size {
-        let inner = if self.is_row { Size::new(f64::INFINITY, room.h) } else { Size::new(room.w, f64::INFINITY) };
+        let inner = if self.is_row.get() { Size::new(f64::INFINITY, room.h) } else { Size::new(room.w, f64::INFINITY) };
         let mut size = Size::default();
         let mut gap = 0.0;
         for child in el.children().iter().filter(|c| c.get_visibility() != Visibility::Collapsed) {
             let d = child.measure(inner);
             size =
-                if self.is_row { Size::new(size.w + gap + d.w, size.h.max(d.h)) } else { Size::new(size.w.max(d.w), size.h + gap + d.h) };
+                if self.is_row.get() { Size::new(size.w + gap + d.w, size.h.max(d.h)) } else { Size::new(size.w.max(d.w), size.h + gap + d.h) };
             gap = self.gap.get();
         }
         size
@@ -52,7 +62,7 @@ impl Widget for Stack {
         let mut at = 0.0;
         for child in el.children().iter().filter(|c| c.get_visibility() != Visibility::Collapsed) {
             let d = child.desired();
-            if self.is_row {
+            if self.is_row.get() {
                 child.arrange(rect(at, 0.0, d.w, size.h));
                 at += d.w + self.gap.get();
             } else {

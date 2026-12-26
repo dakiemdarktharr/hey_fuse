@@ -8,4 +8,5 @@ mod island;
 mod panels;
 mod placement;
 mod screen;
+mod sounds;
 mod stage;

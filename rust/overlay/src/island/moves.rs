@@ -129,6 +129,40 @@ fn overshoot(u: f64) -> f64 {
     1.0 + (S + 1.0) * v.powi(3) + S * v * v
 }
 
+/// How far something is at a point of its time, from 0 to 1, as a CSS cubic-bezier says it.
+#[derive(Clone, Copy, Debug)]
+pub struct Spline(f64, f64, f64, f64);
+
+/// The prototype's three easings: wind-up, hit, rest.
+pub const IN: Spline = Spline(0.5, 0.0, 0.8, 0.35);
+pub const HIT: Spline = Spline(0.12, 0.9, 0.22, 1.0);
+pub const REST: Spline = Spline(0.4, 0.0, 0.3, 1.0);
+
+impl Spline {
+    pub fn at(self, time: f64) -> f64 {
+        let bend = |a: f64, b: f64, u: f64| 3.0 * a * u * (1.0 - u).powi(2) + 3.0 * b * u * u * (1.0 - u) + u.powi(3);
+        // Time only ever goes forward along the curve, so halving finds the place.
+        let (mut low, mut high) = (0.0, 1.0);
+        for _ in 0..40 {
+            let middle = (low + high) / 2.0;
+            if bend(self.0, self.2, middle) < time { low = middle } else { high = middle }
+        }
+        bend(self.1, self.3, (low + high) / 2.0)
+    }
+}
+
+/// Values at points of an animation's time, each reached by its own easing.
+pub fn between(frames: &[(f64, f64, Option<Spline>)], time: f64) -> f64 {
+    let Some(i) = frames.iter().position(|f| f.1 >= time) else { return frames.last().map_or(0.0, |f| f.0) };
+    let (value, at, ease) = frames[i];
+    if i == 0 {
+        return value;
+    }
+    let before = frames[i - 1];
+    let u = (time - before.1) / (at - before.1);
+    before.0 + (value - before.0) * ease.map_or(u, |e| e.at(u))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,6 +177,19 @@ mod tests {
 
     fn each_ms(m: &IslandMove) -> impl Iterator<Item = Duration> {
         (0..=m.end().as_millis() as u64).map(ms)
+    }
+
+    #[test]
+    fn an_easing_starts_and_ends_where_it_should_and_key_frames_are_met() {
+        for ease in [IN, HIT, REST] {
+            assert!(ease.at(0.0).abs() < 1e-9 && (ease.at(1.0) - 1.0).abs() < 1e-9);
+        }
+        // CSS ease-in-out is halfway at half its time.
+        assert!((Spline(0.42, 0.0, 0.58, 1.0).at(0.5) - 0.5).abs() < 1e-9);
+        assert!(IN.at(0.5) < 0.35 && HIT.at(0.3) > 0.8);
+        let frames = [(1.0, 0.0, None), (0.8, 0.25, Some(IN)), (1.0, 1.0, None)];
+        assert_eq!([0.0, 0.25, 1.0, 2.0].map(|t| (between(&frames, t) * 1e6).round()), [1e6, 0.8e6, 1e6, 1e6]);
+        assert!((between(&frames, 0.625) - 0.9).abs() < 1e-9);
     }
 
     #[test]

@@ -293,15 +293,16 @@ fn a_wrong_order_is_put_right_at_once() {
 #[test]
 fn a_click_belongs_to_what_is_drawn_and_goes_through_what_is_not() {
     let (stage, ..) = stage();
+    // Where no other test has a window.
     let (panel, tia) = (stage.make(black(), Layer::Panel).unwrap(), stage.make(black(), Layer::Tia).unwrap());
     let half = black().width(30.0).place(fuse_ui::Place::Start, fuse_ui::Place::Stretch);
     let clear = stage.make(layers([half]), Layer::Panel).unwrap();
-    let scale = monitor_at(&stage.monitors(), away(0, 0, 1, 1).center()).scale;
-    tia.show(away(0, 0, 200, 60));
-    panel.show(away(100, 0, 100, 60));
-    clear.show(away(0, 0, 80, 60));
+    let scale = monitor_at(&stage.monitors(), away(3000, 3000, 1, 1).center()).scale;
+    tia.show(away(3000, 3000, 200, 60));
+    panel.show(away(3100, 3000, 100, 60));
+    clear.show(away(3000, 3000, 80, 60));
     pump(30);
-    let at = |x: f64| native::window_at(PixelPoint::new(-20000 + x as i32, -19970));
+    let at = |x: f64| native::window_at(PixelPoint::new(-17000 + x as i32, -16970));
     assert_eq!(at(10.0 * scale), clear.hwnd());
     // Its clear half lets the click through to the island behind.
     assert_eq!(at(70.0), tia.hwnd());

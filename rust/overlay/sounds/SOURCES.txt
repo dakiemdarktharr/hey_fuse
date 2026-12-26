@@ -1,0 +1,12 @@
+All sounds: Kenney (www.kenney.nl), CC0 1.0 (public domain).
+Converted to WAV 48 kHz 16-bit mono, silence trimmed, peak-normalised.
+
+island_peek.wav <- Kenney interface-sounds/Audio/switch_007.ogg
+island_open.wav <- Kenney interface-sounds/Audio/maximize_006.ogg
+island_expand.wav <- Kenney interface-sounds/Audio/drop_002.ogg
+island_close.wav <- Kenney interface-sounds/Audio/minimize_006.ogg
+summon_hold.wav <- Kenney digital-audio/Audio/pepSound1.ogg
+menu_key.wav <- Kenney interface-sounds/Audio/click_002.ogg
+analyze_done.wav <- Kenney interface-sounds/Audio/confirmation_001.ogg
+chat_send.wav <- Kenney digital-audio/Audio/phaseJump3.ogg
+chat_reply.wav <- Kenney digital-audio/Audio/pepSound5.ogg
