@@ -7,3 +7,5 @@ mod drawing;
 mod island;
 mod panels;
 mod placement;
+mod screen;
+mod stage;
