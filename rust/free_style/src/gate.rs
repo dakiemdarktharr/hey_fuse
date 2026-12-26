@@ -53,6 +53,8 @@ pub struct Surroundings {
     pub just_typed: bool,
     /// What FreeStyle typed before, as `typed_here` wants it: a number can be typed in parts.
     pub typed_before: String,
+    /// What menus and buttons pasted before, from [`Typed::loose`]. It may be in any control.
+    pub pasted_somewhere: String,
     /// Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.
     pub has_own_copy: bool,
     /// All that the line pastes, in one line: the text on the clipboard as often as [`pastes`] says.
@@ -396,7 +398,7 @@ pub fn judge(act: &Act, at: &Surroundings) -> Verdict {
         Act::Press(keys) => chord(&names(keys), at),
         _ => Verdict::Allow,
     };
-    if verdict == Verdict::Allow && may_be_card_number(enters, at) { ask("Put a long number in here?") } else { verdict }
+    if verdict == Verdict::Allow && may_be_card_number(enters, act, at) { ask("Put a long number in here?") } else { verdict }
 }
 
 /// What gets into the control that has the keyboard. Typed text has no line breaks and tabs: those are pressed, and judged, on their own.
@@ -521,8 +523,15 @@ fn shown(name: &str) -> String {
 
 /// Whether the text is a card number, or makes one of what was typed before it.
 fn completes_card_number(text: &str, at: &Surroundings) -> bool {
-    let has_digits = text.contains(|c: char| c.is_ascii_digit());
-    has_card_number(text) || has_digits && has_card_number(&format!("{}{text}", at.typed_before))
+    let (before, somewhere) = (&at.typed_before, &at.pasted_somewhere);
+    let here = before.rsplit(['\t', '\n']).next().unwrap_or_default();
+    // What was pasted somewhere is never only read as part of it: when it is not, it must not hide the number.
+    let readings = [format!("{before}{text}"), format!("{before}{somewhere}{text}"), format!("{somewhere}{here}{text}")];
+    has_card_number(text) || digits_in(text) > 0 && readings.iter().any(|reading| has_card_number(reading))
+}
+
+fn digits_in(text: &str) -> usize {
+    text.chars().filter(char::is_ascii_digit).count()
 }
 
 /// 13 to 19 digits that pass the card check, however they are spaced, or in groups over fields of their own.
@@ -557,14 +566,19 @@ fn is_issued(digits: &[u32]) -> bool {
     }
 }
 
-/// Once the cursor was moved, nobody can say where digits went between those before, only that there are enough of them for a card number.
-fn may_be_card_number(text: &str, at: &Surroundings) -> bool {
+/// Once the cursor was moved, or a menu pasted, nobody can say where digits went between those before, only that there are enough of them
+/// for a card number.
+fn may_be_card_number(text: &str, act: &Act, at: &Surroundings) -> bool {
+    let somewhere = digits_in(&at.pasted_somewhere);
+    if digits_in(text) > 0 && (somewhere > 0 || goes_somewhere(act, &at.focus)) {
+        return digits_in(&at.typed_before) + somewhere + digits_in(text) >= 13;
+    }
     let all = format!("{}{text}", at.typed_before);
     let line = all.rsplit('\n').next().unwrap_or_default();
-    if !line.contains(MOVED) || !text.contains(|c: char| c.is_ascii_digit()) {
+    if !line.contains(MOVED) || digits_in(text) == 0 {
         return false;
     }
-    let fields = line.split('\t').map(|field| field.chars().filter(char::is_ascii_digit).count());
+    let fields = line.split('\t').map(digits_in);
     let counts: Vec<usize> = fields.filter(|count| *count > 0).collect();
     let Some(here) = counts.last() else { return false };
     // One group in each field, with whatever else was filled in between.
@@ -583,10 +597,12 @@ pub struct Typed {
     left: Vec<(Control, String)>,
     /// Where the text goes now, and what is there.
     now: Option<(Control, String)>,
-    /// What menus and buttons pasted since, into nobody knows which control. It counts in every one the keyboard comes to later.
+    /// What menus and buttons pasted since, into nobody knows which control. Kept apart from what is known to be in one.
     loose: String,
     /// The field a Tab just left. When the next one is called the same, it is another field all the same.
     tabbed: Option<Control>,
+    /// The keyboard went on since the last text, so after a Tab it may be in any field, also one it was in before.
+    is_lost: bool,
     /// How many Backspaces take back only what was typed just now.
     taken_back: usize,
 }
@@ -595,6 +611,9 @@ impl Typed {
     /// What the rules need to know when the keyboard is in `focus`: a tab between two fields, a line break where a new number starts, and
     /// all that is in `focus` at the end.
     pub fn before(&self, focus: &Control) -> String {
+        if is_pressed(focus) {
+            return self.so_far();
+        }
         let own = if self.is_in(focus) { self.now.as_ref().map_or(String::new(), |now| now.1.clone()) } else { self.begun_in(focus) };
         let mut others: Vec<&str> =
             self.left.iter().filter(|field| self.is_new(focus) || field.0 != *focus).map(|field| field.1.as_str()).collect();
@@ -606,8 +625,11 @@ impl Typed {
     pub fn so_far(&self) -> String {
         match &self.now {
             Some((into, _)) => self.before(into),
-            None => self.left.iter().map(|field| format!("{}\t", field.1)).chain([self.loose.clone()]).collect(),
+            None => self.left.iter().map(|field| format!("{}\t", field.1)).collect(),
         }
+    }
+    pub fn loose(&self) -> &str {
+        &self.loose
     }
 
     fn is_in(&self, focus: &Control) -> bool {
@@ -619,8 +641,7 @@ impl Typed {
     /// What is already in a control the keyboard comes to.
     fn begun_in(&self, focus: &Control) -> String {
         let is_back_in = |field: &&(Control, String)| field.0 == *focus && !self.is_new(focus);
-        let earlier: String = self.left.iter().filter(is_back_in).map(|field| format!("{}{MOVED}", field.1)).collect();
-        earlier + &self.loose
+        self.left.iter().filter(is_back_in).map(|field| format!("{}{MOVED}", field.1)).collect()
     }
 
     pub fn is_taken_back_in(&self, focus: &Control) -> bool {
@@ -649,8 +670,9 @@ impl Typed {
             }
             (_, ["tab"]) => {
                 self.leave();
-                // After a second one the keyboard may be back where it was.
-                self.tabbed = if self.tabbed.is_none() { Some(focus.clone()) } else { None };
+                // After a second one the keyboard may be back where it was, however many follow.
+                self.tabbed = if self.is_lost { None } else { Some(focus.clone()) };
+                self.is_lost = true;
             }
             (_, ["shift", "tab"]) => {
                 self.moved();
@@ -684,16 +706,21 @@ impl Typed {
         if text.is_empty() {
             return;
         }
-        if matches!(act, Act::Press(_)) && !is_pressed(focus) {
-            return self.put(focus, text);
-        }
-        self.loose.push_str(text);
-        if let Some(now) = &mut self.now {
-            now.1.push_str(text);
+        if goes_somewhere(act, focus) {
+            self.moved();
+            self.loose.push_str(text);
+        } else {
+            self.put(focus, text);
         }
     }
 
     fn put(&mut self, focus: &Control, text: &str) {
+        // A button takes no text. It presses it, or the program does something with it elsewhere.
+        if is_pressed(focus) {
+            self.moved();
+            self.loose.push_str(text);
+            return;
+        }
         if !self.is_in(focus) {
             let begun = self.begun_in(focus);
             self.leave();
@@ -702,7 +729,7 @@ impl Typed {
             }
             self.now = Some((focus.clone(), begun));
         }
-        self.tabbed = None;
+        (self.tabbed, self.is_lost) = (None, false);
         if let Some(now) = &mut self.now {
             now.1.push_str(text);
         }
@@ -712,14 +739,19 @@ impl Typed {
     }
     /// The cursor may be somewhere else now, back in the field a Tab left too.
     fn moved(&mut self) {
-        self.tabbed = None;
-        let now = self.now.as_mut().or(self.left.last_mut()).map(|(_, text)| text);
-        for text in now.into_iter().chain([&mut self.loose]) {
-            if !text.is_empty() && !text.ends_with(MOVED) {
-                text.push(MOVED);
-            }
+        (self.tabbed, self.is_lost) = (None, true);
+        if let Some((_, text)) = self.now.as_mut().or(self.left.last_mut())
+            && !text.is_empty()
+            && !text.ends_with(MOVED)
+        {
+            text.push(MOVED);
         }
     }
+}
+
+/// Whether what it pastes or types goes to nobody knows which control: a menu or a button puts it where the keyboard was before.
+fn goes_somewhere(act: &Act, focus: &Control) -> bool {
+    !matches!(act, Act::Type(_) | Act::Press(_)) || is_pressed(focus)
 }
 
 /// Whether Enter and Space press it rather than get into it.

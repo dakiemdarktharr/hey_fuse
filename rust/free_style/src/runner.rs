@@ -680,6 +680,7 @@ impl Run<'_> {
             has_own_copy: self.own_copy != 0 && self.own_copy == self.eyes.clipboard().number,
             is_editor: self.is_editor,
             is_design_app: self.is_design_app,
+            pasted_somewhere: self.typed.loose().to_owned(),
             ..Default::default()
         };
         if matches!(act, Act::Click { .. } | Act::Drag { .. }) {

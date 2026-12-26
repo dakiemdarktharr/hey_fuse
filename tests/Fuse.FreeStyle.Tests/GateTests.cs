@@ -198,18 +198,23 @@ public class GateTests
     {
         Control a = new("Edit", "A"), b = new("Edit", "B"), canvas = new("Pane", ""), menu = new("MenuItem", "Zoom in");
         var click = Line("click 1 1");
-        static bool IsFree(Typed typed, string text, Control focus) => Gate.Judge(Text(text), new([], focus, TypedBefore: typed.Before(focus))).Ruling == Ruling.Allow;
+        static bool IsFree(Typed typed, string text, Control focus) => Gate.Judge(Text(text), new([], focus, TypedBefore: typed.Before(focus), PastedSomewhere: typed.Loose)).Ruling == Ruling.Allow;
+        Ruling Paste(Typed typed, string text)
+        {
+            Control paste = new("MenuItem", "Paste");
+            var ruling = Gate.Judge(click, new([paste], TypedBefore: typed.SoFar, HasOwnCopy: true, Pasted: text, PastedSomewhere: typed.Loose)).Ruling;
+            typed.Note(click, Nothing, [paste]);
+            typed.NotePasted(text, click, Nothing);
+            return ruling;
+        }
 
         // A menu pastes into a field nothing was typed in yet; the rest is typed there.
         foreach (var before in (Control[])[canvas, b])
         {
             var pasted = new Typed();
             pasted.Note(Text("x"), before, []);
-            pasted.Note(click, Nothing, [new("MenuItem", "Paste")]);
-            pasted.NotePasted("42424242", click, Nothing);
+            Assert.Equal(Ruling.Allow, Paste(pasted, "42424242"));
             Assert.False(IsFree(pasted, "42424242", a));
-            // Another menu paste goes on where the first ended.
-            Assert.EndsWith("42424242", pasted.SoFar);
             pasted.Note(click, Nothing, [a]);
             Assert.False(IsFree(pasted, "42424242", a));
         }
@@ -245,12 +250,58 @@ public class GateTests
         foreach (var isClicked in (bool[])[true, false])
         {
             var pasted = new Typed();
-            pasted.Note(click, Nothing, [new("MenuItem", "Paste")]);
-            pasted.NotePasted("42424242", click, Nothing);
+            Paste(pasted, "42424242");
             pasted.Note(Text("x"), b, []);
             if (isClicked) pasted.Note(click, Nothing, [a]);
             Assert.False(IsFree(pasted, "42424242", a));
         }
+        // Another menu paste goes on where the first ended.
+        var twice = new Typed();
+        Paste(twice, "42424242");
+        Assert.Equal(Ruling.Refuse, Paste(twice, "42424242"));
+        // What a menu pasted somewhere else breaks up no number: groups in fields of their own, or halves in one.
+        var tab = Line("press tab");
+        foreach (var junk in (string[])["7 ", "x "])
+        {
+            var fields = new Typed();
+            Paste(fields, junk);
+            foreach (var (name, digits) in ((string, string)[])[("1", "4111"), ("2", "1111"), ("3", "1111")])
+            {
+                fields.Note(Text(digits), new("Edit", name), []);
+                fields.Note(tab, new("Edit", name), []);
+            }
+            Assert.False(IsFree(fields, "1111", new("Edit", "4")), junk);
+
+            var halves = new Typed();
+            halves.Note(Text("42424242"), a, []);
+            Paste(halves, junk);
+            Assert.False(IsFree(halves, "42424242", a), junk);
+            // Nor does taking it back take a digit away.
+            halves.Note(Line("press backspace"), a, []);
+            Assert.False(IsFree(halves, "42424242", a), junk);
+        }
+        // A menu pastes the second half into the field the first was typed in, after leaving it.
+        var after = new Typed();
+        after.Note(Text("42424242"), a, []);
+        after.Note(tab, a, []);
+        Assert.NotEqual(Ruling.Allow, Paste(after, "42424242"));
+        // Short numbers stay free after a menu paste.
+        var small = new Typed();
+        Paste(small, "100");
+        Assert.True(IsFree(small, "1440", a));
+        // However many Tabs there were among fields called the same, the keyboard may be back in the first.
+        for (var tabs = 2; tabs < 6; tabs++)
+        {
+            var round = new Typed();
+            round.Note(Text("42424242"), a, []);
+            for (var i = 0; i < tabs; i++) round.Note(tab, a, []);
+            Assert.False(IsFree(round, "42424242", a), $"{tabs} tabs");
+        }
+        // Keys pressed on a button leave what is on the canvas there.
+        var button = new Typed();
+        button.Note(Text("42424242"), canvas, []);
+        button.Note(Text("4 "), new("Button", "Zoom"), []);
+        Assert.False(IsFree(button, "42424242", canvas));
         // Four groups, one of them in two goes, and something else among them.
         var groups = new Typed();
         foreach (var (name, digits) in ((string, string)[])[("1", "4111"), ("2", "11"), ("Name", "7"), ("3", "1111"), ("4", "1112")]) groups.Note(Text(digits), new("Edit", name), []);

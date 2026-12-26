@@ -287,7 +287,21 @@ fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
     let text = |text: &str| Act::Type(text.into());
     let (a, b, canvas) = (on("Edit", "A"), on("Edit", "B"), on("Pane", ""));
     let judged = |typed: &Typed, act: &Act, focus: &Control| {
-        judge(act, &Surroundings { focus: focus.clone(), typed_before: typed.before(focus), ..Default::default() })
+        let (typed_before, pasted_somewhere) = (typed.before(focus), typed.loose().to_owned());
+        judge(act, &Surroundings { focus: focus.clone(), typed_before, pasted_somewhere, ..Default::default() })
+    };
+    let paste = |typed: &mut Typed, pasted: &str| {
+        let at = Surroundings {
+            typed_before: typed.so_far(),
+            pasted_somewhere: typed.loose().to_owned(),
+            pasted: pasted.into(),
+            has_own_copy: true,
+            ..over("MenuItem", "Paste")
+        };
+        let verdict = judge(&line("click 1 1"), &Surroundings { site: None, ..at });
+        typed.note(&line("click 1 1"), &nothing(), &[on("MenuItem", "Paste")]);
+        typed.note_pasted(pasted, &line("click 1 1"), &nothing());
+        verdict
     };
     let is_free = |typed: &Typed, act: &Act, focus: &Control| judged(typed, act, focus) == Verdict::Allow;
 
@@ -295,11 +309,10 @@ fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
     for before in [&canvas, &b] {
         let mut typed = Typed::default();
         typed.note(&text("x"), before, &[]);
-        typed.note(&line("click 1 1"), &nothing(), &[on("MenuItem", "Paste")]);
-        typed.note_pasted("42424242", &line("click 1 1"), &nothing());
+        assert_eq!(paste(&mut typed, "42424242"), Verdict::Allow);
         assert!(!is_free(&typed, &text("42424242"), &a));
         // Another menu paste goes on where the first ended.
-        assert!(has_card_number(&(typed.so_far() + "42424242")));
+        assert_eq!(paste(&mut Typed { loose: typed.loose.clone(), ..Default::default() }, "42424242"), refuse(PAYMENT_DETAILS));
         typed.note(&line("click 1 1"), &nothing(), std::slice::from_ref(&a));
         assert!(!is_free(&typed, &text("42424242"), &a));
     }
@@ -336,14 +349,53 @@ fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
     // A menu pasted into one field, and another was typed in before the rest came there.
     for click in [true, false] {
         let mut typed = Typed::default();
-        typed.note(&line("click 1 1"), &nothing(), &[on("MenuItem", "Paste")]);
-        typed.note_pasted("42424242", &line("click 1 1"), &nothing());
+        paste(&mut typed, "42424242");
         typed.note(&text("x"), &b, &[]);
         if click {
             typed.note(&line("click 1 1"), &nothing(), std::slice::from_ref(&a));
         }
         assert!(!is_free(&typed, &text("42424242"), &a));
     }
+    // What a menu pasted somewhere else breaks up no number: groups in fields of their own, or halves in one.
+    for pasted in ["7 ", "x "] {
+        let mut typed = Typed::default();
+        paste(&mut typed, pasted);
+        let fields = ["1", "2", "3", "4"].map(|name| on("Edit", name));
+        for (field, digits) in fields.iter().zip(["4111", "1111", "1111"]) {
+            typed.note(&text(digits), field, &[]);
+            typed.note(&press("tab"), field, &[]);
+        }
+        assert_eq!(judged(&typed, &text("1111"), &fields[3]), refuse(PAYMENT_DETAILS), "{pasted}");
+
+        let mut typed = Typed::default();
+        typed.note(&text("42424242"), &a, &[]);
+        paste(&mut typed, pasted);
+        assert_eq!(judged(&typed, &text("42424242"), &a), refuse(PAYMENT_DETAILS), "{pasted}");
+        // Nor does taking it back take a digit away.
+        typed.note(&press("backspace"), &a, &[]);
+        assert!(!is_free(&typed, &text("42424242"), &a), "{pasted}");
+    }
+    // A menu pastes the second half into the field the first was typed in, after leaving it.
+    let mut typed = Typed::default();
+    typed.note(&text("42424242"), &a, &[]);
+    typed.note(&press("tab"), &a, &[]);
+    assert_ne!(paste(&mut typed, "42424242"), Verdict::Allow);
+    // Short numbers stay free after a menu paste.
+    let mut typed = Typed::default();
+    paste(&mut typed, "100");
+    assert!(is_free(&typed, &text("1440"), &a));
+    // However many Tabs there were among fields called the same, the keyboard may be back in the first.
+    for tabs in 2..6 {
+        let mut typed = Typed::default();
+        typed.note(&text("42424242"), &a, &[]);
+        (0..tabs).for_each(|_| typed.note(&press("tab"), &a, &[]));
+        assert!(!is_free(&typed, &text("42424242"), &a), "{tabs} tabs");
+    }
+    // Keys pressed on a button leave what is on the canvas there.
+    let mut typed = Typed::default();
+    typed.note(&text("42424242"), &canvas, &[]);
+    typed.note(&text("4 "), &on("Button", "Zoom"), &[]);
+    assert!(!is_free(&typed, &text("42424242"), &canvas));
     // Four groups, one of them in two goes, and something else among them.
     let mut typed = Typed::default();
     let fields = ["1", "2", "3", "4", "Name"].map(|name| on("Edit", name));
