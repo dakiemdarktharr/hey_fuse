@@ -1,5 +1,9 @@
 # Bắt đầu / Getting started
 
+> This guide is for version 0.5 and the full build. Fuse 1.0 has only Adjust page: see the [README](../README.md).
+>
+> Hướng dẫn này dành cho bản 0.5 và bản đầy đủ. Fuse 1.0 chỉ có Adjust page, xem [README](../README.md).
+
 ## Tiếng Việt
 
 1. **Tải** `Fuse-win-Setup.exe` từ Releases của dự án.

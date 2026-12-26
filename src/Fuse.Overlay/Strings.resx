@@ -81,6 +81,7 @@
   <data name="ShareUsage" xml:space="preserve"><value>Send anonymous usage stats, never your screen or questions</value></data>
   <data name="UsageNotice" xml:space="preserve"><value>Fuse sends anonymous usage stats to improve the Beta; turn them off in Settings.</value></data>
   <data name="IslandAsk" xml:space="preserve"><value>Ask Fuse</value></data>
+  <data name="IslandAdjust" xml:space="preserve"><value>Adjust</value></data>
   <data name="IslandAskKey" xml:space="preserve"><value>Ask</value></data>
   <data name="IslandTermsKey" xml:space="preserve"><value>Terminology</value></data>
   <data name="TermsTitle" xml:space="preserve"><value>Fuse terminology</value></data>

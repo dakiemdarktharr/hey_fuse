@@ -16,11 +16,13 @@ public sealed class SettingsWindow : Window
     private readonly ISettingsStore _settings;
     private readonly TextBlock _error = NewError();
     private readonly Func<Task>? _deleteSkillLog;
+    private readonly bool _adjustOnly;
     private bool _isLogDeleted;
 
-    public SettingsWindow(ISettingsStore settings)
+    /// <param name="adjustOnly">Adjust page is all Fuse does, so what only the rest uses is left out.</param>
+    public SettingsWindow(ISettingsStore settings, bool adjustOnly = false)
     {
-        _settings = settings;
+        (_settings, _adjustOnly) = (settings, adjustOnly);
         Build();
     }
 
@@ -48,7 +50,7 @@ public sealed class SettingsWindow : Window
             ((FrameworkElement)folder).Margin = new(34, -6, 0, 0);
         }
         Dress(this, Words.Get("Settings"), Paper.Column(10,
-            Check("VoiceEnabled", now.VoiceEnabled, (s, on) => s with { VoiceEnabled = on }),
+            _adjustOnly ? null : Check("VoiceEnabled", now.VoiceEnabled, (s, on) => s with { VoiceEnabled = on }),
             Check("MenuKeyEnabled", now.MenuKeyEnabled, (s, on) => s with { MenuKeyEnabled = on }),
             SummonKeys(now.SummonKey),
             Check("StartWithWindows", now.StartWithWindows, (s, on) => s with { StartWithWindows = on }),
@@ -56,8 +58,8 @@ public sealed class SettingsWindow : Window
             folder,
             Check("SoundEnabled", now.SoundEnabled, (s, on) => s with { SoundEnabled = on }, rebuild: true),
             now.SoundEnabled ? Loudness(now.SoundVolume) : null,
-            Check("KeepBrand", now.KeepBrand, (s, on) => s with { KeepBrand = on }),
-            Check("KeepSkillLog", now.KeepSkillLog, (s, on) => s with { KeepSkillLog = on }),
+            _adjustOnly ? null : Check("KeepBrand", now.KeepBrand, (s, on) => s with { KeepBrand = on }),
+            _adjustOnly ? null : Check("KeepSkillLog", now.KeepSkillLog, (s, on) => s with { KeepSkillLog = on }),
             SkillLogRow(),
             Check("ShareUsage", now.ShareUsage, (s, on) => s with { ShareUsage = on }),
             _error));

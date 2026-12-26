@@ -6,6 +6,8 @@ namespace Fuse.App;
 /// <summary>The icon by the clock: a waiting update, a problem to look at, settings, and quit. Everything else is a word in the text box.</summary>
 internal sealed class Tray : IDisposable
 {
+    internal static string HowToCall => Edition.IsLaunch ? "Fuse: hold Ctrl+Win+Alt to adjust a page" : "Fuse: hold Ctrl+Win+Alt";
+
     private readonly NotifyIcon _icon;
 
     /// <param name="updateItem">The text of the item that installs a downloaded update, or null when none is waiting.</param>
@@ -27,7 +29,7 @@ internal sealed class Tray : IDisposable
             menu.Items.Add("Settings", null, (_, _) => openSettings());
             menu.Items.Add("Quit Fuse", null, (_, _) => quit());
         };
-        _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = "Fuse: hold Ctrl+Win+Alt", ContextMenuStrip = menu, Visible = true };
+        _icon = new NotifyIcon { Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!)!, Text = HowToCall, ContextMenuStrip = menu, Visible = true };
         _icon.DoubleClick += (_, _) => openSettings();
     }
 

@@ -1,12 +1,14 @@
 ﻿# Builds the installer and the update packages. Usage: tools\release.ps1 0.2.0
 # Output in .tools\release\feed: Fuse-win-Setup.exe for new users, the full and delta packages that installed copies update
 # from, and a portable zip. Older builds are deleted; the previous full package is kept only until this delta is made.
-param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version)
+# -Edition Launch builds the public Fuse (the island and Adjust page) into .tools\release\launch. Full, the default, builds everything
+# into .tools\release\feed; it never updates from GitHub and is not published there.
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version, [ValidateSet('Full', 'Launch')][string]$Edition = 'Full')
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $release = Join-Path $root '.tools\release'
 $build = Join-Path $release 'build'
-$feed = Join-Path $release 'feed'
+$feed = Join-Path $release $(if ($Edition -eq 'Launch') { 'launch' } else { 'feed' })
 $vpkVersion = '1.2.161' # must match the Velopack package in src\Fuse.App
 $vpkFolder = Join-Path $root '.tools\vpk'
 $vpk = Join-Path $vpkFolder 'vpk.exe'
@@ -18,12 +20,12 @@ $dirty = git -C $root status --porcelain --untracked-files=no
 if ($dirty) { throw "Release refused: $root has uncommitted changes, which would go into the package. Run this from a clean worktree of the tested commit.`n$($dirty -join "`n")" }
 
 # Older layouts: a loose app folder and zip per version.
-Get-ChildItem $release -ErrorAction SilentlyContinue | Where-Object Name -notin 'feed' | Remove-Item -Recurse -Force
+Get-ChildItem $release -ErrorAction SilentlyContinue | Where-Object Name -notin 'feed', 'launch' | Remove-Item -Recurse -Force
 
 # Self-contained, so users need no .NET. Without symbols, so this PC's folder names stay out of it.
 # ReadyToRun compiles ahead so less is compiled at each start (measured 2026-12-15: first window 801 -> 750 ms warm,
 # 3.5 -> 2.6 s cold; full package 96.9 -> 108.1 MB). Tiered compilation and PGO stay at the .NET defaults, which are on.
-& $dev publish (Join-Path $root 'src\Fuse.App') -c Release -r win-x64 --self-contained true -o $build "-p:Version=$Version" -p:PublishReadyToRun=true -p:DebugType=none -p:IncludeSourceRevisionInInformationalVersion=false -nologo -v:q
+& $dev publish (Join-Path $root 'src\Fuse.App') -c Release -r win-x64 --self-contained true -o $build "-p:Version=$Version" "-p:FuseEdition=$Edition" -p:PublishReadyToRun=true -p:DebugType=none -p:IncludeSourceRevisionInInformationalVersion=false -nologo -v:q
 if ($LASTEXITCODE -ne 0) { throw 'Publishing failed.' }
 
 # Only needed to compile against these libraries, or for other processors.

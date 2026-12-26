@@ -1,6 +1,6 @@
 # Privacy
 
-> Draft for 0.5 Beta.
+> **Fuse 1.0** has only the island and Adjust page. Of what is listed below, it uses only updates, anonymous usage stats, settings, the log file, pasted and exported pictures, saved screenshots (if you turn them on) and starting with Windows. It sends nothing to Claude, Codex or any other AI, and does not listen to the microphone. The rest is about version 0.5 and the full build.
 
 ## What leaves this PC
 
@@ -46,7 +46,7 @@ Open an issue at https://github.com/dakiemdarktharr/hey_fuse/issues. Do not put 
 
 # Quyền riêng tư (tiếng Việt)
 
-> Bản nháp cho 0.5 Beta.
+> **Fuse 1.0** chỉ có đảo và Adjust page. Trong các mục dưới đây, bản này chỉ dùng: cập nhật, thống kê dùng ẩn danh, cài đặt, file nhật ký, ảnh đã dán và ảnh xuất, ảnh chụp màn hình (nếu bạn bật) và khởi động cùng Windows. Bản này không gửi gì tới Claude, Codex hay AI nào khác, và không nghe micro. Phần còn lại nói về bản 0.5 và bản đầy đủ.
 
 ## Dữ liệu rời khỏi máy
 

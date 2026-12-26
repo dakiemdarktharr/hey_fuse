@@ -88,10 +88,13 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     private readonly Lock _trailLock = new();
     private List<PixelPoint>? _trail;
 
+    private readonly bool _adjustOnly;
+
     private sealed record RunningPlan(EditPlan Plan, int Finished, bool Stopped);
 
     /// <param name="images">Lets the board fill holes with a generated picture. Without it that button is not offered.</param>
-    public FuseOverlay(ISettingsStore settings, IImageGenerator? images = null) : this(settings, images, new WindowStage(), new WavPlayer())
+    /// <param name="adjustOnly">Adjust page is all Fuse does: the island has no menu, and a click on it adjusts the page.</param>
+    public FuseOverlay(ISettingsStore settings, IImageGenerator? images = null, bool adjustOnly = false) : this(settings, images, new WindowStage(), new WavPlayer(), adjustOnly)
     {
         _clearsExports = true;
         // Later, so that whoever keeps the log hears of a folder that could not be cleared.
@@ -99,10 +102,11 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     /// <param name="player">Plays the sounds; off screen, as in tests, nothing does.</param>
-    internal FuseOverlay(ISettingsStore settings, IImageGenerator? images, IStage stage, ISoundPlayer? player = null)
+    internal FuseOverlay(ISettingsStore settings, IImageGenerator? images, IStage stage, ISoundPlayer? player = null, bool adjustOnly = false)
     {
-        (_settings, _images, _stage) = (settings, images, stage);
+        (_settings, _images, _stage, _adjustOnly) = (settings, images, stage, adjustOnly);
         _layer = new(stage);
+        if (adjustOnly) _layer.Island.Offer = "IslandAdjust";
         _host = new(stage, _layer);
         _host.PanelShowing += MenuMakesWay;
         _layer.TiaClicked += OnTiaClicked;
@@ -175,6 +179,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     /// <summary>Where copied mockups are saved as files.</summary>
     internal string ExportFolder { get; init; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "Fuse", "export");
     internal MockupWindow? Mockup => _mockup;
+    /// <summary>The page editor is open. Safe to ask from any thread.</summary>
+    public bool IsEditing => Volatile.Read(ref _mockup) is not null;
     private MockupWindow? _mockup;
 
     public event Action<LayoutIdea>? IdeaChosen;
@@ -413,6 +419,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         {
             CloseMockup();
             _progress = null;
+            // The page is open after all: what an earlier try said no longer holds.
+            if (_plainError is { } error && Result == error.View) Result = null;
             Refresh();
             try
             {
@@ -633,7 +641,10 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     internal TimeSpan HelloStays { get; set; } = TimeSpan.FromSeconds(6);
 
     /// <summary>Tia by the tray with one line, then back to rest. Never over something the user is doing: then it is only logged.</summary>
-    public void ShowHello(string text)
+    public void ShowHello(string text) => ShowHello(text, null);
+
+    /// <param name="stays">How long, when not the usual few seconds.</param>
+    public void ShowHello(string text, TimeSpan? stays)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(text);
         Post(() =>
@@ -646,9 +657,20 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             var monitor = Placement.Primary(_stage.Monitors);
             var line = new System.Windows.Controls.TextBlock { Text = text.Trim(), FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 300 }.Id("Hello");
             var shown = _hello = new PanelView(PanelKind.Island, text.Trim(), line, CloseHello, showClose: false) { MinHeight = 44 };
+            if (_adjustOnly)
+            {
+                // The line lies over the island and says to click it, so a click on the line is that click.
+                shown.Background ??= Brushes.Transparent;
+                shown.Cursor = Cursors.Hand;
+                shown.MouseLeftButtonUp += (_, _) =>
+                {
+                    CloseHello();
+                    Choose(MenuChoice.Adjust);
+                };
+            }
             Refresh();
             _helloClosing?.Stop();
-            _helloClosing = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = HelloStays };
+            _helloClosing = new DispatcherTimer(DispatcherPriority.Normal, _ui) { Interval = stays ?? HelloStays };
             _helloClosing.Tick += (_, _) =>
             {
                 _helloClosing?.Stop();
@@ -1091,7 +1113,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     {
         if (_host.Current is not { } open)
         {
-            OpenMenu();
+            if (_adjustOnly) Choose(MenuChoice.Adjust);
+            else OpenMenu();
             return;
         }
         // A running plan is stopped on purpose, with its button or Esc, never by a stray click.

@@ -165,7 +165,7 @@ internal sealed class Updater(
 }
 
 /// <summary>Velopack, reading from GitHub Releases, or from a folder named in FUSE_UPDATE_FEED.</summary>
-internal sealed class VelopackFeed(UpdateManager manager) : IUpdateFeed
+internal sealed class VelopackFeed(UpdateManager manager, bool hasSource) : IUpdateFeed
 {
     public const string Repository = "https://github.com/dakiemdarktharr/hey_fuse", FeedVariable = "FUSE_UPDATE_FEED";
 
@@ -175,10 +175,18 @@ internal sealed class VelopackFeed(UpdateManager manager) : IUpdateFeed
     internal static bool IsOnThisPc(string folder) => Path.IsPathFullyQualified(folder) && Path.GetPathRoot(folder) is { Length: 3 } root
         && char.IsAsciiLetter(root[0]) && new DriveInfo(root).DriveType != DriveType.Network;
 
-    /// <summary>Updates come from GitHub, or from the folder in <see cref="FeedVariable"/> when that is on this PC. Diagnose shows which.</summary>
-    public static VelopackFeed Create() => new(Environment.GetEnvironmentVariable(FeedVariable) is { Length: > 0 } folder && IsOnThisPc(folder)
-        ? new UpdateManager(new SimpleFileSource(new DirectoryInfo(folder)))
-        : new UpdateManager(new GithubSource(Repository, null, false)));
+    /// <summary>
+    /// Updates come from GitHub, or from the folder in <see cref="FeedVariable"/> when that is on this PC. Diagnose shows which.
+    /// The full edition takes them only from a folder: on GitHub is the launch edition, which would take most of Fuse away.
+    /// </summary>
+    public static VelopackFeed Create() => Environment.GetEnvironmentVariable(FeedVariable) is { Length: > 0 } folder && IsOnThisPc(folder)
+        ? new(new UpdateManager(new SimpleFileSource(new DirectoryInfo(folder))), hasSource: true)
+        : new(new UpdateManager(new GithubSource(Repository, null, false)), hasSource: ReadsGitHub(Edition.IsLaunch));
+
+    internal static bool ReadsGitHub(bool isLaunch) => isLaunch;
+
+    /// <summary>False when this Fuse is only ever updated by hand.</summary>
+    public bool HasSource => hasSource;
 
     public bool IsInstalled => manager.IsInstalled;
     public string? Downloaded => manager.UpdatePendingRestart?.Version.ToString();
@@ -188,6 +196,7 @@ internal sealed class VelopackFeed(UpdateManager manager) : IUpdateFeed
 
     public async Task<string?> CheckAsync(CancellationToken ct)
     {
+        if (!hasSource) return null;
         _found = await manager.CheckForUpdatesAsync().WaitAsync(ct);
         return _found?.TargetFullRelease.Version.ToString();
     }

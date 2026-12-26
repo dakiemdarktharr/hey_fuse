@@ -8,7 +8,12 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Velopack must run before WPF starts, so Main is ours. -->
     <StartupObject>Fuse.App.Program</StartupObject>
+    <!-- Full or Launch: see Edition.cs. -->
+    <FuseEdition Condition="'$(FuseEdition)' == ''">Full</FuseEdition>
   </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="FuseEdition" Value="$(FuseEdition)" />
+  </ItemGroup>
   <ItemGroup>
     <ApplicationDefinition Remove="App.xaml" />
     <Page Include="App.xaml" />

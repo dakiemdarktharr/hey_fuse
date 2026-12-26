@@ -132,7 +132,8 @@ public partial class App : Application
             ["keep_brand"] = _settings.Current.KeepBrand, ["tutorial_done"] = _settings.Current.TutorialDone, ["problems"] = problems.Count,
         });
         if (problems.Count > 0) _overlay!.ShowError(string.Join("\n\n", problems));
-        if (isFirstLaunch)
+        if (Edition.IsLaunch) SayHowToStart(isFirstLaunch, hasProblems: problems.Count > 0);
+        else if (isFirstLaunch)
         {
             // Connect Claude first, then the practice; the practice needs no Claude, so leaving the panel for later still starts it.
             _connection!.Finished += () => Dispatcher.BeginInvoke(StartTutorialOnce);
@@ -210,7 +211,9 @@ public partial class App : Application
             Directory.CreateDirectory(Path.GetDirectoryName(SeenVersionPath)!);
             File.WriteAllText(SeenVersionPath, Version);
             if (seen is null && _settings.Current.TutorialDone) return; // version tracking began with this build; nothing to announce
-            _overlay!.ShowHello($"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command.");
+            _overlay!.ShowHello(Edition.IsLaunch
+                ? $"Fuse {Version} is Adjust page only. Open a page, then click here."
+                : $"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command.");
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
@@ -258,6 +261,11 @@ public partial class App : Application
             ["scale_percent"] = (int)Math.Round(System.Windows.Forms.Screen.PrimaryScreen is { } screen ? 100.0 * screen.Bounds.Width / System.Windows.SystemParameters.PrimaryScreenWidth : 100),
         }, _log.Write);
         _owned.Add(_usage);
+        if (Edition.IsLaunch)
+        {
+            ComposeLaunch();
+            return;
+        }
         _setup = new AppSetup();
         var pictures = new PictureShelf();
         var figma = new FigmaEditor(pictures);
@@ -283,7 +291,6 @@ public partial class App : Application
         var activation = _activation = new ActivationSource(_settings);
         _owned.Add(activation);
 
-        Tray? tray = null;
         var saidDownloading = false;
         var feed = VelopackFeed.Create();
         var chosenModels = Environment.GetEnvironmentVariable(VoiceModels.FolderVariable);
@@ -292,7 +299,7 @@ public partial class App : Application
         var voice = _voice = new LocalVoice(models, new Progress<VoiceDownload>(d =>
         {
             var percent = d.TotalBytes == 0 ? 0 : d.BytesDone * 100 / d.TotalBytes;
-            tray?.Describe(percent >= 100 ? "Fuse: hold Ctrl+Win+Alt" : $"Fuse · downloading voice {percent}%");
+            _tray?.Describe(percent >= 100 ? Tray.HowToCall : $"Fuse · downloading voice {percent}%");
             if (saidDownloading || percent >= 100) return;
             saidDownloading = true;
             overlay.BeginReply();
@@ -302,7 +309,7 @@ public partial class App : Application
         capture.SaveFailed += (message, cause) =>
         {
             _log.Write($"Saving a screenshot copy failed: {cause}");
-            Dispatcher.BeginInvoke(() => tray?.Notify(message));
+            Dispatcher.BeginInvoke(() => _tray?.Notify(message));
         };
         var designer = _designer = new ClaudePageDesigner(svg => PageSvg.Clean(svg, _log.Write), signs: SlopCheck.Find);
         designer.Diagnostic += _log.Write;
@@ -347,26 +354,10 @@ public partial class App : Application
         _conductor = conductor;
         voice.Failed += conductor.OnVoiceFailed;
 
-        _installFolder = feed.InstallFolder;
-        // Unread settings are guesses, and a guess must not switch on a start with Windows the user switched off.
-        if (_settings.ReadProblem is null) ApplyStartWithWindows(_settings.Current.StartWithWindows);
-        _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
-        var updater = _updater = new Updater(feed, () => conductor.Job, _log.Write, m => Dispatcher.BeginInvoke(() => tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()), tellNextStart: KeepFailedUpdate);
-        _owned.Add(updater);
-        _owned.Add(tray = new Tray(ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
-            () => NeedsAttention() ? "Fuse needs attention" : null, ShowDiagnostics));
+        var updater = StayUpToDate(feed, () => conductor.Job);
         AddCommands(commands, figma, updater);
-        updater.Ready += version => Dispatcher.BeginInvoke(() => tray?.Notify($"Fuse {version} is ready — right-click the icon to update.", problem: false));
         updater.Start();
-        overlay.SetMood(MascotMood.Idle);
-
-        if (_settings.ReadProblem is { } unread)
-        {
-            _log.Write($"Settings were not read: {_settings.ReadFailure}");
-            _startMessages.Add(unread);
-        }
-        if (_settings.UnreadableFile is { } damaged)
-            _startMessages.Add($"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}.");
+        TellSettingsProblems();
         try
         {
             figma.Start();
@@ -376,7 +367,42 @@ public partial class App : Application
             _log.Write(x.ToString());
             _startMessages.Add(x.UserMessage);
         }
-        // Without the keys only the menu works.
+        ListenForKeys(activation);
+    }
+
+    private Tray? _tray;
+    private VelopackFeed? _feed;
+
+    /// <summary>The updater and the icon by the clock, and starting with Windows. The updater still has to be started.</summary>
+    private Updater StayUpToDate(VelopackFeed feed, Func<Task> currentJob)
+    {
+        _feed = feed;
+        _installFolder = feed.InstallFolder;
+        // Unread settings are guesses, and a guess must not switch on a start with Windows the user switched off.
+        if (_settings.ReadProblem is null) ApplyStartWithWindows(_settings.Current.StartWithWindows);
+        _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
+        var updater = _updater = new Updater(feed, currentJob, _log.Write, m => Dispatcher.BeginInvoke(() => _tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()), tellNextStart: KeepFailedUpdate);
+        _owned.Add(updater);
+        _owned.Add(_tray = new Tray(ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
+            () => NeedsAttention() ? "Fuse needs attention" : null, ShowDiagnostics));
+        updater.Ready += version => Dispatcher.BeginInvoke(() => _tray?.Notify($"Fuse {version} is ready — right-click the icon to update.", problem: false));
+        return updater;
+    }
+
+    private void TellSettingsProblems()
+    {
+        if (_settings.ReadProblem is { } unread)
+        {
+            _log.Write($"Settings were not read: {_settings.ReadFailure}");
+            _startMessages.Add(unread);
+        }
+        if (_settings.UnreadableFile is { } damaged)
+            _startMessages.Add($"Your settings file was damaged, so Fuse is using the defaults. The old file was kept at {damaged}.");
+    }
+
+    /// <summary>Without the keys only the island works.</summary>
+    private void ListenForKeys(ActivationSource activation)
+    {
         try
         {
             activation.Start();
@@ -422,6 +448,12 @@ public partial class App : Application
             await updater.RestartIntoUpdateAsync();
             return;
         }
+        if (_feed is { HasSource: false })
+        {
+            _overlay!.BeginReply();
+            _overlay.AppendReply($"This is the full Fuse {Version}. It is updated by hand, because the public version has fewer functions.");
+            return;
+        }
         bool isChecked;
         _overlay!.ShowProgress("Checking for a new version…");
         try
@@ -434,12 +466,12 @@ public partial class App : Application
         }
         if (!isChecked)
         {
-            _overlay.ShowError("Couldn't check for or download an update. Check the internet connection and free disk space, then type \"update\" again.");
+            _overlay.ShowError($"Couldn't check for or download an update. Check the internet connection and free disk space, then {(Edition.IsLaunch ? "try" : "type \"update\"")} again.");
             return;
         }
         _overlay.BeginReply();
         _overlay.AppendReply(updater.ReadyVersion is { } ready
-            ? $"Fuse {ready} is ready. Type \"update\" again to install it."
+            ? $"Fuse {ready} is ready. {(Edition.IsLaunch ? "Right-click the Fuse icon by the clock" : "Type \"update\" again")} to install it."
             : $"Fuse {Version} is the newest version.");
     }
 
@@ -514,7 +546,9 @@ public partial class App : Application
     internal IReadOnlyList<DiagnosticRow> HealthRows()
     {
         List<DiagnosticRow> rows = [];
-        rows.Add(_updater?.ReadyVersion is { } ready
+        rows.Add(_feed is { HasSource: false }
+            ? new("version", $"Fuse {Version}, the full one: updated by hand", false)
+            : _updater?.ReadyVersion is { } ready
             ? new("version", $"Fuse {Version}, {ready} is ready: click to update", false, "update")
             : new("version", $"Fuse {Version}: click to look for a new version", false, "update"));
 
@@ -529,6 +563,8 @@ public partial class App : Application
         rows.Add(keys.HooksInstalled && keys.Problem is null
             ? new("keys", "The keys that call Fuse are listening", false)
             : new("keys", "The keys that call Fuse aren't working: click to restart them", true, "restartKeys"));
+        var screens = new DiagnosticRow("screens", $"{System.Windows.Forms.Screen.AllScreens.Length} screen(s)", false);
+        if (Edition.IsLaunch) return [.. rows, screens];
 
         rows.Add(_claude switch
         {
@@ -562,20 +598,19 @@ public partial class App : Application
         rows.Add(_blender!.IsConnected
             ? new("blender", "Blender: connected", false)
             : new("blender", "Blender: not connected, click to connect", false, "blender"));
-        var screens = System.Windows.Forms.Screen.AllScreens.Length;
-        rows.Add(new("screens", $"{screens} screen(s)", false));
+        rows.Add(screens);
         return rows;
     }
 
     /// <summary>Only what is known without asking anything: the keys, the voice and Claude Code's last check.</summary>
     private bool NeedsAttention() =>
-        _keysFailed || _activation?.Health is { HooksInstalled: false } || _voice?.Status.State == VoiceState.Failed
-        || _claude is { Found: false } or { SignedIn: false } || StartProblems().Count > 0;
+        _keysFailed || _activation?.Health is { HooksInstalled: false } || !Edition.IsLaunch && (_voice?.Status.State == VoiceState.Failed
+        || _claude is { Found: false } or { SignedIn: false } || StartProblems().Count > 0);
 
     private void ShowDiagnostics()
     {
         _overlay!.ShowDiagnostics(HealthRows());
-        _ = ProbeClaudeAsync();
+        if (!Edition.IsLaunch) _ = ProbeClaudeAsync();
     }
 
     /// <summary>Asks Claude Code whether it is installed and signed in, without a prompt, then redraws the panel.</summary>
@@ -742,7 +777,7 @@ public partial class App : Application
     {
         if (_settingsWindow is null)
         {
-            _settingsWindow = new SettingsWindow(_settings) { DeleteSkillLog = () => Task.Run(() => new SkillLog(SkillLog.DefaultPath).Delete()) };
+            _settingsWindow = new SettingsWindow(_settings, Edition.IsLaunch) { DeleteSkillLog = Edition.IsLaunch ? null : () => Task.Run(() => new SkillLog(SkillLog.DefaultPath).Delete()) };
             _settingsWindow.Closed += (_, _) => _settingsWindow = null;
             _settingsWindow.Show();
         }

@@ -24,11 +24,15 @@ public partial class OverlayTests
 {
     private sealed class Desk : IDisposable
     {
-        public Desk(params MonitorArea[] monitors)
+        public Desk(params MonitorArea[] monitors) : this(false, monitors)
+        {
+        }
+
+        public Desk(bool adjustOnly, params MonitorArea[] monitors)
         {
             Stage = new OffscreenStage(monitors);
             Settings = new(new());
-            Overlay = new(Settings, null, Stage, Sound) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyForAi = (picture, brief) => (CopiedPicture, CopiedBrief) = (picture, brief), ExportFolder = Path.Combine(PasteFolder, "export") };
+            Overlay = new(Settings, null, Stage, Sound, adjustOnly) { Copy = text => Copied = text, Pasting = new(() => Clip, PasteFolder), CopyForAi = (picture, brief) => (CopiedPicture, CopiedBrief) = (picture, brief), ExportFolder = Path.Combine(PasteFolder, "export") };
             Overlay.MockupRevisionRequested += Revisions.Add;
             Overlay.CancelRequested += () => Log.Add("cancel");
             Overlay.UndoRequested += () => Log.Add("undo");

@@ -1,5 +1,7 @@
 # Hey Fuse: hướng dẫn sử dụng (tiếng Việt)
 
+> Hướng dẫn này dành cho bản 0.5 và bản đầy đủ. Fuse 1.0 chỉ có Adjust page, xem [README](../README.md).
+
 Trạng thái: đang phát triển sớm. Fuse chạy từ đầu đến cuối, nhưng phần lớn mới thử trên file mẫu. Xem mục "Chưa thử" ở cuối.
 
 ## Lần đầu mở

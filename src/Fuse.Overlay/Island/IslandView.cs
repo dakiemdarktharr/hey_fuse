@@ -114,13 +114,24 @@ internal sealed class IslandView : Grid
     private readonly TiaView _tia;
     private Size _shown = IdleSize;
 
+    /// <summary>What the peek says a click does, by the name of its text.</summary>
+    public string Offer
+    {
+        get;
+        set
+        {
+            field = value;
+            Relabel();
+        }
+    } = "IslandAsk";
+
     public IslandView(TiaView tia, Func<DateTime>? now = null)
     {
         _tia = tia;
         _now = now ?? (() => DateTime.Now);
         Width = SurfaceWidth;
         Height = SurfaceHeight;
-        _ask = Line(Words.Get("IslandAsk"), 13, FontWeights.Bold);
+        _ask = Line(Words.Get(Offer), 13, FontWeights.Bold);
         _ask.Margin = new(8, 0, 0, 0);
         _ask.Visibility = Visibility.Collapsed;
         _clock = Line("", 13, FontWeights.SemiBold);
@@ -778,7 +789,7 @@ internal sealed class IslandView : Grid
     /// <summary>The language changed.</summary>
     public void Relabel()
     {
-        _ask.Text = Words.Get("IslandAsk");
+        _ask.Text = Words.Get(Offer);
         foreach (var (key, word) in Keys.Zip(new[] { "IslandAdjustKey", "IslandAskKey", "IslandTermsKey" }))
         {
             key.Word = Words.Get(word);

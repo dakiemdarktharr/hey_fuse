@@ -1,5 +1,7 @@
 # Hey Fuse: user guide (English)
 
+> This guide is for version 0.5 and the full build. Fuse 1.0 has only Adjust page: see the [README](../README.md).
+
 Status: early development. Fuse runs end to end, but most of it has only been tried on test files. See "Not tried yet" at the end.
 
 ## First start
