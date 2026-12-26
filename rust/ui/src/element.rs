@@ -159,6 +159,7 @@ pub struct Node {
     role: Cell<Role>,
     name: RefCell<Rc<str>>,
     status: RefCell<Rc<str>>,
+    help: RefCell<Rc<str>>,
     id: RefCell<Rc<str>>,
     /// Free for the owner's use.
     tag: Cell<u32>,
@@ -259,6 +260,7 @@ impl El {
             role: Cell::default(),
             name: RefCell::new("".into()),
             status: RefCell::new("".into()),
+            help: RefCell::new("".into()),
             id: RefCell::new("".into()),
             tag: Cell::default(),
             measured_for: Cell::default(),
@@ -402,6 +404,10 @@ impl El {
         *self.0.name.borrow_mut() = name.into();
     }
     /// What a screen reader adds about how it is now.
+    /// More about it, for screen readers.
+    pub fn set_help(&self, help: &str) {
+        *self.0.help.borrow_mut() = help.into();
+    }
     pub fn set_status(&self, status: &str) {
         *self.0.status.borrow_mut() = status.into();
     }
@@ -493,6 +499,9 @@ impl El {
     pub fn get_name(&self) -> Rc<str> {
         self.0.name.borrow().clone()
     }
+    pub fn get_help(&self) -> Rc<str> {
+        self.0.help.borrow().clone()
+    }
     pub fn get_status(&self) -> Rc<str> {
         self.0.status.borrow().clone()
     }
@@ -518,7 +527,7 @@ impl El {
     pub(crate) fn takes_click_focus(&self) -> bool {
         self.0.click_focus.get()
     }
-    pub(crate) fn is_focusable(&self) -> bool {
+    pub fn is_focusable(&self) -> bool {
         self.0.focusable.get() && self.is_enabled()
     }
     pub(crate) fn is_tab_stop(&self) -> bool {

@@ -100,10 +100,10 @@ pub fn automation_id(id: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn some() -> Vec<CommandEntry> {
+    pub(crate) fn some() -> Vec<CommandEntry> {
         let all: [(&str, &str, &[&str], i32); 6] = [
             ("review", "Review this window", &["nhận xét", "review"], 1),
             ("undo", "Undo", &["hoàn tác", "undo"], 2),

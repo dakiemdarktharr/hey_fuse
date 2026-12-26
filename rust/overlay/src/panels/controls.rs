@@ -530,6 +530,15 @@ pub fn numbered(dab: El, sentence: El) -> El {
     all
 }
 
+/// The small card beside the pointer, with this in it.
+pub fn tip_card(inside: El) -> El {
+    card(Some(ink::PAPER.into()), Some(pen(ink::IRON, 1.5)), 0.0, edges(10.0, 8.0, 10.0, 10.0), inside).ink(Some(ink::IRON))
+}
+/// One with only a few words.
+pub fn tip(words: &str) -> El {
+    tip_card(fuse_ui::text(spec(words, ink::body(12.0), true)).max_width(360.0))
+}
+
 /// What the bar beside something longer than its room is drawn in.
 pub const BAR: Color = Color::rgb(0x8A, 0x86, 0x7C);
 
@@ -612,6 +621,15 @@ pub fn iron_input(hint: &str, size: f64) -> Field {
     field(hint, size, ink::PAPER, ink::SOFT, edges(12.0, 8.0, 12.0, 8.0), edges(12.0, 8.0, 10.0, 8.0), |inside| {
         dark_field(inside, 10.0).min_height(36.0)
     })
+}
+
+/// The same on one line, which never grows.
+pub fn iron_line(hint: &str) -> Field {
+    // The line fits between the edges, or it would scroll and show a bar.
+    let around = edges(12.0, 6.5, 12.0, 6.5);
+    let field = field(hint, 12.5, ink::PAPER, ink::SOFT, around, around, |inside| dark_field(inside, 9.0).height(34.0));
+    field.widget().keep_to_one_line();
+    field
 }
 
 /// A dark box with a soft edge, orange while something in it has the keyboard.
