@@ -28,7 +28,7 @@ internal readonly record struct Control(string Kind, string Name, bool IsPasswor
 /// <param name="TypedBefore">What FreeStyle typed before, from <see cref="Typed.Before"/>: a number can be typed in parts.</param>
 /// <param name="HasOwnCopy">Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.</param>
 /// <param name="IsDesignApp">Whether the program is one made for design, whose own shortcuts are known.</param>
-/// <param name="Pasted">The text on the clipboard, in one line, when the line pastes it.</param>
+/// <param name="Pasted">All that the line pastes, in one line: the text on the clipboard as often as <see cref="Gate.Pastes"/> says.</param>
 internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false, bool IsEditor = false,
     string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false, string Pasted = "");
 
@@ -110,10 +110,13 @@ internal static partial class Gate
     /// <summary>Whether it copies or cuts, by the shortcut or by a button or menu that says so.</summary>
     public static bool Copies(Act act, Surroundings at) => act is Act.Press { Keys: ["ctrl", "c" or "x" or "insert"] or ["shift", "delete"] } || Presses(act, at, CopyWord()) > 0;
 
-    /// <summary>Whether it puts in what is on the clipboard, by the shortcut or by a button or menu that says so. The line "paste" does
+    /// <summary>How often it puts in what is on the clipboard, by the shortcut or by a button or menu that says so. The line "paste" does
     /// not: that is Fuse's own design.</summary>
-    public static bool Pastes(Act act, Surroundings at) =>
-        act is Act.Press press && (press.Keys[^1] == "v" && press.Keys.Contains("ctrl") || press.Keys[^1] == "insert" && press.Keys.Contains("shift")) || Presses(act, at, PasteWord()) > 0;
+    public static int Pastes(Act act, Surroundings at) =>
+        act is Act.Press press && (press.Keys[^1] == "v" && press.Keys.Contains("ctrl") || press.Keys[^1] == "insert" && press.Keys.Contains("shift")) ? 1 : Presses(act, at, PasteWord());
+
+    /// <summary>Whether Enter and Space press it rather than get into it.</summary>
+    public static bool IsPressed(Control on) => on.Kind is not null && !Content.Contains(on.Kind) && !Typed.IsField(on) && on.Kind != Controls.Surface;
 
     /// <summary>How often it presses a button or menu whose name holds one of the words.</summary>
     private static int Presses(Act act, Surroundings at, Regex words)
@@ -147,7 +150,7 @@ internal static partial class Gate
                 return new(Ruling.Refuse, "A letter in an open menu runs a command unseen. Click the command instead.");
             if (CardField().IsMatch(at.Focus.Name.Normalize().ToLowerInvariant())) return new(Ruling.Refuse, PaymentDetails);
         }
-        if (!at.HasOwnCopy && Pastes(act, at))
+        if (!at.HasOwnCopy && Pastes(act, at) > 0)
             return new(Ruling.Refuse, "The clipboard holds what the user copied, not you. Copy it yourself first, duplicate it in the app, or type it.");
         var enters = Entered(act, at);
         if (CompletesCardNumber(enters, at)) return new(Ruling.Refuse, PaymentDetails);
@@ -167,7 +170,7 @@ internal static partial class Gate
 
     /// <summary>What gets into the control that has the keyboard. Typed text has no line breaks and tabs: those are pressed, and judged, on
     /// their own.</summary>
-    private static string Entered(Act act, Surroundings at) => Pastes(act, at) ? at.Pasted : act switch
+    private static string Entered(Act act, Surroundings at) => Pastes(act, at) > 0 ? at.Pasted : act switch
     {
         Act.Type type => type.Text,
         Act.Press { Keys: [{ Length: 1 } key] } => key,
@@ -226,7 +229,7 @@ internal static partial class Gate
     private static string Shown(string name) => name.Length <= 80 ? name : name[..80] + "…";
 
     /// <summary>Whether the text is a card number, or makes one of what was typed before it.</summary>
-    private static bool CompletesCardNumber(string text, Surroundings at) => HasCardNumber(text) || HasCardNumber(at.TypedBefore + text);
+    private static bool CompletesCardNumber(string text, Surroundings at) => HasCardNumber(text) || text.Any(char.IsAsciiDigit) && HasCardNumber(at.TypedBefore + text);
 
     /// <summary>13 to 19 digits that pass the card check, however they are spaced, or in groups over fields of their own.</summary>
     private static bool HasCardNumber(string text)
@@ -275,7 +278,9 @@ internal static partial class Gate
         var line = (at.TypedBefore + text).Split('\n')[^1];
         if (!line.Contains(Typed.Moved) || !text.Any(char.IsAsciiDigit)) return false;
         int[] counts = [.. line.Split('\t').Select(field => field.Count(char.IsAsciiDigit)).Where(count => count > 0)];
-        return counts is [.., 4, 4, 4, 4] or [.., 4, 6, 5] or [.., >= 13];
+        // One group in each field, with whatever else was filled in between.
+        return counts is [.., var here] && (here >= 13 || here == 4 && counts.Count(count => count == 4) >= 4
+            || here is 4 or 5 or 6 && counts.Contains(4) && counts.Contains(5) && counts.Contains(6));
     }
 
     [GeneratedRegex(@"\b(buy|pay|payment|purchase|checkout|check\s?out|place (the |your )?order|order now|subscribe|upgrade|add to (cart|bag)|start (my |your )?(free )?trial|donate|mua|thanh toán|đặt hàng|nâng cấp|nạp tiền)\b")]
@@ -309,68 +314,128 @@ internal static partial class Gate
 /// <summary>What FreeStyle typed so far in this job, kept as long as it could be the start of a card number. Never logged.</summary>
 internal sealed class Typed
 {
-    /// <summary>A tab stands between two fields, a line break where a new number starts.</summary>
-    private string _text = "";
     /// <summary>Stands where the cursor may have been moved.</summary>
     public const char Moved = '\u0001';
-    private Control _into = new("", "");
+    /// <summary>What is in the fields left since the last Enter, the latest last. Going back to one goes on with what is in it.</summary>
+    private readonly List<(Control Into, string Text)> _left = [];
+    /// <summary>Where the text goes now, and what is there.</summary>
+    private (Control Into, string Text)? _now;
+    /// <summary>What a menu or button pasted since, into nobody knows which control. It counts in the next one that is typed in.</summary>
+    private string _loose = "";
+    /// <summary>The field a Tab just left. When the next one is called the same, it is another field all the same.</summary>
+    private Control? _tabbed;
     /// <summary>How many Backspaces take back only what was typed just now.</summary>
     private int _takenBack;
 
-    /// <summary>What the rules need to know when the keyboard is in <paramref name="focus"/>.</summary>
-    public string Before(Control focus) => focus == _into || _text is [.., '\t' or '\n'] ? _text : _text + GapBefore(focus);
+    /// <summary>What the rules need to know when the keyboard is in <paramref name="focus"/>: a tab between two fields, a line break where a
+    /// new number starts, and all that is in it at the end.</summary>
+    public string Before(Control focus)
+    {
+        var others = _left.Where(f => _tabbed == focus || f.Into != focus).Select(f => f.Text).ToList();
+        if (_now is { } now && now.Into != focus && IsField(now.Into)) others.Add(now.Text);
+        return string.Join('\t', others) + (others.Count == 0 ? "" : IsField(focus) ? "\t" : "\n") + (IsIn(focus) ? _now!.Value.Text : BegunIn(focus));
+    }
 
-    public bool IsTakenBackIn(Control focus) => _takenBack > 0 && focus == _into;
+    /// <summary>The same when nobody knows which control it will go into.</summary>
+    public string SoFar => _now is { } now ? Before(now.Into) : string.Concat(_left.Select(f => f.Text + "\t")) + _loose;
 
-    /// <summary>Notes what was done with the keyboard in <paramref name="focus"/>, or with the mouse.</summary>
-    public void Note(Act act, Control focus)
+    private bool IsIn(Control focus) => _now is { } now && now.Into == focus;
+
+    /// <summary>What is already in a control the keyboard comes to.</summary>
+    private string BegunIn(Control focus) => (_tabbed == focus ? "" : string.Concat(_left.Where(f => f.Into == focus).Select(f => f.Text + Moved))) + _loose;
+
+    public bool IsTakenBackIn(Control focus) => _takenBack > 0 && IsIn(focus);
+
+    /// <summary>Notes what was done with the keyboard in <paramref name="focus"/>, or with the mouse at <paramref name="places"/>.</summary>
+    public void Note(Act act, Control focus, IReadOnlyList<Control> places)
     {
         var takenBack = _takenBack;
         _takenBack = 0;
-        var isSame = focus == _into;
+        var isSame = IsIn(focus);
         switch (act)
         {
             case Act.Type type:
-                Enter(focus, type.Text);
+                Put(focus, type.Text);
                 _takenBack = Gate.TakenBackBy(type.Text) + (isSame ? takenBack : 0);
                 break;
             case Act.Press { Keys: ["backspace"] } when isSame:
                 _takenBack = Math.Max(0, takenBack - 1);
-                if (_text is not [.., not ('\t' or '\n' or Moved)]) break;
-                var last = _text[^1];
-                _text = _text[..^1];
+                var text = _now!.Value.Text;
+                if (text is not [.., not Moved]) break;
+                var last = text[^1];
+                text = text[..^1];
                 // Taking back what lies between two halves of a number joins them.
-                if (!char.IsAscii(last)) while (_text is [.., > '\x7f']) _text = _text[..^1];
+                if (!char.IsAscii(last)) while (text is [.., > '\x7f']) text = text[..^1];
+                _now = (focus, text);
                 break;
-            case Act.Press { Keys: ["tab"] }: _text += GapBefore(focus); break;
-            case Act.Press { Keys: ["shift", "tab"] }: _text += GapBefore(focus) + Moved; break;
-            case Act.Press { Keys: ["enter"] }: _text += "\n"; break;
-            case Act.Press { Keys: ["space"] }: Enter(focus, " "); break;
-            case Act.Press { Keys: [{ Length: 1 } key] }: Enter(focus, key); break;
+            case Act.Press { Keys: ["tab"] }:
+                Leave();
+                _tabbed = focus;
+                break;
+            case Act.Press { Keys: ["shift", "tab"] }:
+                MoveCursor();
+                Leave();
+                break;
+            // On a menu or a button these press it, and nothing gets into it.
+            case Act.Press { Keys: ["enter" or "space"] } when Gate.IsPressed(focus): MoveCursor(); break;
+            case Act.Press { Keys: ["enter"] }:
+                _left.Clear();
+                (_now, _loose, _tabbed) = (null, "", null);
+                break;
+            case Act.Press { Keys: ["space"] }: Put(focus, " "); break;
+            case Act.Press { Keys: [{ Length: 1 } key] }: Put(focus, key); break;
             // Whatever sign that makes, it is no digit.
-            case Act.Press { Keys: ["shift", { Length: 1 }] }: Enter(focus, "!"); break;
-            // Another place on a canvas is another text, but a field stays the same field wherever it is clicked.
-            case Act.Click or Act.Drag: _text += IsField(_into) ? Moved : '\n'; break;
+            case Act.Press { Keys: ["shift", { Length: 1 }] }: Put(focus, "!"); break;
+            // Another place on a canvas is another text. A field stays the same field wherever it is clicked, and a menu or a button leaves
+            // the cursor where it was.
+            case Act.Click { Button: MouseButton.Left } or Act.Drag when _now is { } now && !IsField(now.Into) && !places.Any(Gate.IsPressed): _now = null; break;
+            case Act.Click or Act.Drag: MoveCursor(); break;
             // These leave the cursor where it is, or make the next text take the place of all before it.
             case Act.Press { Keys: ["ctrl", "a" or "b" or "c" or "i"] }: break;
-            case Act.Press when _text is not [.., Moved]: _text += Moved; break;
+            case Act.Press: MoveCursor(); break;
         }
     }
 
-    /// <summary>Notes what a line pasted, after <see cref="Note"/>. A menu that pastes puts it where the keyboard was before.</summary>
+    /// <summary>Notes what a line pasted, after <see cref="Note"/>. A menu or a button that pastes puts it where the keyboard was before,
+    /// which may be a control nothing was typed in yet.</summary>
     public void NotePasted(string text, Act act, Control focus)
     {
-        if (act is Act.Press && focus.Kind is not ("MenuItem" or "Button")) Enter(focus, text);
-        else _text += text;
+        if (text.Length == 0) return;
+        if (act is Act.Press && !Gate.IsPressed(focus))
+        {
+            Put(focus, text);
+            return;
+        }
+        _loose += text;
+        if (_now is { } now) _now = (now.Into, now.Text + text);
     }
 
-    public string SoFar => _text;
+    private void Put(Control focus, string text)
+    {
+        if (!IsIn(focus))
+        {
+            var begun = BegunIn(focus);
+            Leave();
+            if (_tabbed != focus) _left.RemoveAll(f => f.Into == focus);
+            _now = (focus, begun);
+        }
+        (_now, _loose, _tabbed) = ((focus, _now!.Value.Text + text), "", null);
+    }
 
-    private void Enter(Control focus, string text) => (_text, _into) = (Before(focus) + text, focus);
+    private void Leave()
+    {
+        if (_now is { } now && IsField(now.Into)) _left.Add(now);
+        _now = null;
+    }
 
-    private static bool IsField(Control on) => on.Kind is "Edit" or "ComboBox" or "Spinner";
+    /// <summary>The cursor may be somewhere else now.</summary>
+    private void MoveCursor()
+    {
+        if (_now is { } now) _now = (now.Into, Marked(now.Text));
+        else if (_left.Count > 0) _left[^1] = (_left[^1].Into, Marked(_left[^1].Text));
+        _loose = Marked(_loose);
+        static string Marked(string text) => text is [.., not Moved] ? text + Moved : text;
+    }
 
-    /// <summary>Pages ask for a card number in one field or in several, one after the other. Numbers in other places have nothing to do
-    /// with each other.</summary>
-    private static string GapBefore(Control field) => IsField(field) ? "\t" : "\n";
+    internal static bool IsField(Control on) => on.Kind is "Edit" or "ComboBox" or "Spinner";
 }

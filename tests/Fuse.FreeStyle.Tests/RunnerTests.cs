@@ -360,9 +360,9 @@ public class RunnerTests
     [Fact]
     public async Task A_card_number_is_not_pasted_either_nor_what_cannot_be_read()
     {
-        static async Task<World> Copied(string? text, string lines)
+        static async Task<World> Copied(string? text, string lines, Control? on = null)
         {
-            var w = new World { Focus = new("Edit", "Notes", Site: Site), CopiedText = text }.Says("press ctrl+c", lines, "done \"ok\"");
+            var w = new World { Focus = new("Edit", "Notes", Site: Site), CopiedText = text, Control = on ?? new("Document", "", Site: Site) }.Says("press ctrl+c", lines, "done \"ok\"");
             w.OnHand = () => { if (w.Did.Count == 1) w.CopiedBy(Figma); };
             await Run(w, agrees: true);
             return w;
@@ -373,6 +373,10 @@ public class RunnerTests
         w = await Copied("4242 4242", "press ctrl+v\npress ctrl+v");
         Assert.Equal(2, w.Did.Count);
         Assert.Contains("payment", w.Turns[2].Results[1]);
+        // A double click on Paste may paste twice.
+        w = await Copied("42424242", "doubleclick 1 1", new("Button", "Paste", Site: Site));
+        Assert.Single(w.Did);
+        Assert.Contains("payment", w.Turns[2].Results[0]);
         w = await Copied(null, "press ctrl+v");
         Assert.Single(w.Did);
         Assert.Contains("could not be read", w.Turns[2].Results[0]);

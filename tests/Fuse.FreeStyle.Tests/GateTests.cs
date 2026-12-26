@@ -124,7 +124,7 @@ public class GateTests
     private static Ruling After(params (Act Act, Control Focus)[] acts)
     {
         var typed = new Typed();
-        foreach (var (act, focus) in acts[..^1]) typed.Note(act, focus);
+        foreach (var (act, focus) in acts[..^1]) typed.Note(act, focus, []);
         var last = acts[^1];
         return Gate.Judge(last.Act, new([], last.Focus, TypedBefore: typed.Before(last.Focus))).Ruling;
     }
@@ -184,13 +184,66 @@ public class GateTests
             Assert.Equal((line, Ruling.Refuse), (line, Judge(line, At(typed, "4242 4242 4242 4242"))));
             Assert.Equal((line, Ruling.Allow), (line, Judge(line, At(typed, "Spring sale"))));
         }
-        typed.Note(Text("4242 4242 "), box);
+        typed.Note(Text("4242 4242 "), box, []);
         Assert.Equal(Ruling.Refuse, Judge("press ctrl+v", At(typed, "4242 4242")));
         // Pasted first, typed after.
         typed = new();
-        typed.Note(Line("press ctrl+v"), box);
+        typed.Note(Line("press ctrl+v"), box, []);
         typed.NotePasted("4242 4242 ", Line("press ctrl+v"), box);
         Assert.Equal(Ruling.Refuse, Judge("type \"4242 4242\"", At(typed, "")));
+    }
+
+    [Fact]
+    public void Pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number()
+    {
+        Control a = new("Edit", "A"), b = new("Edit", "B"), canvas = new("Pane", ""), menu = new("MenuItem", "Zoom in");
+        var click = Line("click 1 1");
+        static bool IsFree(Typed typed, string text, Control focus) => Gate.Judge(Text(text), new([], focus, TypedBefore: typed.Before(focus))).Ruling == Ruling.Allow;
+
+        // A menu pastes into a field nothing was typed in yet; the rest is typed there.
+        foreach (var before in (Control[])[canvas, b])
+        {
+            var pasted = new Typed();
+            pasted.Note(Text("x"), before, []);
+            pasted.Note(click, Nothing, [new("MenuItem", "Paste")]);
+            pasted.NotePasted("42424242", click, Nothing);
+            Assert.False(IsFree(pasted, "42424242", a));
+            // Another menu paste goes on where the first ended.
+            Assert.EndsWith("42424242", pasted.SoFar);
+            pasted.Note(click, Nothing, [a]);
+            Assert.False(IsFree(pasted, "42424242", a));
+        }
+        // Opening a menu, or pressing a button, starts no new text on a canvas.
+        foreach (var (act, there) in ((Act, Control)[])[(Line("rightclick 1 1"), canvas), (click, menu), (Line("press enter"), menu), (Line("press space"), menu)])
+        {
+            var opened = new Typed();
+            opened.Note(Text("42424242"), canvas, []);
+            opened.Note(act, there, [there]);
+            Assert.False(IsFree(opened, "42424242", canvas));
+        }
+        // Something else in between, in another field or on the canvas, with or without a click.
+        foreach (var between in (Control[])[b, canvas])
+            foreach (var isClicked in (bool[])[true, false])
+            {
+                var left = new Typed();
+                left.Note(Text("44444443"), a, []);
+                left.Note(Text("7"), between, []);
+                if (isClicked) left.Note(click, Nothing, [a]);
+                Assert.False(IsFree(left, "55555555", a));
+                Assert.True(IsFree(left, "Width", a));
+            }
+        // Four groups, one of them in two goes, and something else among them.
+        var groups = new Typed();
+        foreach (var (name, digits) in ((string, string)[])[("1", "4111"), ("2", "11"), ("Name", "7"), ("3", "1111"), ("4", "1112")]) groups.Note(Text(digits), new("Edit", name), []);
+        Assert.False(IsFree(groups, "11", new("Edit", "2")));
+    }
+
+    [Fact]
+    public void Numbers_in_fields_called_the_same_are_not_one_number()
+    {
+        var field = new Control("Edit", "");
+        var tab = (Line("press tab"), field);
+        Assert.Equal(Ruling.Allow, After((Text("1100"), field), tab, (Text("2200"), field), tab, (Text("1440"), field), tab, (Text("1024"), field)));
     }
 
     [Fact]
@@ -210,18 +263,18 @@ public class GateTests
     {
         Control here = new("Edit", "Title"), there = new("Edit", "Name");
         var typed = new Typed();
-        typed.Note(Text("ab"), here);
-        typed.Note(Text("c"), here);
+        typed.Note(Text("ab"), here, []);
+        typed.Note(Text("c"), here, []);
         Assert.False(typed.IsTakenBackIn(there));
         for (var i = 0; i < 3; i++)
         {
             Assert.True(typed.IsTakenBackIn(here));
-            typed.Note(Line("press backspace"), here);
+            typed.Note(Line("press backspace"), here, []);
         }
         Assert.False(typed.IsTakenBackIn(here));
         // Anything else in between may have moved the cursor.
-        typed.Note(Text("ab"), here);
-        typed.Note(Line("press left"), here);
+        typed.Note(Text("ab"), here, []);
+        typed.Note(Line("press left"), here, []);
         Assert.False(typed.IsTakenBackIn(here));
         // An app may take a sign of several parts back at once.
         Assert.Equal([3, 3, 1, 3], new[] { "bạn", "ba\u0323n", "👩‍❤️‍👩!", "a b" }.Select(Gate.TakenBackBy));

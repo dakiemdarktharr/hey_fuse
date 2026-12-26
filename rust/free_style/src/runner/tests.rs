@@ -639,6 +639,18 @@ fn a_card_number_is_not_pasted_either_nor_what_cannot_be_read() {
     assert!(w.did().len() == 1 && w.results(2)[0].contains("payment"));
     let w = copied(Some("4242 4242"), "press ctrl+v\npress ctrl+v");
     assert!(w.did().len() == 2 && w.results(2)[1].contains("payment"));
+    // A double click on Paste may paste twice.
+    let w = world(&["press ctrl+c", "doubleclick 1 1", "done \"ok\""], |s| {
+        s.control = Some(on_site("Button", "Paste", SITE));
+        s.copied = Some("42424242".into());
+    });
+    w.on_hand(|w| {
+        if w.did().len() == 1 {
+            copied_by(w, FIGMA);
+        }
+    });
+    run(&w, &job(), true).0.unwrap();
+    assert!(w.did().len() == 1 && w.results(2)[0].contains("payment"));
     let w = copied(None, "press ctrl+v");
     assert!(w.did().len() == 1 && w.results(2)[0].contains("could not be read"));
 }

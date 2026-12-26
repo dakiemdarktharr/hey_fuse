@@ -55,7 +55,7 @@ pub struct Surroundings {
     pub typed_before: String,
     /// Whether what is on the clipboard was put there by FreeStyle's own copying or cutting in this job.
     pub has_own_copy: bool,
-    /// The text on the clipboard, in one line, when the line pastes it.
+    /// All that the line pastes, in one line: the text on the clipboard as often as [`pastes`] says.
     pub pasted: String,
     /// In an app or on a site known for its design canvas, where a nameless surface is that canvas.
     pub is_editor: bool,
@@ -328,15 +328,15 @@ pub fn copies(act: &Act, at: &Surroundings) -> bool {
     matches!(keys_of(act).as_slice(), ["ctrl", "c" | "x" | "insert"] | ["shift", "delete"]) || presses(act, at, &COPIES) > 0
 }
 
-/// Whether it puts in what is on the clipboard, by the shortcut or by a button or menu that says so. The line "paste" does not: that is
+/// How often it puts in what is on the clipboard, by the shortcut or by a button or menu that says so. The line "paste" does not: that is
 /// Fuse's own design.
-pub fn pastes(act: &Act, at: &Surroundings) -> bool {
+pub fn pastes(act: &Act, at: &Surroundings) -> usize {
     let is_shortcut = match keys_of(act).as_slice() {
         [held @ .., "v"] => held.contains(&"ctrl"),
         [held @ .., "insert"] => held.contains(&"shift"),
         _ => false,
     };
-    is_shortcut || presses(act, at, &PASTES) > 0
+    if is_shortcut { 1 } else { presses(act, at, &PASTES) }
 }
 
 /// How often it presses a button or menu whose name holds one of the words.
@@ -376,7 +376,7 @@ pub fn judge(act: &Act, at: &Surroundings) -> Verdict {
     if uses_keys && let Some(why) = keeps_out(act, &at.focus) {
         return refuse(why);
     }
-    if !at.has_own_copy && pastes(act, at) {
+    if !at.has_own_copy && pastes(act, at) > 0 {
         return refuse("The clipboard holds what the user copied, not you. Copy it yourself first, duplicate it in the app, or type it.");
     }
     let enters = entered(act, at);
@@ -402,7 +402,7 @@ pub fn judge(act: &Act, at: &Surroundings) -> Verdict {
 /// What gets into the control that has the keyboard. Typed text has no line breaks and tabs: those are pressed, and judged, on their own.
 fn entered<'a>(act: &'a Act, at: &'a Surroundings) -> &'a str {
     match act {
-        _ if pastes(act, at) => &at.pasted,
+        _ if pastes(act, at) > 0 => &at.pasted,
         Act::Type(text) => text,
         Act::Press(keys) => match keys.as_slice() {
             [key] if key.name.len() == 1 => key.name,
@@ -521,7 +521,8 @@ fn shown(name: &str) -> String {
 
 /// Whether the text is a card number, or makes one of what was typed before it.
 fn completes_card_number(text: &str, at: &Surroundings) -> bool {
-    has_card_number(text) || has_card_number(&format!("{}{text}", at.typed_before))
+    let has_digits = text.contains(|c: char| c.is_ascii_digit());
+    has_card_number(text) || has_digits && has_card_number(&format!("{}{text}", at.typed_before))
 }
 
 /// 13 to 19 digits that pass the card check, however they are spaced, or in groups over fields of their own.
@@ -565,7 +566,11 @@ fn may_be_card_number(text: &str, at: &Surroundings) -> bool {
     }
     let fields = line.split('\t').map(|field| field.chars().filter(char::is_ascii_digit).count());
     let counts: Vec<usize> = fields.filter(|count| *count > 0).collect();
-    counts.ends_with(&[4, 4, 4, 4]) || counts.ends_with(&[4, 6, 5]) || counts.last().is_some_and(|count| *count >= 13)
+    let Some(here) = counts.last() else { return false };
+    // One group in each field, with whatever else was filled in between.
+    let has_groups_of_four = *here == 4 && counts.iter().filter(|count| **count == 4).count() >= 4;
+    let has_groups_of_amex = [4, 6, 5].contains(here) && [4, 6, 5].iter().all(|group| counts.contains(group));
+    *here >= 13 || has_groups_of_four || has_groups_of_amex
 }
 
 /// Stands in [`Typed`] where the cursor may have been moved.
@@ -574,89 +579,151 @@ const MOVED: char = '\u{1}';
 /// What FreeStyle typed so far in this job, kept as long as it could be the start of a card number. Never logged.
 #[derive(Default)]
 pub struct Typed {
-    /// A tab stands between two fields, a line break where a new number starts.
-    text: String,
-    into: Control,
+    /// What is in the fields left since the last Enter, the latest last. Going back to one goes on with what is in it.
+    left: Vec<(Control, String)>,
+    /// Where the text goes now, and what is there.
+    now: Option<(Control, String)>,
+    /// What a menu or button pasted since, into nobody knows which control. It counts in the next one that is typed in.
+    loose: String,
+    /// The field a Tab just left. When the next one is called the same, it is another field all the same.
+    tabbed: Option<Control>,
     /// How many Backspaces take back only what was typed just now.
     taken_back: usize,
 }
 
 impl Typed {
-    /// What the rules need to know when the keyboard is in `focus`.
+    /// What the rules need to know when the keyboard is in `focus`: a tab between two fields, a line break where a new number starts, and
+    /// all that is in `focus` at the end.
     pub fn before(&self, focus: &Control) -> String {
-        let goes_on = *focus == self.into || self.text.ends_with(['\t', '\n']);
-        let gap = if goes_on { "" } else { gap_before(focus) };
-        format!("{}{gap}", self.text)
+        let own = if self.is_in(focus) { self.now.as_ref().map_or(String::new(), |now| now.1.clone()) } else { self.begun_in(focus) };
+        let mut others: Vec<&str> =
+            self.left.iter().filter(|field| self.is_new(focus) || field.0 != *focus).map(|field| field.1.as_str()).collect();
+        others.extend(self.now.iter().filter(|now| now.0 != *focus && is_field(&now.0)).map(|now| now.1.as_str()));
+        let gap = if others.is_empty() { "" } else { gap_before(focus) };
+        format!("{}{gap}{own}", others.join("\t"))
+    }
+    /// The same when nobody knows which control it will go into.
+    pub fn so_far(&self) -> String {
+        match &self.now {
+            Some((into, _)) => self.before(into),
+            None => self.left.iter().map(|field| format!("{}\t", field.1)).chain([self.loose.clone()]).collect(),
+        }
+    }
+
+    fn is_in(&self, focus: &Control) -> bool {
+        self.now.as_ref().is_some_and(|now| now.0 == *focus)
+    }
+    fn is_new(&self, focus: &Control) -> bool {
+        self.tabbed.as_ref() == Some(focus)
+    }
+    /// What is already in a control the keyboard comes to.
+    fn begun_in(&self, focus: &Control) -> String {
+        let is_back_in = |field: &&(Control, String)| field.0 == *focus && !self.is_new(focus);
+        let earlier: String = self.left.iter().filter(is_back_in).map(|field| format!("{}{MOVED}", field.1)).collect();
+        earlier + &self.loose
     }
 
     pub fn is_taken_back_in(&self, focus: &Control) -> bool {
-        self.taken_back > 0 && *focus == self.into
+        self.taken_back > 0 && self.is_in(focus)
     }
 
-    /// Notes what was done with the keyboard in `focus`, or with the mouse.
-    pub fn note(&mut self, act: &Act, focus: &Control) {
+    /// Notes what was done with the keyboard in `focus`, or with the mouse at `places`.
+    pub fn note(&mut self, act: &Act, focus: &Control, places: &[Control]) {
         let taken_back = std::mem::take(&mut self.taken_back);
-        let is_same = *focus == self.into;
+        let is_same = self.is_in(focus);
         match (act, keys_of(act).as_slice()) {
             (Act::Type(text), _) => {
-                self.enter(focus);
-                self.text.push_str(text);
+                self.put(focus, text);
                 self.taken_back = taken_back_by(text) + if is_same { taken_back } else { 0 };
             }
             (_, ["backspace"]) if is_same => {
                 self.taken_back = taken_back.saturating_sub(1);
                 // Taking back what lies between two halves of a number joins them.
-                if !self.text.ends_with(['\t', '\n', MOVED])
-                    && let Some(last) = self.text.pop()
+                if let Some((_, text)) = &mut self.now
+                    && !text.ends_with(MOVED)
+                    && let Some(last) = text.pop()
                     && !last.is_ascii()
                 {
-                    self.text.truncate(self.text.trim_end_matches(|c: char| !c.is_ascii()).len());
+                    text.truncate(text.trim_end_matches(|c: char| !c.is_ascii()).len());
                 }
             }
-            (_, ["tab"]) => self.text.push_str(gap_before(focus)),
+            (_, ["tab"]) => {
+                self.leave();
+                self.tabbed = Some(focus.clone());
+            }
             (_, ["shift", "tab"]) => {
-                self.text.push_str(gap_before(focus));
-                self.text.push(MOVED);
+                self.moved();
+                self.leave();
             }
-            (_, ["enter"]) => self.text.push('\n'),
-            (_, ["space"]) => {
-                self.enter(focus);
-                self.text.push(' ');
-            }
-            (_, [key]) if key.len() == 1 => {
-                self.enter(focus);
-                self.text.push_str(key);
-            }
+            // On a menu or a button these press it, and nothing gets into it.
+            (_, ["enter" | "space"]) if is_pressed(focus) => self.moved(),
+            (_, ["enter"]) => *self = Self::default(),
+            (_, ["space"]) => self.put(focus, " "),
+            (_, [key]) if key.len() == 1 => self.put(focus, key),
             // Whatever sign that makes, it is no digit.
-            (_, ["shift", key]) if key.len() == 1 => {
-                self.enter(focus);
-                self.text.push('!');
+            (_, ["shift", key]) if key.len() == 1 => self.put(focus, "!"),
+            // Another place on a canvas is another text. A field stays the same field wherever it is clicked, and a menu or a button leaves
+            // the cursor where it was.
+            (Act::Click { button: MouseButton::Left, .. } | Act::Drag { .. }, _)
+                if !places.iter().any(is_pressed) && self.now.as_ref().is_some_and(|now| !is_field(&now.0)) =>
+            {
+                self.now = None;
             }
-            // Another place on a canvas is another text, but a field stays the same field wherever it is clicked.
-            (Act::Click { .. } | Act::Drag { .. }, _) => self.text.push(if is_field(&self.into) { MOVED } else { '\n' }),
+            (Act::Click { .. } | Act::Drag { .. }, _) => self.moved(),
             // These leave the cursor where it is, or make the next text take the place of all before it.
             (_, ["ctrl", "a" | "b" | "c" | "i"]) => {}
-            (Act::Press(_), _) if !self.text.ends_with(MOVED) => self.text.push(MOVED),
+            (Act::Press(_), _) => self.moved(),
             _ => {}
         }
     }
 
-    /// Notes what a line pasted, after [`Self::note`]. A menu that pastes puts it where the keyboard was before.
+    /// Notes what a line pasted, after [`Self::note`]. A menu or a button that pastes puts it where the keyboard was before, which may be a
+    /// control nothing was typed in yet.
     pub fn note_pasted(&mut self, text: &str, act: &Act, focus: &Control) {
-        if matches!(act, Act::Press(_)) && !matches!(focus.kind, "MenuItem" | "Button") {
-            self.enter(focus);
+        if text.is_empty() {
+            return;
         }
-        self.text.push_str(text);
+        if matches!(act, Act::Press(_)) && !is_pressed(focus) {
+            return self.put(focus, text);
+        }
+        self.loose.push_str(text);
+        if let Some(now) = &mut self.now {
+            now.1.push_str(text);
+        }
     }
 
-    pub fn so_far(&self) -> &str {
-        &self.text
+    fn put(&mut self, focus: &Control, text: &str) {
+        if !self.is_in(focus) {
+            let begun = self.begun_in(focus);
+            self.leave();
+            if !self.is_new(focus) {
+                self.left.retain(|field| field.0 != *focus);
+            }
+            self.now = Some((focus.clone(), begun));
+        }
+        self.tabbed = None;
+        self.loose.clear();
+        if let Some(now) = &mut self.now {
+            now.1.push_str(text);
+        }
     }
+    fn leave(&mut self) {
+        self.left.extend(self.now.take().filter(|now| is_field(&now.0)));
+    }
+    /// The cursor may be somewhere else now.
+    fn moved(&mut self) {
+        let now = self.now.as_mut().or(self.left.last_mut()).map(|(_, text)| text);
+        for text in now.into_iter().chain([&mut self.loose]) {
+            if !text.is_empty() && !text.ends_with(MOVED) {
+                text.push(MOVED);
+            }
+        }
+    }
+}
 
-    fn enter(&mut self, focus: &Control) {
-        self.text = self.before(focus);
-        self.into = focus.clone();
-    }
+/// Whether Enter and Space press it rather than get into it.
+fn is_pressed(on: &Control) -> bool {
+    !holds_content(on) && !is_field(on) && on.kind != SURFACE
 }
 
 fn is_field(on: &Control) -> bool {

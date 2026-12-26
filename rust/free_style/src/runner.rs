@@ -597,7 +597,7 @@ impl Run<'_> {
             _ => unreachable!("lines that touch nothing were handled before, and the places fit the line"),
         }
         if !matches!(act, Act::Type(_)) {
-            self.typed.note(act, &around.focus);
+            self.typed.note(act, &around.focus, &around.places);
         }
         self.typed.note_pasted(&around.pasted, act, &around.focus);
         self.pasted += usize::from(*act == Act::Paste);
@@ -623,7 +623,7 @@ impl Run<'_> {
             }
             let some = String::from_iter(some);
             self.hand.write(&some, self.stop)?;
-            self.typed.note(&Act::Type(some), focus);
+            self.typed.note(&Act::Type(some), focus, &[]);
         }
         Ok(None)
     }
@@ -654,7 +654,7 @@ impl Run<'_> {
         // Some apps do not say that it was them. That will do right after a copy, when nobody else is expected.
         let is_copied = gate::copies(act, around) && (is_by_app || now.owner == 0);
         // Some apps put the real thing there only when it is first pasted, which counts as a change too.
-        let is_delivered = around.has_own_copy && gate::pastes(act, around) && is_by_app && before.owner == now.owner;
+        let is_delivered = around.has_own_copy && gate::pastes(act, around) > 0 && is_by_app && before.owner == now.owner;
         if is_copied || is_delivered {
             self.own_copy = now.number;
         }
@@ -691,7 +691,7 @@ impl Run<'_> {
             }
         }
         if !matches!(act, Act::Type(_) | Act::Press(_) | Act::Paste) {
-            around.typed_before = self.typed.so_far().into();
+            around.typed_before = self.typed.so_far();
             return Ok(self.with_pasted(act, around));
         }
         if self.eyes.process_in_front() != self.process && !self.eyes.bring_forward(self.begun_on.0, self.stop)? {
@@ -713,12 +713,14 @@ impl Run<'_> {
 
     /// Reads what the line would paste, if it pastes FreeStyle's own copy: the rules look at that as at what is typed.
     fn with_pasted(&self, act: &Act, around: Surroundings) -> Result<Surroundings, Step> {
-        if !around.has_own_copy || !gate::pastes(act, &around) {
+        // More of it would tell the rules nothing new: every digit of the longest number is there by then.
+        let times = gate::pastes(act, &around).min(20);
+        if !around.has_own_copy || times == 0 {
             return Ok(around);
         }
         match self.eyes.copied_text() {
             // A field of one line joins the lines.
-            Some(text) => Ok(Surroundings { pasted: text.replace(['\r', '\n', '\t'], " "), ..around }),
+            Some(text) => Ok(Surroundings { pasted: text.replace(['\r', '\n', '\t'], " ").repeat(times), ..around }),
             None => Err(did_not("the clipboard could not be read, so nothing was pasted. Try again.")),
         }
     }

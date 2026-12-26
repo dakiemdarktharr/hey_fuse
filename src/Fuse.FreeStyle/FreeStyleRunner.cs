@@ -341,7 +341,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 case Act.Paste when job.Paste is { } design: await owner.Hand.PasteAsync(design, ct); break;
                 case Act.Paste: return (false, "there is nothing to paste");
             }
-            if (act is not Act.Type) _typed.Note(act, around.Focus);
+            if (act is not Act.Type) _typed.Note(act, around.Focus, around.Places);
             _typed.NotePasted(around.Pasted, act, around.Focus);
             if (act is Act.Paste) _pasted++;
             if (Gate.Copies(act, around)) await WaitForCopyAsync(clipboard, ct);
@@ -365,7 +365,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                 if (end < text.Length && char.IsLowSurrogate(text[end])) end++;
                 var some = text[done..end];
                 await owner.Hand.TypeAsync(some, ct);
-                _typed.Note(type with { Text = some }, focus);
+                _typed.Note(type with { Text = some }, focus, []);
                 done = end;
             }
             return null;
@@ -391,7 +391,7 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
             // Some apps do not say that it was them. That will do right after a copy, when nobody else is expected.
             var isCopied = Gate.Copies(act, around) && (isByApp || now.Owner == 0);
             // Some apps put the real thing there only when it is first pasted, which counts as a change too.
-            var isDelivered = around.HasOwnCopy && Gate.Pastes(act, around) && isByApp && before.Owner == now.Owner;
+            var isDelivered = around.HasOwnCopy && Gate.Pastes(act, around) > 0 && isByApp && before.Owner == now.Owner;
             if (isCopied || isDelivered) _ownCopy = now.Number;
         }
 
@@ -424,10 +424,12 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
         /// <summary>Reads what the line would paste, if it pastes FreeStyle's own copy: the rules look at that as at what is typed.</summary>
         private async Task<(Surroundings? Around, (bool Ok, string Result) Problem)> WithPastedAsync(Act act, Surroundings around)
         {
-            if (!around.HasOwnCopy || !Gate.Pastes(act, around)) return (around, default);
+            // More of it would tell the rules nothing new: every digit of the longest number is there by then.
+            var times = Math.Min(20, Gate.Pastes(act, around));
+            if (!around.HasOwnCopy || times == 0) return (around, default);
             if (await owner.Eyes.CopiedTextAsync() is not { } text) return (null, (false, "the clipboard could not be read, so nothing was pasted. Try again."));
             // A field of one line joins the lines.
-            return (around with { Pasted = text.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' ') }, default);
+            return (around with { Pasted = string.Concat(Enumerable.Repeat(text.Replace('\r', ' ').Replace('\n', ' ').Replace('\t', ' '), times)) }, default);
         }
 
         private (bool, string) Refuse(string reason)

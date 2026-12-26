@@ -197,7 +197,7 @@ fn press(keys: &str) -> Act {
 fn after(acts: &[(Act, Control)]) -> &'static str {
     let mut typed = Typed::default();
     let ((last, focus), before) = acts.split_last().unwrap();
-    before.iter().for_each(|(act, focus)| typed.note(act, focus));
+    before.iter().for_each(|(act, focus)| typed.note(act, focus, &[]));
     let at = Surroundings { focus: focus.clone(), typed_before: typed.before(focus), ..Default::default() };
     match judge(last, &at) {
         Verdict::Allow => "Allow",
@@ -272,13 +272,77 @@ fn what_is_pasted_is_looked_at_like_what_is_typed() {
         assert_eq!(rule(line, &at(&typed, "4242 4242 4242 4242")), "Refuse", "{line}");
         assert_eq!(rule(line, &at(&typed, "Spring sale")), "Allow", "{line}");
     }
-    typed.note(&Act::Type("4242 4242 ".into()), &box_());
+    typed.note(&Act::Type("4242 4242 ".into()), &box_(), &[]);
     assert_eq!(rule("press ctrl+v", &at(&typed, "4242 4242")), "Refuse");
     // Pasted first, typed after.
     let mut typed = Typed::default();
-    typed.note(&press("ctrl+v"), &box_());
+    typed.note(&press("ctrl+v"), &box_(), &[]);
     typed.note_pasted("4242 4242 ", &press("ctrl+v"), &box_());
     assert_eq!(rule("type \"4242 4242\"", &at(&typed, "")), "Refuse");
+}
+
+#[test]
+fn pasting_by_a_menu_or_leaving_a_field_hides_no_part_of_a_number() {
+    let line = |line: &str| lines::parse(line, 800, 600).unwrap().act;
+    let text = |text: &str| Act::Type(text.into());
+    let (a, b, canvas) = (on("Edit", "A"), on("Edit", "B"), on("Pane", ""));
+    let judged = |typed: &Typed, act: &Act, focus: &Control| {
+        judge(act, &Surroundings { focus: focus.clone(), typed_before: typed.before(focus), ..Default::default() })
+    };
+    let is_free = |typed: &Typed, act: &Act, focus: &Control| judged(typed, act, focus) == Verdict::Allow;
+
+    // A menu pastes into a field nothing was typed in yet; the rest is typed there.
+    for before in [&canvas, &b] {
+        let mut typed = Typed::default();
+        typed.note(&text("x"), before, &[]);
+        typed.note(&line("click 1 1"), &nothing(), &[on("MenuItem", "Paste")]);
+        typed.note_pasted("42424242", &line("click 1 1"), &nothing());
+        assert!(!is_free(&typed, &text("42424242"), &a));
+        // Another menu paste goes on where the first ended.
+        assert!(has_card_number(&(typed.so_far() + "42424242")));
+        typed.note(&line("click 1 1"), &nothing(), std::slice::from_ref(&a));
+        assert!(!is_free(&typed, &text("42424242"), &a));
+    }
+    // Opening a menu, or pressing a button, starts no new text on a canvas.
+    let menu = on("MenuItem", "Zoom in");
+    let opens = [(line("rightclick 1 1"), &canvas), (line("click 1 1"), &menu), (press("enter"), &menu), (press("space"), &menu)];
+    for (act, there) in &opens {
+        let mut typed = Typed::default();
+        typed.note(&text("42424242"), &canvas, &[]);
+        typed.note(act, there, std::slice::from_ref(there));
+        assert!(!is_free(&typed, &text("42424242"), &canvas), "{act:?}");
+    }
+    // Something else in between, in another field or on the canvas, with or without a click.
+    for between in [&b, &canvas] {
+        for click in [true, false] {
+            let mut typed = Typed::default();
+            typed.note(&text("44444443"), &a, &[]);
+            typed.note(&text("7"), between, &[]);
+            if click {
+                typed.note(&line("click 1 1"), &nothing(), std::slice::from_ref(&a));
+            }
+            assert!(!is_free(&typed, &text("55555555"), &a));
+            assert!(is_free(&typed, &text("Width"), &a));
+        }
+    }
+    // Four groups, one of them in two goes, and something else among them.
+    let mut typed = Typed::default();
+    let fields = ["1", "2", "3", "4", "Name"].map(|name| on("Edit", name));
+    for (i, digits) in [(0, "4111"), (1, "11"), (4, "7"), (2, "1111"), (3, "1112")] {
+        typed.note(&text(digits), &fields[i], &[]);
+    }
+    assert!(!is_free(&typed, &text("11"), &fields[1]));
+}
+
+#[test]
+fn numbers_in_fields_called_the_same_are_not_one_number() {
+    let field = || on("Edit", "");
+    let mut acts = vec![];
+    for digits in ["1100", "2200", "1440", "1024"] {
+        acts.extend([(Act::Type(digits.into()), field()), (press("tab"), field())]);
+    }
+    acts.pop();
+    assert_eq!(after(&acts), "Allow");
 }
 
 #[test]
@@ -299,17 +363,17 @@ fn numbers_that_have_nothing_to_do_with_each_other_are_no_card() {
 fn backspaces_are_counted_and_only_in_the_same_control() {
     let (here, there) = (on("Edit", "Title"), on("Edit", "Name"));
     let mut typed = Typed::default();
-    typed.note(&Act::Type("ab".into()), &here);
-    typed.note(&Act::Type("c".into()), &here);
+    typed.note(&Act::Type("ab".into()), &here, &[]);
+    typed.note(&Act::Type("c".into()), &here, &[]);
     assert!(!typed.is_taken_back_in(&there));
     for _ in 0..3 {
         assert!(typed.is_taken_back_in(&here));
-        typed.note(&press("backspace"), &here);
+        typed.note(&press("backspace"), &here, &[]);
     }
     assert!(!typed.is_taken_back_in(&here));
     // Anything else in between may have moved the cursor.
-    typed.note(&Act::Type("ab".into()), &here);
-    typed.note(&press("left"), &here);
+    typed.note(&Act::Type("ab".into()), &here, &[]);
+    typed.note(&press("left"), &here, &[]);
     assert!(!typed.is_taken_back_in(&here));
     // An app may take a sign of several parts back at once.
     assert_eq!(["bạn", "ba\u{323}n", "👩‍❤️‍👩!", "a b"].map(taken_back_by), [3, 3, 1, 3]);
