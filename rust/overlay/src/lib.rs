@@ -9,6 +9,7 @@ mod drawing;
 mod ideas;
 mod island;
 mod layer;
+mod mockups;
 mod panels;
 mod placement;
 mod screen;

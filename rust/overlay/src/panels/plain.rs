@@ -1,5 +1,7 @@
 //! Text shown word for word where the user has to agree to it: nothing in it can hide.
 
+use windows::Win32::Globalization::{CT_CTYPE1, GetStringTypeW};
+
 /// Makes everything a reader could miss visible: line breaks, characters that draw nothing or reorder the text, and spaces beyond the
 /// single ordinary ones between words.
 pub fn plain(text: &str) -> String {
@@ -58,6 +60,55 @@ fn is_empty_shape(c: char) -> bool {
         c as u32,
         0x34F | 0x115F | 0x1160 | 0x17B4 | 0x17B5 | 0x180B..=0x180F | 0x2800 | 0x3164 | 0xFE00..=0xFE0F | 0xFFA0 | 0xFFF0..=0xFFF8 | 0xE0000..=0xE0FFF
     )
+}
+
+/// As one line that cannot pass for anything else in what a model is told: line breaks become spaces, invisible
+/// characters go, double quotes become single ones, runs of angle brackets are cut, and so is anything past `most` characters.
+pub fn clean(text: &str, most: usize) -> String {
+    let mut kept = String::new();
+    let text = text.replace("\r\n", " ").replace(['\r', '\n', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'], " ");
+    for c in text.chars().filter(|c| is_visible(*c)) {
+        let next = if c.is_whitespace() {
+            ' '
+        } else if c == '"' {
+            '\''
+        } else {
+            c
+        };
+        // No double spaces, and at most two angle brackets in a row.
+        let is_too_much = match next {
+            ' ' => kept.ends_with(' '),
+            '<' => kept.ends_with("<<"),
+            '>' => kept.ends_with(">>"),
+            _ => false,
+        };
+        if !is_too_much {
+            kept.push(next);
+        }
+    }
+    let line = kept.trim();
+    if line.chars().count() <= most {
+        return line.into();
+    }
+    let start: String = line.chars().take(most - 1).collect();
+    start.trim_end().to_owned() + "…"
+}
+
+/// Neither a control character, one that only steers how others are shown, one of some program's own, nor one that does not exist. No
+/// font has a name outside the basic plane either.
+fn is_visible(c: char) -> bool {
+    let steers = matches!(c as u32,
+        0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x890 | 0x891 | 0x8E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F
+        | 0xFEFF | 0xFFF9..=0xFFFB);
+    let is_own = matches!(c as u32, 0xE000..=0xF8FF | 0x10000..);
+    if c.is_control() || steers || is_own {
+        return false;
+    }
+    let mut kind = 0u16;
+    // SAFETY: one unit in, one answer out.
+    let is_told = unsafe { GetStringTypeW(CT_CTYPE1, &[c as u16], &mut kind) }.is_ok();
+    // Windows has nothing to say about a character that does not exist.
+    is_told && kind != 0
 }
 
 #[cfg(test)]

@@ -5,11 +5,11 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use fuse_ui::*;
-use windows::Win32::Globalization::{CT_CTYPE1, GetStringTypeW};
 
 use crate::drawing::ink;
 use crate::drawing::pixels::{Pixels, distance, hex};
 use crate::panels::controls::{Field, iron_input, line};
+use crate::panels::plain::clean;
 use crate::panels::words;
 
 /// Ground, words, main and second colour.
@@ -199,55 +199,6 @@ pub fn colours_of(picture: &Image) -> Vec<String> {
         }
     }
     colours.into_iter().map(hex).collect()
-}
-
-/// Words the user typed, as one line that cannot pass for anything else in the brief for the model: line breaks become spaces, invisible
-/// characters go, double quotes become single ones, runs of angle brackets are cut, and so is anything past `most` characters.
-fn clean(text: &str, most: usize) -> String {
-    let mut kept = String::new();
-    let text = text.replace("\r\n", " ").replace(['\r', '\n', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'], " ");
-    for c in text.chars().filter(|c| is_visible(*c)) {
-        let next = if c.is_whitespace() {
-            ' '
-        } else if c == '"' {
-            '\''
-        } else {
-            c
-        };
-        // No double spaces, and at most two angle brackets in a row.
-        let is_too_much = match next {
-            ' ' => kept.ends_with(' '),
-            '<' => kept.ends_with("<<"),
-            '>' => kept.ends_with(">>"),
-            _ => false,
-        };
-        if !is_too_much {
-            kept.push(next);
-        }
-    }
-    let line = kept.trim();
-    if line.chars().count() <= most {
-        return line.into();
-    }
-    let start: String = line.chars().take(most - 1).collect();
-    start.trim_end().to_owned() + "…"
-}
-
-/// Neither a control character, one that only steers how others are shown, one of some program's own, nor one that does not exist. No
-/// font has a name outside the basic plane either.
-fn is_visible(c: char) -> bool {
-    let steers = matches!(c as u32,
-        0xAD | 0x600..=0x605 | 0x61C | 0x6DD | 0x70F | 0x890 | 0x891 | 0x8E2 | 0x180E | 0x200B..=0x200F | 0x202A..=0x202E | 0x2060..=0x206F
-        | 0xFEFF | 0xFFF9..=0xFFFB);
-    let is_own = matches!(c as u32, 0xE000..=0xF8FF | 0x10000..);
-    if c.is_control() || steers || is_own {
-        return false;
-    }
-    let mut kind = 0u16;
-    // SAFETY: one unit in, one answer out.
-    let is_told = unsafe { GetStringTypeW(CT_CTYPE1, &[c as u16], &mut kind) }.is_ok();
-    // Windows has nothing to say about a character that does not exist.
-    is_told && kind != 0
 }
 
 // ---- One thing to pick
