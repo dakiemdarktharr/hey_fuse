@@ -26,6 +26,23 @@ public class InstallFolderTests : IDisposable
         File.WriteAllText(file, "still mine");
     }
 
+    [Fact]
+    public void A_file_with_rules_of_its_own_is_found_and_closed_too()
+    {
+        var file = new FileInfo(Path.Combine(_root.CreateSubdirectory("current").FullName, "Fuse.exe"));
+        File.WriteAllText(file.FullName, "program");
+        InstallFolder.KeepToUser(_root.FullName);
+        Assert.False(InstallFolder.IsOpenToOthers(_root.FullName));
+        var open = new FileSecurity();
+        open.SetSecurityDescriptorSddlForm("D:P(A;;FA;;;WD)", AccessControlSections.Access);
+        file.SetAccessControl(open);
+        Assert.True(InstallFolder.IsOpenToOthers(_root.FullName));
+
+        InstallFolder.KeepToUser(_root.FullName);
+        Assert.False(InstallFolder.IsOpenToOthers(_root.FullName));
+        File.WriteAllText(file.FullName, "still mine");
+    }
+
     [Theory]
     [InlineData("(A;OICI;0x1301bf;;;S-1-5-21-1-2-3-1001)", true)]
     [InlineData("(A;;FA;;;BG)", true)]

@@ -46,7 +46,7 @@ internal static partial class Diagnostics
         if (name.Length >= 2) line = Regex.Replace(line, $@"\b{Regex.Escape(name)}\b", "<user>", RegexOptions.IgnoreCase);
         line = Email().Replace(line, "<email>");
         // Quoted text in the log can be a window title, a file name or words from the screen.
-        return Quoted().Replace(line, "\"…\"");
+        return InSingleQuotes().Replace(Quoted().Replace(line, "\"…\""), "\"…\"");
     }
 
     /// <summary>Lines of older versions that went on with an answer or with search words.</summary>
@@ -60,6 +60,10 @@ internal static partial class Diagnostics
     [GeneratedRegex(@"[\w.+-]+@[\w-]+\.[\w.-]+")]
     private static partial Regex Email();
 
-    [GeneratedRegex(@"""[^""\r\n]{1,300}""|'[^'\r\n]{3,300}'")]
+    [GeneratedRegex(@"""[^""\r\n]{1,300}""")]
     private static partial Regex Quoted();
+
+    /// <summary>Not from the apostrophe in "can't" to the next one.</summary>
+    [GeneratedRegex(@"(?<!\w)'[^'\r\n]{3,300}'")]
+    private static partial Regex InSingleQuotes();
 }

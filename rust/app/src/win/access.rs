@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::io;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{ERROR_SUCCESS, GENERIC_ALL, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree, WIN32_ERROR};
 use windows::Win32::Security::Authorization::{
@@ -14,7 +14,7 @@ use windows::Win32::Security::Authorization::{
 use windows::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
     GetTokenInformation, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY,
-    TOKEN_USER, TokenUser,
+    TOKEN_USER, TokenUser, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
 use windows::Win32::Storage::FileSystem::{DELETE, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_WRITE_DATA, WRITE_DAC, WRITE_OWNER};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
@@ -50,9 +50,38 @@ fn checked(code: WIN32_ERROR) -> io::Result<()> {
     if code == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(code.0 as i32)) }
 }
 
+/// Whether someone else can change the folder or anything in it.
 pub fn is_open_to_others(folder: &Path) -> io::Result<bool> {
+    let me = user_sid()?;
+    for item in everything(folder)? {
+        match is_open(&item, &me) {
+            // Gone since it was listed, as during an update. The folder itself has to be there.
+            Err(e) if e.kind() == io::ErrorKind::NotFound && item != folder => {}
+            Ok(false) => {}
+            other => return other,
+        }
+    }
+    Ok(false)
+}
+
+/// The folder first, then all in it. Links are listed and not followed: what they lead to is not Fuse's.
+fn everything(folder: &Path) -> io::Result<Vec<PathBuf>> {
+    let (mut found, mut to_open) = (vec![folder.to_owned()], vec![folder.to_owned()]);
+    while let Some(next) = to_open.pop() {
+        for item in std::fs::read_dir(next)? {
+            let item = item?;
+            if item.file_type()?.is_dir() {
+                to_open.push(item.path());
+            }
+            found.push(item.path());
+        }
+    }
+    Ok(found)
+}
+
+fn is_open(item: &Path, me: &str) -> io::Result<bool> {
     let (mut acl, mut owner, mut descriptor) = (std::ptr::null_mut::<ACL>(), PSID::default(), PSECURITY_DESCRIPTOR::default());
-    let (name, me) = (HSTRING::from(folder), user_sid()?);
+    let name = HSTRING::from(item);
     let is_trusted = |who: &str| who == me || TRUSTED.contains(&who) || who.starts_with(SANDBOXED);
     let what = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
     // SAFETY: the pointers are valid for writes; the owner and the list lie inside the descriptor, which is freed at the end.
@@ -89,8 +118,16 @@ pub fn is_open_to_others(folder: &Path) -> io::Result<bool> {
 pub fn keep_to_user(folder: &Path) -> io::Result<()> {
     let me = user_sid()?;
     apply(folder, &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"))?;
-    // Still open means that someone else owns it, which the rights just given let this user change.
-    if is_open_to_others(folder)? { own(folder, &me) } else { Ok(()) }
+    // What is still open has rules of its own, or another owner.
+    for item in everything(folder)? {
+        if is_open(&item, &me)? {
+            own(&item, &me)?;
+            if item != folder {
+                apply(&item, "D:")?;
+            }
+        }
+    }
+    Ok(())
 }
 
 fn own(folder: &Path, sid: &str) -> io::Result<()> {
@@ -106,7 +143,8 @@ fn own(folder: &Path, sid: &str) -> io::Result<()> {
     }
 }
 
-/// Replaces who may do what with the rules written in `sddl`, for the folder and all that takes its rules from it.
+/// Replaces who may do what with the rules written in `sddl`, for the folder and all that takes its rules from it. Those of the folder
+/// around it are added, unless the rules are protected ("D:P").
 fn apply(folder: &Path, sddl: &str) -> io::Result<()> {
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     let (mut is_there, mut is_default, mut acl) = (BOOL::default(), BOOL::default(), std::ptr::null_mut::<ACL>());
@@ -115,7 +153,9 @@ fn apply(folder: &Path, sddl: &str) -> io::Result<()> {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(&HSTRING::from(sddl), SDDL_REVISION_1, &mut descriptor, None)?;
         let _free = Local(descriptor.0);
         GetSecurityDescriptorDacl(descriptor, &mut is_there, &mut acl, &mut is_default)?;
-        let what = DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION;
+        let is_alone = sddl.starts_with("D:P");
+        let around = if is_alone { PROTECTED_DACL_SECURITY_INFORMATION } else { UNPROTECTED_DACL_SECURITY_INFORMATION };
+        let what = DACL_SECURITY_INFORMATION | around;
         checked(SetNamedSecurityInfoW(&HSTRING::from(folder), SE_FILE_OBJECT, what, None, None, Some(acl), None))
     }
 }
@@ -154,16 +194,32 @@ mod tests {
     #[test]
     fn a_folder_every_account_can_change_is_found_and_closed_with_the_files_in_it() {
         let folder = TempFolder::new();
-        let file = folder.join("Fuse.exe");
+        let (file, me) = (folder.join("Fuse.exe"), user_sid().unwrap());
         std::fs::write(&file, "program").unwrap();
         // Modify, for whoever is signed in.
-        apply(folder.path(), &format!("D:(A;OICI;FA;;;{})(A;OICI;0x1301bf;;;AU)", user_sid().unwrap())).unwrap();
-        assert!(is_open_to_others(folder.path()).unwrap() && is_open_to_others(&file).unwrap());
+        apply(folder.path(), &format!("D:(A;OICI;FA;;;{})(A;OICI;0x1301bf;;;AU)", me)).unwrap();
+        assert!(is_open_to_others(folder.path()).unwrap() && is_open(&file, &me).unwrap());
 
         keep_to_user(folder.path()).unwrap();
-        assert!(!is_open_to_others(folder.path()).unwrap() && !is_open_to_others(&file).unwrap());
+        assert!(!is_open_to_others(folder.path()).unwrap() && !is_open(&file, &me).unwrap());
         std::fs::write(&file, "still mine").unwrap();
         assert!(is_open_to_others(&folder.join("missing")).is_err());
+    }
+
+    #[test]
+    fn a_file_with_rules_of_its_own_is_found_and_closed_too() {
+        let folder = TempFolder::new();
+        let file = folder.join("current").join("Fuse.exe");
+        std::fs::create_dir(folder.join("current")).unwrap();
+        std::fs::write(&file, "program").unwrap();
+        keep_to_user(folder.path()).unwrap();
+        assert!(!is_open_to_others(folder.path()).unwrap());
+        apply(&file, "D:P(A;;FA;;;WD)").unwrap();
+        assert!(is_open_to_others(folder.path()).unwrap());
+
+        keep_to_user(folder.path()).unwrap();
+        assert!(!is_open_to_others(folder.path()).unwrap());
+        std::fs::write(&file, "still mine").unwrap();
     }
 
     #[test]

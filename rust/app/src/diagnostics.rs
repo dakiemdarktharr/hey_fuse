@@ -46,7 +46,9 @@ fn redact(line: &str, secrets: &[String], user: &str) -> String {
     /// A path may hold spaces, so it runs to the next character no path can have. Too much hidden is better than a client's name.
     static ANY_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?"<>|\r\n]+"#).unwrap());
     static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").unwrap());
-    static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"\r\n]{1,300}"|'[^'\r\n]{3,300}'"#).unwrap());
+    static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"\r\n]{1,300}""#).unwrap());
+    /// Not from the apostrophe in "can't" to the next one.
+    static IN_SINGLE_QUOTES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(^|[^\w])'[^'\r\n]{3,300}'").unwrap());
 
     let mut line = line.to_owned();
     for secret in secrets.iter().filter(|secret| secret.chars().count() >= 4) {
@@ -59,7 +61,8 @@ fn redact(line: &str, secrets: &[String], user: &str) -> String {
     }
     line = EMAIL.replace_all(&line, "<email>").into_owned();
     // Quoted text in the log can be a window title, a file name or words from the screen.
-    QUOTED.replace_all(&line, "\"…\"").into_owned()
+    line = QUOTED.replace_all(&line, "\"…\"").into_owned();
+    IN_SINGLE_QUOTES.replace_all(&line, "$1\"…\"").into_owned()
 }
 
 /// In any case. The pattern is escaped text, so it is always valid.
@@ -90,6 +93,7 @@ mod tests {
             r"2026-12-15 10:00:06 Could not open \\server\Payroll 2026\list.docx".into(),
             r"2026-12-15 10:00:06 Could not open D:\O'Neil & Sons\list.docx".into(),
             "2026-12-15 10:00:06 Fuse can't use \"Harbour plan.png\". Drop a PNG or JPEG under 50 MB that is on this PC. (gone)".into(),
+            "2026-12-15 10:00:06 Fuse can't use \"O'Hara plan.png\". It isn't there, 'Lakeside deck' is.".into(),
             "2026-12-15 10:00:07 Step too long (9 words), asked again: your salary is 12".into(),
             "2026-12-15 10:00:08 Web search: WebSearch {query: Project Falcon}".into(),
         ];
@@ -109,6 +113,9 @@ mod tests {
             "Neil",
             "Sons",
             "Harbour",
+            "Hara",
+            "plan",
+            "Lakeside",
             "salary",
             "Falcon",
         ] {

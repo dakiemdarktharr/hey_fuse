@@ -21,11 +21,37 @@ internal static class InstallFolder
     /// <summary>Sandboxed apps. Windows asks for the rights of the account they run as too, so such an entry lets no other account in.</summary>
     private const string Sandboxed = "S-1-15-";
 
+    /// <summary>Whether someone else can change the folder or anything in it.</summary>
     public static bool IsOpenToOthers(string folder)
     {
         using var me = WindowsIdentity.GetCurrent();
-        var security = new RawSecurityDescriptor(new DirectoryInfo(folder).GetAccessControl(AccessControlSections.Access | AccessControlSections.Owner).GetSecurityDescriptorBinaryForm(), 0);
-        bool IsTrusted(SecurityIdentifier? who) => who is not null && (who == me.User || Trusted.Contains(who.Value) || who.Value.StartsWith(Sandboxed, StringComparison.Ordinal));
+        foreach (var item in Everything(folder))
+        {
+            try
+            {
+                if (IsOpen(item, me.User!)) return true;
+            }
+            catch (Exception x) when (x is FileNotFoundException or DirectoryNotFoundException && item.FullName != folder)
+            {
+                // Gone since it was listed, as during an update. The folder itself has to be there.
+            }
+        }
+        return false;
+    }
+
+    /// <summary>The folder first, then all in it. Links are neither listed nor followed: what they lead to is not Fuse's.</summary>
+    private static IEnumerable<FileSystemInfo> Everything(string folder)
+    {
+        var root = new DirectoryInfo(folder);
+        return root.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }).Prepend(root);
+    }
+
+    private static bool IsOpen(FileSystemInfo item, SecurityIdentifier me)
+    {
+        const AccessControlSections asked = AccessControlSections.Access | AccessControlSections.Owner;
+        FileSystemSecurity rules = item is DirectoryInfo inner ? inner.GetAccessControl(asked) : ((FileInfo)item).GetAccessControl(asked);
+        var security = new RawSecurityDescriptor(rules.GetSecurityDescriptorBinaryForm(), 0);
+        bool IsTrusted(SecurityIdentifier? who) => who is not null && (who == me || Trusted.Contains(who.Value) || who.Value.StartsWith(Sandboxed, StringComparison.Ordinal));
         // An owner may always change who may do what, and no list at all lets everyone do everything.
         return !IsTrusted(security.Owner) || security.DiscretionaryAcl is not { } list || list.Cast<GenericAce>().Any(ace => ace switch
         {
@@ -44,10 +70,22 @@ internal static class InstallFolder
         foreach (var who in new[] { me.User!, new(WellKnownSidType.BuiltinAdministratorsSid, null), new(WellKnownSidType.LocalSystemSid, null) })
             only.AddAccessRule(new(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         new DirectoryInfo(folder).SetAccessControl(only);
-        // Still open means that someone else owns it, which the rights just given let this user change.
-        if (!IsOpenToOthers(folder)) return;
-        var owned = new DirectorySecurity();
-        owned.SetOwner(me.User!);
-        new DirectoryInfo(folder).SetAccessControl(owned);
+        // What is still open has rules of its own, or another owner.
+        foreach (var item in Everything(folder).ToList().Where(item => IsOpen(item, me.User!)))
+        {
+            FileSystemSecurity owned = item is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
+            owned.SetOwner(me.User!);
+            Apply(item, owned);
+            if (item.FullName == folder) continue;
+            FileSystemSecurity inherited = item is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
+            inherited.SetSecurityDescriptorSddlForm("D:", AccessControlSections.Access);
+            Apply(item, inherited);
+        }
+
+        static void Apply(FileSystemInfo item, FileSystemSecurity rules)
+        {
+            if (item is DirectoryInfo inner) inner.SetAccessControl((DirectorySecurity)rules);
+            else ((FileInfo)item).SetAccessControl((FileSecurity)rules);
+        }
     }
 }
