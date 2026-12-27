@@ -119,7 +119,10 @@ fn whisper_writes_the_same_words_as_the_c_sharp_app() {
         (true, "tts-M1-wake2", Some("Hey Fuse,"), "Hey Fuse, make this blue."),
     ] {
         let (model, language) = if is_small { (&small, "auto") } else { (&tiny, "en") };
-        assert_eq!(model.transcribe(&sample(clip), language, prompt, &Cancel::new()).unwrap(), expected, "{clip}");
+        let heard = model.transcribe(&sample(clip), language, prompt, &Cancel::new()).unwrap();
+        // Without its marks: the C# model test records the clips anew, and a comma may come or go.
+        let words = |text: &str| text.replace([',', '.', '?'], "");
+        assert_eq!(words(&heard), words(expected), "{clip}");
     }
 }
 
