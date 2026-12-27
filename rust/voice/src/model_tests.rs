@@ -92,7 +92,8 @@ fn sample(name: &str) -> Vec<f32> {
     load(&models().join("samples").join(format!("{name}.wav")))
 }
 
-/// What Whisper.net 1.9.1 answered to the same clips with the same models and settings.
+/// What Whisper.net 1.9.1 answered to the same clips with the same models and settings. Only the clips Windows spoke: the C# model
+/// test records the others anew.
 #[test]
 #[ignore = "needs the downloaded models and native libraries"]
 fn whisper_writes_the_same_words_as_the_c_sharp_app() {
@@ -103,26 +104,12 @@ fn whisper_writes_the_same_words_as_the_c_sharp_app() {
         (false, "sapi-David-wake1", None, "Hey views."),
         (false, "sapi-David-wake2", None, "Hey fused, make this blue."),
         (false, "sapi-Zira-wake2", None, "Hey fuse, make this blue."),
-        (false, "tts-F1-not2", None, "Hey did you see that?"),
-        (false, "tts-F1-vi4", None, "Add the chopped green onion, chopped green onion, and mix well."),
-        (false, "tts-F1-wake1", None, "Hey, for you."),
-        (false, "tts-F1-wake2", None, "Hey FU's make this blue."),
-        (false, "tts-M1-vi1", None, "\"Larm\" is called \"Tohun\" and \"Kan\" is called \"Theomepjai\" in the book."),
-        (false, "tts-M1-vi3", None, "We shall chanay chong chuch joy, vatoy nin bao bird kesee."),
-        (false, "tts-M1-wake2", None, "Hey Fused Make This Blue."),
         (true, "sapi-David-en3", None, "Why does this slide feel crowded, and what should I remove?"),
-        (true, "tts-F1-vi1", None, "Làm cho tiêu đề to hơn và cần nó theo mép trái của bước ảnh."),
-        (true, "tts-F1-vi2", None, "Cho tôi ba bằng màu cho áp phít quán cà phê."),
-        (true, "tts-F1-vi3", None, "Vì sao trang này trông chật chội và tôi nên bỏ bớt cái gì?"),
-        (true, "tts-F1-vi4", None, "Chưa đúng, kéo dài cái nút này ra một chút."),
         (true, "sapi-David-wake1", Some("Hey Fuse,"), "Hey Fuse."),
-        (true, "tts-M1-wake2", Some("Hey Fuse,"), "Hey Fuse, make this blue."),
     ] {
         let (model, language) = if is_small { (&small, "auto") } else { (&tiny, "en") };
         let heard = model.transcribe(&sample(clip), language, prompt, &Cancel::new()).unwrap();
-        // Without its marks: the C# model test records the clips anew, and a comma may come or go.
-        let words = |text: &str| text.replace([',', '.', '?'], "");
-        assert_eq!(words(&heard), words(expected), "{clip}");
+        assert_eq!(heard, expected, "{clip}");
     }
 }
 
