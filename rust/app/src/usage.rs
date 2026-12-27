@@ -24,7 +24,6 @@ const SEND_EVERY: Duration = Duration::from_secs(60);
 pub enum Fact {
     Flag(bool),
     Count(i64),
-    Share(f64),
     Word(String),
 }
 
@@ -38,7 +37,6 @@ impl Fact {
         match self {
             Self::Flag(yes) => Some(json!(yes)),
             Self::Count(n) => Some(json!(n)),
-            Self::Share(x) => x.is_finite().then(|| json!((x * 100.0).round_ties_even() / 100.0)),
             Self::Word(word) => is_identifier(word).then(|| json!(word)),
         }
     }
@@ -199,6 +197,9 @@ impl Usage {
         let id = format!("{}-{}-{}-{}-{}", &id[..8], &id[8..12], &id[12..16], &id[16..20], &id[20..]);
         let event = json!({ "uuid": id, "event": name, "properties": properties, "timestamp": win::utc_now() });
         let mut state = shared.state.lock().unwrap();
+        if state.is_closed {
+            return;
+        }
         if state.queue.len() >= MAX_QUEUED {
             state.queue.pop_front();
         }
@@ -324,11 +325,17 @@ fn kept_id(folder: &Path) -> io::Result<String> {
     Ok(made)
 }
 
-/// One quick try to send, then whatever is left waits on disk for the next start.
 impl Drop for Usage {
     fn drop(&mut self) {
+        self.close();
+    }
+}
+
+impl Usage {
+    /// One quick try to send, then whatever is left waits on disk for the next start. Later events are forgotten.
+    pub fn close(&self) {
         let shared = &self.0;
-        if shared.key.is_none() {
+        if shared.key.is_none() || shared.state.lock().unwrap().is_closed {
             return;
         }
         self.track("app_exit", &[]);
@@ -424,15 +431,13 @@ mod tests {
             ("kind", Fact::name(&RequestKind::RegionSuggestions)),
             ("ms", Fact::Count(1234)),
             ("ok", true.into()),
-            ("ratio", Fact::Share(0.12345)),
             ("id", "rebuild".into()),
             ("text", "Make the title bigger".into()),
             ("path", r"C:\Users\me\deck.pptx".into()),
             ("title", "Deck - PowerPoint".into()),
             ("Bad Key", 1.into()),
-            ("nan", Fact::Share(f64::NAN)),
         ]);
-        assert_eq!(Value::Object(kept), json!({ "kind": "region_suggestions", "ms": 1234, "ok": true, "ratio": 0.12, "id": "rebuild" }));
+        assert_eq!(Value::Object(kept), json!({ "kind": "region_suggestions", "ms": 1234, "ok": true, "id": "rebuild" }));
     }
 
     #[test]

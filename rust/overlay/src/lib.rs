@@ -20,7 +20,7 @@ mod tutorial;
 mod web;
 mod windows;
 
-pub use fuse_overlay::{FuseOverlay, OpenPage, Setup, ideas_window, open_settings};
+pub use fuse_overlay::{FuseOverlay, OpenPage, Setup, copy_text, ideas_window, open_settings};
 pub use settings::{DeleteLog, SettingsWindow};
 
 /// A page open in a browser, taken apart into parts, and compared with how the user wanted it.

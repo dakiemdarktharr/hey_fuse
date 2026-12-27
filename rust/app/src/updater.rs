@@ -193,7 +193,7 @@ impl Updater {
 }
 
 const REPOSITORY: &str = "https://github.com/dakiemdarktharr/hey_fuse";
-const FEED_VARIABLE: &str = "FUSE_UPDATE_FEED";
+pub const FEED_VARIABLE: &str = "FUSE_UPDATE_FEED";
 
 /// Velopack, reading from GitHub Releases, or from a folder named in FUSE_UPDATE_FEED.
 pub struct VelopackFeed {
@@ -226,6 +226,28 @@ impl VelopackFeed {
     }
 }
 
+/// What Velopack says of itself.
+struct VelopackLog(Say);
+
+impl log::Log for VelopackLog {
+    fn enabled(&self, about: &log::Metadata) -> bool {
+        about.level() <= log::Level::Info && about.target().starts_with("velopack")
+    }
+    fn log(&self, line: &log::Record) {
+        if self.enabled(line.metadata()) {
+            (self.0)(&format!("Velopack {}: {}", line.level(), line.args()));
+        }
+    }
+    fn flush(&self) {}
+}
+
+pub fn log_to(say: Say) {
+    // Fails only when it was set before.
+    if log::set_boxed_logger(Box::new(VelopackLog(say))).is_ok() {
+        log::set_max_level(log::LevelFilter::Info);
+    }
+}
+
 /// The folder that holds this installation's versions, or None when not installed.
 pub fn install_folder() -> Option<PathBuf> {
     use velopack::locator::{LocationContext, auto_locate_app_manifest};
@@ -237,7 +259,7 @@ fn reads_github(is_launch: bool) -> bool {
 }
 
 /// Whether updates may come from this folder: only a full path on a drive of this PC, so nobody on the network can hand Fuse a new version.
-fn is_on_this_pc(folder: &str) -> bool {
+pub fn is_on_this_pc(folder: &str) -> bool {
     let mut start = folder.chars();
     let (letter, colon, slash) = (start.next(), start.next(), start.next());
     letter.is_some_and(|letter| letter.is_ascii_alphabetic() && !win::is_network_drive(letter))

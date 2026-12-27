@@ -23,6 +23,11 @@ impl ClaudeFreeStyleBrain {
         let claude = PlainClaude::new(options, system, 160_000, "Claude's plan was too long. Ask for a smaller step.", report);
         Self { claude, target: Mutex::default() }
     }
+
+    /// Waits for the last question and ends the process.
+    pub fn close(&self) {
+        self.claude.close();
+    }
 }
 
 impl FreeStyleBrain for ClaudeFreeStyleBrain {

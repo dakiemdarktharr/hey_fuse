@@ -116,6 +116,11 @@ impl ClaudeBrain {
         programs::probe(&self.options, None, true, cancel)
     }
 
+    /// Waits for the last question and ends the process.
+    pub fn close(&self) {
+        end_all(&self.turns);
+    }
+
     fn report(&self, text: String) {
         (self.report)(text);
     }
@@ -441,6 +446,6 @@ impl Brain for ClaudeBrain {
 
 impl Drop for ClaudeBrain {
     fn drop(&mut self) {
-        end_all(&self.turns);
+        self.close();
     }
 }

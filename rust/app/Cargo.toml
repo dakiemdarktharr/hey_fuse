@@ -33,7 +33,7 @@ serde_json.workspace = true
 # The same version as the packaging tool in tools/release.ps1, so both read and write one update format.
 velopack = "=1.2.161"
 # Velopack reports through it.
-log = "0.4"
+log = { version = "0.4", features = ["std"] }
 
 [dependencies.windows]
 workspace = true

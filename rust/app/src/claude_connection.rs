@@ -1,7 +1,7 @@
 //! Walks the user from no Claude Code to a signed-in one, one stage at a time in the overlay's panel. Every failure shows what went
 //! wrong and a Retry; Later closes the panel and stops what was running.
 
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
 
 use fuse_brain::{ClaudeCodeSetup, ClaudeCodeStatus};
 use fuse_contracts::{Cancel, ClaudeSetup, ClaudeSetupAction, ClaudeSetupStage, Fail, Outcome, Overlay};
@@ -45,7 +45,6 @@ pub struct ClaudeConnection {
     setup: Arc<dyn Connect>,
     outside: Outside,
     turn: Turn,
-    status: Mutex<Option<ClaudeCodeStatus>>,
 }
 
 fn at(stage: ClaudeSetupStage) -> ClaudeSetup {
@@ -54,12 +53,7 @@ fn at(stage: ClaudeSetupStage) -> ClaudeSetup {
 
 impl ClaudeConnection {
     pub fn new(overlay: Arc<dyn Overlay>, setup: Arc<dyn Connect>, outside: Outside) -> Arc<Self> {
-        Arc::new_cyclic(|me| Self { me: me.clone(), overlay, setup, outside, turn: Turn::default(), status: Mutex::default() })
-    }
-
-    /// The last status seen, for diagnostics; None before the first check.
-    pub fn status(&self) -> Option<ClaudeCodeStatus> {
-        self.status.lock().unwrap().clone()
+        Arc::new_cyclic(|me| Self { me: me.clone(), overlay, setup, outside, turn: Turn::default() })
     }
 
     /// Checks and shows the stage that needs doing; when nothing does and it is to be quiet, shows nothing.
@@ -119,7 +113,6 @@ impl ClaudeConnection {
     }
 
     fn tell(&self, status: ClaudeCodeStatus, quiet_if_ready: bool) {
-        *self.status.lock().unwrap() = Some(status.clone());
         let stage = match (status.found, status.signed_in) {
             (false, _) => "not_installed",
             (true, Some(true)) => "ready",

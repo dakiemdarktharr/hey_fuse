@@ -115,6 +115,15 @@ impl FuseOverlay {
         Self { home, terms, _settings: watch, trail: Mutex::default(), is_editing }
     }
 
+    /// Takes all of it off the screen for good, and the copied pages off the disk.
+    pub fn close(&self) {
+        // At once when this is the UI thread: as Fuse quits, nothing posted runs any more.
+        self.home.ask_at_once(|front| {
+            front.close();
+            front.empty_exports();
+        });
+    }
+
     /// The page editor is open.
     pub fn is_editing(&self) -> bool {
         self.is_editing.load(Ordering::Acquire)
@@ -170,6 +179,11 @@ impl FuseOverlay {
 
 fn check_share(done: Option<f64>) {
     assert!(done.is_none_or(|share| (0.0..=1.0).contains(&share)), "a share is from 0 to 1, not {done:?}");
+}
+
+/// Puts words on the clipboard. The error is Windows' own.
+pub fn copy_text(text: &str) -> Result<(), String> {
+    copy(None, text)
 }
 
 /// Everything in one copy, so a chat takes the picture and a terminal takes the words.
@@ -332,11 +346,7 @@ impl Overlay for FuseOverlay {
 
 impl Drop for FuseOverlay {
     fn drop(&mut self) {
-        // At once when this is the UI thread: as Fuse quits, nothing posted runs any more.
-        self.home.ask_at_once(|front| {
-            front.close();
-            front.empty_exports();
-        });
+        self.close();
     }
 }
 

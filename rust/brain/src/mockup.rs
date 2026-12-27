@@ -34,6 +34,11 @@ impl ClaudeMockupBrain {
         Self { claude }
     }
 
+    /// Waits for the last question and ends the process.
+    pub fn close(&self) {
+        self.claude.close();
+    }
+
     fn report(&self, text: String) {
         (self.claude.report)(text);
     }

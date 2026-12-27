@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use fuse_contracts::PixelPoint;
 use windows::Wdk::System::SystemServices::RtlGetVersion;
-use windows::Win32::Foundation::{HWND, POINT, SYSTEMTIME};
+use windows::Win32::Foundation::{POINT, SYSTEMTIME};
 use windows::Win32::Globalization::{NormalizationC, NormalizationD, NormalizeString};
 use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom, BCryptHash};
 use windows::Win32::Storage::FileSystem::GetDriveTypeW;
@@ -29,12 +29,19 @@ pub mod single;
 pub mod tray;
 pub mod web;
 
-fn hwnd(window: isize) -> HWND {
-    HWND(window as *mut c_void)
+/// Names a folder for a second Fuse, to try one beside the installed one: it has its own settings and files, and leaves starting with
+/// Windows alone.
+const TRIAL_VARIABLE: &str = "FUSE_TRIAL";
+
+pub fn trial_folder() -> Option<PathBuf> {
+    std::env::var_os(TRIAL_VARIABLE).filter(|folder| !folder.is_empty()).map(PathBuf::from)
 }
 
 /// Where Fuse keeps its own files on this PC.
 pub fn data_folder() -> PathBuf {
+    if let Some(folder) = trial_folder() {
+        return folder;
+    }
     // SAFETY: Windows allocates the string, also when it fails, and we free it after copying.
     let folder = unsafe {
         SHGetKnownFolderPath(&FOLDERID_LocalAppData, KF_FLAG_DEFAULT, None).ok().map(|path| {

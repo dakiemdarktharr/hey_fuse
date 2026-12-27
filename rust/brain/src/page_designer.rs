@@ -60,6 +60,15 @@ impl ClaudePageDesigner {
         }
     }
 
+    /// Waits for the last questions and ends all three processes at once: each may take a few seconds to exit.
+    pub fn close(&self) {
+        thread::scope(|scope| {
+            for claude in [&self.sketches, &self.words, &self.claude] {
+                scope.spawn(|| claude.close());
+            }
+        });
+    }
+
     /// Taste is the point here, so it uses the strongest model of the user's plan, by the name Claude Code itself keeps current. More
     /// thinking doubled the wait (about 60 to 130 seconds) for pages that were no better.
     pub fn recommended() -> BrainOptions {
@@ -287,13 +296,8 @@ impl PageDesigner for ClaudePageDesigner {
 }
 
 impl Drop for ClaudePageDesigner {
-    /// All three at once: each may take a few seconds to exit.
     fn drop(&mut self) {
-        thread::scope(|scope| {
-            for claude in [&self.sketches, &self.words, &self.claude] {
-                scope.spawn(|| claude.close());
-            }
-        });
+        self.close();
     }
 }
 
