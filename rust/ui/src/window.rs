@@ -13,6 +13,7 @@ use windows::core::{PCWSTR, Result, w};
 
 use crate::geometry::*;
 use crate::paint::*;
+use crate::timing::guarded;
 
 /// What a window tells its owner. Return Some to answer Windows, None to let Windows do what it does.
 pub trait Handler {
@@ -239,7 +240,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, w: WPARAM, l: LPAR
                 drop(std::mem::ManuallyDrop::into_inner(weak));
             } else if let Some(window) = weak.upgrade() {
                 let handler = window.handler.borrow().clone();
-                if let Some(answer) = handler.and_then(|h| h.message(&window, message, w, l)) {
+                if let Some(answer) = handler.and_then(|h| guarded(|| h.message(&window, message, w, l)).flatten()) {
                     return answer;
                 }
             }

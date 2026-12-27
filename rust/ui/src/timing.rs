@@ -3,6 +3,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -95,6 +96,13 @@ struct Runtime {
 
 thread_local! {
     static RUNTIME: Runtime = Runtime::new();
+    static IS_RUNNING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// While [`run`] handles messages, a panic ends only the piece of work it is in, and gives None; the app's panic hook says what it was.
+/// It could not pass through Windows anyway, which would end the program. Without [`run`], as in tests, it goes on up.
+pub(crate) fn guarded<T>(work: impl FnOnce() -> T) -> Option<T> {
+    if IS_RUNNING.get() { catch_unwind(AssertUnwindSafe(work)).ok() } else { Some(work()) }
 }
 
 impl Runtime {
@@ -178,7 +186,9 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
         WM_HOTKEY | WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_TIMECHANGE | WM_POWERBROADCAST | WM_ENDSESSION | OF_PROGRAMS.. => {
             // Not during the thread's end, when there is nobody left to tell.
             let hooks: Vec<_> = RUNTIME.try_with(|r| r.hooks.borrow().iter().map(|h| h.1.clone()).collect()).unwrap_or_default();
-            hooks.iter().for_each(|h| h(message, wp, lp));
+            hooks.iter().for_each(|h| {
+                guarded(|| h(message, wp, lp));
+            });
             let _ = RUNTIME.try_with(|_| ()).map(|()| run_later());
         }
         _ => {}
@@ -198,7 +208,9 @@ fn run_waiting() {
         // In its own statement: the lock is let go before the job runs, which may post another.
         let job = mail.jobs.lock().unwrap().pop_front();
         match job {
-            Some(job) => job(),
+            Some(job) => {
+                guarded(job);
+            }
             None => break,
         }
     }
@@ -208,7 +220,7 @@ fn run_waiting() {
 fn run_later() {
     // Jobs may add more; those run in this same go, as a layout asked for by a layout should.
     while let Some(job) = RUNTIME.with(|r| r.later.borrow_mut().pop_front()) {
-        job();
+        guarded(job);
     }
 }
 
@@ -239,7 +251,7 @@ fn run_due() {
             };
             // Borrowed only when it is already running further up, as inside a dialog of Windows' own: then this tick is left out.
             if let Ok(mut run) = run.try_borrow_mut() {
-                run();
+                guarded(&mut *run);
             }
         }
         r.arm();
@@ -352,6 +364,7 @@ impl Drop for SystemGuard {
 
 /// Handles messages until [`quit`].
 pub fn run() {
+    IS_RUNNING.set(true);
     let mut message = MSG::default();
     // SAFETY: the usual loop.
     unsafe {
@@ -360,6 +373,7 @@ pub fn run() {
             DispatchMessageW(&message);
         }
     }
+    IS_RUNNING.set(false);
 }
 
 pub fn quit() {
@@ -398,6 +412,26 @@ mod tests {
 
     const fn ms(n: u64) -> Duration {
         Duration::from_millis(n)
+    }
+
+    #[test]
+    fn one_piece_of_work_that_panics_ends_only_itself() {
+        let seen = Rc::new(Cell::new(0));
+        let (by_later, by_timer) = (seen.clone(), seen.clone());
+        let poster = Poster::here();
+        poster.post(|| panic!("a job"));
+        later(|| panic!("later"));
+        later(move || by_later.set(by_later.get() + 1));
+        let _failing = after(ms(1), || panic!("a timer"));
+        let _end = after(ms(30), move || {
+            by_timer.set(by_timer.get() + 1);
+            quit();
+        });
+        poster.post(|| {});
+        run();
+        assert_eq!(seen.get(), 2);
+        // Outside the loop, as in tests, nobody swallows it.
+        assert!(catch_unwind(|| guarded(|| panic!("a test"))).is_err());
     }
 
     fn noted<T: 'static>() -> (Rc<RefCell<Vec<T>>>, impl Fn(T) + Clone) {
