@@ -86,11 +86,7 @@ internal static class InstallFolder
     public static void KeepToUser(string folder)
     {
         using var me = WindowsIdentity.GetCurrent();
-        var only = new DirectorySecurity();
-        only.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        foreach (var who in new[] { me.User!, new(WellKnownSidType.BuiltinAdministratorsSid, null), new(WellKnownSidType.LocalSystemSid, null) })
-            only.AddAccessRule(new(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        new DirectoryInfo(folder).SetAccessControl(only);
+        CloseFolder();
         // What is still open has rules of its own, or another owner.
         foreach (var item in Walk(new DirectoryInfo(folder)))
         {
@@ -101,7 +97,7 @@ internal static class InstallFolder
             {
                 Own(item, isInstallFolder: true);
                 // Again: until now the owner before could still undo it.
-                new DirectoryInfo(folder).SetAccessControl(only);
+                CloseFolder();
                 if (IsOpen(item, me.User!, isInstallFolder: true)) throw new UnauthorizedAccessException($"{folder} is still open to others.");
                 continue;
             }
@@ -120,6 +116,16 @@ internal static class InstallFolder
             Inherit(item);
             // Nobody else can turn it into a link any more, and one that it is by now counts as open.
             if (IsOpen(item, me.User!, isInstallFolder: false)) throw new UnauthorizedAccessException($"{item.FullName} is still open to others.");
+        }
+
+        // Made anew each time: rules that were written once count as unchanged, and .NET would not write them again.
+        void CloseFolder()
+        {
+            var only = new DirectorySecurity();
+            only.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+            foreach (var who in new[] { me.User!, new(WellKnownSidType.BuiltinAdministratorsSid, null), new(WellKnownSidType.LocalSystemSid, null) })
+                only.AddAccessRule(new(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            new DirectoryInfo(folder).SetAccessControl(only);
         }
 
         void Own(FileSystemInfo item, bool isInstallFolder = false)
