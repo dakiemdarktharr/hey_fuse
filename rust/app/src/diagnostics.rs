@@ -44,7 +44,7 @@ fn redact(line: &str, secrets: &[String], user: &str) -> String {
     /// Lines of older versions that went on with an answer or with search words.
     static SAID_BY_CLAUDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(asked again:|Reply:|Web search:|Refused:).*$").unwrap());
     /// A path may hold spaces, so it runs to the next character no path can have. Too much hidden is better than a client's name.
-    static ANY_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?"'<>|\r\n]+"#).unwrap());
+    static ANY_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?"<>|\r\n]+"#).unwrap());
     static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").unwrap());
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"\r\n]{1,300}"|'[^'\r\n]{3,300}'"#).unwrap());
 
@@ -88,6 +88,8 @@ mod tests {
             "2026-12-15 10:00:04 Mail me at a.person@example.com".into(),
             r"2026-12-15 10:00:05 Could not open D:\Clients\Acme merger\deck.pptx: it is in use".into(),
             r"2026-12-15 10:00:06 Could not open \\server\Payroll 2026\list.docx".into(),
+            r"2026-12-15 10:00:06 Could not open D:\O'Neil & Sons\list.docx".into(),
+            "2026-12-15 10:00:06 Fuse can't use \"Harbour plan.png\". Drop a PNG or JPEG under 50 MB that is on this PC. (gone)".into(),
             "2026-12-15 10:00:07 Step too long (9 words), asked again: your salary is 12".into(),
             "2026-12-15 10:00:08 Web search: WebSearch {query: Project Falcon}".into(),
         ];
@@ -96,7 +98,20 @@ mod tests {
         for said in ["Fuse 0.3.0", "! claude: Chưa có Claude Code", "Saving <path>", "it is in use"] {
             assert!(report.contains(said), "{said}: {report}");
         }
-        for secret in ["Someone", "secret.pptx", "Q3 budget", "AB12-CD34", "a.person@example.com", "Acme", "Payroll", "salary", "Falcon"] {
+        for secret in [
+            "Someone",
+            "secret.pptx",
+            "Q3 budget",
+            "AB12-CD34",
+            "a.person@example.com",
+            "Acme",
+            "Payroll",
+            "Neil",
+            "Sons",
+            "Harbour",
+            "salary",
+            "Falcon",
+        ] {
             assert!(!report.contains(secret), "{secret}: {report}");
         }
         assert!(user.len() < 2 || !report.contains(&format!(" for {user}")));

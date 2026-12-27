@@ -729,8 +729,9 @@ fn has_ending(file: &Path, endings: &[&str]) -> bool {
     file.extension().is_some_and(|ending| endings.iter().any(|e| ending.eq_ignore_ascii_case(e)))
 }
 
+/// In quotes, which is how the diagnostics report knows a name it has to hide.
 fn name_of(file: &Path) -> String {
-    file.file_name().unwrap_or_default().to_string_lossy().into_owned()
+    format!("\"{}\"", file.file_name().unwrap_or_default().to_string_lossy())
 }
 
 /// A picture the user dropped in.

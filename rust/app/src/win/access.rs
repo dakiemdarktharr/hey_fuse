@@ -12,19 +12,29 @@ use windows::Win32::Security::Authorization::{
     SetNamedSecurityInfoW,
 };
 use windows::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorDacl, GetTokenInformation, IsWellKnownSid,
-    PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY, TOKEN_USER, TokenUser, WinAuthenticatedUserSid,
-    WinBuiltinUsersSid, WinWorldSid,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
+    GetTokenInformation, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY,
+    TOKEN_USER, TokenUser,
 };
 use windows::Win32::Storage::FileSystem::{DELETE, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_WRITE_DATA, WRITE_DAC, WRITE_OWNER};
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{BOOL, HSTRING, PWSTR};
 
 const ACCESS_ALLOWED: u8 = 0;
+/// The plain one, and those for objects, for callbacks and for both.
+const ACCESS_DENIED: [u8; 4] = [1, 6, 10, 12];
+
+/// Who may change Fuse besides the user: Windows, administrators, Windows' own installer, and whoever made or owns a file, which only
+/// those can have done.
+const TRUSTED: [&str; 5] =
+    ["S-1-5-18", "S-1-5-32-544", "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464", "S-1-3-0", "S-1-3-4"];
 
 /// What lets someone put other files in the place of Fuse's, or give themselves the right to.
 const CHANGES: u32 =
     FILE_WRITE_DATA.0 | FILE_APPEND_DATA.0 | FILE_DELETE_CHILD.0 | DELETE.0 | WRITE_DAC.0 | WRITE_OWNER.0 | GENERIC_ALL.0 | GENERIC_WRITE.0;
+
+/// Sandboxed apps. Windows asks for the rights of the account they run as too, so such an entry lets no other account in.
+const SANDBOXED: &str = "S-1-15-";
 
 /// Memory Windows gave us to free.
 struct Local(*mut c_void);
@@ -41,26 +51,33 @@ fn checked(code: WIN32_ERROR) -> io::Result<()> {
 }
 
 pub fn is_open_to_others(folder: &Path) -> io::Result<bool> {
-    let (mut acl, mut descriptor) = (std::ptr::null_mut::<ACL>(), PSECURITY_DESCRIPTOR::default());
-    let name = HSTRING::from(folder);
-    // SAFETY: both pointers are valid for writes; the list lies inside the descriptor, which is freed at the end.
+    let (mut acl, mut owner, mut descriptor) = (std::ptr::null_mut::<ACL>(), PSID::default(), PSECURITY_DESCRIPTOR::default());
+    let (name, me) = (HSTRING::from(folder), user_sid()?);
+    let is_trusted = |who: &str| who == me || TRUSTED.contains(&who) || who.starts_with(SANDBOXED);
+    let what = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    // SAFETY: the pointers are valid for writes; the owner and the list lie inside the descriptor, which is freed at the end.
     unsafe {
-        let read =
-            GetNamedSecurityInfoW(&name, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION, None, None, Some(&mut acl), None, &mut descriptor);
+        let read = GetNamedSecurityInfoW(&name, SE_FILE_OBJECT, what, Some(&mut owner), None, Some(&mut acl), None, &mut descriptor);
         let _free = Local(descriptor.0);
         checked(read)?;
+        // An owner may always change who may do what.
+        if !is_trusted(&text_of(owner)?) {
+            return Ok(true);
+        }
         // No list at all lets everyone do everything.
         let Some(list) = acl.as_ref() else { return Ok(true) };
         for i in 0..u32::from(list.AceCount) {
             let mut entry = std::ptr::null_mut();
             GetAce(acl, i, &mut entry)?;
-            if (*entry.cast::<ACE_HEADER>()).AceType != ACCESS_ALLOWED {
-                continue;
+            match (*entry.cast::<ACE_HEADER>()).AceType {
+                ACCESS_ALLOWED => {}
+                kind if ACCESS_DENIED.contains(&kind) => continue,
+                // Unusual here, and nothing Fuse can read as safe.
+                _ => return Ok(true),
             }
             let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
             let who = PSID((&raw mut (*entry).SidStart).cast());
-            let everyone = [WinWorldSid, WinAuthenticatedUserSid, WinBuiltinUsersSid];
-            if (*entry).Mask & CHANGES != 0 && everyone.iter().any(|kind| IsWellKnownSid(who, *kind).as_bool()) {
+            if (*entry).Mask & CHANGES != 0 && !is_trusted(&text_of(who)?) {
                 return Ok(true);
             }
         }
@@ -70,7 +87,23 @@ pub fn is_open_to_others(folder: &Path) -> io::Result<bool> {
 
 /// Leaves the folder and all in it to this user, administrators and Windows.
 pub fn keep_to_user(folder: &Path) -> io::Result<()> {
-    apply(folder, &format!("D:P(A;OICI;FA;;;{})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)", user_sid()?))
+    let me = user_sid()?;
+    apply(folder, &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"))?;
+    // Still open means that someone else owns it, which the rights just given let this user change.
+    if is_open_to_others(folder)? { own(folder, &me) } else { Ok(()) }
+}
+
+fn own(folder: &Path, sid: &str) -> io::Result<()> {
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    let (mut owner, mut is_default) = (PSID::default(), BOOL::default());
+    // SAFETY: every pointer is valid for writes; the owner lies inside the descriptor, which lives until the end.
+    unsafe {
+        let sddl = HSTRING::from(format!("O:{sid}"));
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut descriptor, None)?;
+        let _free = Local(descriptor.0);
+        GetSecurityDescriptorOwner(descriptor, &mut owner, &mut is_default)?;
+        checked(SetNamedSecurityInfoW(&HSTRING::from(folder), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, Some(owner), None, None, None))
+    }
 }
 
 /// Replaces who may do what with the rules written in `sddl`, for the folder and all that takes its rules from it.
@@ -91,13 +124,23 @@ fn user_sid() -> io::Result<String> {
     let mut token = HANDLE::default();
     // Room for the longest there is, lined up for the structure at its start.
     let mut user = [0u64; 32];
-    let (mut size, mut text) = (0, PWSTR::null());
-    // SAFETY: every pointer is valid for writes and the buffer's length is given; what Windows allocated is freed.
+    let mut size = 0;
+    // SAFETY: every pointer is valid for writes and the buffer's length is given.
     unsafe {
         OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token)?;
         let _close = OwnedHandle::from_raw_handle(token.0);
         GetTokenInformation(token, TokenUser, Some(user.as_mut_ptr().cast()), size_of_val(&user) as u32, &mut size)?;
-        ConvertSidToStringSidW((*user.as_ptr().cast::<TOKEN_USER>()).User.Sid, &mut text)?;
+        text_of((*user.as_ptr().cast::<TOKEN_USER>()).User.Sid)
+    }
+}
+
+/// # Safety
+/// `sid` points to a whole one.
+unsafe fn text_of(sid: PSID) -> io::Result<String> {
+    let mut text = PWSTR::null();
+    // SAFETY: `text` is valid for writes, and what Windows allocated is freed after copying.
+    unsafe {
+        ConvertSidToStringSidW(sid, &mut text)?;
         let _free = Local(text.0.cast());
         Ok(String::from_utf16_lossy(text.as_wide()))
     }
@@ -121,5 +164,30 @@ mod tests {
         assert!(!is_open_to_others(folder.path()).unwrap() && !is_open_to_others(&file).unwrap());
         std::fs::write(&file, "still mine").unwrap();
         assert!(is_open_to_others(&folder.join("missing")).is_err());
+    }
+
+    #[test]
+    fn one_other_account_that_can_change_the_folder_is_enough() {
+        let folder = TempFolder::new();
+        let me = user_sid().unwrap();
+        let is_open = |others: &str| {
+            apply(folder.path(), &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY){others}")).unwrap();
+            is_open_to_others(folder.path()).unwrap()
+        };
+        // Someone else's account, guests, those signed in here, everyone for new files only, and an entry with a condition.
+        let open = [
+            "(A;OICI;0x1301bf;;;S-1-5-21-1-2-3-1001)",
+            "(A;;FA;;;BG)",
+            "(A;;0x2;;;IU)",
+            "(A;OICIIO;GA;;;WD)",
+            "(XA;;FA;;;WD;(Member_of {SID(BA)}))",
+        ];
+        for others in open {
+            assert!(is_open(others), "{others}");
+        }
+        // Reading, being refused, and what new files give to whoever made them.
+        for others in ["", "(A;OICI;0x1200a9;;;BU)", "(D;;FA;;;BG)", "(A;OICIIO;GA;;;CO)", "(A;OICI;FA;;;AC)", "(A;;FA;;;S-1-15-3-1-2)"] {
+            assert!(!is_open(others), "{others}");
+        }
     }
 }

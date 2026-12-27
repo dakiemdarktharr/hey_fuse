@@ -54,7 +54,7 @@ internal static partial class Diagnostics
     private static partial Regex SaidByClaude();
 
     /// <summary>A path may hold spaces, so it runs to the next character no path can have. Too much hidden is better than a client's name.</summary>
-    [GeneratedRegex(@"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?""'<>|\r\n]+")]
+    [GeneratedRegex(@"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?""<>|\r\n]+")]
     private static partial Regex AnyPath();
 
     [GeneratedRegex(@"[\w.+-]+@[\w-]+\.[\w.-]+")]

@@ -18,6 +18,8 @@ public class DiagnosticsTests
             "2026-12-15 10:00:04 Mail me at a.person@example.com",
             @"2026-12-15 10:00:05 Could not open D:\Clients\Acme merger\deck.pptx: it is in use",
             @"2026-12-15 10:00:06 Could not open \\server\Payroll 2026\list.docx",
+            @"2026-12-15 10:00:06 Could not open D:\O'Neil & Sons\list.docx",
+            "2026-12-15 10:00:06 Fuse can't use \"Harbour plan.png\". Drop a PNG or JPEG under 50 MB that is on this PC. (gone)",
             "2026-12-15 10:00:07 Step too long (9 words), asked again: your salary is 12",
             "2026-12-15 10:00:08 Web search: WebSearch {query: Project Falcon}",
         ];
@@ -26,7 +28,7 @@ public class DiagnosticsTests
         Assert.Contains("! claude: Chưa có Claude Code", report);
         Assert.Contains("Saving <path>", report);
         Assert.Contains("it is in use", report);
-        foreach (var secret in new[] { "Someone", "secret.pptx", "Q3 budget", "AB12-CD34", "a.person@example.com", "Acme", "Payroll", "salary", "Falcon" }) Assert.DoesNotContain(secret, report);
+        foreach (var secret in new[] { "Someone", "secret.pptx", "Q3 budget", "AB12-CD34", "a.person@example.com", "Acme", "Payroll", "Neil", "Sons", "Harbour", "salary", "Falcon" }) Assert.DoesNotContain(secret, report);
         if (user.Length >= 2) Assert.DoesNotContain($" for {user}", report);
     }
 

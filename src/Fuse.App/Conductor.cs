@@ -983,7 +983,7 @@ internal sealed partial class Conductor : IDisposable
             }
             catch (ArgumentException e)
             {
-                throw new BrainException($"Fuse can't use {Path.GetFileName(file)}. Drop a PNG or JPEG under 50 MB that is on this PC.", e.Message, e);
+                throw new BrainException($"Fuse can't use \"{Path.GetFileName(file)}\". Drop a PNG or JPEG under 50 MB that is on this PC.", e.Message, e);
             }
         }
         return pictures;
@@ -1122,8 +1122,8 @@ internal sealed partial class Conductor : IDisposable
             }
             catch (Exception x) when (x is IOException or UnauthorizedAccessException)
             {
-                var lost = Path.GetFileName(file);
-                throw new EditException($"Fuse couldn't read the picture {lost}. Check that it is still where it was, then drop it again.", x.Message, x);
+                var lost = Path.GetFileName(file); // in quotes, which is how the diagnostics report knows a name it has to hide
+                throw new EditException($"Fuse couldn't read the picture \"{lost}\". Check that it is still where it was, then drop it again.", x.Message, x);
             }
         }
 

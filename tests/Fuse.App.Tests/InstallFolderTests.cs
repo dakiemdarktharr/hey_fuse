@@ -26,5 +26,25 @@ public class InstallFolderTests : IDisposable
         File.WriteAllText(file, "still mine");
     }
 
+    [Theory]
+    [InlineData("(A;OICI;0x1301bf;;;S-1-5-21-1-2-3-1001)", true)]
+    [InlineData("(A;;FA;;;BG)", true)]
+    [InlineData("(A;;0x2;;;IU)", true)]
+    [InlineData("(A;OICIIO;GA;;;WD)", true)]
+    [InlineData("", false)]
+    [InlineData("(A;OICI;0x1200a9;;;BU)", false)]
+    [InlineData("(D;;FA;;;BG)", false)]
+    [InlineData("(A;OICIIO;GA;;;CO)", false)]
+    [InlineData("(A;OICI;FA;;;AC)", false)]
+    [InlineData("(A;;FA;;;S-1-15-3-1-2)", false)]
+    public void One_other_account_that_can_change_the_folder_is_enough(string others, bool isOpen)
+    {
+        using var me = WindowsIdentity.GetCurrent();
+        var rules = new DirectorySecurity();
+        rules.SetSecurityDescriptorSddlForm($"D:P(A;OICI;FA;;;{me.User})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY){others}", AccessControlSections.Access);
+        _root.SetAccessControl(rules);
+        Assert.Equal(isOpen, InstallFolder.IsOpenToOthers(_root.FullName));
+    }
+
     public void Dispose() => _root.Delete(recursive: true);
 }
