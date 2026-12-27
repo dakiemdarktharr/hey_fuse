@@ -200,7 +200,8 @@ fn is_open(item: &Path, me: &str, is_install_folder: bool) -> io::Result<bool> {
 /// Leaves the folder and all in it to this user, administrators and Windows.
 pub fn keep_to_user(folder: &Path) -> io::Result<()> {
     let me = user_sid()?;
-    apply(folder, &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"), true)?;
+    let only = format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)");
+    apply(folder, &only, true)?;
     // What is still open has rules of its own, or another owner.
     walk(folder, &mut |item, is_link| {
         if is_link {
@@ -211,7 +212,10 @@ pub fn keep_to_user(folder: &Path) -> io::Result<()> {
             return Ok(false);
         }
         if item == folder {
-            return own(item, &me, true).map(|()| false);
+            own(item, &me, true)?;
+            // Again: until now the owner before could still undo it.
+            apply(item, &only, true)?;
+            return if is_open(item, &me, true)? { Err(io::ErrorKind::PermissionDenied.into()) } else { Ok(false) };
         }
         // An owner without rights may change the rules but not the owner; someone given only the owner's place, the other way round.
         let _ = close(item, &me);

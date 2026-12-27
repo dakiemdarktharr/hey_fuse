@@ -100,6 +100,9 @@ internal static class InstallFolder
             if (item.FullName == folder)
             {
                 Own(item, isInstallFolder: true);
+                // Again: until now the owner before could still undo it.
+                new DirectoryInfo(folder).SetAccessControl(only);
+                if (IsOpen(item, me.User!, isInstallFolder: true)) throw new UnauthorizedAccessException($"{folder} is still open to others.");
                 continue;
             }
             // An owner without rights may change the rules but not the owner; someone given only the owner's place, the other way round.
