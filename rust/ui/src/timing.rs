@@ -15,6 +15,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::w;
 
 const WAKE: u32 = WM_APP + 1;
+/// From here on are messages the program gives a number itself, and those programs register by name.
+const OF_PROGRAMS: u32 = WAKE + 1;
 const TIMER: usize = 1;
 /// The time between two pictures of an animation.
 const FRAME: Duration = Duration::from_millis(15);
@@ -173,7 +175,7 @@ unsafe extern "system" fn procedure(hwnd: HWND, message: u32, wp: WPARAM, lp: LP
             run_due();
             run_later();
         }
-        WM_HOTKEY | WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_TIMECHANGE | WM_POWERBROADCAST | WM_ENDSESSION => {
+        WM_HOTKEY | WM_DISPLAYCHANGE | WM_SETTINGCHANGE | WM_TIMECHANGE | WM_POWERBROADCAST | WM_ENDSESSION | OF_PROGRAMS.. => {
             // Not during the thread's end, when there is nobody left to tell.
             let hooks: Vec<_> = RUNTIME.try_with(|r| r.hooks.borrow().iter().map(|h| h.1.clone()).collect()).unwrap_or_default();
             hooks.iter().for_each(|h| h(message, wp, lp));
@@ -331,7 +333,7 @@ pub fn message_window() -> HWND {
     RUNTIME.with(|r| r.window.get())
 }
 
-/// Hot keys, display, settings, time and power messages, until the guard is dropped.
+/// Hot keys, display, settings, time and power messages, and those above WM_APP + 1, until the guard is dropped.
 pub fn on_system(hook: impl Fn(u32, WPARAM, LPARAM) + 'static) -> SystemGuard {
     RUNTIME.with(|r| {
         let id = r.id();

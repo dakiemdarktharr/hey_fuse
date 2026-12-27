@@ -1,0 +1,68 @@
+[package]
+name = "fuse-app"
+version.workspace = true
+edition.workspace = true
+license-file.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "Fuse"
+path = "src/main.rs"
+
+[features]
+# The public Fuse: the island and Adjust page. See src/edition.rs.
+launch = []
+
+[lints]
+workspace = true
+
+[dependencies]
+fuse-contracts.workspace = true
+fuse-core.workspace = true
+fuse-pointing.workspace = true
+fuse-free-style.workspace = true
+fuse-design.workspace = true
+fuse-brain.workspace = true
+fuse-editing.workspace = true
+fuse-voice.workspace = true
+fuse-ui.workspace = true
+fuse-overlay.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# The same version as the packaging tool in tools/release.ps1, so both read and write one update format.
+velopack = "=1.2.161"
+# Velopack reports through it.
+log = "0.4"
+
+[dependencies.windows]
+workspace = true
+features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Networking_WinHttp",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Com",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_SystemServices",
+    "Win32_System_Threading",
+    "Win32_System_WindowsProgramming",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+[dev-dependencies]
+image.workspace = true
