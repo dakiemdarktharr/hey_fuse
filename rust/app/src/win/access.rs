@@ -3,20 +3,30 @@
 
 use std::ffi::c_void;
 use std::io;
-use std::os::windows::io::{FromRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::Path;
 
-use windows::Win32::Foundation::{ERROR_SUCCESS, GENERIC_ALL, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree, WIN32_ERROR};
+use windows::Wdk::Foundation::OBJECT_ATTRIBUTES;
+use windows::Wdk::Storage::FileSystem::{FILE_OPEN_FOR_BACKUP_INTENT, FILE_OPEN_REPARSE_POINT, NtOpenFile};
+use windows::Win32::Foundation::{
+    ERROR_SUCCESS, GENERIC_ALL, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError, UNICODE_STRING,
+    WIN32_ERROR,
+};
 use windows::Win32::Security::Authorization::{
-    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetNamedSecurityInfoW, SDDL_REVISION_1, SE_FILE_OBJECT,
-    SetNamedSecurityInfoW,
+    ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1, SE_FILE_OBJECT,
+    SetSecurityInfo,
 };
 use windows::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetSecurityDescriptorDacl, GetSecurityDescriptorOwner,
-    GetTokenInformation, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, TOKEN_QUERY,
-    TOKEN_USER, TokenUser, UNPROTECTED_DACL_SECURITY_INFORMATION,
+    GetTokenInformation, OWNER_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID,
+    SetKernelObjectSecurity, TOKEN_QUERY, TOKEN_USER, TokenUser, UNPROTECTED_DACL_SECURITY_INFORMATION,
 };
-use windows::Win32::Storage::FileSystem::{DELETE, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_WRITE_DATA, WRITE_DAC, WRITE_OWNER};
+use windows::Win32::Storage::FileSystem::{
+    DELETE, FILE_APPEND_DATA, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO, FILE_DELETE_CHILD, FILE_READ_ATTRIBUTES,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_DATA, FileAttributeTagInfo, GetFileInformationByHandleEx,
+    READ_CONTROL, WRITE_DAC, WRITE_OWNER,
+};
+use windows::Win32::System::IO::IO_STATUS_BLOCK;
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::{BOOL, HSTRING, PWSTR};
 
@@ -50,11 +60,74 @@ fn checked(code: WIN32_ERROR) -> io::Result<()> {
     if code == ERROR_SUCCESS { Ok(()) } else { Err(io::Error::from_raw_os_error(code.0 as i32)) }
 }
 
+/// One file or folder, held open: what is asked and changed is what was looked at, also when something else takes its place meanwhile.
+struct Item {
+    handle: OwnedHandle,
+    is_link: bool,
+}
+
+impl Item {
+    /// `rights` besides reading who may do what. A link is opened itself and not followed, unless it is the install folder: that one the
+    /// user chose.
+    fn open(path: &Path, rights: u32, is_install_folder: bool) -> io::Result<Self> {
+        let itself = if is_install_folder { Default::default() } else { FILE_OPEN_REPARSE_POINT };
+        let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+        let full = std::path::absolute(path)?.to_string_lossy().into_owned();
+        let kernel = match (full.strip_prefix(r"\\?\"), full.strip_prefix(r"\\")) {
+            (Some(rest), _) => format!(r"\??\{rest}"),
+            (_, Some(server)) => format!(r"\??\UNC\{server}"),
+            _ => format!(r"\??\{full}"),
+        };
+        let mut name: Vec<u16> = kernel.encode_utf16().collect();
+        let length = u16::try_from(name.len() * 2).map_err(|_| io::ErrorKind::InvalidFilename)?;
+        let name = UNICODE_STRING { Length: length, MaximumLength: length, Buffer: PWSTR(name.as_mut_ptr()) };
+        let what = OBJECT_ATTRIBUTES {
+            Length: size_of::<OBJECT_ATTRIBUTES>() as u32,
+            ObjectName: &name,
+            Attributes: OBJ_CASE_INSENSITIVE,
+            ..Default::default()
+        };
+        let (mut handle, mut done) = (HANDLE::default(), IO_STATUS_BLOCK::default());
+        let mut about = FILE_ATTRIBUTE_TAG_INFO::default();
+        // Not CreateFileW: it always asks to wait on the file too, which rules that shut everyone out do not leave even to the owner.
+        // SAFETY: the name and all that points at it live through the call; the handle is a new one that only the OwnedHandle closes; the
+        // structure is valid for writes and its size is given.
+        unsafe {
+            let options = (FILE_OPEN_FOR_BACKUP_INTENT | itself).0;
+            let opened = NtOpenFile(&mut handle, rights | FILE_READ_ATTRIBUTES.0, &what, &mut done, share.0, options);
+            if opened.is_err() {
+                return Err(io::Error::from_raw_os_error(RtlNtStatusToDosError(opened) as i32));
+            }
+            let owned = OwnedHandle::from_raw_handle(handle.0);
+            let size = size_of_val(&about) as u32;
+            GetFileInformationByHandleEx(handle, FileAttributeTagInfo, (&raw mut about).cast(), size)?;
+            let is_link = !is_install_folder && about.FileAttributes & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0;
+            Ok(Self { handle: owned, is_link })
+        }
+    }
+
+    /// To change it. Fails for a link.
+    fn to_change(path: &Path, rights: u32, is_install_folder: bool) -> io::Result<Self> {
+        let item = Self::open(path, rights, is_install_folder)?;
+        if item.is_link { Err(leads_away(path)) } else { Ok(item) }
+    }
+
+    fn raw(&self) -> HANDLE {
+        HANDLE(self.handle.as_raw_handle())
+    }
+}
+
+/// Not deleted: it may be the user's own, such as models kept on another drive.
+fn leads_away(link: &Path) -> io::Error {
+    let name = link.file_name().unwrap_or_default().to_string_lossy();
+    io::Error::other(format!("Fuse can't lock its folder: \"{name}\" in it leads to another place. Remove it, then try again."))
+}
+
 /// Whether someone else can change the folder or anything in it.
 pub fn is_open_to_others(folder: &Path) -> io::Result<bool> {
     let me = user_sid()?;
     // Fuse puts no links in there, and what one leads to may be anyone's.
-    let answer = walk(folder, &mut |item, is_link| match if is_link { Ok(true) } else { is_open(item, &me) } {
+    let answer = walk(folder, &mut |item, is_link| match if is_link { Ok(true) } else { is_open(item, &me, item == folder) } {
         // Gone since it was listed, as during an update. The folder itself has to be there.
         Err(e) if e.kind() == io::ErrorKind::NotFound && item != folder => Ok(false),
         open => open,
@@ -86,14 +159,17 @@ fn walk(folder: &Path, visit: &mut dyn FnMut(&Path, bool) -> io::Result<bool>) -
     Ok(false)
 }
 
-fn is_open(item: &Path, me: &str) -> io::Result<bool> {
+fn is_open(item: &Path, me: &str, is_install_folder: bool) -> io::Result<bool> {
+    let item = Item::open(item, READ_CONTROL.0, is_install_folder)?;
+    if item.is_link {
+        return Ok(true);
+    }
     let (mut acl, mut owner, mut descriptor) = (std::ptr::null_mut::<ACL>(), PSID::default(), PSECURITY_DESCRIPTOR::default());
-    let name = HSTRING::from(item);
     let is_trusted = |who: &str| who == me || TRUSTED.contains(&who) || who.starts_with(SANDBOXED);
     let what = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
     // SAFETY: the pointers are valid for writes; the owner and the list lie inside the descriptor, which is freed at the end.
     unsafe {
-        let read = GetNamedSecurityInfoW(&name, SE_FILE_OBJECT, what, Some(&mut owner), None, Some(&mut acl), None, &mut descriptor);
+        let read = GetSecurityInfo(item.raw(), SE_FILE_OBJECT, what, Some(&mut owner), None, Some(&mut acl), None, Some(&mut descriptor));
         let _free = Local(descriptor.0);
         checked(read)?;
         // An owner may always change who may do what.
@@ -124,34 +200,33 @@ fn is_open(item: &Path, me: &str) -> io::Result<bool> {
 /// Leaves the folder and all in it to this user, administrators and Windows.
 pub fn keep_to_user(folder: &Path) -> io::Result<()> {
     let me = user_sid()?;
-    apply(folder, &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"))?;
+    apply(folder, &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"), true)?;
     // What is still open has rules of its own, or another owner.
     walk(folder, &mut |item, is_link| {
         if is_link {
-            // Not deleted: it may be the user's own, such as models kept on another drive.
-            let name = item.file_name().unwrap_or_default().to_string_lossy();
-            return Err(io::Error::other(format!(
-                "Fuse can't lock its folder: \"{name}\" in it leads to another place. Remove it, then try again."
-            )));
+            return Err(leads_away(item));
         }
         let can_list = !item.is_dir() || std::fs::read_dir(item).is_ok();
-        if can_list && matches!(is_open(item, &me), Ok(false)) {
+        if can_list && matches!(is_open(item, &me, item == folder), Ok(false)) {
             return Ok(false);
         }
         if item == folder {
-            return own(item, &me).map(|()| false);
+            return own(item, &me, true).map(|()| false);
         }
         // An owner without rights may change the rules but not the owner; someone given only the owner's place, the other way round.
-        let _ = apply(item, "D:");
-        own(item, &me)?;
+        let _ = close(item, &me);
+        own(item, &me, false)?;
         // Again: until now the owner before could still undo it.
-        apply(item, "D:")?;
-        if is_open(item, &me)? { Err(io::ErrorKind::PermissionDenied.into()) } else { Ok(false) }
+        close(item, &me)?;
+        apply(item, "D:", false)?;
+        // Nobody else can turn it into a link any more, and one that it is by now counts as open.
+        if is_open(item, &me, false)? { Err(io::ErrorKind::PermissionDenied.into()) } else { Ok(false) }
     })?;
     Ok(())
 }
 
-fn own(folder: &Path, sid: &str) -> io::Result<()> {
+fn own(item: &Path, sid: &str, is_install_folder: bool) -> io::Result<()> {
+    let item = Item::to_change(item, WRITE_OWNER.0, is_install_folder)?;
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     let (mut owner, mut is_default) = (PSID::default(), BOOL::default());
     // SAFETY: every pointer is valid for writes; the owner lies inside the descriptor, which lives until the end.
@@ -160,13 +235,29 @@ fn own(folder: &Path, sid: &str) -> io::Result<()> {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut descriptor, None)?;
         let _free = Local(descriptor.0);
         GetSecurityDescriptorOwner(descriptor, &mut owner, &mut is_default)?;
-        checked(SetNamedSecurityInfoW(&HSTRING::from(folder), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, Some(owner), None, None, None))
+        checked(SetSecurityInfo(item.raw(), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, Some(owner), None, None, None))
     }
+}
+
+/// Leaves this one item to this user, administrators and Windows, and nothing in it: [`apply`] has to list a folder, which its rules may
+/// not allow before this.
+fn close(item: &Path, me: &str) -> io::Result<()> {
+    let item = Item::to_change(item, WRITE_DAC.0, false)?;
+    let mut descriptor = PSECURITY_DESCRIPTOR::default();
+    // SAFETY: the pointer is valid for writes, and the descriptor lives until the end.
+    unsafe {
+        let sddl = HSTRING::from(format!("D:P(A;;FA;;;{me})(A;;FA;;;BA)(A;;FA;;;SY)"));
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut descriptor, None)?;
+        let _free = Local(descriptor.0);
+        SetKernelObjectSecurity(item.raw(), DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION, descriptor)?;
+    }
+    Ok(())
 }
 
 /// Replaces who may do what with the rules written in `sddl`, for the folder and all that takes its rules from it. Those of the folder
 /// around it are added, unless the rules are protected ("D:P").
-fn apply(folder: &Path, sddl: &str) -> io::Result<()> {
+fn apply(item: &Path, sddl: &str, is_install_folder: bool) -> io::Result<()> {
+    let item = Item::to_change(item, READ_CONTROL.0 | WRITE_DAC.0, is_install_folder)?;
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     let (mut is_there, mut is_default, mut acl) = (BOOL::default(), BOOL::default(), std::ptr::null_mut::<ACL>());
     // SAFETY: every pointer is valid for writes; the list lies inside the descriptor, which lives until the end.
@@ -177,7 +268,7 @@ fn apply(folder: &Path, sddl: &str) -> io::Result<()> {
         let is_alone = sddl.starts_with("D:P");
         let around = if is_alone { PROTECTED_DACL_SECURITY_INFORMATION } else { UNPROTECTED_DACL_SECURITY_INFORMATION };
         let what = DACL_SECURITY_INFORMATION | around;
-        checked(SetNamedSecurityInfoW(&HSTRING::from(folder), SE_FILE_OBJECT, what, None, None, Some(acl), None))
+        checked(SetSecurityInfo(item.raw(), SE_FILE_OBJECT, what, None, None, Some(acl), None))
     }
 }
 
@@ -218,11 +309,11 @@ mod tests {
         let (file, me) = (folder.join("Fuse.exe"), user_sid().unwrap());
         std::fs::write(&file, "program").unwrap();
         // Modify, for whoever is signed in.
-        apply(folder.path(), &format!("D:(A;OICI;FA;;;{})(A;OICI;0x1301bf;;;AU)", me)).unwrap();
-        assert!(is_open_to_others(folder.path()).unwrap() && is_open(&file, &me).unwrap());
+        apply(folder.path(), &format!("D:(A;OICI;FA;;;{})(A;OICI;0x1301bf;;;AU)", me), true).unwrap();
+        assert!(is_open_to_others(folder.path()).unwrap() && is_open(&file, &me, false).unwrap());
 
         keep_to_user(folder.path()).unwrap();
-        assert!(!is_open_to_others(folder.path()).unwrap() && !is_open(&file, &me).unwrap());
+        assert!(!is_open_to_others(folder.path()).unwrap() && !is_open(&file, &me, false).unwrap());
         std::fs::write(&file, "still mine").unwrap();
         assert!(is_open_to_others(&folder.join("missing")).is_err());
     }
@@ -235,7 +326,7 @@ mod tests {
         std::fs::write(&file, "program").unwrap();
         keep_to_user(folder.path()).unwrap();
         assert!(!is_open_to_others(folder.path()).unwrap());
-        apply(&file, "D:P(A;;FA;;;WD)").unwrap();
+        apply(&file, "D:P(A;;FA;;;WD)", false).unwrap();
         assert!(is_open_to_others(folder.path()).unwrap());
 
         keep_to_user(folder.path()).unwrap();
@@ -252,6 +343,12 @@ mod tests {
         assert!(is_open_to_others(folder.path()).unwrap());
         assert!(keep_to_user(folder.path()).unwrap_err().to_string().contains("\"models\""));
         assert!(link.exists());
+        // Also when it takes a file's place only after that was looked at: what it leads to stays as it was.
+        let me = user_sid().unwrap();
+        let before = is_open(elsewhere.path(), &me, false).unwrap();
+        assert!(is_open(&link, &me, false).unwrap());
+        assert!(apply(&link, "D:P(A;;FA;;;WD)", false).is_err() && close(&link, &me).is_err() && own(&link, &me, false).is_err());
+        assert_eq!(is_open(elsewhere.path(), &me, false).unwrap(), before);
         // One that leads nowhere now may lead somewhere later.
         std::fs::remove_dir(elsewhere.path()).unwrap();
         assert!(is_open_to_others(folder.path()).unwrap());
@@ -268,7 +365,7 @@ mod tests {
         std::fs::write(inner.join("Fuse.exe"), "program").unwrap();
         keep_to_user(folder.path()).unwrap();
         // The owner may still change the rules, and nobody may read.
-        apply(&inner, "D:P(D;;0x1;;;WD)").unwrap();
+        apply(&inner, "D:P(D;;0x1;;;WD)", false).unwrap();
         assert!(is_open_to_others(folder.path()).unwrap());
         keep_to_user(folder.path()).unwrap();
         assert!(!is_open_to_others(folder.path()).unwrap());
@@ -279,7 +376,7 @@ mod tests {
         let folder = TempFolder::new();
         let me = user_sid().unwrap();
         let is_open = |others: &str| {
-            apply(folder.path(), &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY){others}")).unwrap();
+            apply(folder.path(), &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY){others}"), true).unwrap();
             is_open_to_others(folder.path()).unwrap()
         };
         // Someone else's account, guests, those signed in here, everyone for new files only, and an entry with a condition.

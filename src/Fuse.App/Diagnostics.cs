@@ -41,6 +41,7 @@ internal static partial class Diagnostics
     {
         foreach (var secret in secrets) line = line.Replace(secret, "<hidden>", StringComparison.OrdinalIgnoreCase);
         line = SaidByClaude().Replace(line, "$1 <hidden>");
+        line = Link().Replace(line, "<link>");
         line = AnyPath().Replace(line, "<path>");
         var name = Environment.UserName;
         if (name.Length >= 2) line = Regex.Replace(line, $@"\b{Regex.Escape(name)}\b", "<user>", RegexOptions.IgnoreCase);
@@ -52,6 +53,10 @@ internal static partial class Diagnostics
     /// <summary>Lines of older versions that went on with an answer or with search words.</summary>
     [GeneratedRegex(@"(asked again:|Reply:|Web search:|Refused:).*$")]
     private static partial Regex SaidByClaude();
+
+    /// <summary>Older versions wrote down the sign-in page's address, which is a key to the account.</summary>
+    [GeneratedRegex(@"\bhttps?://\S+", RegexOptions.IgnoreCase)]
+    private static partial Regex Link();
 
     /// <summary>A path may hold spaces, so it runs to the next character no path can have. Too much hidden is better than a client's name.</summary>
     [GeneratedRegex(@"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?""<>|\r\n]+")]

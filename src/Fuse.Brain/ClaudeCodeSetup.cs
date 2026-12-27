@@ -126,7 +126,8 @@ public sealed partial class ClaudeCodeSetup
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var login = RunAsync(path, ["auth", "login", "--claudeai"], line =>
         {
-            Output?.Invoke(line);
+            // The page's address is a key to the user's account, so it stays out of what is shown and logged.
+            Output?.Invoke(Link().Replace(line, "<link>"));
             if (Link().Match(line) is { Success: true } link && Uri.TryCreate(link.Value, UriKind.Absolute, out var page)) SignInPageShown?.Invoke(page);
         }, _options.WorkingDirectory, _installer.SignInTimeout, stop.Token);
 

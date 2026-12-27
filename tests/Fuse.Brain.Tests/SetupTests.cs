@@ -109,6 +109,8 @@ public sealed class SetupTests : IDisposable
         Answers("signed-out", login);
         var setup = Setup(claude: Fake);
         var pages = new List<Uri>();
+        var said = new List<string>();
+        setup.Output += said.Add;
         setup.SignInPageShown += page =>
         {
             pages.Add(page);
@@ -117,6 +119,9 @@ public sealed class SetupTests : IDisposable
         var status = await setup.SignInAsync();
         Assert.True(status.SignedIn);
         Assert.Equal("claude.ai", pages.Single().Host);
+        // The address is a key to the account, and what the program says is logged.
+        Assert.Contains(said, line => line.Contains("<link>"));
+        Assert.DoesNotContain(said, line => line.Contains("https://claude.ai/oauth"));
     }
 
     [Fact]

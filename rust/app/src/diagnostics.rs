@@ -45,6 +45,8 @@ fn redact(line: &str, secrets: &[String], user: &str) -> String {
     static SAID_BY_CLAUDE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(asked again:|Reply:|Web search:|Refused:).*$").unwrap());
     /// A path may hold spaces, so it runs to the next character no path can have. Too much hidden is better than a client's name.
     static ANY_PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"(?:\b[A-Za-z]:[\\/]|\\\\)[^:*?"<>|\r\n]+"#).unwrap());
+    /// Older versions wrote down the sign-in page's address, which is a key to the account.
+    static LINK: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?i)\bhttps?://\S+").unwrap());
     static EMAIL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[\w.+-]+@[\w-]+\.[\w.-]+").unwrap());
     static QUOTED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#""[^"\r\n]{1,300}""#).unwrap());
     /// Not from the apostrophe in "can't" to the next one.
@@ -55,6 +57,7 @@ fn redact(line: &str, secrets: &[String], user: &str) -> String {
         line = hide(&line, &regex::escape(secret), "<hidden>");
     }
     line = SAID_BY_CLAUDE.replace(&line, "$1 <hidden>").into_owned();
+    line = LINK.replace_all(&line, "<link>").into_owned();
     line = ANY_PATH.replace_all(&line, "<path>").into_owned();
     if user.chars().count() >= 2 {
         line = hide(&line, &format!(r"\b{}\b", regex::escape(user)), "<user>");
@@ -95,11 +98,12 @@ mod tests {
             "2026-12-15 10:00:06 Fuse can't use \"Harbour plan.png\". Drop a PNG or JPEG under 50 MB that is on this PC. (gone)".into(),
             "2026-12-15 10:00:06 Fuse can't use \"O'Hara plan.png\". It isn't there, 'Lakeside deck' is.".into(),
             "2026-12-15 10:00:07 Step too long (9 words), asked again: your salary is 12".into(),
+            "2026-12-15 10:00:08 claude setup: visit https://claude.ai/oauth/authorize?code=true&state=Zq81 to sign in".into(),
             "2026-12-15 10:00:08 Web search: WebSearch {query: Project Falcon}".into(),
         ];
         let rows = [row("keys", "The keys that call Fuse are listening", false), row("claude", "Chưa có Claude Code", true)];
         let report = report("0.3.0", &rows, &log, &["AB12-CD34".into()]);
-        for said in ["Fuse 0.3.0", "! claude: Chưa có Claude Code", "Saving <path>", "it is in use"] {
+        for said in ["Fuse 0.3.0", "! claude: Chưa có Claude Code", "Saving <path>", "visit <link> to sign in", "it is in use"] {
             assert!(report.contains(said), "{said}: {report}");
         }
         for secret in [
@@ -118,6 +122,8 @@ mod tests {
             "Lakeside",
             "salary",
             "Falcon",
+            "oauth",
+            "Zq81",
         ] {
             assert!(!report.contains(secret), "{secret}: {report}");
         }

@@ -199,6 +199,9 @@ fn sign_in_returns_once_claude_code_says_signed_in() {
         let events = stage.events.lock().unwrap();
         let pages: Vec<_> = events.iter().filter(|event| matches!(event, SetupEvent::SignInPage(_))).collect();
         assert_eq!(pages, [&SetupEvent::SignInPage("https://claude.ai/oauth/authorize?code=true&state=test".into())]);
+        // The address is a key to the account, and what the program says is logged.
+        let said: Vec<_> = events.iter().filter_map(|event| if let SetupEvent::Output(line) = event { Some(line) } else { None }).collect();
+        assert!(said.iter().any(|line| line.contains("<link>")) && !said.iter().any(|line| line.contains("https://claude.ai/oauth")));
     }
 }
 

@@ -201,7 +201,8 @@ impl ClaudeCodeSetup {
         let ended = program.run(until, Some(self.installer.poll_interval), cancel, &mut |event| {
             if let Event::Line(line) | Event::Error(line) = event {
                 let page = LINK.find(&line).map(|link| link.as_str().to_owned());
-                self.output(line);
+                // The page's address is a key to the user's account, so it stays out of what is shown and logged.
+                self.output(LINK.replace_all(&line, "<link>"));
                 if let Some(page) = page {
                     (self.events)(SetupEvent::SignInPage(page));
                 }

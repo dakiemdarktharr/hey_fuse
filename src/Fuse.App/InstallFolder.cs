@@ -1,6 +1,9 @@
+using System.ComponentModel;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Security.Principal;
+using Microsoft.Win32.SafeHandles;
 
 namespace Fuse.App;
 
@@ -32,7 +35,7 @@ internal static class InstallFolder
                 try
                 {
                     // Fuse puts no links in there, and what one leads to may be anyone's.
-                    if (item.FullName != folder && IsLink(item) || IsOpen(item, me.User!)) return true;
+                    if (item.FullName != folder && IsLink(item) || IsOpen(item, me.User!, item.FullName == folder)) return true;
                 }
                 catch (Exception x) when (x is FileNotFoundException or DirectoryNotFoundException && item.FullName != folder)
                 {
@@ -61,11 +64,14 @@ internal static class InstallFolder
         }
     }
 
-    private static bool IsOpen(FileSystemInfo item, SecurityIdentifier me)
+    private static bool IsOpen(FileSystemInfo item, SecurityIdentifier me, bool isInstallFolder)
     {
-        const AccessControlSections asked = AccessControlSections.Access | AccessControlSections.Owner;
-        FileSystemSecurity rules = item is DirectoryInfo inner ? inner.GetAccessControl(asked) : ((FileInfo)item).GetAccessControl(asked);
-        var security = new RawSecurityDescriptor(rules.GetSecurityDescriptorBinaryForm(), 0);
+        using var held = Open(item, ReadControl, isInstallFolder, out var isLink);
+        if (isLink) return true;
+        GetKernelObjectSecurity(held, Owner | Rules, null, 0, out var size);
+        var bytes = new byte[size];
+        if (!GetKernelObjectSecurity(held, Owner | Rules, bytes, size, out _)) throw Failed(Marshal.GetLastPInvokeError(), item);
+        var security = new RawSecurityDescriptor(bytes, 0);
         bool IsTrusted(SecurityIdentifier? who) => who is not null && (who == me || Trusted.Contains(who.Value) || who.Value.StartsWith(Sandboxed, StringComparison.Ordinal));
         // An owner may always change who may do what, and no list at all lets everyone do everything.
         return !IsTrusted(security.Owner) || security.DiscretionaryAcl is not { } list || list.Cast<GenericAce>().Any(ace => ace switch
@@ -88,19 +94,18 @@ internal static class InstallFolder
         // What is still open has rules of its own, or another owner.
         foreach (var item in Walk(new DirectoryInfo(folder)))
         {
-            // Not deleted: it may be the user's own, such as models kept on another drive.
             if (IsLink(item) && item.FullName != folder)
-                throw new IOException($"Fuse can't lock its folder: \"{item.Name}\" in it leads to another place. Remove it, then try again.");
+                throw LeadsAway(item);
             if (!MayBeOpen(item)) continue;
             if (item.FullName == folder)
             {
-                Own(item);
+                Own(item, isInstallFolder: true);
                 continue;
             }
             // An owner without rights may change the rules but not the owner; someone given only the owner's place, the other way round.
             try
             {
-                Inherit(item);
+                Close(item);
             }
             catch (UnauthorizedAccessException)
             {
@@ -108,22 +113,38 @@ internal static class InstallFolder
             }
             Own(item);
             // Again: until now the owner before could still undo it.
+            Close(item);
             Inherit(item);
-            if (IsOpen(item, me.User!)) throw new UnauthorizedAccessException($"{item.FullName} is still open to others.");
+            // Nobody else can turn it into a link any more, and one that it is by now counts as open.
+            if (IsOpen(item, me.User!, isInstallFolder: false)) throw new UnauthorizedAccessException($"{item.FullName} is still open to others.");
         }
 
-        void Own(FileSystemInfo item)
+        void Own(FileSystemInfo item, bool isInstallFolder = false)
         {
-            FileSystemSecurity owned = item is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
-            owned.SetOwner(me.User!);
-            Apply(item, owned);
+            using var held = ToChange(item, WriteOwner, isInstallFolder);
+            var owner = new byte[me.User!.BinaryLength];
+            me.User.GetBinaryForm(owner, 0);
+            if (SetSecurityInfo(held, FileObject, Owner, owner, 0, null, 0) is not 0 and var error) throw Failed(error, item);
         }
 
+        // This one item and nothing in it: Inherit has to list a folder, which its rules may not allow before this.
+        void Close(FileSystemInfo item)
+        {
+            using var held = ToChange(item, WriteRules);
+            var security = new RawSecurityDescriptor($"D:P(A;;FA;;;{me.User})(A;;FA;;;BA)(A;;FA;;;SY)");
+            var bytes = new byte[security.BinaryLength];
+            security.GetBinaryForm(bytes, 0);
+            if (!SetKernelObjectSecurity(held, Rules | RulesAlone, bytes)) throw Failed(Marshal.GetLastPInvokeError(), item);
+        }
+
+        // Only what the folder around it gives, for it and all in it.
         static void Inherit(FileSystemInfo item)
         {
-            FileSystemSecurity inherited = item is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
-            inherited.SetSecurityDescriptorSddlForm("D:", AccessControlSections.Access);
-            Apply(item, inherited);
+            using var held = ToChange(item, ReadControl | WriteRules);
+            var none = new RawAcl(GenericAcl.AclRevision, 0);
+            var bytes = new byte[none.BinaryLength];
+            none.GetBinaryForm(bytes, 0);
+            if (SetSecurityInfo(held, FileObject, Rules | RulesInherited, null, 0, bytes, 0) is not 0 and var error) throw Failed(error, item);
         }
 
         // Also what cannot be listed, so that all in it can be looked at.
@@ -132,18 +153,119 @@ internal static class InstallFolder
             try
             {
                 if (item is DirectoryInfo inner) _ = inner.EnumerateFileSystemInfos().Any();
-                return IsOpen(item, me.User!);
+                return IsOpen(item, me.User!, item.FullName == folder);
             }
             catch (UnauthorizedAccessException)
             {
                 return true;
             }
         }
-
-        static void Apply(FileSystemInfo item, FileSystemSecurity rules)
-        {
-            if (item is DirectoryInfo inner) inner.SetAccessControl((DirectorySecurity)rules);
-            else ((FileInfo)item).SetAccessControl((FileSecurity)rules);
-        }
     }
+
+    // ---- One file or folder, held open: what is asked and changed is what was looked at, also when something else takes its place meanwhile
+
+    /// <summary>A link is opened itself and not followed, unless it is the install folder: that one the user chose.</summary>
+    private static SafeFileHandle Open(FileSystemInfo item, uint rights, bool isInstallFolder, out bool isLink)
+    {
+        const uint readAttributes = 0x80, shareAll = 7, alsoFolders = 0x4000, itself = 0x200000, ignoreCase = 0x40;
+        const int attributeTag = 9;
+        var full = item.FullName;
+        var kernel = full.StartsWith(@"\\?\", StringComparison.Ordinal) ? @"\??\" + full[4..] : full.StartsWith(@"\\", StringComparison.Ordinal) ? @"\??\UNC\" + full[2..] : @"\??\" + full;
+        SafeFileHandle held;
+        var name = GCHandle.Alloc(new UnicodeString(kernel), GCHandleType.Pinned);
+        try
+        {
+            var what = new ObjectAttributes { Length = Marshal.SizeOf<ObjectAttributes>(), Name = name.AddrOfPinnedObject(), Attributes = ignoreCase };
+            // Not CreateFile: it always asks to wait on the file too, which rules that shut everyone out do not leave even to the owner.
+            var opened = NtOpenFile(out held, rights | readAttributes, in what, out _, shareAll, alsoFolders | (isInstallFolder ? 0 : itself));
+            if (opened < 0)
+            {
+                held.Dispose();
+                throw Failed(RtlNtStatusToDosError(opened), item);
+            }
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(((UnicodeString)name.Target!).Text);
+            name.Free();
+        }
+        if (!GetFileInformationByHandleEx(held, attributeTag, out var about, Marshal.SizeOf<AttributeTag>()))
+        {
+            var error = Marshal.GetLastPInvokeError();
+            held.Dispose();
+            throw Failed(error, item);
+        }
+        isLink = !isInstallFolder && about.Attributes.HasFlag(FileAttributes.ReparsePoint);
+        return held;
+    }
+
+    private static SafeFileHandle ToChange(FileSystemInfo item, uint rights, bool isInstallFolder = false)
+    {
+        var held = Open(item, rights, isInstallFolder, out var isLink);
+        if (!isLink) return held;
+        held.Dispose();
+        throw LeadsAway(item);
+    }
+
+    /// <summary>Not deleted: it may be the user's own, such as models kept on another drive.</summary>
+    private static IOException LeadsAway(FileSystemInfo link) =>
+        new($"Fuse can't lock its folder: \"{link.Name}\" in it leads to another place. Remove it, then try again.");
+
+    private static Exception Failed(int error, FileSystemInfo item)
+    {
+        var message = $"{item.FullName}: {new Win32Exception(error).Message}";
+        return error switch
+        {
+            2 => new FileNotFoundException(message),
+            3 => new DirectoryNotFoundException(message),
+            5 or 1307 => new UnauthorizedAccessException(message), // refused, or may not be made the owner
+            _ => new IOException(message),
+        };
+    }
+
+    private const uint ReadControl = 0x20000, WriteRules = 0x40000, WriteOwner = 0x80000;
+    private const uint Owner = 1, Rules = 4, RulesAlone = 0x80000000, RulesInherited = 0x20000000;
+    private const int FileObject = 1;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct AttributeTag
+    {
+        public FileAttributes Attributes;
+        public uint Tag;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private readonly struct UnicodeString(string text)
+    {
+        public readonly ushort Length = checked((ushort)(text.Length * 2)), Room = checked((ushort)(text.Length * 2));
+        public readonly nint Text = Marshal.StringToHGlobalUni(text);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ObjectAttributes
+    {
+        public int Length;
+        public nint Root, Name;
+        public uint Attributes;
+        public nint Security, Quality;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IoStatus
+    {
+        public nint Status, Information;
+    }
+
+    [DllImport("ntdll")]
+    private static extern int NtOpenFile(out SafeFileHandle file, uint access, in ObjectAttributes what, out IoStatus done, uint share, uint options);
+    [DllImport("ntdll")]
+    private static extern int RtlNtStatusToDosError(int status);
+    [DllImport("kernel32", SetLastError = true)]
+    private static extern bool GetFileInformationByHandleEx(SafeFileHandle file, int what, out AttributeTag about, int size);
+    [DllImport("advapi32", SetLastError = true)]
+    private static extern bool GetKernelObjectSecurity(SafeFileHandle file, uint what, byte[]? descriptor, int size, out int needed);
+    [DllImport("advapi32", SetLastError = true)]
+    private static extern bool SetKernelObjectSecurity(SafeFileHandle file, uint what, byte[] descriptor);
+    [DllImport("advapi32")]
+    private static extern int SetSecurityInfo(SafeFileHandle file, int kind, uint what, byte[]? owner, nint group, byte[]? rules, nint audit);
 }
