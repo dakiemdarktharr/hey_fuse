@@ -54,10 +54,10 @@ fn checked(code: WIN32_ERROR) -> io::Result<()> {
 pub fn is_open_to_others(folder: &Path) -> io::Result<bool> {
     let me = user_sid()?;
     // Fuse puts no links in there, and what one leads to may be anyone's.
-    let answer = walk(folder, &mut |item, is_link| match is_open(item, &me) {
+    let answer = walk(folder, &mut |item, is_link| match if is_link { Ok(true) } else { is_open(item, &me) } {
         // Gone since it was listed, as during an update. The folder itself has to be there.
         Err(e) if e.kind() == io::ErrorKind::NotFound && item != folder => Ok(false),
-        open => Ok(is_link || open?),
+        open => open,
     });
     match answer {
         // Not even to be read by this user, so someone else decides about it.
@@ -142,12 +142,11 @@ pub fn keep_to_user(folder: &Path) -> io::Result<()> {
             return own(item, &me).map(|()| false);
         }
         // An owner without rights may change the rules but not the owner; someone given only the owner's place, the other way round.
-        let is_applied = apply(item, "D:").is_ok();
+        let _ = apply(item, "D:");
         own(item, &me)?;
-        if !is_applied {
-            apply(item, "D:")?;
-        }
-        Ok(false)
+        // Again: until now the owner before could still undo it.
+        apply(item, "D:")?;
+        if is_open(item, &me)? { Err(io::ErrorKind::PermissionDenied.into()) } else { Ok(false) }
     })?;
     Ok(())
 }
@@ -253,6 +252,9 @@ mod tests {
         assert!(is_open_to_others(folder.path()).unwrap());
         assert!(keep_to_user(folder.path()).unwrap_err().to_string().contains("\"models\""));
         assert!(link.exists());
+        // One that leads nowhere now may lead somewhere later.
+        std::fs::remove_dir(elsewhere.path()).unwrap();
+        assert!(is_open_to_others(folder.path()).unwrap());
         std::fs::remove_dir(&link).unwrap();
         keep_to_user(folder.path()).unwrap();
         assert!(!is_open_to_others(folder.path()).unwrap());

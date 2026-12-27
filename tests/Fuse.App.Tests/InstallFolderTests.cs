@@ -52,10 +52,12 @@ public class InstallFolderTests : IDisposable
         Assert.True(InstallFolder.IsOpenToOthers(_root.FullName));
         Assert.Contains("\"models\"", Assert.Throws<IOException>(() => InstallFolder.KeepToUser(_root.FullName)).Message);
         Assert.True(Directory.Exists(link));
+        // One that leads nowhere now may lead somewhere later.
+        elsewhere.Delete();
+        Assert.True(InstallFolder.IsOpenToOthers(_root.FullName));
         Directory.Delete(link);
         InstallFolder.KeepToUser(_root.FullName);
         Assert.False(InstallFolder.IsOpenToOthers(_root.FullName));
-        elsewhere.Delete();
     }
 
     [Fact]

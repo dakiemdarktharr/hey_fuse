@@ -101,13 +101,15 @@ internal static class InstallFolder
             try
             {
                 Inherit(item);
-                Own(item);
             }
             catch (UnauthorizedAccessException)
             {
-                Own(item);
-                Inherit(item);
+                // Tried again below.
             }
+            Own(item);
+            // Again: until now the owner before could still undo it.
+            Inherit(item);
+            if (IsOpen(item, me.User!)) throw new UnauthorizedAccessException($"{item.FullName} is still open to others.");
         }
 
         void Own(FileSystemInfo item)
