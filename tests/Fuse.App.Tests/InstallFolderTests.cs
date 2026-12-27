@@ -43,6 +43,36 @@ public class InstallFolderTests : IDisposable
         File.WriteAllText(file.FullName, "still mine");
     }
 
+    [Fact]
+    public void A_link_in_the_folder_is_open_and_said_but_not_deleted()
+    {
+        var elsewhere = Directory.CreateTempSubdirectory("fuse-app-tests-");
+        var link = Path.Combine(_root.FullName, "models");
+        using (var made = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd", ["/d", "/c", "mklink", "/J", link, elsewhere.FullName]) { CreateNoWindow = true })!) made.WaitForExit();
+        Assert.True(InstallFolder.IsOpenToOthers(_root.FullName));
+        Assert.Contains("\"models\"", Assert.Throws<IOException>(() => InstallFolder.KeepToUser(_root.FullName)).Message);
+        Assert.True(Directory.Exists(link));
+        Directory.Delete(link);
+        InstallFolder.KeepToUser(_root.FullName);
+        Assert.False(InstallFolder.IsOpenToOthers(_root.FullName));
+        elsewhere.Delete();
+    }
+
+    [Fact]
+    public void What_this_user_cannot_read_counts_as_open_and_can_be_closed()
+    {
+        var inner = _root.CreateSubdirectory("current");
+        File.WriteAllText(Path.Combine(inner.FullName, "Fuse.exe"), "program");
+        InstallFolder.KeepToUser(_root.FullName);
+        // The owner may still change the rules, and nobody may read.
+        var rules = new DirectorySecurity();
+        rules.SetSecurityDescriptorSddlForm("D:P(D;;0x1;;;WD)", AccessControlSections.Access);
+        inner.SetAccessControl(rules);
+        Assert.True(InstallFolder.IsOpenToOthers(_root.FullName));
+        InstallFolder.KeepToUser(_root.FullName);
+        Assert.False(InstallFolder.IsOpenToOthers(_root.FullName));
+    }
+
     [Theory]
     [InlineData("(A;OICI;0x1301bf;;;S-1-5-21-1-2-3-1001)", true)]
     [InlineData("(A;;FA;;;BG)", true)]

@@ -4,7 +4,7 @@
 use std::ffi::c_void;
 use std::io;
 use std::os::windows::io::{FromRawHandle, OwnedHandle};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use windows::Win32::Foundation::{ERROR_SUCCESS, GENERIC_ALL, GENERIC_WRITE, HANDLE, HLOCAL, LocalFree, WIN32_ERROR};
 use windows::Win32::Security::Authorization::{
@@ -53,30 +53,37 @@ fn checked(code: WIN32_ERROR) -> io::Result<()> {
 /// Whether someone else can change the folder or anything in it.
 pub fn is_open_to_others(folder: &Path) -> io::Result<bool> {
     let me = user_sid()?;
-    for item in everything(folder)? {
-        match is_open(&item, &me) {
-            // Gone since it was listed, as during an update. The folder itself has to be there.
-            Err(e) if e.kind() == io::ErrorKind::NotFound && item != folder => {}
-            Ok(false) => {}
-            other => return other,
+    // Fuse puts no links in there, and what one leads to may be anyone's.
+    let answer = walk(folder, &mut |item, is_link| match is_open(item, &me) {
+        // Gone since it was listed, as during an update. The folder itself has to be there.
+        Err(e) if e.kind() == io::ErrorKind::NotFound && item != folder => Ok(false),
+        open => Ok(is_link || open?),
+    });
+    match answer {
+        // Not even to be read by this user, so someone else decides about it.
+        Err(e) if e.kind() == io::ErrorKind::PermissionDenied => Ok(true),
+        answer => answer,
+    }
+}
+
+/// Visits the folder and then all in it, each before what it holds, until `visit` says true. Links are not followed.
+fn walk(folder: &Path, visit: &mut dyn FnMut(&Path, bool) -> io::Result<bool>) -> io::Result<bool> {
+    if visit(folder, false)? {
+        return Ok(true);
+    }
+    let mut to_open = vec![folder.to_owned()];
+    while let Some(next) = to_open.pop() {
+        for item in std::fs::read_dir(next)? {
+            let (path, kind) = item.and_then(|item| Ok((item.path(), item.file_type()?)))?;
+            if visit(&path, kind.is_symlink())? {
+                return Ok(true);
+            }
+            if kind.is_dir() {
+                to_open.push(path);
+            }
         }
     }
     Ok(false)
-}
-
-/// The folder first, then all in it. Links are listed and not followed: what they lead to is not Fuse's.
-fn everything(folder: &Path) -> io::Result<Vec<PathBuf>> {
-    let (mut found, mut to_open) = (vec![folder.to_owned()], vec![folder.to_owned()]);
-    while let Some(next) = to_open.pop() {
-        for item in std::fs::read_dir(next)? {
-            let item = item?;
-            if item.file_type()?.is_dir() {
-                to_open.push(item.path());
-            }
-            found.push(item.path());
-        }
-    }
-    Ok(found)
 }
 
 fn is_open(item: &Path, me: &str) -> io::Result<bool> {
@@ -119,14 +126,29 @@ pub fn keep_to_user(folder: &Path) -> io::Result<()> {
     let me = user_sid()?;
     apply(folder, &format!("D:P(A;OICI;FA;;;{me})(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)"))?;
     // What is still open has rules of its own, or another owner.
-    for item in everything(folder)? {
-        if is_open(&item, &me)? {
-            own(&item, &me)?;
-            if item != folder {
-                apply(&item, "D:")?;
-            }
+    walk(folder, &mut |item, is_link| {
+        if is_link {
+            // Not deleted: it may be the user's own, such as models kept on another drive.
+            let name = item.file_name().unwrap_or_default().to_string_lossy();
+            return Err(io::Error::other(format!(
+                "Fuse can't lock its folder: \"{name}\" in it leads to another place. Remove it, then try again."
+            )));
         }
-    }
+        let can_list = !item.is_dir() || std::fs::read_dir(item).is_ok();
+        if can_list && matches!(is_open(item, &me), Ok(false)) {
+            return Ok(false);
+        }
+        if item == folder {
+            return own(item, &me).map(|()| false);
+        }
+        // An owner without rights may change the rules but not the owner; someone given only the owner's place, the other way round.
+        let is_applied = apply(item, "D:").is_ok();
+        own(item, &me)?;
+        if !is_applied {
+            apply(item, "D:")?;
+        }
+        Ok(false)
+    })?;
     Ok(())
 }
 
@@ -220,6 +242,34 @@ mod tests {
         keep_to_user(folder.path()).unwrap();
         assert!(!is_open_to_others(folder.path()).unwrap());
         std::fs::write(&file, "still mine").unwrap();
+    }
+
+    #[test]
+    fn a_link_in_the_folder_is_open_and_said_but_not_deleted() {
+        let (folder, elsewhere) = (TempFolder::new(), TempFolder::new());
+        let link = folder.join("models");
+        let made = std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(elsewhere.path()).output().unwrap();
+        assert!(made.status.success());
+        assert!(is_open_to_others(folder.path()).unwrap());
+        assert!(keep_to_user(folder.path()).unwrap_err().to_string().contains("\"models\""));
+        assert!(link.exists());
+        std::fs::remove_dir(&link).unwrap();
+        keep_to_user(folder.path()).unwrap();
+        assert!(!is_open_to_others(folder.path()).unwrap());
+    }
+
+    #[test]
+    fn what_this_user_cannot_read_counts_as_open_and_can_be_closed() {
+        let folder = TempFolder::new();
+        let inner = folder.join("current");
+        std::fs::create_dir(&inner).unwrap();
+        std::fs::write(inner.join("Fuse.exe"), "program").unwrap();
+        keep_to_user(folder.path()).unwrap();
+        // The owner may still change the rules, and nobody may read.
+        apply(&inner, "D:P(D;;0x1;;;WD)").unwrap();
+        assert!(is_open_to_others(folder.path()).unwrap());
+        keep_to_user(folder.path()).unwrap();
+        assert!(!is_open_to_others(folder.path()).unwrap());
     }
 
     #[test]

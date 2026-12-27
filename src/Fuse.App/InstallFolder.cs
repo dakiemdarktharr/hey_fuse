@@ -25,25 +25,40 @@ internal static class InstallFolder
     public static bool IsOpenToOthers(string folder)
     {
         using var me = WindowsIdentity.GetCurrent();
-        foreach (var item in Everything(folder))
+        try
         {
-            try
+            foreach (var item in Walk(new DirectoryInfo(folder)))
             {
-                if (IsOpen(item, me.User!)) return true;
+                try
+                {
+                    // Fuse puts no links in there, and what one leads to may be anyone's.
+                    if (item.FullName != folder && IsLink(item) || IsOpen(item, me.User!)) return true;
+                }
+                catch (Exception x) when (x is FileNotFoundException or DirectoryNotFoundException && item.FullName != folder)
+                {
+                    // Gone since it was listed, as during an update. The folder itself has to be there.
+                }
             }
-            catch (Exception x) when (x is FileNotFoundException or DirectoryNotFoundException && item.FullName != folder)
-            {
-                // Gone since it was listed, as during an update. The folder itself has to be there.
-            }
+            return false;
         }
-        return false;
+        catch (UnauthorizedAccessException)
+        {
+            return true; // not even to be read by this user, so someone else decides about it
+        }
     }
 
-    /// <summary>The folder first, then all in it. Links are neither listed nor followed: what they lead to is not Fuse's.</summary>
-    private static IEnumerable<FileSystemInfo> Everything(string folder)
+    private static bool IsLink(FileSystemInfo item) => item.Attributes.HasFlag(FileAttributes.ReparsePoint);
+
+    /// <summary>The folder and then all in it, each before what it holds. Links are given and not followed.</summary>
+    private static IEnumerable<FileSystemInfo> Walk(DirectoryInfo folder)
     {
-        var root = new DirectoryInfo(folder);
-        return root.EnumerateFileSystemInfos("*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint, IgnoreInaccessible = false }).Prepend(root);
+        yield return folder;
+        foreach (var item in folder.EnumerateFileSystemInfos("*", new EnumerationOptions { AttributesToSkip = 0, IgnoreInaccessible = false }))
+        {
+            if (item is DirectoryInfo inner && !IsLink(inner))
+                foreach (var deeper in Walk(inner)) yield return deeper;
+            else yield return item;
+        }
     }
 
     private static bool IsOpen(FileSystemInfo item, SecurityIdentifier me)
@@ -71,15 +86,56 @@ internal static class InstallFolder
             only.AddAccessRule(new(who, FileSystemRights.FullControl, InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
         new DirectoryInfo(folder).SetAccessControl(only);
         // What is still open has rules of its own, or another owner.
-        foreach (var item in Everything(folder).ToList().Where(item => IsOpen(item, me.User!)))
+        foreach (var item in Walk(new DirectoryInfo(folder)))
+        {
+            // Not deleted: it may be the user's own, such as models kept on another drive.
+            if (IsLink(item) && item.FullName != folder)
+                throw new IOException($"Fuse can't lock its folder: \"{item.Name}\" in it leads to another place. Remove it, then try again.");
+            if (!MayBeOpen(item)) continue;
+            if (item.FullName == folder)
+            {
+                Own(item);
+                continue;
+            }
+            // An owner without rights may change the rules but not the owner; someone given only the owner's place, the other way round.
+            try
+            {
+                Inherit(item);
+                Own(item);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                Own(item);
+                Inherit(item);
+            }
+        }
+
+        void Own(FileSystemInfo item)
         {
             FileSystemSecurity owned = item is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
             owned.SetOwner(me.User!);
             Apply(item, owned);
-            if (item.FullName == folder) continue;
+        }
+
+        static void Inherit(FileSystemInfo item)
+        {
             FileSystemSecurity inherited = item is DirectoryInfo ? new DirectorySecurity() : new FileSecurity();
             inherited.SetSecurityDescriptorSddlForm("D:", AccessControlSections.Access);
             Apply(item, inherited);
+        }
+
+        // Also what cannot be listed, so that all in it can be looked at.
+        bool MayBeOpen(FileSystemInfo item)
+        {
+            try
+            {
+                if (item is DirectoryInfo inner) _ = inner.EnumerateFileSystemInfos().Any();
+                return IsOpen(item, me.User!);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return true;
+            }
         }
 
         static void Apply(FileSystemInfo item, FileSystemSecurity rules)
