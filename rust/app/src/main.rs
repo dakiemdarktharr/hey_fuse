@@ -79,6 +79,5 @@ fn main() {
         }
         Err(_) => win::message("Fuse stopped because of a mistake in it. Open it again; if this keeps happening, send its log."),
     }
-    // Threads that still wait for another program do not keep Fuse open.
-    std::process::exit(0);
+    win::leave();
 }

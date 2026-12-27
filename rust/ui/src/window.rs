@@ -41,6 +41,18 @@ thread_local! {
     static PAINTER: Painter = Painter::new().expect("Direct2D draws in software on every PC");
 }
 
+fn whole(picture: &Surface) -> RECT {
+    RECT { left: 0, top: 0, right: picture.width(), bottom: picture.height() }
+}
+fn within(part: RECT, all: RECT) -> RECT {
+    RECT {
+        left: part.left.max(all.left),
+        top: part.top.max(all.top),
+        right: part.right.min(all.right),
+        bottom: part.bottom.min(all.bottom),
+    }
+}
+
 impl Window {
     /// A hidden window. `extra` is added to a layered tool window's style.
     pub fn new(extra: WINDOW_EX_STYLE) -> Result<Rc<Self>> {
@@ -142,7 +154,11 @@ impl Window {
             *surface = Some(Surface::new(b.width, b.height)?);
         }
         let Some(on) = surface.as_ref() else { return Ok(()) };
-        let dirty = if is_new { RECT { left: 0, top: 0, right: b.width, bottom: b.height } } else { dirty };
+        // Windows refuses a picture whose changed part reaches past its edge.
+        let dirty = if is_new { whole(on) } else { within(dirty, whole(on)) };
+        if dirty.left >= dirty.right || dirty.top >= dirty.bottom {
+            return Ok(());
+        }
         let handler = self.handler.borrow().clone();
         PAINTER.with(|p| {
             p.paint(on, dirty, self.scale.get(), |c| {

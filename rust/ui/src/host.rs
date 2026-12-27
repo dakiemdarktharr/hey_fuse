@@ -36,6 +36,8 @@ pub struct Host {
     needs_layout: Cell<bool>,
     dirty: Cell<Option<Rect>>,
     is_asked: Cell<bool>,
+    /// Windows did not take the last picture.
+    is_refused: Cell<bool>,
 
     pointer: Cell<Option<Point>>,
     under: RefCell<Vec<El>>,
@@ -86,6 +88,7 @@ impl Host {
             needs_layout: Cell::new(true),
             dirty: Cell::default(),
             is_asked: Cell::default(),
+            is_refused: Cell::default(),
             pointer: Cell::default(),
             under: RefCell::default(),
             captured: RefCell::default(),
@@ -166,11 +169,16 @@ impl Host {
             && let Some(part) = self.dirty.take()
         {
             window.invalidate(part);
-            if let Err(error) = window.flush() {
+            let done = window.flush();
+            // Said once and not for every frame of a motion.
+            let is_known = self.is_refused.replace(done.is_err());
+            if let Err(error) = done {
                 // Windows refuses on the lock screen or while a display changes. The next change draws everything.
                 window.forget_picture();
                 self.dirty.set(None);
-                crate::note(format!("Windows did not take the picture of a window: {error}"));
+                if !is_known {
+                    crate::note(format!("Windows did not take the picture of a window: {error}"));
+                }
             }
         }
     }

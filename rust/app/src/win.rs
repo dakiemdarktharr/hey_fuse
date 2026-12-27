@@ -14,6 +14,7 @@ use windows::Win32::Storage::FileSystem::GetDriveTypeW;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Diagnostics::Debug::OutputDebugStringW;
 use windows::Win32::System::SystemInformation::{GetLocalTime, OSVERSIONINFOW};
+use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
 use windows::Win32::System::WindowsProgramming::{DRIVE_REMOTE, GetUserNameW};
 use windows::Win32::UI::HiDpi::GetDpiForSystem;
 use windows::Win32::UI::Shell::{FOLDERID_LocalAppData, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellExecuteW};
@@ -35,6 +36,17 @@ const TRIAL_VARIABLE: &str = "FUSE_TRIAL";
 
 pub fn trial_folder() -> Option<PathBuf> {
     std::env::var_os(TRIAL_VARIABLE).filter(|folder| !folder.is_empty()).map(PathBuf::from)
+}
+
+/// Ends Fuse at once, after everything was closed and saved. Threads that still wait for another program do not keep it open.
+pub fn leave() -> ! {
+    // Not std::process::exit: this thread's Direct2D and COM objects would be let go while Windows unloads the libraries they are from,
+    // and Fuse would end as a crash.
+    // SAFETY: our own process.
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::process::abort()
 }
 
 /// Where Fuse keeps its own files on this PC.
