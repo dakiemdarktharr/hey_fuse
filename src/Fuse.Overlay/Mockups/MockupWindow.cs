@@ -50,6 +50,7 @@ internal sealed class MockupWindow : IDisposable
         View.ShowFlaws(flaws ?? []);
         if (mockup.IsLive) View.Tell(Words.Get("LiveHint"));
         _surface = stage.Create(View, SurfaceLayer.Board);
+        _surface.PutAway += close;
         _stage.DisplayChanged += Place;
     }
 
@@ -111,10 +112,10 @@ internal sealed class MockupWindow : IDisposable
             (path, saveProblem) = (null, e.Message);
         }
         var brief = Brief(path);
-        _copies++;
         try
         {
             _copy(picture, brief);
+            _copies++;
         }
         catch (ExternalException e)
         {

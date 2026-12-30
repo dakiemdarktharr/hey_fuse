@@ -415,29 +415,49 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         ArgumentNullException.ThrowIfNull(flaws);
         MockupArt.Check(mockup);
         flaws = [.. flaws];
-        Post(() =>
+        Post(() => OpenMockup(mockup, flaws, say));
+    }
+
+    public async Task<bool> ShowMockupAsync(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(flaws);
+        MockupArt.Check(mockup);
+        flaws = [.. flaws];
+        lock (_trailLock) _trail = null;
+        // Cancelled while it waits for its turn, it never runs. What the caller does next is not for the UI thread.
+        return await _ui.InvokeAsync(() => OpenMockup(mockup, flaws, say), DispatcherPriority.Normal, ct).Task.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
+    }
+
+    /// <returns>False when it cannot be drawn, which is then said.</returns>
+    private bool OpenMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say)
+    {
+        CloseMockup();
+        _progress = null;
+        // The page is open after all: what an earlier try said no longer holds.
+        if (_plainError is { } error && Result == error.View) Result = null;
+        Refresh();
+        MockupWindow? window = null;
+        try
         {
-            CloseMockup();
-            _progress = null;
-            // The page is open after all: what an earlier try said no longer holds.
-            if (_plainError is { } error && Result == error.View) Result = null;
+            window = new MockupWindow(_stage, mockup, Pasting, revision => MockupRevisionRequested?.Invoke(revision), CopyForAi, ExportFolder, CloseMockup, flaws);
+            window.Copied += (before, wanted) => MockupCopied?.Invoke(before, wanted);
+            window.View.KeepClearOf(_settings.Current.IslandEdge, _settings.Current.IslandAt);
+            if (say is not null) window.View.Tell(say);
+            _mockup = window;
+            window.Show();
+            return true;
+        }
+        catch (Exception e)
+        {
+            // Never seen, so there is no session to tell of; left as the open editor it would keep every later one from opening.
+            _mockup = null;
+            window?.Dispose();
+            if (e is not (ArgumentException or NotSupportedException or System.IO.FileFormatException or COMException or OverflowException)) throw;
+            // The picture Fuse made cannot be read: say so instead of showing half a page.
+            Result = PanelFactory.Error(Words.Get("MockupBroken", e.Message), null, CloseResult);
             Refresh();
-            try
-            {
-                _mockup = new MockupWindow(_stage, mockup, Pasting, revision => MockupRevisionRequested?.Invoke(revision), CopyForAi, ExportFolder, CloseMockup, flaws);
-            }
-            catch (Exception e) when (e is ArgumentException or NotSupportedException or System.IO.FileFormatException or COMException or OverflowException)
-            {
-                // The picture Fuse made cannot be read: say so instead of showing half a page.
-                Result = PanelFactory.Error(Words.Get("MockupBroken", e.Message), null, CloseResult);
-                Refresh();
-                return;
-            }
-            _mockup.Copied += (before, wanted) => MockupCopied?.Invoke(before, wanted);
-            _mockup.View.KeepClearOf(_settings.Current.IslandEdge, _settings.Current.IslandAt);
-            if (say is not null) _mockup.View.Tell(say);
-            _mockup.Show();
-        });
+            return false;
+        }
     }
 
     /// <summary>Fuse's answer to the last revision. Ignored when the user closed the editor in the meantime.</summary>

@@ -19,17 +19,37 @@ public partial class ConductorTests
         public bool IsEditing;
         public Exception? Fails;
         public TaskCompletionSource? Slow;
+        public Exception? HandleThrows, BoundsThrows, CaptureThrows;
+        /// <summary>A window picture that is not one, so the page cannot be taken apart.</summary>
+        public bool IsPictureBroken;
+        public readonly List<(string Name, IReadOnlyDictionary<string, object> With)> Events = [];
+        /// <summary>What an attempt to adjust came to, each time one was counted.</summary>
+        public string[] Outcomes { get { lock (Tracked) return [.. Events.Where(e => e.Name == "adjust").Select(e => (string)e.With["outcome"])]; } }
+        public IReadOnlyDictionary<string, object> Last { get { lock (Tracked) return Events.Last(e => e.Name == "adjust").With; } }
+
+        /// <summary>Only what would leave the PC is kept: the same filter the real events go through.</summary>
+        private void Track(string name, IReadOnlyDictionary<string, object?>? with)
+        {
+            lock (Tracked)
+            {
+                Tracked.Add(name);
+                Events.Add((name, Usage.Clean(with ?? new Dictionary<string, object?>()).ToDictionary()));
+            }
+        }
 
         public Launch()
         {
-            var adjuster = new PageAdjuster(Overlay, Screen, () => 42, () => Window, async (_, area, ct) =>
+            var adjuster = new PageAdjuster(Overlay, Screen, () => HandleThrows is { } h ? throw h : 42, () => BoundsThrows is { } b ? throw b : Window, (_, area, ct) => CaptureThrows is { } c ? throw c : CaptureAsync(area, ct), _ => { }, Track)
+            { NoParts = LaunchConductor.NoParts };
+            Conductor = new(Keys, Overlay, Screen, adjuster, () => IsEditing, e => e is WindowCaptureException w ? w.Message : null, _ => { }, Track);
+
+            async Task<Screenshot> CaptureAsync(PixelRect area, CancellationToken ct)
             {
                 if (Slow is { } slow) await slow.Task.WaitAsync(ct);
                 if (Fails is { } e) throw e;
-                return RegionImage.Crop(await Screen.CaptureMonitorAsync(area.Center, ct), area);
-            }, _ => { }, (name, _) => { lock (Tracked) Tracked.Add(name); })
-            { NoParts = LaunchConductor.NoParts };
-            Conductor = new(Keys, Overlay, Screen, adjuster, () => IsEditing, e => e is WindowCaptureException w ? w.Message : null, _ => { }, (name, _) => { lock (Tracked) Tracked.Add(name); });
+                var shot = RegionImage.Crop(await Screen.CaptureMonitorAsync(area.Center, ct), area);
+                return IsPictureBroken ? shot with { Png = [1, 2, 3] } : shot;
+            }
         }
 
         public int Opened { get { lock (Overlay.Calls) return Overlay.Calls.Count(c => c == "mockup"); } }

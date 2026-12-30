@@ -71,6 +71,7 @@ internal sealed class LaunchConductor : IDisposable
         if (choice == MenuChoice.Adjust) Adjust();
     }
 
+    /// <summary>"copies_for_ai" counts what reached the clipboard. Whether it was pasted anywhere, or the page then changed, Fuse cannot know.</summary>
     private void OnClosed(MockupSession m) => _track("editor_closed", new Dictionary<string, object?>
     {
         ["moves"] = m.Moves, ["resizes"] = m.Resizes, ["retypes"] = m.Retypes, ["motions"] = m.MotionsSet, ["notes"] = m.Notes,
@@ -101,8 +102,8 @@ internal sealed class LaunchConductor : IDisposable
         var mood = MascotMood.Idle;
         try
         {
-            stop.Token.ThrowIfCancellationRequested();
-            _overlay.SetMood(MascotMood.Thinking);
+            if (!stop.IsCancellationRequested) _overlay.SetMood(MascotMood.Thinking);
+            // Also when called off already: every attempt is counted, and that is done there.
             await _adjuster.AdjustAsync(stop.Token);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
@@ -136,7 +137,7 @@ internal sealed class LaunchConductor : IDisposable
         _keys.Started -= OnStarted;
         _keys.Ended -= OnEnded;
         _overlay.MenuChosen -= OnChosen;
-        _overlay.MockupClosed -= OnClosed;
+        // Not MockupClosed: Fuse puts its parts away in the reverse order of making them, so an editor still open closes, and is counted, after this.
         _adjuster.Dispose();
     }
 }

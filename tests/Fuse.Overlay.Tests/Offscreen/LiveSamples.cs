@@ -30,7 +30,7 @@ internal static class LiveSamples
         new("Link", "See the dates", new(280, 472, 120, 24), null, Green, 17),
     ];
 
-    public static (Screenshot Shot, ForegroundApp App, IReadOnlyList<UiElement> Elements) Window(IEnumerable<Part>? parts = null)
+    public static (Screenshot Shot, ForegroundApp App, IReadOnlyList<UiElement> Elements) Window(IEnumerable<Part>? parts = null, string title = "Repair café")
     {
         Part[] page = [.. parts ?? Page];
         var visual = new DrawingVisual();
@@ -55,6 +55,6 @@ internal static class LiveSamples
         encoder.Save(png);
         PixelRect Screen(Rect r) => new(100 + (int)r.X, 50 + Bar + (int)r.Y, (int)r.Width, (int)r.Height);
         UiElement[] elements = [new(1, "Button", "Reload", new(110, 60, 30, 30)), .. page.Where(p => p.Kind.Length > 0).Select((p, i) => new UiElement(i + 2, p.Kind, p.Name, Screen(p.Place)))];
-        return (new(png.ToArray(), Width, Height + Bar, new(100, 50, Width, Height + Bar)), new(1, "chrome", "Repair café", DesignApp.Unknown, null) { Page = new(new(100, 50 + Bar, Width, Height), []) }, elements);
+        return (new(png.ToArray(), Width, Height + Bar, new(100, 50, Width, Height + Bar)), new(1, "chrome", title, DesignApp.Unknown, null) { Page = new(new(100, 50 + Bar, Width, Height), []) }, elements);
     }
 }

@@ -33,6 +33,7 @@ public partial class ConductorTests
     private int _forgotten;
     private readonly string _skillFile = Path.Combine(Path.GetTempPath(), $"fuse-skills-{Guid.NewGuid():N}.json");
     private readonly List<string> _tracked = [];
+    private readonly List<(string Name, IReadOnlyDictionary<string, object> With)> _events = [];
     private readonly string _brandFile = Path.Combine(Path.GetTempPath(), $"fuse-brand-{Guid.NewGuid():N}.json");
 
     public ConductorTests()
@@ -42,7 +43,7 @@ public partial class ConductorTests
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
             png => { var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png"); File.WriteAllBytes(path, png); return path; },
-            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), Studio = Studio(), OpenTerms = _termsOpened.Add, ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, _) => _tracked.Add(name),
+            _opened.Add, m => { lock (_log) _log.Add(m); }) { WakePatience = TimeSpan.FromMilliseconds(200), RedrawWait = TimeSpan.Zero, Skills = new(_skillFile), Commands = _commands, Mockups = _mockups, Brand = new(_brandFile), Studio = Studio(), OpenTerms = _termsOpened.Add, ActiveTitle = () => ("POWERPNT", "Deck - PowerPoint"), Track = (name, with) => { _tracked.Add(name); _events.Add((name, Usage.Clean(with ?? new Dictionary<string, object?>()).ToDictionary())); },
             ActiveHandle = () => 42, UserMessage = e => e is WindowCaptureException w ? w.Message : null,
             CaptureWindow = async (window, ct) =>
             {
@@ -1257,8 +1258,11 @@ public partial class ConductorTests
         public Task<Screenshot> CaptureRegionAsync(PixelRect region, CancellationToken ct = default) => throw new NotSupportedException();
         public IReadOnlyList<UiElement> Elements = [];
         public nint Window;
+        public Exception? ReadThrows, ReadFails;
         public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct = default) =>
-            Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, App == DesignApp.PowerPoint ? "POWERPNT" : "chrome", "Deck", App, null) { WindowHandle = Window }, Elements));
+            ReadThrows is { } thrown ? throw thrown
+            : ReadFails is { } failed ? Task.FromException<(ForegroundApp, IReadOnlyList<UiElement>)>(failed)
+            : Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, App == DesignApp.PowerPoint ? "POWERPNT" : "chrome", "Deck", App, null) { WindowHandle = Window }, Elements));
         public PixelRect Resolve(ScreenContext context, PointTarget target) => new(1, 1, 1, 1);
     }
 
@@ -1420,7 +1424,24 @@ public partial class ConductorTests
         public void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say) { ShowMockup(mockup, flaws); Said = say; }
         public event Action<Mockup, Mockup>? MockupCopied;
         public void Copy(Mockup before, Mockup wanted) => MockupCopied?.Invoke(before, wanted);
-        public void ShowMockup(Mockup mockup) { if (RefusesMockup) throw new ArgumentException("bad colour"); Mockup = mockup; Add("mockup"); }
+        /// <summary>The editor cannot be opened: the overlay says so itself, as the real one does.</summary>
+        public bool BreaksMockup;
+        /// <summary>Not null while the UI thread is too busy to open the editor.</summary>
+        public TaskCompletionSource? Opening;
+        public void ShowMockup(Mockup mockup)
+        {
+            if (RefusesMockup) throw new ArgumentException("bad colour");
+            if (BreaksMockup) { ShowError("cannot draw"); return; }
+            Mockup = mockup;
+            Add("mockup");
+        }
+        public async Task<bool> ShowMockupAsync(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say, CancellationToken ct = default)
+        {
+            Add("opening");
+            if (Opening is { } opening) await opening.Task.WaitAsync(ct);
+            ShowMockup(mockup, flaws, say);
+            return !BreaksMockup;
+        }
         public void UpdateMockup(MockupChange change) { if (RefusesMockup) throw new ArgumentException("size"); Change = change; Mockup = change.Result; Add("mockup changed"); }
         public void ShowMockupProblem(string userMessage) { MockupProblem = userMessage; Add("mockup problem"); }
         public event Action<MockupRevision>? MockupRevisionRequested;

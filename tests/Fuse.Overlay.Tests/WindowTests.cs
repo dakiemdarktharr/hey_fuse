@@ -63,6 +63,26 @@ public class WindowTests
     });
 
     [Fact]
+    public void A_window_closed_from_outside_is_hidden_and_says_so_once() => OnOwnThread(stage =>
+    {
+        const int close = 0x10;
+        var content = new Border();
+        using var surface = stage.Create(content, SurfaceLayer.Board);
+        var putAway = 0;
+        surface.PutAway += () => putAway++;
+        surface.Show(new(-20000, -20000, 50, 50));
+        // What Alt+F4 ends in.
+        SendMessage(Handle(content), close, 0, 0);
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+        Assert.False(surface.IsVisible);
+        Assert.Equal(1, putAway);
+        // Hidden by Fuse itself, there is nothing to say.
+        surface.Show(new(-20000, -20000, 50, 50));
+        surface.Hide();
+        Assert.Equal(1, putAway);
+    });
+
+    [Fact]
     public void A_window_Windows_will_not_place_is_logged_once_and_tried_again_without_an_error() => OnOwnThread(stage =>
     {
         var notes = new List<string>();

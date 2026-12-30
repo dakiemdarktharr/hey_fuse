@@ -385,7 +385,7 @@ internal sealed partial class Conductor : IDisposable
                 Start(ct => AnswerAsync(new(RequestKind.RegionSuggestions, "", window.Center, window, Window: handle), ct));
                 break;
             case MenuChoice.Adjust:
-                Start(_adjuster.AdjustAsync);
+                Start(_adjuster.AdjustAsync, countsItself: true);
                 break;
             case MenuChoice.Terms:
                 _parts.OpenTerms(_parts.Cursor());
@@ -565,7 +565,8 @@ internal sealed partial class Conductor : IDisposable
         lock (_lock) _isEditing = on;
     }
 
-    private void Start(Func<CancellationToken, Task> work)
+    /// <param name="countsItself">The work runs even when it was called off before its turn, only to count itself as cancelled.</param>
+    private void Start(Func<CancellationToken, Task> work, bool countsItself = false)
     {
         lock (_lock)
         {
@@ -573,16 +574,16 @@ internal sealed partial class Conductor : IDisposable
             _stop?.Cancel();
             var stop = _stop = new CancellationTokenSource();
             var before = _job;
-            _job = Task.Run(() => RunAsync(before, work, stop));
+            _job = Task.Run(() => RunAsync(before, work, stop, countsItself));
         }
     }
 
-    private async Task RunAsync(Task before, Func<CancellationToken, Task> work, CancellationTokenSource stop)
+    private async Task RunAsync(Task before, Func<CancellationToken, Task> work, CancellationTokenSource stop, bool countsItself)
     {
         await before; // another RunAsync, so it never throws
         try
         {
-            stop.Token.ThrowIfCancellationRequested();
+            if (!countsItself) stop.Token.ThrowIfCancellationRequested();
             if (await Succeeds()) _parts.Overlay.SetMood(_studio?.IsWorking == true ? MascotMood.Thinking : MascotMood.Idle);
         }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
