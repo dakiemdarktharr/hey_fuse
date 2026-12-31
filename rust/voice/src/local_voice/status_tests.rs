@@ -1,5 +1,6 @@
 use std::fs;
 use std::io;
+use std::time::Instant;
 
 use super::*;
 use crate::testing::{Door, FakeMic, FakeRecognizer, FakeWeb, Mute, TempFolder, Told, file, message, reply, until, voice};
@@ -141,6 +142,29 @@ fn testing_the_microphone_with_voice_off_opens_it_only_for_the_test() {
     // Nothing was downloaded or loaded for the test.
     assert!(!setup.folder.path().exists());
     assert_eq!(voice.status().state, VoiceState::Off);
+}
+
+#[test]
+fn testing_the_microphone_does_not_wait_for_the_download() {
+    let setup = Setup::new(Server::default(), FakeMic { at_start: Some((0.25, 3)), ..Default::default() });
+    let voice = setup.voice(|| {});
+    let cancel = Cancel::new();
+    thread::scope(|scope| {
+        let enabling = scope.spawn(|| voice.enable(&cancel));
+        until(|| setup.server.asked.is_open());
+        let testing = scope.spawn(|| voice.mic_level(Duration::from_millis(50), None, &Cancel::new()));
+        let started = Instant::now();
+        while !testing.is_finished() && started.elapsed() < Duration::from_secs(5) {
+            thread::sleep(Duration::from_millis(5));
+        }
+        let (is_done, state) = (testing.is_finished(), voice.status().state);
+        // Before anything is asserted, or a failure would wait for the download for ever.
+        cancel.cancel();
+        assert_eq!(enabling.join().unwrap(), Err(Fail::Cancelled));
+        assert!(is_done);
+        assert_eq!(state, VoiceState::Downloading);
+        assert!((testing.join().unwrap().unwrap() - 0.25).abs() < 0.0001);
+    });
 }
 
 #[test]

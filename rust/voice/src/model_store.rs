@@ -133,6 +133,11 @@ impl ModelStore {
         if let Some(folder) = target.parent() {
             fs::create_dir_all(folder)?;
         }
+        // Finished, but never given its name, for example because a virus scanner was holding it.
+        if is_match(&part, file, cancel)? {
+            fs::rename(part, target)?;
+            return Ok(());
+        }
 
         // Cancelled when the network says nothing for too long.
         let quiet = cancel.child();
