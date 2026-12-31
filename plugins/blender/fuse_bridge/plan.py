@@ -3,6 +3,7 @@
 import math
 import time
 import zlib
+from array import array
 
 import bpy
 
@@ -23,6 +24,7 @@ class Plans:
         self._files += 1
         self._before = None
         self._after = None
+        self._scene = None  # name of the one the plan was made for
         self._last_seen = None  # set while a plan is running
 
     # Commands
@@ -40,12 +42,15 @@ class Plans:
             actions.check(scene, request.get("steps"))
             bpy.ops.ed.undo_push(message="Before Fuse")
             self._before, self._after = fingerprint(scene), None
+            self._scene = scene.name
             self._last_seen = time.monotonic()
 
     def step(self, request):
         if self._last_seen is None:
             raise Refused("closed", "no plan is running")
         with screen() as (scene, layer):
+            if scene.name != self._scene:
+                raise Refused("switched", "another scene was opened during the plan")
             ready()
             try:
                 actions.run(scene, layer, request.get("step"))
@@ -100,9 +105,11 @@ class Plans:
         if self._last_seen is None:
             return
         self._last_seen = None
-        with screen() as (scene, _):
+        with screen():
             bpy.ops.ed.undo_push(message="Fuse")
-            self._after = fingerprint(scene)
+            # The user may have opened another scene meanwhile. A scene that is gone matches nothing, so it is never undone.
+            scene = bpy.data.scenes.get(self._scene)
+            self._after = fingerprint(scene) if scene else ()
 
     @staticmethod
     def _move(operator):
@@ -171,9 +178,19 @@ def nodes_of(tree):
         for n in tree.nodes)
 
 
+def shape_of(mesh):
+    # Blender fills an array of its own number type in one go. Lists of millions of numbers would freeze it for seconds.
+    points = array("f", bytes(12 * len(mesh.vertices)))
+    mesh.vertices.foreach_get("co", points)
+    flat = [False] * len(mesh.polygons)
+    mesh.polygons.foreach_get("use_smooth", flat)
+    return len(mesh.vertices), len(mesh.polygons), zlib.crc32(points), zlib.crc32(bytes(flat))
+
+
 def fingerprint(scene):
     """What Fuse or the user is likely to change, to notice later work and to prove that an undo was complete."""
     objects = []
+    shapes = {}  # copies often share one mesh, so each is read once
     for o in sorted(scene.objects, key=lambda o: o.name):
         facts = [o.name, o.type, plain(o.location), plain(o.rotation_euler), plain(o.rotation_quaternion), plain(o.rotation_axis_angle),
                  plain(o.scale), o.parent.name if o.parent else "", o.hide_viewport, o.hide_render,
@@ -183,11 +200,10 @@ def fingerprint(scene):
                  tuple((s.material.name, plain(s.material.diffuse_color), nodes_of(s.material.node_tree)) if s.material else None for s in o.material_slots)]
         data = o.data
         if o.type == "MESH" and o.mode == "OBJECT":
-            points = [0.0] * (len(data.vertices) * 3)
-            data.vertices.foreach_get("co", points)
-            flat = [False] * len(data.polygons)
-            data.polygons.foreach_get("use_smooth", flat)
-            facts += [len(data.vertices), len(data.polygons), zlib.crc32(repr(points).encode()), zlib.crc32(bytes(flat))]
+            key = data.as_pointer()
+            if key not in shapes:
+                shapes[key] = shape_of(data)
+            facts += shapes[key]
         elif o.type == "FONT":
             facts += [data.body, plain(data.size), plain(data.extrude)]
         elif o.type == "LIGHT":

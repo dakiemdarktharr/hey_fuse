@@ -29,6 +29,7 @@ public sealed class BlenderEditor(TimeSpan? stepPause = null, string? bridgeFold
     {
         "silent" => "Blender didn't answer. Check that it is still running and the Fuse Bridge add-on is on, then try again.",
         "moved" => "Another file or scene is open in Blender now, so Fuse changed nothing. Ask again on the one you have open.",
+        "switched" => "Another scene was opened in Blender, so Fuse stopped. To undo the earlier steps, go back to the first scene.",
         "taken" => $"The file already has \"{name}\", so Fuse didn't add another. Ask again.",
         "linked" => $"\"{name}\" comes from another file and can't be changed here. Edit the original file.",
         "animated" => $"\"{name}\" is animated, so the change would be overwritten. Edit its keyframes or clear the animation first.",

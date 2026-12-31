@@ -16,6 +16,9 @@ class Refused extends Error {
   }
 }
 
+/** At most so many characters, but never half an emoji, which Fuse could not read. */
+const cut = (text, most) => text.slice(0, text.length > most && /[\uD800-\uDBFF]/.test(text[most - 1]) ? most - 1 : most);
+
 const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // Reading values
@@ -69,7 +72,7 @@ async function byId(id) {
 async function find(plan, wanted) {
   const id = plan.names[wanted] || (typeof wanted === "string" && wanted[0] === "#" ? wanted.slice(1) : null);
   const node = id ? await byId(id) : null;
-  if (!node || node.type === "PAGE" || node.type === "DOCUMENT") throw new Refused("missing", "no layer " + wanted, String(wanted).slice(0, 80));
+  if (!node || node.type === "PAGE" || node.type === "DOCUMENT") throw new Refused("missing", "no layer " + wanted, cut(String(wanted), 80));
   let page = node;
   while (page && page.type !== "PAGE") page = page.parent;
   if (!page || page.id !== figma.currentPage.id) throw new Refused("missing", "the layer is on another page", node.name);
@@ -230,7 +233,7 @@ const ACTIONS = {
     node.characters = text.replace(/\r\n?/g, "\n");
     await styleText(node, values);
     resize(node, { width: values.width });
-    await add(plan, node, values, text.slice(0, 40));
+    await add(plan, node, values, cut(text, 40));
   },
   async add_shape(plan, _, values) {
     const makers = { rectangle: () => figma.createRectangle(), ellipse: () => figma.createEllipse(), frame: () => figma.createFrame() };
@@ -268,10 +271,12 @@ function read(step) {
 
 function snapshot(node) {
   const properties = ["type", "name", "x", "y", "width", "height", "rotation", "opacity", "visible", "fills", "strokes", "strokeWeight", "cornerRadius",
-    "textAlignHorizontal", "layoutMode", "itemSpacing", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom"];
+    "textAlignHorizontal", "layoutMode", "itemSpacing", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
+    // Changed by the same actions without looking different: a shared style let go of, a size that no longer follows the content.
+    "fillStyleId", "strokeStyleId", "textStyleId", "textAutoResize", "layoutSizingHorizontal", "layoutSizingVertical"];
   const facts = properties.map(p => (p in node ? (node[p] === figma.mixed ? "mixed" : node[p]) : null));
   facts.push(node.parent ? [node.parent.id, node.parent.children.indexOf(node)] : null);
-  if (node.type === "TEXT") facts.push(node.getStyledTextSegments(["fontName", "fontSize", "fills"]));
+  if (node.type === "TEXT") facts.push(node.getStyledTextSegments(["fontName", "fontSize", "fills", "textDecoration", "textCase", "letterSpacing", "lineHeight", "hyperlink", "listOptions"]));
   if ("children" in node) facts.push(node.children.map(child => child.id));
   return JSON.stringify(facts);
 }
@@ -328,6 +333,7 @@ const COMMANDS = {
     const next = {
       names: Object.create(null),
       before: {},
+      page: figma.currentPage.id,
       touched: Date.now(),
       created(node) { if (!(node.id in this.before)) this.before[node.id] = null; },
     };
@@ -349,6 +355,7 @@ const COMMANDS = {
 
   async step(request) {
     if (!plan) throw new Refused("closed", "no plan is running");
+    if (figma.currentPage.id !== plan.page) throw new Refused("switched", "another page was opened during the plan");
     plan.touched = Date.now();
     const step = read(request.step);
     const values = step.arguments;
@@ -366,6 +373,11 @@ const COMMANDS = {
     await finish();
     if (!done) throw new Refused("nothing", "no plan was applied");
     if (userChanged || (await look(done.ids)) !== done.after) throw new Refused("changed", "the file changed after the plan");
+    // Such a plan left no undo entry, so the newest one is the user's own.
+    if (done.before === done.after) {
+      done = null;
+      return;
+    }
     // Selecting a layer can be an undo entry too. Nothing else happened since, so stepping over those is safe.
     for (let presses = 0; presses < 10; presses++) {
       figma.triggerUndo();
@@ -386,7 +398,7 @@ function describe() {
   const round = n => Math.round(n * 10) / 10;
   const quote = (text, most) => {
     const line = text.replace(/\s*\n/g, "\\n").replace(/"/g, "'");
-    return line.length <= most ? '"' + line + '"' : '"' + line.slice(0, most) + '" (cut, ' + line.length + " characters)";
+    return line.length <= most ? '"' + line + '"' : '"' + cut(line, most) + '" (cut, ' + line.length + " characters)";
   };
   const page = figma.currentPage;
   const selected = page.selection.map(n => n.id);

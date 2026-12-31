@@ -1,0 +1,184 @@
+"""The real plugins/blender/fuse_bridge/plan.py over a stand-in for Blender. Needs only Python:
+
+    python tests/plugins/test_blender_plan.py
+"""
+import contextlib
+import pathlib
+import sys
+import types
+import unittest
+from array import array
+
+sys.dont_write_bytecode = True  # everything in the add-on's folder is packed into Fuse
+
+
+class Named(list):
+    """A collection of Blender, which is also asked by name."""
+
+    def get(self, name):
+        return next((x for x in self if x.name == name), None)
+
+
+class Mesh:
+    users, is_editable = 1, True
+
+    def __init__(self, count):
+        self.coordinates = array("f", range(count * 3))
+        self.vertices = self.Points(self)
+        self.polygons = self.Faces()
+        self.reads = 0
+
+    def as_pointer(self):
+        return id(self)
+
+    class Points:
+        def __init__(self, mesh):
+            self.mesh = mesh
+
+        def __len__(self):
+            return len(self.mesh.coordinates) // 3
+
+        def foreach_get(self, _name, target):
+            self.mesh.reads += 1
+            self.mesh.is_filled_at_once = isinstance(target, array)
+            target[:] = self.mesh.coordinates if isinstance(target, array) else self.mesh.coordinates.tolist()
+
+    class Faces(list):
+        def foreach_get(self, _name, target):
+            pass
+
+
+def thing(name, data):
+    return types.SimpleNamespace(
+        name=name, type="MESH", mode="OBJECT", data=data, location=[0.0, 0.0, 0.0], rotation_euler=(0.0,) * 3, rotation_quaternion=(1.0, 0.0, 0.0, 0.0),
+        rotation_axis_angle=(0.0,) * 4, scale=(1.0,) * 3, parent=None, hide_viewport=False, hide_render=False, modifiers=[], material_slots=[],
+        is_editable=True, animation_data=None, select_get=lambda: False)
+
+
+def scene(name, *objects):
+    return types.SimpleNamespace(name=name, objects=Named(objects), world=None)
+
+
+class Undo:
+    """Blender's undo history, of where objects are."""
+
+    def __init__(self):
+        self.entries, self.at = [], -1
+
+    def push(self, message):
+        self.entries = self.entries[:self.at + 1] + [[(o, list(o.location)) for s in bpy.data.scenes for o in s.objects]]
+        self.at += 1
+
+    def go(self, by):
+        if not 0 <= self.at + by < len(self.entries):
+            return {"CANCELLED"}
+        self.at += by
+        for o, location in self.entries[self.at]:
+            o.location[:] = location
+        return {"FINISHED"}
+
+
+class Operator:
+    def __init__(self, run):
+        self.run = run
+
+    def poll(self):
+        return True
+
+    def __call__(self, **values):
+        return self.run(**values)
+
+
+def open_blender(*scenes):
+    """A new Blender with these scenes, showing the first."""
+    history = Undo()
+    window = types.SimpleNamespace(modal_operators=[], screen=types.SimpleNamespace(areas=[]))
+    layer = types.SimpleNamespace(objects=Named(), update=lambda: None)
+    layer.objects.active = None
+    bpy.context = types.SimpleNamespace(
+        window_manager=types.SimpleNamespace(windows=[window]), temp_override=lambda window: contextlib.nullcontext(), scene=scenes[0], view_layer=layer, mode="OBJECT",
+        preferences=types.SimpleNamespace(edit=types.SimpleNamespace(use_global_undo=True)))
+    bpy.data = types.SimpleNamespace(scenes=Named(scenes))
+    bpy.ops = types.SimpleNamespace(ed=types.SimpleNamespace(undo_push=Operator(history.push), undo=Operator(lambda: history.go(-1)), redo=Operator(lambda: history.go(1))))
+
+
+bpy = types.ModuleType("bpy")
+bpy.app = types.ModuleType("bpy.app")
+bpy.app.handlers = types.ModuleType("bpy.app.handlers")
+bpy.app.handlers.persistent = lambda f: f
+mathutils = types.ModuleType("mathutils")
+mathutils.Vector = tuple
+sys.modules.update({"bpy": bpy, "bpy.app": bpy.app, "bpy.app.handlers": bpy.app.handlers, "bmesh": types.ModuleType("bmesh"), "mathutils": mathutils})
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "plugins" / "blender"))
+
+from fuse_bridge import plan  # noqa: E402
+from fuse_bridge.actions import Refused  # noqa: E402
+
+
+class FingerprintTests(unittest.TestCase):
+    def test_a_mesh_shared_by_many_objects_is_read_once(self):
+        tree = Mesh(1000)
+        forest = scene("Scene", *(thing(f"Tree {i}", tree) for i in range(200)))
+        plan.fingerprint(forest)
+        self.assertEqual(tree.reads, 1)
+        self.assertTrue(tree.is_filled_at_once)
+
+    def test_moving_one_vertex_changes_it_and_moving_it_back_restores_it(self):
+        first, second = Mesh(1000), Mesh(1000)
+        both = scene("Scene", thing("A", first), thing("B", second), thing("C", second))
+        before = plan.fingerprint(both)
+        self.assertEqual(plan.fingerprint(both), before)
+        for at in (0, 1499, 2999):
+            old, second.coordinates[at] = second.coordinates[at], second.coordinates[at] + 0.001
+            self.assertNotEqual(plan.fingerprint(both), before)
+            second.coordinates[at] = old
+            self.assertEqual(plan.fingerprint(both), before)
+
+    def test_a_mesh_without_vertices_has_one_too(self):
+        self.assertEqual(plan.fingerprint(scene("Scene", thing("A", Mesh(0)))), plan.fingerprint(scene("Scene", thing("A", Mesh(0)))))
+
+
+def move(x):
+    return {"action": "move", "arguments": {"object": "Cube", "x": x}}
+
+
+class PlanTests(unittest.TestCase):
+    def refused(self, code, command, request=None):
+        with self.assertRaises(Refused) as caught:
+            command(request or {})
+        self.assertEqual(caught.exception.code, code)
+
+    def test_a_plan_stops_when_another_scene_is_opened_and_what_it_did_can_be_undone(self):
+        cube, other = thing("Cube", Mesh(8)), thing("Cube", Mesh(8))
+        first, second = scene("Scene", cube), scene("Scene.001", other)
+        open_blender(first, second)
+        plans = plan.Plans()
+        plans.start({"steps": [move(1), move(2)]})
+        plans.step({"step": move(1)})
+        bpy.context.scene = second
+        self.refused("switched", plans.step, {"step": move(2)})
+        self.assertEqual((cube.location[0], other.location[0]), (1, 0))
+        plans.finish({})
+        # Nothing is touched while the other scene is open.
+        self.refused("changed", plans.undo)
+        self.assertEqual(cube.location[0], 1)
+        bpy.context.scene = first
+        plans.undo({})
+        self.assertEqual(cube.location[0], 0)
+
+    def test_a_plan_whose_scene_is_gone_is_not_undone(self):
+        cube, other = thing("Cube", Mesh(8)), thing("Cube", Mesh(8))
+        first, second = scene("Scene", cube), scene("Scene.001", other)
+        open_blender(first, second)
+        plans = plan.Plans()
+        plans.start({"steps": [move(1)]})
+        plans.step({"step": move(1)})
+        bpy.context.scene = second
+        bpy.data.scenes.remove(first)
+        plans.finish({})
+        self.refused("changed", plans.undo)
+        self.assertEqual(other.location[0], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,97 @@
+// The real plugins/figma/code.js over the stand-in of tests/Fuse.Editing.Tests/fake_figma.html, without a browser. Needs only Node:
+//   node --test tests/plugins/figma_code.test.mjs
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import vm from "node:vm";
+
+const file = path => readFileSync(new URL("../../" + path, import.meta.url), "utf8");
+const FAKE = /<script>([\s\S]*?)<\/script>/.exec(file("tests/Fuse.Editing.Tests/fake_figma.html"))[1];
+const CODE = file("plugins/figma/code.js");
+
+/** A new Figma with the small design of the stand-in, and the plugin running in it. */
+function open() {
+  const waiting = new Map();
+  let id = 0;
+  const window = {
+    setTimeout, atob, __html__: "",
+    setInterval: (f, ms) => setInterval(f, ms).unref(), // or the test would never end
+    addEventListener() {},
+    document: {
+      createElement: () => ({}),
+      body: { append() {} },
+      querySelector: () => ({ contentWindow: { postMessage: ({ pluginMessage: m }) => waiting.get(m.id)?.(m.reply) } }),
+    },
+  };
+  window.window = window;
+  vm.createContext(window);
+  vm.runInContext(FAKE, window);
+  vm.runInContext(CODE, window);
+  const ask = (command, values) => new Promise(resolve => {
+    waiting.set(++id, resolve);
+    window.figma.ui.onmessage({ type: "request", id, request: { command, ...values } });
+  });
+  return {
+    /** Plays the user, or looks at the design. */
+    run: code => vm.runInContext(code, window),
+    ask,
+    async apply(...steps) {
+      const wire = steps.map(([action, values]) => ({ action, arguments: values }));
+      const replies = [await ask("start", { steps: wire })];
+      for (const step of wire) replies.push(await ask("step", { step }));
+      replies.push(await ask("finish"));
+      for (const reply of replies) assert.equal(reply.ok, true, JSON.stringify(reply));
+    },
+  };
+}
+
+test("undoing a plan that changed nothing leaves the user's own last edit alone", async () => {
+  const figma = open();
+  figma.run("hero.name = 'Mine'; commit()");
+  await figma.apply(["set_fill", { node: figma.run("'#' + box.id"), color: "#FF0000" }]);
+  assert.equal((await figma.ask("undo")).ok, true);
+  assert.equal(figma.run("hero.name"), "Mine");
+});
+
+test("undo gives back a style and a text box that changed without looking different", async () => {
+  const figma = open();
+  figma.run("var styled = make('RECTANGLE', 'Styled', { cornerRadius: 0, fills: solid(1, 0, 0), fillStyleId: 'S:1' }); hero.appendChild(styled); title.textAutoResize = 'WIDTH_AND_HEIGHT'; commit()");
+  await figma.apply(["set_fill", { node: figma.run("'#' + styled.id"), color: "#FF0000" }]);
+  assert.equal(figma.run("styled.fillStyleId"), "");
+  assert.equal((await figma.ask("undo")).ok, true);
+  assert.equal(figma.run("styled.fillStyleId"), "S:1");
+
+  await figma.apply(["place", { node: figma.run("'#' + title.id"), width: 100 }]);
+  assert.equal(figma.run("title.textAutoResize"), "HEIGHT");
+  assert.equal((await figma.ask("undo")).ok, true);
+  assert.equal(figma.run("title.textAutoResize"), "WIDTH_AND_HEIGHT");
+});
+
+test("a plan stops when another page is opened, and what it did can be undone", async () => {
+  const figma = open();
+  const steps = [1, 2].map(x => ({ action: "add_shape", arguments: { kind: "rectangle", x, y: 0, width: 10, height: 10 } }));
+  const layers = figma.run("page.children.length");
+  assert.equal((await figma.ask("start", { steps })).ok, true);
+  assert.equal((await figma.ask("step", { step: steps[0] })).ok, true);
+  figma.run("figma.currentPage = other; listeners.currentpagechange.forEach(f => f())");
+  const reply = await figma.ask("step", { step: steps[1] });
+  assert.deepEqual([reply.ok, reply.code], [false, "switched"]);
+  assert.equal(figma.run("other.children.length"), 0);
+  assert.equal((await figma.ask("finish")).ok, true);
+  assert.equal((await figma.ask("undo")).ok, true);
+  assert.equal(figma.run("page.children.length"), layers);
+});
+
+test("no text is cut through the middle of an emoji", async () => {
+  const figma = open();
+  figma.run("box.name = 'a'.repeat(79) + '🚀 launch'; title.name = 'b'.repeat(80) + '🚀'");
+  const { text } = await figma.ask("describe");
+  assert.ok(text.isWellFormed());
+  assert.ok(text.includes('"' + "a".repeat(79) + '" (cut, 88 characters)'), text);
+  assert.ok(text.includes('"' + "b".repeat(80) + '" (cut, 82 characters)'), text);
+
+  await figma.apply(["add_text", { text: "c".repeat(39) + "🚀 launch", x: 0, y: 0 }]);
+  assert.equal(figma.run("page.children[page.children.length - 1].name"), "c".repeat(39));
+  const refused = await figma.ask("start", { steps: [{ action: "delete", arguments: { node: "d".repeat(79) + "🚀" } }] });
+  assert.deepEqual([refused.code, refused.name], ["missing", "d".repeat(79)]);
+});
