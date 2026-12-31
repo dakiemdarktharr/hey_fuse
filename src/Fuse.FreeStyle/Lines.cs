@@ -71,6 +71,8 @@ internal static partial class Lines
         if (Words.Contains(verb))
         {
             if (rest.StartsWith(':')) rest = rest[1..].Trim();
+            // Only the quotes around the text belong to the command. Those within it are the user's typography.
+            if (rest.Length > 1) rest = Straight(rest[0]) + rest[1..^1] + Straight(rest[^1]);
             if (!IsQuoted(rest))
             {
                 if (isProse) return null;
@@ -92,6 +94,7 @@ internal static partial class Lines
             };
         }
 
+        rest = string.Concat(rest.Select(Straight));
         var parts = Separator().Split(rest).Where(p => p.Length > 0).ToArray();
         switch (verb)
         {
@@ -160,11 +163,12 @@ internal static partial class Lines
         return new Act.Click(at, button, count, shift, s);
     }
 
-    /// <summary>Straight quotes, no list marks or backticks, and "click(10, 20)" as "click 10, 20".</summary>
+    private static char Straight(char c) => c switch { '“' or '”' or '„' => '"', '‘' or '’' => '\'', _ => c };
+
+    /// <summary>No list marks or backticks, and "click(10, 20)" as "click 10, 20".</summary>
     private static string Clean(string line)
     {
-        var s = string.Concat(line.Select(c => c switch { '“' or '”' or '„' => '"', '‘' or '’' => '\'', _ => c })).Trim();
-        s = Lead().Replace(s, "", 1).TrimEnd('`').Trim();
+        var s = Lead().Replace(line.Trim(), "", 1).TrimEnd('`').Trim();
         return Call().Replace(s, "$1 $2");
     }
 
@@ -196,6 +200,6 @@ internal static partial class Lines
     [GeneratedRegex(@"^([A-Za-z_]+)\((.*)\)\s*;?$")] private static partial Regex Call();
     [GeneratedRegex(@"^([A-Za-z_]+)\b(.*)$", RegexOptions.Singleline)] private static partial Regex Verb();
     [GeneratedRegex(@"[\s,]+")] private static partial Regex Separator();
-    [GeneratedRegex("\\\\[nt\"'\\\\]")] private static partial Regex Escape();
+    [GeneratedRegex("\\\\[nt\"'“”„‘’\\\\]")] private static partial Regex Escape();
     [GeneratedRegex(@"[\p{C}\p{Zl}\p{Zp}\s]+")] private static partial Regex Unseen();
 }

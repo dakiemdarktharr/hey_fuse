@@ -119,6 +119,16 @@ public class RunnerTests
     }
 
     [Fact]
+    public async Task A_question_is_not_asked_about_another_line_when_its_own_failed()
+    {
+        var w = new World().Says("ask \"Share it?\"\nclick #99", "click 1 1", "done \"ok\"");
+        var asked = new List<string>();
+        await Run(w, asked: asked);
+        Assert.Empty(asked);
+        Assert.Single(w.Did);
+    }
+
+    [Fact]
     public async Task After_a_line_that_failed_the_rest_is_not_done()
     {
         var w = new World().Says("click #99\npress ctrl+a\ntype \"x\"", "stuck \"No.\"");

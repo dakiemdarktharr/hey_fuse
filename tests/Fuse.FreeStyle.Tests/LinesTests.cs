@@ -51,6 +51,15 @@ public class LinesTests
         Assert.IsType<Act.Rejected>(Parse($"type \"{new string('a', 2001)}\""));
     }
 
+    [Theory]
+    [InlineData("type \"Don’t stop\"", "Don’t stop")]
+    [InlineData("type “Don’t stop”", "Don’t stop")]
+    [InlineData("type \"She said “hi”\"", "She said “hi”")]
+    [InlineData("type „Xin chào“", "Xin chào")]
+    [InlineData("type(‘It’s’)", "It’s")]
+    [InlineData("type “a \\”b\\””", "a ”b”")]
+    public void Typographic_quotes_in_a_text_are_typed_as_they_are(string line, string text) => Assert.Equal(text, Assert.IsType<Act.Type>(Parse(line)).Text);
+
     [Fact]
     public void Keys_come_out_with_modifiers_first()
     {

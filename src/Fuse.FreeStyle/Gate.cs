@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 using Fuse.Contracts;
 
@@ -132,7 +133,7 @@ internal static partial class Gate
             Act.Drag => at.Places.Any(IsNamed) ? 1 : 0,
             _ => 0,
         };
-        bool IsNamed(Control on) => !Content.Contains(on.Kind) && words.IsMatch(on.Name.Normalize().ToLowerInvariant());
+        bool IsNamed(Control on) => !Content.Contains(on.Kind) && words.IsMatch(Plain(on.Name));
     }
 
     /// <summary>How many Backspaces surely take back only this text. When in doubt fewer, and then the user is asked.</summary>
@@ -150,7 +151,7 @@ internal static partial class Gate
             // In an open menu a letter runs the command it stands for, whatever the highlighted one is called.
             if (at.Focus.Kind is "MenuItem" or "Menu" or "MenuBar" && (act is Act.Type || act is Act.Press { Keys: [{ Length: 1 }] or ["shift", { Length: 1 }] }))
                 return new(Ruling.Refuse, "A letter in an open menu runs a command unseen. Click the command instead.");
-            if (CardField().IsMatch(at.Focus.Name.Normalize().ToLowerInvariant())) return new(Ruling.Refuse, PaymentDetails);
+            if (CardField().IsMatch(Plain(at.Focus.Name))) return new(Ruling.Refuse, PaymentDetails);
         }
         if (!at.HasOwnCopy && Pastes(act, at) > 0)
             return new(Ruling.Refuse, "The clipboard holds what the user copied, not you. Copy it yourself first, duplicate it in the app, or type it.");
@@ -192,7 +193,7 @@ internal static partial class Gate
     {
         if (on.Kind == Controls.Surface) return Verdict.Allow;
         if (Content.Contains(on.Kind)) return Verdict.Allow;
-        var name = on.Name.Normalize().ToLowerInvariant();
+        var name = Plain(on.Name);
         var shown = Shown(on.Name);
         if (Money().IsMatch(name)) return new(Ruling.Refuse, $"\"{shown}\" looks like paying. Fuse never pays; leave it to the user.");
         if (Account().IsMatch(name)) return new(Ruling.Refuse, $"\"{shown}\" signs in or out. The user does that themselves.");
@@ -200,7 +201,7 @@ internal static partial class Gate
         return Sends().IsMatch(name) || Deletes().IsMatch(name) ? new(Ruling.Ask, $"Press \"{shown}\"?") : Verdict.Allow;
     }
 
-    private static Verdict Enter(Control on, bool isEditor) => Content.Contains(on.Kind) && Message().IsMatch(on.Name.Normalize().ToLowerInvariant())
+    private static Verdict Enter(Control on, bool isEditor) => Content.Contains(on.Kind) && Message().IsMatch(Plain(on.Name))
         ? new(Ruling.Ask, $"Send what is written in \"{Shown(on.Name)}\"?") : Press(on, isEditor);
 
     private static Verdict Chord(IReadOnlyList<string> keys, Surroundings at)
@@ -227,6 +228,9 @@ internal static partial class Gate
             _ => Verdict.Allow,
         };
     }
+
+    /// <summary>For looking up words. Half an emoji, which an app leaves when it cuts a name, cannot be normalized and becomes a mark.</summary>
+    private static string Plain(string name) => Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(name)).Normalize().ToLowerInvariant();
 
     private static string Shown(string name) => name.Length <= 80 ? name : name[..80] + "…";
 
