@@ -102,13 +102,14 @@ pub fn parse(line: &str, width: i32, height: i32) -> Option<Line> {
     // "Type the headline into..." is a sentence, not a command.
     let is_prose = word.starts_with(|c: char| c.is_ascii_uppercase());
 
+    let plain: String = rest.chars().map(straight).collect();
     let act = match verb {
         "type" | "say" | "ask" | "done" | "stuck" => words(verb, rest, is_prose),
         "paste" if is_prose && !rest.is_empty() => return None,
         "paste" => Ok(Some(Act::Paste)),
-        "wait" => wait(rest).map(Some),
-        "press" => press(rest).map(Some),
-        _ => pointed(verb, &written, rest, width, height).map(Some),
+        "wait" => wait(&plain).map(Some),
+        "press" => press(&plain).map(Some),
+        _ => pointed(verb, &written, &plain, width, height).map(Some),
     };
     let act = match act {
         Ok(act) => act?,
@@ -138,8 +139,9 @@ fn verb_of(written: &str) -> Option<&'static str> {
 }
 
 fn words(verb: &str, rest: &str, is_prose: bool) -> Result<Option<Act>, String> {
-    let rest = rest.strip_prefix(':').map_or(rest, str::trim);
-    let quoted = unquoted(rest);
+    // Only the quotes around the text belong to the command. Those within it are the user's typography.
+    let rest = with_straight_ends(rest.strip_prefix(':').map_or(rest, str::trim));
+    let quoted = unquoted(&rest);
     if quoted.is_none() {
         if is_prose {
             return Ok(None);
@@ -151,7 +153,7 @@ fn words(verb: &str, rest: &str, is_prose: bool) -> Result<Option<Act>, String> 
             return Err("type needs quoted text: type \"text\"".into());
         }
     }
-    let text = quoted.unwrap_or_else(|| rest.into());
+    let text = quoted.unwrap_or(rest);
     let is_blank = text.trim().is_empty();
     Ok(Some(match verb {
         "type" if text.is_empty() => return Err("type needs text".into()),
@@ -261,10 +263,25 @@ fn parts(rest: &str) -> impl Iterator<Item = &str> {
     rest.split(|c: char| c.is_whitespace() || c == ',').filter(|part| !part.is_empty())
 }
 
-/// Straight quotes, no list marks or backticks, and "click(10, 20)" as "click 10, 20".
+fn straight(c: char) -> char {
+    match c {
+        '“' | '”' | '„' => '"',
+        '‘' | '’' => '\'',
+        _ => c,
+    }
+}
+
+fn with_straight_ends(text: &str) -> String {
+    let mut within = text.chars();
+    match (within.next(), within.next_back()) {
+        (Some(first), Some(last)) => format!("{}{}{}", straight(first), within.as_str(), straight(last)),
+        _ => text.into(),
+    }
+}
+
+/// No list marks or backticks, and "click(10, 20)" as "click 10, 20".
 fn clean(line: &str) -> String {
-    let straight = line.replace(['“', '”', '„'], "\"").replace(['‘', '’'], "'");
-    let bare = LEAD.replace(straight.trim(), "");
+    let bare = LEAD.replace(line.trim(), "");
     CALL.replace(bare.trim_end_matches('`').trim(), "${1} ${2}").into()
 }
 
@@ -282,10 +299,11 @@ fn unquoted(text: &str) -> Option<String> {
     if slashes % 2 != 0 {
         return None;
     }
+    let can_be_escaped = |next: &char| matches!(straight(*next), 'n' | 't' | '"' | '\'' | '\\');
     let mut plain = String::new();
     let mut letters = inner.chars().peekable();
     while let Some(c) = letters.next() {
-        let escaped = if c == '\\' { letters.next_if(|next| matches!(next, 'n' | 't' | '"' | '\'' | '\\')) } else { None };
+        let escaped = if c == '\\' { letters.next_if(can_be_escaped) } else { None };
         plain.push(match escaped {
             Some('n') => '\n',
             Some('t') => '\t',
@@ -384,6 +402,20 @@ mod tests {
         assert_eq!(read(r#"type "C:\dir""#), Some(Act::Type(r"C:\dir".into())));
         assert!(matches!(read(&format!("type \"{}\"", "a".repeat(2000))), Some(Act::Type(_))));
         assert!(matches!(read(&format!("type \"{}\"", "a".repeat(2001))), Some(Act::Rejected { verb: "type", .. })));
+    }
+
+    #[test]
+    fn typographic_quotes_in_a_text_are_typed_as_they_are() {
+        for (line, text) in [
+            ("type \"Don’t stop\"", "Don’t stop"),
+            ("type “Don’t stop”", "Don’t stop"),
+            ("type \"She said “hi”\"", "She said “hi”"),
+            ("type „Xin chào“", "Xin chào"),
+            ("type(‘It’s’)", "It’s"),
+            (r"type “a \”b\””", "a ”b”"),
+        ] {
+            assert_eq!(read(line), Some(Act::Type(text.into())), "{line}");
+        }
     }
 
     #[test]

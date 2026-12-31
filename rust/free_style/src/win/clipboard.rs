@@ -1,11 +1,11 @@
-//! Text on the clipboard. Every call opens it for a moment and fails when another program has it open.
+//! What is on the clipboard. Every call opens it for a moment and fails when another program has it open.
 
 use windows::Win32::Foundation::{GlobalFree, HANDLE, HGLOBAL, HWND};
 use windows::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, GetClipboardData, IsClipboardFormatAvailable, OpenClipboard, RegisterClipboardFormatW, SetClipboardData,
 };
 use windows::Win32::System::Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock};
-use windows::Win32::System::Ole::CF_UNICODETEXT;
+use windows::Win32::System::Ole::{CF_DIB, CF_HDROP, CF_UNICODETEXT};
 use windows::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, HWND_MESSAGE, WINDOW_EX_STYLE, WINDOW_STYLE};
 use windows::core::{Error, PCWSTR, Result, w};
 
@@ -17,22 +17,25 @@ const MARKS: [PCWSTR; 3] =
 /// A number of 32 bits. For the last two marks it means no; the first only has to be there.
 const NO: [u8; 4] = [0; 4];
 
-/// Text as it was copied, with the marks it had.
+/// What was copied, with the marks it had.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Copied {
-    pub text: String,
+    /// None for a picture or files.
+    pub text: Option<String>,
     /// What each of `MARKS` holds; None for one that is not there.
     marks: [Option<Vec<u8>>; 3],
+    /// What each of `other_formats` holds, for those that are there.
+    others: Vec<(u32, Vec<u8>)>,
 }
 
 impl Copied {
     /// Text that nobody may keep.
     pub fn in_passing(text: &str) -> Self {
-        Self { text: text.into(), marks: [(); 3].map(|()| Some(NO.to_vec())) }
+        Self { text: Some(text.into()), marks: [(); 3].map(|()| Some(NO.to_vec())), others: vec![] }
     }
     #[cfg(test)]
     pub fn unmarked(text: &str) -> Self {
-        Self { text: text.into(), marks: [const { None }; 3] }
+        Self { text: Some(text.into()), marks: [const { None }; 3], others: vec![] }
     }
 }
 
@@ -56,17 +59,33 @@ impl Clipboard {
         }
     }
 
-    fn copied(&self) -> Result<Option<Copied>> {
+    fn text(&self) -> Result<Option<String>> {
         let Some(bytes) = self.read(TEXT)? else { return Ok(None) };
         let units: Vec<u16> = bytes.as_chunks().0.iter().copied().map(u16::from_ne_bytes).collect();
-        let text = String::from_utf16_lossy(units.split(|unit| *unit == 0).next().unwrap_or_default());
+        Ok(Some(String::from_utf16_lossy(units.split(|unit| *unit == 0).next().unwrap_or_default())))
+    }
+
+    fn copied(&self) -> Result<Option<Copied>> {
+        let text = self.text()?;
+        let mut others = vec![];
+        for number in other_formats()? {
+            // An app may be unable to deliver a format it promised. The rest is worth keeping all the same.
+            if let Ok(Some(bytes)) = self.read(number)
+                && !bytes.is_empty()
+            {
+                others.push((number, bytes));
+            }
+        }
+        if text.is_none() && others.is_empty() {
+            return Ok(None);
+        }
         // A mark that cannot be read, or holds no number, still means that somebody wanted the copy left alone.
         let mark = |name| -> Result<Option<Vec<u8>>> {
             let held = self.read(format(name)?).unwrap_or_else(|_| Some(vec![]));
             Ok(held.map(|bytes| if bytes.len() < NO.len() { NO.to_vec() } else { bytes }))
         };
         let [monitors, history, cloud] = MARKS;
-        Ok(Some(Copied { text, marks: [mark(monitors)?, mark(history)?, mark(cloud)?] }))
+        Ok(Some(Copied { text, marks: [mark(monitors)?, mark(history)?, mark(cloud)?], others }))
     }
 
     /// None when there is nothing in that format.
@@ -87,17 +106,27 @@ impl Clipboard {
         }
     }
 
-    fn set(&self, copied: &Copied) -> Result<()> {
+    fn clear(&self) -> Result<()> {
         // SAFETY: the clipboard is open and belongs to `owner`.
-        unsafe { EmptyClipboard() }?;
-        // The marks first, so the text is never there without them.
+        unsafe { EmptyClipboard() }
+    }
+
+    fn set(&self, copied: &Copied) -> Result<()> {
+        self.clear()?;
+        // The marks first, so what was copied is never there without them.
         for (name, mark) in MARKS.into_iter().zip(&copied.marks) {
             if let Some(bytes) = mark {
                 self.write(format(name)?, bytes)?;
             }
         }
-        let units = copied.text.encode_utf16().chain([0]);
-        self.write(TEXT, &units.flat_map(u16::to_ne_bytes).collect::<Vec<_>>())
+        if let Some(text) = &copied.text {
+            let units = text.encode_utf16().chain([0]);
+            self.write(TEXT, &units.flat_map(u16::to_ne_bytes).collect::<Vec<_>>())?;
+        }
+        for (number, bytes) in &copied.others {
+            self.write(*number, bytes)?;
+        }
+        Ok(())
     }
 
     fn write(&self, format: u32, bytes: &[u8]) -> Result<()> {
@@ -130,6 +159,13 @@ fn format(name: PCWSTR) -> Result<u32> {
     }
 }
 
+/// Formatting, files and whether they were cut, and pictures. Any app can read these again later, unlike an app's own formats.
+fn other_formats() -> Result<[u32; 6]> {
+    let (html, rtf) = (format(w!("HTML Format"))?, format(w!("Rich Text Format"))?);
+    let (effect, png) = (format(w!("Preferred DropEffect"))?, format(w!("PNG"))?);
+    Ok([html, rtf, CF_HDROP.0.into(), effect, png, CF_DIB.0.into()])
+}
+
 impl Drop for Clipboard {
     fn drop(&mut self) {
         // SAFETY: ends what `open` began, on the same thread.
@@ -140,19 +176,30 @@ impl Drop for Clipboard {
     }
 }
 
-/// None when what was copied is no text.
+/// None when nothing was copied, or nothing Fuse can put back.
 pub fn copied() -> Result<Option<Copied>> {
     Clipboard::open()?.copied()
+}
+
+/// None when what was copied is no text.
+pub fn text() -> Result<Option<String>> {
+    Clipboard::open()?.text()
 }
 
 pub fn set(copied: &Copied) -> Result<()> {
     Clipboard::open()?.set(copied)
 }
 
-/// Puts `new` there, but only if the text there is still `old`.
-pub fn replace(old: &str, new: &Copied) -> Result<()> {
+/// Puts `new` there, or nothing when there is none, but only if the text there is still `old`.
+pub fn replace(old: &str, new: Option<&Copied>) -> Result<()> {
     let clipboard = Clipboard::open()?;
-    if clipboard.copied()?.is_some_and(|now| now.text == old) { clipboard.set(new) } else { Ok(()) }
+    if clipboard.text()?.as_deref() != Some(old) {
+        return Ok(());
+    }
+    match new {
+        Some(new) => clipboard.set(new),
+        None => clipboard.clear(),
+    }
 }
 
 #[cfg(test)]
@@ -190,22 +237,46 @@ mod tests {
         let plain = Copied::unmarked("chào 😀\r\nbạn");
         set(&plain).unwrap();
         assert_eq!(copied().unwrap(), Some(plain.clone()));
-        replace("something else", &Copied::unmarked("not this")).unwrap();
+        replace("something else", Some(&Copied::unmarked("not this"))).unwrap();
+        replace("something else", None).unwrap();
         assert_eq!(copied().unwrap(), Some(plain));
 
         // The marks go along, each with what it held, and leave with the text they were for.
-        let secret = Copied { text: "hunter2".into(), marks: [Some(vec![0; 4]), None, Some(vec![1, 0, 0, 0])] };
-        replace("chào 😀\r\nbạn", &secret).unwrap();
+        let secret = Copied { marks: [Some(vec![0; 4]), None, Some(vec![1, 0, 0, 0])], ..Copied::unmarked("hunter2") };
+        replace("chào 😀\r\nbạn", Some(&secret)).unwrap();
         assert_eq!(copied().unwrap(), Some(secret));
         set(&Copied::in_passing("<svg/>")).unwrap();
         for name in MARKS {
             assert_eq!(Clipboard::open().unwrap().read(format(name).unwrap()).unwrap().as_deref(), Some(&NO[..]));
         }
-        replace("<svg/>", &Copied::unmarked("")).unwrap();
+        replace("<svg/>", Some(&Copied::unmarked(""))).unwrap();
         assert_eq!(copied().unwrap(), Some(Copied::unmarked("")));
-        // SAFETY: the clipboard is open.
-        unsafe { Clipboard::open().map(|_open| EmptyClipboard()) }.unwrap().unwrap();
+        replace("", None).unwrap();
         assert_eq!(copied().unwrap(), None);
+
+        // Formatting, files that were cut, and a picture come back as they were.
+        let [html, rtf, files, effect, png, bitmap] = other_formats().unwrap();
+        let formatted = [(html, b"Version:0.9\r\n<b>ch\xC3\xA0o</b>\0".to_vec()), (rtf, br"{\rtf1\ansi {\b ch\'e0o}}".to_vec())];
+        // Where the names start, a place, and that they are in UTF-16.
+        let mut names: Vec<u8> = [20_u32, 0, 0, 0, 1].into_iter().flat_map(u32::to_ne_bytes).collect();
+        names.extend("C:\\a\\Ảnh 1.png\0C:\\b.txt\0\0".encode_utf16().flat_map(u16::to_ne_bytes));
+        let cut = [(files, names), (effect, vec![2, 0, 0, 0])];
+        // One pixel of 24 bits.
+        let header: Vec<u8> = [40_u32, 1, 1, 1 | (24 << 16), 0, 4, 0, 0, 0, 0].into_iter().flat_map(u32::to_ne_bytes).collect();
+        let picture = [(png, vec![137, 80, 78, 71, 5]), (bitmap, [header, vec![1, 2, 3, 0]].concat())];
+        for (text, others) in [(Some("chào".into()), formatted), (None, cut), (None, picture)] {
+            let theirs = Copied { text, others: others.into(), ..Copied::unmarked("") };
+            set(&Copied::in_passing("<svg/>")).unwrap();
+            replace("<svg/>", Some(&theirs)).unwrap();
+            assert_eq!(copied().unwrap(), Some(theirs));
+        }
+
+        // A format its app cannot deliver costs only itself.
+        let clipboard = Clipboard::open().unwrap();
+        clipboard.set(&Copied::unmarked("theirs")).unwrap();
+        // SAFETY: the clipboard is open. Without data this only promises the format, and the window of `clipboard` keeps no promise.
+        let _ = unsafe { SetClipboardData(html, None) };
+        assert_eq!(clipboard.copied().unwrap(), Some(Copied::unmarked("theirs")));
     }
 
     fn station_name() -> String {

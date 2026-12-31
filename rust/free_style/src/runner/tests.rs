@@ -379,6 +379,14 @@ fn what_claude_wants_asked_is_asked_before_the_next_line() {
 }
 
 #[test]
+fn a_question_is_not_asked_about_another_line_when_its_own_failed() {
+    let w = world(&["ask \"Share it?\"\nclick #99", "click 1 1", "done \"ok\""], |_| {});
+    assert!(run(&w, &job(), false).1.is_empty());
+    assert_eq!(w.did().len(), 1);
+    assert!(w.results(1).last().unwrap().contains("the user was not asked"));
+}
+
+#[test]
 fn the_user_reaching_for_the_mouse_or_keyboard_ends_it() {
     for (kind, what) in [(UserInputKind::Escape, "Esc"), (UserInputKind::Button, "a click"), (UserInputKind::Key, "a key")] {
         let w = world(&["click 1 1\nclick 2 2\nclick 3 3"], |_| {});

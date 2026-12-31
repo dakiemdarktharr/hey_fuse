@@ -329,6 +329,11 @@ impl Run<'_> {
                     turn.results.push(what);
                 }
                 turn.skips = !step.is_ok;
+                // A question belongs to its own line, so it is not put to the user about another one later.
+                if turn.skips && self.question.take().is_some() {
+                    let why = "ask: the user was not asked, because the line it belongs to did not work. Ask again right before that line";
+                    turn.results.push(why.into());
+                }
                 turn.has_acted |= !matches!(act, Act::Say(_));
             }
         }
