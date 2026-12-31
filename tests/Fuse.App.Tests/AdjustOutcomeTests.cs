@@ -2,6 +2,7 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using Fuse.Contracts;
+using Fuse.Brain;
 using Fuse.Core;
 
 namespace Fuse.App.Tests;
@@ -55,6 +56,22 @@ public partial class ConductorTests
         await Adjust(fuse);
         Assert.Contains("Another window", fuse.Overlay.Error);
         CountedOnce(fuse, "covered", hasParts: false);
+    }
+
+    [Fact]
+    public async Task A_dialog_in_front_is_adjusted_with_only_what_is_in_it()
+    {
+        FakeOverlay overlay = new();
+        PixelRect dialog = new(100, 100, 200, 100);
+        // The reader names the dialog's main window, and lists what is visible of that one too.
+        FakeScreen screen = new() { App = DesignApp.Unknown, Window = 7, Elements = [new(1, "Button", "OK", new(120, 120, 60, 30)), new(2, "Button", "Behind it", new(60, 150, 60, 30))] };
+        List<object?> outcomes = [];
+        using var adjuster = new PageAdjuster(overlay, screen, () => 42, () => dialog, async (_, area, ct) => RegionImage.Crop(await screen.CaptureMonitorAsync(area.Center, ct), area), _ => { }, (_, with) => outcomes.Add(with!["outcome"]))
+            { NoParts = "", MainWindow = w => w == 42 ? 7 : w };
+        await adjuster.AdjustAsync(default);
+        Assert.Null(overlay.Error);
+        Assert.Equal([AdjustOutcome.Success], outcomes);
+        Assert.Equal(["OK"], overlay.Mockup!.Elements.Where(e => e.Kind == MockupKind.Button).Select(e => e.Text));
     }
 
     [Fact]

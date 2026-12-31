@@ -47,6 +47,9 @@ internal sealed class PageAdjuster : IDisposable
     /// <summary>Said of a window that cannot be taken apart: why, and what to do instead.</summary>
     public required string NoParts { get; init; }
 
+    /// <summary>The main window a window belongs to, which is how the reader names a dialog.</summary>
+    internal Func<nint, nint> MainWindow { get; init; } = Desktop.MainWindow;
+
     private void OnCopied(Mockup before, Mockup wanted)
     {
         lock (_copied)
@@ -85,7 +88,10 @@ internal sealed class PageAdjuster : IDisposable
             var reading = _reader.ReadAsync(window.Center, PageBudget, ct);
             await Task.WhenAll(shooting, reading);
             var (app, elements) = await reading;
-            if (handle != 0 && app.WindowHandle != handle)
+            if (handle != 0 && app.WindowHandle != handle && app.WindowHandle == MainWindow(handle))
+                // A dialog. Only it is in the picture, so what is visible of the window behind it stays out.
+                (app, elements) = (app with { Page = null }, [.. elements.Where(e => window.Contains(e.Bounds.Center))]);
+            else if (handle != 0 && app.WindowHandle != handle)
             {
                 _overlay.ShowError("Another window lies over your page. Move it away, then try again.");
                 outcome = AdjustOutcome.Covered;
