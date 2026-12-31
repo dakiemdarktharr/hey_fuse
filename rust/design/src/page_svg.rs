@@ -15,14 +15,15 @@ pub fn clean(svg: &str, report: &mut dyn FnMut(String)) -> Result<String, String
 /// Puts Fuse's own artwork where the page left room for it, as large as fits and centered. The page keeps its other elements.
 /// `mascot` and `logo` are already plain shapes. Returns the page, and how many places were filled.
 pub fn fill(page: &str, mascot: &str, logo: &str) -> Result<(String, usize), String> {
-    let mut root = read(page)?;
+    // The space between two tspans is a space between two words.
+    let mut root = read(page, true)?;
     let mut filled = 0;
     fill_in(&mut root, mascot, logo, &mut filled)?;
     Ok((root.write(), filled))
 }
 
-fn read(svg: &str) -> Result<Element, String> {
-    xml::parse(svg, false, MAX_TREE_DEPTH).map_err(|_| "The page is not valid XML.".into())
+fn read(svg: &str, keep_space: bool) -> Result<Element, String> {
+    xml::parse(svg, keep_space, MAX_TREE_DEPTH).map_err(|_| "The page is not valid XML.".into())
 }
 
 fn fill_in(parent: &mut Element, mascot: &str, logo: &str, filled: &mut usize) -> Result<(), String> {
@@ -52,7 +53,7 @@ fn artwork(place: &Element, is_logo: bool, art: &str) -> Result<Option<Element>,
     if place.name != "rect" || width <= 0.0 || height <= 0.0 {
         return Ok(None);
     }
-    let art = read(art)?;
+    let art = read(art, false)?;
     let sides: Option<Vec<f64>> = art.attribute("viewBox").and_then(|b| b.split(' ').map(number).collect());
     let Some(&[left_edge, top_edge, across, down]) = sides.as_deref() else {
         return Err("Fuse's own artwork has no usable viewBox.".into());
@@ -96,6 +97,17 @@ mod tests {
         assert!(svg.contains("translate(100 150) scale(2)"), "{svg}");
         assert!(svg.contains("translate(80 20) scale(1)"), "{svg}");
         assert!(!svg.contains("fuse-"));
+    }
+
+    #[test]
+    fn words_in_two_styles_keep_the_space_between_them() {
+        let page = clean(
+            r##"<svg viewBox="0 0 1440 900"><text x="80" y="200"><tspan>Bring the</tspan> <tspan fill="#FF5C00">toaster</tspan></text></svg>"##,
+            &mut |_| {},
+        )
+        .unwrap();
+        let (svg, _) = fill(&page, ART, ART).unwrap();
+        assert!(svg.contains("the</tspan> <tspan"), "{svg}");
     }
 
     #[test]

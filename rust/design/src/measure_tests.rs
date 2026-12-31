@@ -154,6 +154,14 @@ fn reports_a_line_sized_almost_like_its_neighbours() {
 }
 
 #[test]
+fn says_nothing_about_equal_lines_with_capitals_or_digits() {
+    for language in ["vi", "en"] {
+        let facts = facts(&file("drawn", &format!("lines-{language}-capitals.png")));
+        assert!(!facts.contains("almost"), "{facts}");
+    }
+}
+
+#[test]
 fn says_nothing_about_sizes_or_spacing_on_the_samples() {
     for name in ["ui-clean.png", "ui-form.png", "slide-dense.png"] {
         assert!(!facts(&file("samples", name)).contains("almost even"), "{name}");

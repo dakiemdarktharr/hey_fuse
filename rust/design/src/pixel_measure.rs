@@ -492,7 +492,14 @@ fn consistency(shapes: &[PixelRect], lines: &[TextLine]) -> Vec<Uneven> {
     for chain in series.iter().filter(|c| c.len() >= 3) {
         let letters: Vec<i32> = chain.iter().map(|l| l.letters).collect();
         let usual = median(&letters);
-        if letters.iter().filter(|h| (*h - usual).abs() <= 1).count() >= 2 && letters.iter().any(|h| (h - usual).abs() >= 2) {
+        // Capitals and digits also raise the band most letters fill. A line of another size stands higher or lower as a whole.
+        let rises: Vec<i32> = chain.iter().map(|l| l.baseline - l.bounds.y).collect();
+        let usual_rise = median(&rises);
+        let is_other_size = letters
+            .iter()
+            .zip(&rises)
+            .any(|(h, rise)| (h - usual).abs() >= 2 && (rise - usual_rise).abs() >= 2 && (*h > usual) == (*rise > usual_rise));
+        if letters.iter().filter(|h| (*h - usual).abs() <= 1).count() >= 2 && is_other_size {
             compare(&mut found, Series::LetterHeight, chain, letters, |l| l.bounds, 0);
         } else {
             let pitches = chain.windows(2).map(|p| p[1].baseline - p[0].baseline).collect();

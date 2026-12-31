@@ -160,11 +160,12 @@ fn group_by<T: Copy, K: PartialEq>(items: impl Iterator<Item = T>, key: impl Fn(
 /// Returns one line per sign: what kind, then after a colon the words it is about, then what to do instead. Empty for a clean page.
 /// The error says why the page could not be read.
 pub fn find(svg: &str, asked: &str) -> Result<Vec<String>, String> {
-    let root = xml::parse(svg, false, MAX_TREE_DEPTH).map_err(|_| "The page is not valid XML.")?;
+    // The space between two tspans is a space between two words.
+    let root = xml::parse(svg, true, MAX_TREE_DEPTH).map_err(|_| "The page is not valid XML.")?;
     let sides: Vec<f64> = root.attribute("viewBox").ok_or("The page has no viewBox.")?.split(' ').map(as_number).collect();
     // A side that is not there matches no ground.
     let [page_width, page_height] = [2, 3].map(|i| sides.get(i).copied().unwrap_or(f64::INFINITY));
-    let (all, shapes) = flatten(&root);
+    let (all, shapes) = flatten(&root, [page_width, page_height]);
     if all.is_empty() {
         return Ok(Vec::new());
     }
@@ -397,13 +398,15 @@ struct Inherited<'a> {
 
 #[derive(Default)]
 struct Page {
+    /// Its width and height.
+    sides: [f64; 2],
     texts: Vec<Words>,
     shapes: Vec<Shape>,
     order: usize,
 }
 
-fn flatten(root: &Element) -> (Vec<Words>, Vec<Shape>) {
-    let mut page = Page::default();
+fn flatten(root: &Element, sides: [f64; 2]) -> (Vec<Words>, Vec<Shape>) {
+    let mut page = Page { sides, ..Page::default() };
     page.walk(root, Inherited { place: Place { scale: 1.0, x: 0.0, y: 0.0 }, fill: None, font: "", size: 16.0 });
     (page.texts, page.shapes)
 }
@@ -416,7 +419,8 @@ impl Page {
             font: at.attribute("font-family").unwrap_or(from.font),
             size: at.attribute("font-size").map_or(from.size, as_number),
         };
-        let of = |name: &str| at.attribute(name).map_or(0.0, as_number);
+        let sides = self.sides;
+        let of = |name: &str| part(at, name, sides).unwrap_or(0.0);
         match at.name.as_str() {
             "text" => return self.text(at, here),
             "rect" => return self.shape(at, here, Kind::Rect, [of("x"), of("y"), of("width"), of("height")], of("rx")),
@@ -439,8 +443,8 @@ impl Page {
 
     fn shape(&mut self, at: &Element, here: Inherited, kind: Kind, [x, y, w, h]: [f64; 4], radius: f64) {
         let place = here.place;
-        let opacity = at.attribute("opacity").map(as_number);
-        let fill_opacity = at.attribute("fill-opacity").map(as_number);
+        let opacity = part(at, "opacity", self.sides);
+        let fill_opacity = part(at, "fill-opacity", self.sides);
         self.order += 1;
         self.shapes.push(Shape {
             kind,
@@ -463,7 +467,8 @@ impl Page {
         let place = here.place;
         let parts: Vec<&Element> = at.elements().filter(|e| e.name == "tspan").collect();
         let whole = at.text();
-        let of = |e: &Element, name: &str| e.attribute(name).map(as_number);
+        let sides = self.sides;
+        let of = |e: &Element, name: &str| part(e, name, sides);
         let (x, y) = (of(at, "x").unwrap_or(0.0), of(at, "y").unwrap_or(0.0));
         // A tspan with a place of its own is another line.
         let lines: Vec<(String, f64, f64)> = if parts.iter().any(|p| p.attribute("x").is_some() || p.attribute("dy").is_some()) {
@@ -495,6 +500,18 @@ impl Page {
             });
         }
     }
+}
+
+/// The number an attribute holds, if it is there. Percents are parts of the page, as the drawing reads them.
+fn part(at: &Element, name: &str, [width, height]: [f64; 2]) -> Option<f64> {
+    let value = at.attribute(name)?;
+    let Some(percent) = value.strip_suffix('%') else { return Some(as_number(value)) };
+    let whole = match name {
+        "x" | "width" | "cx" | "rx" | "r" => width,
+        "y" | "height" | "cy" | "ry" => height,
+        _ => 1.0,
+    };
+    Some(as_number(percent) / 100.0 * whole)
 }
 
 /// `Math.Min`, which keeps a NaN.

@@ -113,6 +113,23 @@ fn what_the_user_asked_for_is_theirs() {
 }
 
 #[test]
+fn words_in_two_styles_are_read_with_the_space_between_them() {
+    let added = text("<tspan>Trusted</tspan> <tspan>by our neighbours</tspan>", 80, 1900, 20);
+    only(signs(&page(&(clean() + &added)), ""), "Proof");
+}
+
+#[test]
+fn sizes_in_percent_are_parts_of_the_page() {
+    let hours = |colour: &str| text_with("Open every day until nine", 80, 1100, 20, &format!("fill=\"{colour}\""), "Archivo");
+    let band = "<rect y=\"50%\" width=\"100%\" height=\"300\" fill=\"#111111\"/>";
+    assert_eq!(signs(&page(&(clean() + band + &hours("#FFFFFF"))), ""), Vec::<String>::new());
+    // The page's only ground.
+    let ground = "<rect width=\"100%\" height=\"100%\" fill=\"#FFFFFF\"/>";
+    let page = page_svg::clean(&format!("<svg viewBox=\"0 0 1440 2000\">{ground}{}</svg>", hours("#B9C4BF")), &mut |_| {}).unwrap();
+    only(signs(&page, ""), "Too faint");
+}
+
+#[test]
 fn a_line_made_to_stall_the_check_does_not() {
     let line = format!("1{}!!!x", "ms".repeat(1500));
     let page = page(&text(&line, 80, 300, 88));
