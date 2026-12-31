@@ -30,7 +30,7 @@ tools\dev.ps1 test Fuse.slnx
 To build the installer. `-Edition Launch` is the public Fuse; without it you get the full one, with the functions still being tried:
 
 ```powershell
-tools\release.ps1 1.0.0 -Edition Launch
+tools\release.ps1 1.0.1 -Edition Launch
 ```
 
 ## Privacy

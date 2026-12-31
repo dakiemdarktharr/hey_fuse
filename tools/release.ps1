@@ -6,6 +6,8 @@
 # -Rust builds the Rust version (rust\) into .tools\release\rust-feed or rust-launch.
 param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version, [ValidateSet('Full', 'Launch')][string]$Edition = 'Full', [switch]$Rust)
 $ErrorActionPreference = 'Stop'
+# Published on 26 December 2026. Usage stats and updates tell builds apart by version only.
+if ($Version -eq '1.0.0') { throw 'Release refused: 1.0.0 is already published. Give this one a higher version.' }
 $root = Split-Path $PSScriptRoot -Parent
 $release = Join-Path $root '.tools\release'
 $build = Join-Path $release 'build'

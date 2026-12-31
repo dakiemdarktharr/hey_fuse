@@ -19,8 +19,8 @@
       img.alt = lang === 'en' ? img.dataset.altEn : img.dataset.altVi;
     });
     document.querySelector('meta[name="description"]').content = lang === 'en'
-      ? 'Fuse: an AI design buddy for Windows. Circle an area, get flaws marked on screen, argue back, fix step by step.'
-      : 'Fuse: bạn thiết kế AI trên Windows. Khoanh một vùng, nhận lỗi ngay trên màn hình, cãi lại, sửa từng bước.';
+      ? 'Fuse for Windows: move things on a web page by hand, then let your AI change the code.'
+      : 'Fuse cho Windows: tự tay chỉnh trang web, rồi để AI của bạn sửa code.';
   }
   setLang(fromUrl ? fromUrl[1] : saved === 'en' ? 'en' : 'vi');
   button.addEventListener('click', function () {

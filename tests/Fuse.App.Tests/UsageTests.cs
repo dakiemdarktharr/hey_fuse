@@ -15,6 +15,10 @@ public sealed class UsageTests : IDisposable
 
     private Usage Make(string? key = "phc_test") => new(_folder, () => _on, key, Common, _ => { }, _http, timer: false);
 
+    /// <summary>Its events would be counted with those of the release of that name.</summary>
+    [Fact]
+    public void A_build_that_is_no_release_does_not_call_itself_the_published_one() => Assert.Equal("0.0.0", App.Version);
+
     [Fact]
     public void Only_plain_values_pass()
     {
