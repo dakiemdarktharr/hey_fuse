@@ -246,6 +246,21 @@ fn an_input_method_shows_its_word_and_then_puts_it_in() {
 }
 
 #[test]
+fn an_input_method_takes_the_place_of_what_is_selected() {
+    let (host, e) = typing();
+    host.text("abc");
+    key(&host, Key::char('A'), CTRL);
+    let send = |text: &str, caret| {
+        e.widget::<Input>().unwrap().event(&e, &Event::Composing { text: text.into(), caret });
+    };
+    send("v", 1);
+    assert_eq!(said(&e), "");
+    send("", 0);
+    host.text("việt");
+    assert_eq!(said(&e), "việt");
+}
+
+#[test]
 fn words_are_erased_undone_and_done_again() {
     let (host, e) = typing();
     for c in "đẹp hơn nhiều".chars() {

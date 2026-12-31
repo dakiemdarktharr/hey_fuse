@@ -56,6 +56,9 @@ pub struct Host {
     tipped: RefCell<Option<El>>,
     tip_timer: RefCell<Option<Timer>>,
     tip: RefCell<Option<Rc<Host>>>,
+    /// Stands in for an input method that is told to finish its word.
+    #[cfg(test)]
+    finish_word: RefCell<Option<Rc<dyn Fn()>>>,
 }
 
 impl Host {
@@ -104,6 +107,8 @@ impl Host {
             tipped: RefCell::default(),
             tip_timer: RefCell::default(),
             tip: RefCell::default(),
+            #[cfg(test)]
+            finish_word: RefCell::default(),
         });
         root.set_host(&host);
         host
@@ -479,8 +484,9 @@ impl Host {
         if self.focus.borrow().as_ref() == to {
             return;
         }
-        let before = self.focus.replace(to.cloned());
+        // While the box being left still has the keyboard, so the word goes there.
         self.commit_composition();
+        let before = self.focus.replace(to.cloned());
         if let Some(e) = before {
             e.set_focused(false);
             e.send(&Event::Blurred);
@@ -581,8 +587,15 @@ impl Host {
             Some(answer)
         }
     }
-    /// What an input method had begun goes into the box being left, not into the next one.
-    fn commit_composition(&self) {
+    /// What an input method had begun goes into the box that has the keyboard.
+    pub(crate) fn commit_composition(&self) {
+        #[cfg(test)]
+        {
+            let finish_word = self.finish_word.borrow().clone();
+            if let Some(finish_word) = finish_word {
+                finish_word();
+            }
+        }
         // SAFETY: a context of our own window.
         self.with_ime(|c| unsafe {
             let _ = ImmNotifyIME(c, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
@@ -748,16 +761,11 @@ impl Host {
         // SAFETY: plain questions.
         let (now, time, w, h) =
             unsafe { (GetMessageTime() as u32, GetDoubleClickTime(), GetSystemMetrics(SM_CXDOUBLECLK), GetSystemMetrics(SM_CYDOUBLECLK)) };
-        let (then, place, count) = self.last_press.get();
-        let d = (at - place) * self.scale.get();
-        let is_again = message == WM_LBUTTONDOWN
-            && count > 0
-            && now.wrapping_sub(then) <= time
-            && d.x.abs() * 2.0 <= w as f64
-            && d.y.abs() * 2.0 <= h as f64;
-        let count = if is_again { count + 1 } else { 1 };
-        self.last_press.set((now, at, count));
-        count
+        let s = self.scale.get();
+        let near = Size::new(w as f64 / 2.0 / s, h as f64 / 2.0 / s);
+        let press = next_press(self.last_press.get(), (now, at), message == WM_LBUTTONDOWN, (time, near));
+        self.last_press.set(press);
+        press.2.max(1)
     }
 
     /// One UTF-16 unit from the keyboard. Characters outside the basic plane come in two.
@@ -778,6 +786,20 @@ impl Host {
             }
         }
     }
+}
+
+/// When and where this press was, and which of the left button's presses in a row it is: 0 for another button, so the next left one is a
+/// first one again. `most`: how much later and how far away the next one may be.
+fn next_press(last: (u32, Point, u32), (now, at): (u32, Point), is_left: bool, most: (u32, Size)) -> (u32, Point, u32) {
+    let ((then, place, count), (time, near)) = (last, most);
+    let d = at - place;
+    let is_again = count > 0 && now.wrapping_sub(then) <= time && d.x.abs() <= near.w && d.y.abs() <= near.h;
+    let count = match is_left {
+        true if is_again => count + 1,
+        true => 1,
+        false => 0,
+    };
+    (now, at, count)
 }
 
 /// The keys held down now.
@@ -839,5 +861,68 @@ impl El {
         if self.node().focused.replace(v) != v {
             self.invalidate_paint();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::input::{Input, input};
+    use crate::layout::column;
+    use crate::text::Font;
+    use crate::timing::stop_the_clock;
+
+    fn said(e: &El) -> String {
+        e.widget::<Input>().unwrap().text()
+    }
+
+    /// Two boxes, the first with the keyboard and these words, and an input method that has "hơn" half typed there.
+    fn composing(words: &str) -> (Rc<Host>, El, El) {
+        stop_the_clock();
+        let new = || input(Font { family: "Segoe UI".into(), size: 14.0, weight: 400, italic: false }, Color::BLACK);
+        let (a, b) = (new(), new());
+        let host = Host::off_screen(column(10.0, [a.clone(), b.clone()]), Size::new(200.0, 100.0), 1.0);
+        host.lay_out();
+        a.focus();
+        host.text(words);
+        a.send(&Event::Composing { text: "hơn".into(), caret: 3 });
+        let (me, is_open) = (Rc::downgrade(&host), Cell::new(true));
+        *host.finish_word.borrow_mut() = Some(Rc::new(move || {
+            if let Some(host) = me.upgrade().filter(|_| is_open.take()) {
+                host.key_target().send(&Event::Composing { text: String::new(), caret: 0 });
+                host.text("hơn");
+            }
+        }));
+        (host, a, b)
+    }
+
+    #[test]
+    fn a_half_typed_word_stays_in_the_box_that_is_left() {
+        let (_host, a, b) = composing("chữ to ");
+        b.focus();
+        assert_eq!((said(&a), said(&b)), ("chữ to hơn".to_owned(), String::new()));
+    }
+
+    #[test]
+    fn a_click_in_the_same_box_leaves_a_half_typed_word_where_it_was() {
+        let (host, a, _) = composing("chữ to ");
+        host.pointer_down(pt(0.0, 5.0), Button::Left, 1, Mods::default());
+        host.pointer_up(pt(0.0, 5.0), Button::Left, Mods::default());
+        assert_eq!(said(&a), "chữ to hơn");
+        host.text("x");
+        assert_eq!(said(&a), "xchữ to hơn");
+    }
+
+    #[test]
+    fn only_presses_of_the_left_button_make_a_double_click() {
+        let most = (500, Size::new(2.0, 2.0));
+        let at = pt(10.0, 10.0);
+        let right = next_press((0, Point::default(), 0), (1000, at), false, most);
+        let first = next_press(right, (1100, at), true, most);
+        let second = next_press(first, (1200, at + pt(1.0, 1.0)), true, most);
+        assert_eq!((first.2, second.2), (1, 2));
+        // Too late, and too far away.
+        assert_eq!(next_press(first, (1700, at), true, most).2, 1);
+        assert_eq!(next_press(first, (1200, at + pt(3.0, 0.0)), true, most).2, 1);
     }
 }

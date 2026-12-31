@@ -558,8 +558,10 @@ impl Widget for Input {
                 if new.is_empty() && self.composing.borrow().0.is_empty() {
                     return true;
                 }
-                if !new.is_empty() && !self.state.borrow().selection().is_empty() {
-                    self.erase(el, self.state.borrow().selection(), Doing::Other);
+                // A let of its own: erasing changes what is borrowed here.
+                let selection = self.state.borrow().selection();
+                if !new.is_empty() && !selection.is_empty() {
+                    self.erase(el, selection, Doing::Other);
                 }
                 *self.composing.borrow_mut() = (new, *caret as usize);
                 *self.layout.borrow_mut() = None;
@@ -569,6 +571,11 @@ impl Widget for Input {
             }
             Event::KeyDown { key, mods, .. } => self.key(el, *key, *mods),
             Event::Down { at, button: Button::Left, clicks, mods } => {
+                // A half-typed word stays where it was typed; only the caret moves.
+                let is_composing = !self.composing.borrow().0.is_empty();
+                if is_composing && let Some(host) = el.host() {
+                    host.commit_composition();
+                }
                 let to = self.index_at(el, *at);
                 match clicks {
                     1 => {
