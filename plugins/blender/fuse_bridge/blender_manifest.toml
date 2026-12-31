@@ -1,6 +1,6 @@
 schema_version = "1.0.0"
 id = "fuse_bridge"
-version = "0.1.1"
+version = "0.1.2"
 name = "Fuse Bridge"
 tagline = "Lets the Fuse assistant make the changes you approve"
 maintainer = "dakiemdarktharr"

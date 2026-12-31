@@ -35,6 +35,7 @@
           if (key === "parent") { t.parent = value; return true; }
           if (!(key in t.data) || key === "width" || key === "height") throw new Error("in set_" + String(key) + ": no such property");
           if ((key === "fontSize" || key === "fontName") && t.data.type === "TEXT") { needFonts(t); t.data.letters.forEach(l => l[key] = value); }
+          if (key === "fills" && t.data.fillStyleId) t.data.fillStyleId = ""; // a color of its own lets go of the shared one
           t.data[key] = value; changed(t); return true;
         },
       });

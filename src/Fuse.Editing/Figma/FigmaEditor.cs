@@ -93,6 +93,7 @@ public sealed class FigmaEditor(PictureShelf pictures, TimeSpan? stepPause = nul
     {
         "silent" => "Figma didn't answer. Check that the Fuse Bridge plugin window is still open, then try again.",
         "moved" => "Another file or page is open in Figma now, so Fuse changed nothing. Ask again on the one you have open.",
+        "switched" => "Another page was opened in Figma, so Fuse stopped. Earlier steps can still be undone.",
         "locked" => $"The layer \"{name}\" is locked, so Fuse left it alone. Unlock it and try again.",
         "font" => $"Figma has no font for \"{name}\", so Fuse skipped this step. Pick another font or add it to Figma.",
         "auto_layout" => $"\"{name}\" is inside an auto layout frame, which decides its position. Ask to change the frame's spacing instead.",
