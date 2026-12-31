@@ -31,9 +31,10 @@ public static partial class SlopCheck
     /// <returns>One line per sign: what kind, then after a colon the words it is about, then what to do instead. Empty for a clean page.</returns>
     public static IReadOnlyList<string> Find(string svg, string asked = "")
     {
-        var root = XElement.Parse(svg);
+        // The space between two tspans is a space between two words.
+        var root = XElement.Parse(svg, LoadOptions.PreserveWhitespace);
         var box = root.Attribute("viewBox")!.Value.Split(' ').Select(Number).ToArray();
-        var (texts, shapes) = Flatten(root);
+        var (texts, shapes) = Flatten(root, box);
         if (texts.Count == 0) return [];
         asked = asked.ToLowerInvariant();
         bool Asked(params string[] words) => words.Any(w => asked.Contains(w, StringComparison.Ordinal));
@@ -111,19 +112,22 @@ public static partial class SlopCheck
 
     // ---- Reading the page
 
-    private static (List<Words>, List<Shape>) Flatten(XElement root)
+    private static (List<Words>, List<Shape>) Flatten(XElement root, double[] box)
     {
         var texts = new List<Words>();
         var shapes = new List<Shape>();
         var order = 0;
         var group = 0;
+        // Percents are parts of the page, as the drawing reads them.
+        double Part(XAttribute a) => !a.Value.EndsWith('%') ? Number(a.Value)
+            : Number(a.Value[..^1]) / 100 * (a.Name.LocalName switch { "x" or "width" or "cx" or "rx" or "r" => box[2], "y" or "height" or "cy" or "ry" => box[3], _ => 1 });
         void Walk(XElement at, (double Scale, double X, double Y) place, string? fill, string font, double size, int inside)
         {
             place = Move(place, at.Attribute("transform")?.Value);
             fill = at.Attribute("fill")?.Value ?? fill;
             font = at.Attribute("font-family")?.Value ?? font;
             size = at.Attribute("font-size") is { } s ? Number(s.Value) : size;
-            double Of(string name) => at.Attribute(name) is { } a ? Number(a.Value) : 0;
+            double Of(string name) => at.Attribute(name) is { } a ? Part(a) : 0;
             Shape Box(string kind, double x, double y, double w, double h, double r = 0) =>
                 new(kind, place.X + x * place.Scale, place.Y + y * place.Scale, w * place.Scale, h * place.Scale, r * place.Scale, fill == "none" ? null : fill ?? "#000000", at.Attribute("stroke")?.Value,
                     at.Attribute("opacity") is null && at.Attribute("fill-opacity") is null ? 1 : Math.Min(at.Attribute("opacity") is null ? 1 : Of("opacity"), at.Attribute("fill-opacity") is null ? 1 : Of("fill-opacity")), ++order);
@@ -133,7 +137,7 @@ public static partial class SlopCheck
                     var parts = at.Elements().Where(e => e.Name.LocalName == "tspan").ToList();
                     // A tspan with a place of its own is another line.
                     var lines = parts.Any(p => p.Attribute("x") is not null || p.Attribute("dy") is not null)
-                        ? parts.Select(p => (p.Value, X: p.Attribute("x") is null ? Of("x") : Number(p.Attribute("x")!.Value), Y: p.Attribute("y") is null ? Of("y") : Number(p.Attribute("y")!.Value))).ToList()
+                        ? parts.Select(p => (p.Value, X: p.Attribute("x") is null ? Of("x") : Part(p.Attribute("x")!), Y: p.Attribute("y") is null ? Of("y") : Part(p.Attribute("y")!))).ToList()
                         : [(at.Value, Of("x"), Of("y"))];
                     var accent = parts.Any(p => p.Value.Trim().Length > 0 && p.Value.Trim() != at.Value.Trim() && (p.Attribute("fill") is { } f && f.Value != fill || p.Attribute("font-style")?.Value == "italic"));
                     foreach (var (said, x, y) in lines)

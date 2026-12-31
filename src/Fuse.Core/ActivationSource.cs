@@ -298,22 +298,24 @@ public sealed class ActivationSource(ISettingsStore settings) : IActivationSourc
 
     void IActivationHost.ReplayMouse()
     {
-        var (message, data) = _mouse;
-        var (flags, amount) = message switch
-        {
-            Native.WmLButtonDown => (Native.MouseEventLeftDown, 0),
-            Native.WmRButtonDown => (Native.MouseEventRightDown, 0),
-            Native.WmMButtonDown => (Native.MouseEventMiddleDown, 0),
-            Native.WmXButtonDown => (Native.MouseEventXDown, data.Data >> 16),
-            Native.WmMouseWheel => (Native.MouseEventWheel, data.Data >> 16),
-            Native.WmMouseHWheel => (Native.MouseEventHWheel, data.Data >> 16),
-            _ => (0u, 0),
-        };
+        var (flags, amount) = ReplayOf(_mouse.Message, _mouse.Data.Data, Native.GetSystemMetrics(Native.SmSwapButton) != 0);
         if (flags == 0) return;
         Native.Input[] input = [new() { Type = 0, Mouse = new() { Data = amount, Flags = flags, ExtraInfo = InjectedMarker } }];
         if (Native.SendInput(1, input, Marshal.SizeOf<Native.Input>()) != 1)
             Trace.TraceError($"Fuse could not send a mouse event to Windows (error {Marshal.GetLastPInvokeError()}).");
     }
+
+    /// <summary>Messages name the button after the user's swap, SendInput the one before it, so with swapped buttons left and right change places.</summary>
+    internal static (uint Flags, int Amount) ReplayOf(int message, int data, bool isSwapped) => message switch
+    {
+        Native.WmLButtonDown => (isSwapped ? Native.MouseEventRightDown : Native.MouseEventLeftDown, 0),
+        Native.WmRButtonDown => (isSwapped ? Native.MouseEventLeftDown : Native.MouseEventRightDown, 0),
+        Native.WmMButtonDown => (Native.MouseEventMiddleDown, 0),
+        Native.WmXButtonDown => (Native.MouseEventXDown, data >> 16),
+        Native.WmMouseWheel => (Native.MouseEventWheel, data >> 16),
+        Native.WmMouseHWheel => (Native.MouseEventHWheel, data >> 16),
+        _ => (0u, 0),
+    };
 
     void IActivationHost.Started(PixelPoint at) => _events.Add(() => Started?.Invoke(at));
     void IActivationHost.Drawing(PixelPoint at) => _events.Add(() => Drawing?.Invoke(at));

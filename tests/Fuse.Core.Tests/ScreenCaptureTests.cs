@@ -124,7 +124,8 @@ public class ScreenCaptureTests
         capture.SaveIfEnabled([1]);
         var (message, cause) = Assert.Single(reports);
         Assert.StartsWith($"Could not save the screenshot to {blocked}: ", message);
-        Assert.EndsWith("Your question was still sent.", message);
+        // True in both editions: the launch edition has no question and sends nothing.
+        Assert.EndsWith("Fuse goes on without the copy.", message);
         Assert.IsAssignableFrom<IOException>(cause);
 
         // Once saving works again, the next failure is news.
@@ -133,6 +134,6 @@ public class ScreenCaptureTests
         await settings.SaveAsync(new(SaveScreenshots: true, ScreenshotFolder: blocked));
         capture.SaveIfEnabled([1]);
         Assert.Equal(2, reports.Count);
-        Assert.EndsWith("Your question was still sent.", reports[1].Message);
+        Assert.EndsWith("Fuse goes on without the copy.", reports[1].Message);
     }
 }

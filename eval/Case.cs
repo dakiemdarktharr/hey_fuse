@@ -50,6 +50,9 @@ public static class Files
     public static List<Call> Calls(string file) => File.Exists(file)
         ? [.. File.ReadLines(file).Where(l => l.Length > 0).Select(l => JsonSerializer.Deserialize<Call>(l, Json)!)] : [];
 
+    /// <summary>A question asked again counts with its last answer.</summary>
+    public static IEnumerable<Call> Latest(IEnumerable<Call> calls) => calls.GroupBy(c => (c.Id, c.Run, c.Turn)).Select(g => g.Last());
+
     public static Screenshot Picture(string name)
     {
         var png = File.ReadAllBytes(Path.Combine(Root, "eval", "designs", name));

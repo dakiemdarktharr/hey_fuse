@@ -39,6 +39,22 @@ public sealed class AttachmentTests : IDisposable
     }
 
     [Fact]
+    public async Task Word_text_written_twice_for_older_programs_is_read_once()
+    {
+        // Word writes a text box in a new and an old form, but an emoji as a letter only in the old one.
+        var path = Path.Combine(_folder, "boxes.docx");
+        using (var zip = ZipFile.Open(path, ZipArchiveMode.Create))
+        using (var entry = new StreamWriter(zip.CreateEntry("word/document.xml").Open()))
+            entry.Write("""
+                <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body><w:p><w:r><mc:AlternateContent>
+                <mc:Choice Requires="wps"><w:txbxContent><w:p><w:r><w:t>Trong</w:t></w:r></w:p></w:txbxContent></mc:Choice>
+                <mc:Fallback><w:txbxContent><w:p><w:r><w:t>Trong</w:t></w:r></w:p></w:txbxContent></mc:Fallback>
+                </mc:AlternateContent></w:r></w:p><w:p><w:r><w:t>Sau </w:t></w:r><w:r><mc:AlternateContent><mc:Choice Requires="w16se"><symbol/></mc:Choice><mc:Fallback><w:t>☺</w:t></mc:Fallback></mc:AlternateContent></w:r></w:p></w:body></w:document>
+                """);
+        Assert.Contains(">\nTrong\nSau ☺\n", (await ReadAsync(path))[0].GetProperty("text").GetString());
+    }
+
+    [Fact]
     public async Task Pdfs_and_images_are_sent_as_they_are()
     {
         Assert.Equal("application/pdf", (await ReadAsync(Write("a.pdf", [1, 2])))[0].GetProperty("source").GetProperty("media_type").GetString());

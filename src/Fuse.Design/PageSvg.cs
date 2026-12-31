@@ -18,7 +18,8 @@ public static class PageSvg
     /// <returns>The page, and how many places were filled.</returns>
     public static (string Svg, int Filled) Fill(string page, string mascot, string logo)
     {
-        var root = XElement.Parse(page);
+        // The space between two tspans is a space between two words.
+        var root = XElement.Parse(page, LoadOptions.PreserveWhitespace);
         var places = root.Descendants().Where(e => e.Attribute("id") is not null).ToList();
         var filled = 0;
         foreach (var place in places)

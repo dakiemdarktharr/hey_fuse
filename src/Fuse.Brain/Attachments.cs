@@ -79,17 +79,33 @@ internal static class Attachments
     /// <summary>Reads as a stream and stops at the limit, so no document can fill memory.</summary>
     private static string ReadWord(string path, string name, CancellationToken ct)
     {
-        const string W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+        const string W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main", Mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
         using var zip = ZipFile.OpenRead(path);
         var entry = zip.GetEntry("word/document.xml") ?? throw new InvalidDataException("No word/document.xml in the file.");
         using var stream = entry.Open();
         using var xml = XmlReader.Create(stream, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit, MaxCharactersInDocument = MaxWordXml });
         var text = new StringBuilder();
         var inText = false;
+        // Word writes some things twice, for example a text box: as a Choice, and as a Fallback for older programs. The Fallback is read
+        // only where the Choice had no text. Holds how long the text was where each open pair began.
+        var pairs = new Stack<int>();
+        int? skipped = null; // the depth of the Fallback being passed over
         void EndLine() { if (text.Length > 0 && text[^1] != '\n') text.Append('\n'); }
         while (xml.Read())
         {
             ct.ThrowIfCancellationRequested();
+            if (skipped is { } depth)
+            {
+                if (xml.NodeType == XmlNodeType.EndElement && xml.Depth == depth) skipped = null;
+                continue;
+            }
+            if (xml.NamespaceURI == Mc && !xml.IsEmptyElement)
+                switch (xml.NodeType, xml.LocalName)
+                {
+                    case (XmlNodeType.Element, "AlternateContent"): pairs.Push(text.Length); break;
+                    case (XmlNodeType.EndElement, "AlternateContent"): pairs.Pop(); break;
+                    case (XmlNodeType.Element, "Fallback") when pairs.TryPeek(out var began) && text.Length > began: skipped = xml.Depth; continue;
+                }
             if (xml.NodeType is XmlNodeType.Element or XmlNodeType.EndElement)
             {
                 var opens = xml.NodeType == XmlNodeType.Element;

@@ -95,7 +95,8 @@ internal sealed class WindowsCopies : ICopies
 
 /// <summary>Through SendInput, each event marked as Fuse's own. After freefall's clients/windows/src/win/input.rs (MIT).</summary>
 /// <param name="send">Hands events to Windows and says how many it took; tests keep them instead.</param>
-internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, Func<int, CancellationToken, Task>? pause = null, ICopies? copies = null) : IHand
+/// <param name="isSwapped">Whether the user has swapped the mouse buttons in Windows.</param>
+internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, Func<int, CancellationToken, Task>? pause = null, ICopies? copies = null, Func<bool>? isSwapped = null) : IHand
 {
     private const uint MouseType = 0, KeyType = 1;
     private const uint MoveFlag = 0x0001, LeftDown = 0x0002, LeftUp = 0x0004, RightDown = 0x0008, RightUp = 0x0010, MiddleDown = 0x0020, MiddleUp = 0x0040,
@@ -108,6 +109,7 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
     private readonly Func<Input[], int> _send = send ?? (i => (int)SendInput((uint)i.Length, i, Marshal.SizeOf<Input>()));
     private readonly Func<int, CancellationToken, Task> _pause = pause ?? Task.Delay;
     private readonly ICopies _copies = copies ?? new WindowsCopies();
+    private readonly Func<bool> _isSwapped = isSwapped ?? (() => GetSystemMetrics(23 /* SM_SWAPBUTTON */) != 0);
     private readonly HashSet<string> _keysDown = [];
     private MouseButton? _buttonDown;
 
@@ -252,7 +254,9 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
     private void Button(MouseButton button, bool down)
     {
         if (down) _buttonDown = button;
-        Send(MouseEvent(button switch
+        // SendInput names the buttons as they are before the user's swap.
+        var sent = button switch { MouseButton.Left when _isSwapped() => MouseButton.Right, MouseButton.Right when _isSwapped() => MouseButton.Left, _ => button };
+        Send(MouseEvent(sent switch
         {
             MouseButton.Right => down ? RightDown : RightUp,
             MouseButton.Middle => down ? MiddleDown : MiddleUp,

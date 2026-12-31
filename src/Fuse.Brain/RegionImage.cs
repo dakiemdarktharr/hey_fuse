@@ -45,15 +45,34 @@ public static class RegionImage
         return (left, top, right, bottom);
     }
 
-    /// <summary>Photographic screens can exceed the API's image limit as PNG; those are sent as JPEG at the same pixel size.</summary>
-    internal static (string MediaType, byte[] Bytes) ForModel(byte[] png, int limit = Attachments.MaxImageBytes)
+    /// <summary>
+    /// Photographic screens can exceed the API's image limit as PNG; those are sent as JPEG at the same pixel size.
+    /// The user's own pictures come in other types too: one the API does not take is sent as PNG.
+    /// </summary>
+    /// <exception cref="BrainException">It is no picture.</exception>
+    internal static (string MediaType, byte[] Bytes) ForModel(byte[] image, int limit = Attachments.MaxImageBytes)
     {
-        if (png.Length <= limit) return ("image/png", png);
-        var encoder = new JpegBitmapEncoder { QualityLevel = 88 };
-        encoder.Frames.Add(BitmapFrame.Create(Decode(png)));
-        using var jpeg = new MemoryStream();
-        encoder.Save(jpeg);
-        return ("image/jpeg", jpeg.ToArray());
+        var type = image.AsSpan() switch
+        {
+            [0x89, (byte)'P', (byte)'N', (byte)'G', ..] => "image/png",
+            [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+            [(byte)'R', (byte)'I', (byte)'F', (byte)'F', _, _, _, _, (byte)'W', (byte)'E', (byte)'B', (byte)'P', ..] => "image/webp",
+            _ => null,
+        };
+        if (type is null) return ForModel(As(new PngBitmapEncoder()), limit);
+        return image.Length <= limit ? (type, image) : ("image/jpeg", As(new JpegBitmapEncoder { QualityLevel = 88 }));
+
+        byte[] As(BitmapEncoder encoder)
+        {
+            try { encoder.Frames.Add(BitmapFrame.Create(Decode(image))); }
+            catch (Exception e) when (e is NotSupportedException or FileFormatException or IOException or ArgumentException)
+            {
+                throw new BrainException("Fuse can't read this picture. Save it as PNG or JPEG, then try again.", e.Message, e);
+            }
+            using var stream = new MemoryStream();
+            encoder.Save(stream);
+            return stream.ToArray();
+        }
     }
 
     private static BitmapSource Decode(byte[] bytes)

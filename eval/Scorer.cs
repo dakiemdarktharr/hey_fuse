@@ -11,7 +11,7 @@ internal static class Scorer
     public static void Print(string file, bool details)
     {
         var cases = Files.Cases().ToDictionary(c => c.Id);
-        var calls = Files.Calls(file);
+        var calls = Files.Latest(Files.Calls(file)).ToList();
         foreach (var set in new[] { "dev", "held" })
         {
             var rows = calls.Where(c => c.Set == set).Select(c => (Case: cases[c.Id], Call: c)).ToList();
@@ -34,7 +34,9 @@ internal static class Scorer
             if (kind.Key == "review")
             {
                 Spread("  flaws first shown, s", kind.Where(c => c.Flaws is { Count: > 0 }).Select(c => c.Early ?? c.Block));
-                Console.WriteLine($"  shown before the review was complete: {kind.Count(c => c.Early is not null)}/{kind.Count(c => c.Flaws is { Count: > 0 })} reviews with flaws; early list same length as the final one: {kind.Count(c => c.Early is not null && c.EarlyFlaws == c.Flaws!.Count)}");
+                // A review that broke after its flaws were shown has an early list and no final one.
+                var flawed = kind.Where(c => c.Flaws is { Count: > 0 }).ToList();
+                Console.WriteLine($"  shown before the review was complete: {flawed.Count(c => c.Early is not null)}/{flawed.Count} reviews with flaws; early list same length as the final one: {flawed.Count(c => c.Early is not null && c.EarlyFlaws == c.Flaws!.Count)}");
                 Spread("  measuring before asking, s", kind.Select(c => (double?)c.MeasureSeconds));
                 Spread("  text done to flaws first shown, s", kind.Where(c => c.Flaws is { Count: > 0 }).Select(c => (c.Early ?? c.Block) - c.LastText));
                 Parts(kind.Where(c => c.Parts is not null).ToList());
@@ -90,7 +92,7 @@ internal static class Scorer
         }
     }
 
-    private static bool Same(Seeded known, GotFlaw got)
+    internal static bool Same(Seeded known, GotFlaw got)
     {
         var (a, b) = (known.Bounds, got.Bounds);
         return Shared(a, b) >= 0.3 * Math.Min(a[2] * (double)a[3], b[2] * (double)b[3]) && Says(got.Title + " " + got.Fix, known.Says);
@@ -107,7 +109,7 @@ internal static class Scorer
         var scored = rows.Select(r => (r.Case, r.Call, Got: Judge(r.Case, r.Call))).ToList();
         Console.WriteLine($"Plans: given {scored.Count(s => s.Call.Plan is not null)}/{rows.Count}, accepted by the editor's checks {scored.Count(s => s.Call.Plan is not null && s.Call.PlanRejected is null)}/{rows.Count}, "
             + $"every target exists {scored.Count(s => s.Got.Unknown.Count == 0 && s.Call.Plan is not null)}/{rows.Count}, everything asked is done {scored.Count(s => s.Got.Missing.Count == 0)}/{rows.Count}, "
-            + $"nothing extra {scored.Count(s => s.Got.Extra.Count == 0)}/{rows.Count}, all right {scored.Count(s => s.Call.PlanRejected is null && s.Got is { Unknown.Count: 0, Missing.Count: 0, Extra.Count: 0 })}/{rows.Count}");
+            + $"nothing extra {scored.Count(s => s.Got.Extra.Count == 0 && s.Call.Plan is not null)}/{rows.Count}, all right {scored.Count(s => s.Call.PlanRejected is null && s.Got is { Unknown.Count: 0, Missing.Count: 0, Extra.Count: 0 })}/{rows.Count}");
         if (!show) return;
         foreach (var (c, call, got) in scored)
         {
@@ -140,6 +142,8 @@ internal static class Scorer
     private static bool Meets(string value, Want want)
     {
         if (want.Is is { } exact) return value.Normalize() == exact.Normalize();
+        // A color the editor refuses, such as "red", is a wrong one.
+        if ((want.ContrastOn is not null || want.Hue is not null) && !Regex.IsMatch(value, @"\A#[0-9a-fA-F]{6}\z")) return false;
         if (want.ContrastOn is { } other) return Contrast(value, other) >= want.Min;
         if (want.Hue is [var from, var to]) return Hue(value) is { } hue && (from <= to ? hue >= from && hue <= to : hue >= from || hue <= to);
         return double.TryParse(value, CultureInfo.InvariantCulture, out var n) && n >= (want.Min ?? n) && n <= (want.Max ?? n);
@@ -171,14 +175,15 @@ internal static class Scorer
     private static void Questions(List<(Case Case, Call Call)> rows, bool show)
     {
         if (rows.Count == 0) return;
+        // An answer that never came has no fault in its wording either, so only those that did are counted.
         // Vietnamese words quoted from the design are fine.
-        bool InEnglish(Call c) => !Regex.IsMatch(Regex.Replace(c.Text, "[\"“][^\"”]*[\"”]", "").Normalize(), "[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", RegexOptions.IgnoreCase);
+        bool InEnglish(Call c) => c.Failed is null && !Regex.IsMatch(Regex.Replace(c.Text, "[\"“][^\"”]*[\"”]", "").Normalize(), "[ăđơưạảấầẩẫậắằẳẵặẹẻẽếềểễệỉịọỏốồổỗộớờởỡợụủứừửữựỳỵỷỹ]", RegexOptions.IgnoreCase);
         bool Facts(Case k, Call c) => k.Says!.All(s => Says(c.Text, s));
-        static bool Plain(Call c) => !Regex.IsMatch(c.Text, @"\*\*|^#|^\s*[-*] |`", RegexOptions.Multiline);
-        static int Sentences(Call c) => Regex.Matches(c.Text, @"[.!?](\s|$)").Count;
+        static bool Plain(Call c) => c.Failed is null && !Regex.IsMatch(c.Text, @"\*\*|^#|^\s*[-*] |`", RegexOptions.Multiline);
+        static bool Short(Call c) => c.Failed is null && Regex.Matches(c.Text, @"[.!?](\s|$)").Count <= 3;
         var placed = rows.Where(r => r.Case.Points is not null || r.Case.Marks is not null).ToList();
         Console.WriteLine($"English questions: answered in English {rows.Count(r => InEnglish(r.Call))}/{rows.Count}, right facts {rows.Count(r => Facts(r.Case, r.Call))}/{rows.Count}, "
-            + $"right place shown {placed.Count(r => Shown(r.Case, r.Call))}/{placed.Count}, no Markdown {rows.Count(r => Plain(r.Call))}/{rows.Count}, at most 3 sentences {rows.Count(r => Sentences(r.Call) <= 3)}/{rows.Count}");
+            + $"right place shown {placed.Count(r => Shown(r.Case, r.Call))}/{placed.Count}, no Markdown {rows.Count(r => Plain(r.Call))}/{rows.Count}, at most 3 sentences {rows.Count(r => Short(r.Call))}/{rows.Count}");
         if (show) foreach (var (c, call) in rows)
             Console.WriteLine($"  {c.Id}: {call.Text} | points {Boxes(call.Points)} marks {Boxes(call.Marks)} {(Facts(c, call) ? "" : "FACTS MISSING")}");
     }
@@ -203,7 +208,7 @@ internal static class Scorer
     private static void Guidance(List<(Case Case, Call Call)> rows, bool show)
     {
         if (rows.Count == 0) return;
-        bool Right(Case c, Call call) => c.Steps![call.Turn - 1] is var s && (s.Points.Length == 0 ? call.Points!.Count == 0 : call.Points!.Count == 1 && Hits(call, s.Image, s.Points));
+        bool Right(Case c, Call call) => call.Failed is null && c.Steps![call.Turn - 1] is var s && (s.Points.Length == 0 ? call.Points!.Count == 0 : call.Points!.Count == 1 && Hits(call, s.Image, s.Points));
         var going = rows.Where(r => r.Case.Steps![r.Call.Turn - 1].Points.Length > 0).ToList();
         var ending = rows.Except(going).ToList();
         Console.WriteLine($"Guidance: right next control {going.Count(r => Right(r.Case, r.Call))}/{going.Count}, stops pointing when done {ending.Count(r => Right(r.Case, r.Call))}/{ending.Count}");

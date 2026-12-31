@@ -68,7 +68,7 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
         CaptureObstacle.OffScreen => "This window is outside every screen, so Fuse couldn't capture it. Move it onto a screen, then try again.",
         CaptureObstacle.Hidden => "This window is hidden or on another virtual desktop, so Fuse couldn't capture it and nothing was sent. Switch to it, then try again.",
         CaptureObstacle.Covered => "Another window is over this one and Fuse couldn't capture it on its own, so nothing was sent. Minimize or move the other window, then try again.",
-        _ => "Fuse couldn't capture this window, so nothing was sent. Circle the part you want looked at instead.",
+        _ => "Fuse couldn't capture this window, so nothing was sent. Try again, or open what it shows in another window.",
     };
 
 
@@ -131,7 +131,7 @@ public sealed class ScreenCapture(ISettingsStore settings) : IScreenCapture
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
             if (Interlocked.Exchange(ref _saveFailing, 1) == 1) return;
-            SaveFailed?.Invoke($"Could not save the screenshot to {folder}: {e.Message} Your question was still sent.", e);
+            SaveFailed?.Invoke($"Could not save the screenshot to {folder}: {e.Message} Fuse goes on without the copy.", e);
         }
     }
 
