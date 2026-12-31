@@ -34,7 +34,19 @@ public static class LiveCheck
     /// <param name="Seen">Found under its old words.</param>
     /// <param name="Reads">Found under the words the user gave it.</param>
     /// <param name="X">How far the page is scrolled.</param>
-    private sealed record Matches(Dictionary<string, MockupElement> Seen, Dictionary<string, MockupElement> Reads, int X, int Y);
+    /// <param name="Still">What the user left alone and is there: where it was, and where it is.</param>
+    private sealed record Matches(Dictionary<string, MockupElement> Seen, Dictionary<string, MockupElement> Reads, int X, int Y, (PixelRect Was, PixelRect Is)[] Still)
+    {
+        /// <summary>How far the page went at one height: a header may stay where everything under it moves up.</summary>
+        public (int X, int Y) At(PixelRect place)
+        {
+            if (Still.Length == 0) return (X, Y);
+            int Off((PixelRect Was, PixelRect Is) s) => Math.Max(0, Math.Max(s.Was.Y - place.Y - place.Height + 1, place.Y - s.Was.Y - s.Was.Height + 1));
+            var least = Still.Min(Off);
+            var row = Still.Where(s => Off(s) == least).ToArray();
+            return (Middle(row.Select(s => s.Is.X - s.Was.X)), Middle(row.Select(s => s.Is.Y - s.Was.Y)));
+        }
+    }
 
     /// <returns>Null when this is another page.</returns>
     private static Matches? Match(Mockup before, IReadOnlyDictionary<string, MockupElement> all, Mockup now)
@@ -72,7 +84,7 @@ public static class LiveCheck
             MockupElement[] alone = [.. named.Where(e => e.Kind != MockupKind.Box && IsKept(e) && LivePage.Meet(Moved(e.Bounds, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is not null)];
             if (alone.Length == 0 || alone.Count(e => seen.ContainsKey(e.Id)) < alone.Length * SamePageRenamed) return null;
         }
-        return new(seen, reads, dx, dy);
+        return new(seen, reads, dx, dy, [.. still.Select(e => (e.Bounds, seen[e.Id].Bounds))]);
 
         void Take(Dictionary<string, MockupElement> into, MockupElement e, string? key, params PixelRect[] near)
         {
@@ -105,10 +117,19 @@ public static class LiveCheck
     public static Result? Compare(Mockup before, Mockup wanted, Mockup now, IReadOnlySet<string>? overtaken = null)
     {
         var all = wanted.Elements.ToDictionary(e => e.Id);
-        if (Match(before, all, now) is not var (seen, reads, dx, dy)) return null;
+        if (Match(before, all, now) is not { } found) return null;
+        var (seen, reads, dx, dy, _) = found;
         var tree = new LiveTree(before);
         bool IsOvertaken(string id) => overtaken?.Contains(id) == true;
-        bool IsInView(PixelRect old) => LivePage.Meet(Moved(old, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is not null;
+        // What was taken away or has another size moves what is under it by about as much. A header that stays while the rest is scrolled
+        // looks the same but for the distance.
+        var arranged = wanted.Arranged.SelectMany(a => a.Ids).ToHashSet();
+        var grown = before.Elements.Where(e => tree.Parent(e.Id) is not { } p || all.ContainsKey(p)).Sum(e =>
+            !all.TryGetValue(e.Id, out var want) || arranged.Contains(e.Id) ? e.Bounds.Height : Math.Abs(want.Bounds.Height - e.Bounds.Height));
+        PixelRect Placed(PixelRect old) => grown > 0 && found.At(old) is var (x, y) && Math.Abs(y - dy) <= grown + 64 ? Moved(old, x, y) : Moved(old, dx, dy);
+        PixelRect? InView(PixelRect old) => LivePage.Meet(Placed(old), new(0, 0, now.Source.Width, now.Source.Height));
+        bool IsInView(PixelRect old) => InView(old) is not null;
+        MockupElement? Found(string id) => reads.GetValueOrDefault(id) ?? seen.GetValueOrDefault(id);
 
         int landed = 0, asked = 0, unnamed = 0, outOfView = 0;
         var left = new List<DesignFlaw>();
@@ -118,9 +139,9 @@ public static class LiveCheck
         foreach (var switched in wanted.Arranged)
         {
             if (switched.Ids.Any(IsOvertaken)) continue;
-            var things = switched.Ids.Where(seen.ContainsKey).Select(i => seen[i]).ToArray();
+            var things = switched.Ids.Select(Found).OfType<MockupElement>().ToArray();
             var groups = switched.Groups.Count > 0 ? switched.Groups : [.. switched.Ids.Select(i => new[] { i })];
-            PixelRect[] boxes = [.. groups.Select(g => g.Where(seen.ContainsKey).Select(i => seen[i].Bounds).ToArray()).Where(g => g.Length > 0).Select(MockupEditor.Union)];
+            PixelRect[] boxes = [.. groups.Select(g => g.Select(Found).OfType<MockupElement>().Select(e => e.Bounds).ToArray()).Where(g => g.Length > 0).Select(MockupEditor.Union)];
             if (boxes.Length < 2)
             {
                 if (groups.Count(g => g.Any(all.ContainsKey)) > 1) unnamed++;
@@ -156,7 +177,7 @@ public static class LiveCheck
             // A panel is known by its words; when those changed, by what still lies on it.
             if (it is null && was.Kind == MockupKind.Box)
                 it = now.Elements.Where(e => e.Kind == MockupKind.Box && before.Elements.Any(c => tree.Parent(c.Id) == was.Id && seen.TryGetValue(c.Id, out var child) && LiveTree.Holds(e.Bounds, child.Bounds))).MinBy(e => LivePage.Area(e.Bounds));
-            var place = Moved(want.Bounds, dx, dy);
+            var place = Placed(want.Bounds);
             var isOut = !IsInView(was.Bounds) && !IsInView(want.Bounds);
             if (retyped)
             {
@@ -165,6 +186,8 @@ public static class LiveCheck
                 var isDone = Key(want) is null ? old is null : it is not null && Spaced(it.Text) == Spaced(want.Text);
                 if (it is null && old is null && isOut) outOfView++;
                 else Say(isDone, Words.Get("CheckText", Name(was)), Words.Get("CheckTextNow", AiBrief.Clean(want.Text, AiBrief.MostOwnChars)), old?.Bounds ?? place, FlawSeverity.Major);
+                // With its old words it still tells whether the rest was done.
+                it ??= old;
             }
             if (it is null)
             {
@@ -185,7 +208,7 @@ public static class LiveCheck
             else if (isResized)
                 Say(Close(it.Bounds.Width, want.Bounds.Width) && Close(it.Bounds.Height, want.Bounds.Height), Words.Get("CheckSize", Name(it)), Words.Get("CheckSizeTo", want.Bounds.Width, want.Bounds.Height), it.Bounds, FlawSeverity.Major);
             if (isMoved && want.Angle == 0)
-                Say(Math.Abs(it.Bounds.X - place.X) <= near && Math.Abs(it.Bounds.Y - place.Y) <= near, Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, place)), it.Bounds, FlawSeverity.Major);
+                Say(new[] { place, Moved(want.Bounds, dx, dy), Along(want.Bounds, found.At(want.Bounds)), Along(want.Bounds, found.At(was.Bounds)) }.Any(p => Math.Abs(it.Bounds.X - p.X) <= near && Math.Abs(it.Bounds.Y - p.Y) <= near), Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, place)), it.Bounds, FlawSeverity.Major);
             string[] wrong = [.. new[] { (was.FillHex, want.FillHex, it.FillHex), (was.TextHex, want.TextHex, it.TextHex) }
                 .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !(MockupArt.Parse(c.Item3) is { } seenNow && Pixels.Distance(seenNow, MockupArt.Parse(c.Item2)!.Value) <= 24)).Select(c => c.Item2!)];
             if (IsPaintedAlong(was, want))
@@ -200,7 +223,7 @@ public static class LiveCheck
         // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
         foreach (var was in before.Elements)
             if (was.Control is not null && !IsOvertaken(was.Id) && all.TryGetValue(was.Id, out var kept) && kept.Text == was.Text && Key(was) is not null && !seen.ContainsKey(was.Id)
-                && LivePage.Meet(Moved(was.Bounds, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is { } spot)
+                && InView(was.Bounds) is { } spot)
                 left.Insert(0, new(Words.Get("CheckLost", Name(was)), Words.Get("CheckLostFix", was.Control), FlawSeverity.Critical, spot));
         // The user's words cannot be measured, so they judge them.
         foreach (var note in wanted.Notes)
@@ -223,6 +246,7 @@ public static class LiveCheck
 
     private static string Name(MockupElement e) => AiBrief.Name(e);
     private static PixelRect Moved(PixelRect r, int dx, int dy) => r with { X = r.X + dx, Y = r.Y + dy };
+    private static PixelRect Along(PixelRect r, (int X, int Y) by) => Moved(r, by.X, by.Y);
     private static bool Close(int a, int b) => Math.Abs(a - b) <= Math.Max(8, b * .08);
 
     private static int Middle(IEnumerable<int> values)

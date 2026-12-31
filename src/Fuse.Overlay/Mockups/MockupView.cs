@@ -130,6 +130,8 @@ internal sealed class MockupView : Canvas
         Height = height;
         _stripHolder.Width = Math.Max(0, width - 36);
         PlacePins();
+        FinishRetyping();
+        if (Note is { } note) PlaceNote(note);
         Draw();
     }
 
@@ -496,6 +498,13 @@ internal sealed class MockupView : Canvas
         CloseNote();
         Note = note;
         Children.Add(note);
+        PlaceNote(note);
+        Draw();
+        return note;
+    }
+
+    private void PlaceNote(NoteBox note)
+    {
         note.Measure(new Size(NoteBox.BoxWidth, double.PositiveInfinity));
         var page = ToView(new(0, 0, _editor.Width, _editor.Height));
         var area = _editor.Focus is { } focus ? ToView(focus) : new Rect(page.Left, page.Top, 0, 0);
@@ -504,8 +513,6 @@ internal sealed class MockupView : Canvas
         var y = Math.Clamp(area.Top, StripRoom, Math.Max(StripRoom, Height - size.Height - 8));
         SetLeft(note, x);
         SetTop(note, y);
-        Draw();
-        return note;
     }
 
     public void CloseNote()

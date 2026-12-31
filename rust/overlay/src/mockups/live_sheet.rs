@@ -99,9 +99,27 @@ impl LiveSheet {
                 h.bounds.intersect(was.bounds).is_some() && !holds(was.bounds, h.bounds) && !holds(h.bounds, was.bounds)
             };
             if gone_ids.contains(&*e.id) || holes.iter().any(lost_a_piece) && !lies_in_gone(&e.id) {
-                self.draw_part(canvas, e, was, &all, &gone, hidden == Some(&e.id));
+                self.draw_part(canvas, e, was, &all, &self.left_out(e, was, &gone_ids), hidden == Some(&e.id));
             }
         }
+    }
+
+    /// What is on its place of the page but is not drawn as a part of it.
+    fn left_out(&self, e: &MockupElement, was: &MockupElement, gone: &HashSet<&str>) -> Vec<&MockupElement> {
+        let is_gone = |p: &MockupElement| gone.contains(&*p.id);
+        let is_on = |g: &MockupElement| self.tree.around(&g.id).any(|a| a.id == e.id);
+        let is_across = |p: &MockupElement| p.bounds.intersect(was.bounds).is_some() && !holds(p.bounds, was.bounds);
+        // What lay over its edge, as a badge does, is not part of it. When it goes away that is drawn again on its own, and so is left out.
+        let is_away = is_gone(e) && (e.bounds != was.bounds || e.angle != 0.0) && !self.tree.around(&e.id).any(is_gone);
+        let hangs_over = |g: &MockupElement| {
+            (is_away || is_gone(g))
+                && area(g.bounds) < area(was.bounds)
+                && g.bounds.intersect(was.bounds).is_some()
+                && !is_on(g)
+                && !holds(was.bounds, g.bounds)
+                && !self.tree.around(&g.id).any(|p| is_gone(p) || is_across(p))
+        };
+        self.tree.was().iter().filter(|g| is_gone(g) && is_on(g) || hangs_over(g)).collect()
     }
 
     fn ground(&self, holes: &[&MockupElement]) -> Image {
@@ -125,18 +143,17 @@ impl LiveSheet {
         e: &MockupElement,
         was: &MockupElement,
         all: &ById,
-        gone: &[&MockupElement],
+        left_out: &[&MockupElement],
         is_wordless: bool,
     ) {
         let r = art::to_rect(e.bounds);
         let is_retyped = is_wordless || e.text != was.text && e.kind != MockupKind::Image;
         let ground = self.new_ground(e, was, all);
-        let holes: Vec<_> = gone.iter().copied().filter(|g| self.tree.around(&g.id).any(|a| a.id == e.id)).collect();
         // What lies on something turned is turned with it, also when it has to be drawn on its own.
         let around = self.tree.around(&e.id).filter_map(|p| all.get(&*p.id).copied());
         let turned = std::iter::once(e).chain(around.filter(|p| holds(p.bounds, e.bounds))).find(|p| p.angle != 0.0);
         canvas.with_transform(turned.map_or(Matrix::IDENTITY, art::turn), |canvas| {
-            canvas.image(&self.part(e, was, &holes, ground, is_retyped), r, None, 1.0);
+            canvas.image(&self.part(e, was, left_out, ground, is_retyped), r, None, 1.0);
             if let Some(text) = e.text.as_deref().filter(|t| is_retyped && !is_wordless && !t.is_empty()) {
                 let ink = art::parse(e.text_hex.as_deref()).unwrap_or_else(|| art::readable(ground.or(Some(self.look(was).ground))));
                 let stand = match e.kind {

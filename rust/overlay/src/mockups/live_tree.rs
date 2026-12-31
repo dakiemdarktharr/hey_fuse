@@ -53,9 +53,6 @@ impl LiveTree {
     pub fn parent(&self, id: &str) -> Option<&MockupElement> {
         self.around(id).next()
     }
-    pub fn has_children(&self, id: &str) -> bool {
-        self.places.get(id).is_some_and(|i| self.parents.contains(&Some(*i)))
-    }
     /// Everything the element lay in, nearest first.
     pub fn around(&self, id: &str) -> impl Iterator<Item = &MockupElement> {
         let up = |i: &usize| self.parents[*i];
@@ -64,8 +61,21 @@ impl LiveTree {
 
     /// How far what it lies in has moved, which takes it along.
     pub fn along(&self, id: &str, all: &ById) -> (i32, i32) {
-        let went = |was: &MockupElement| Some(moved(was.bounds, all.get(&*was.id)?.bounds));
+        let went = |parent: &MockupElement| {
+            let (was, now) = (parent.bounds, all.get(&*parent.id)?.bounds);
+            let (right, down) = moved(was, now);
+            // Pulled by its left or top edge it only grew: nothing on it went anywhere.
+            Some((if now.right() == was.right() { 0 } else { right }, if now.bottom() == was.bottom() { 0 } else { down }))
+        };
         self.parent(id).and_then(went).unwrap_or_default()
+    }
+
+    /// Something that lay right on it went the same way, or away with it.
+    pub fn took_along(&self, id: &str, all: &ById) -> bool {
+        let Some(place) = self.places.get(id).copied() else { return false };
+        let way = |was: &MockupElement| all.get(&*was.id).map(|now| moved(was.bounds, now.bounds));
+        let went = way(&self.was[place]);
+        self.was.iter().zip(&self.parents).any(|(child, parent)| *parent == Some(place) && way(child) == went)
     }
 
     /// The user moved it itself: it neither went along with what it lies in nor stands where a row or column put it.

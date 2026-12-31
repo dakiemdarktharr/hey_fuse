@@ -34,7 +34,18 @@ internal sealed class LiveTree
 
     /// <summary>How far what it lies in has moved, which takes it along.</summary>
     public (int X, int Y) Along(string id, IReadOnlyDictionary<string, MockupElement> all)
-        => Parent(id) is { } p && all.TryGetValue(p, out var now) && _was[p] is var was ? (now.Bounds.X - was.Bounds.X, now.Bounds.Y - was.Bounds.Y) : default;
+    {
+        if (Parent(id) is not { } p || !all.TryGetValue(p, out var now)) return default;
+        var was = _was[p].Bounds;
+        // Pulled by its left or top edge it only grew: nothing on it went anywhere.
+        return (now.Bounds.X + now.Bounds.Width == was.X + was.Width ? 0 : now.Bounds.X - was.X, now.Bounds.Y + now.Bounds.Height == was.Y + was.Height ? 0 : now.Bounds.Y - was.Y);
+    }
+
+    /// <summary>Something that lay right on it went the same way, or away with it.</summary>
+    public bool TookAlong(string id, IReadOnlyDictionary<string, MockupElement> all) => _parents.Where(p => p.Value == id).Select(p => p.Key).Any(child =>
+        !all.TryGetValue(child, out var there) ? !all.ContainsKey(id) : all.TryGetValue(id, out var now) && Way(there) == Way(now));
+
+    private (int X, int Y) Way(MockupElement now) => (now.Bounds.X - _was[now.Id].Bounds.X, now.Bounds.Y - _was[now.Id].Bounds.Y);
 
     /// <summary>The user moved it itself: it neither went along with what it lies in nor stands where a row or column put it.</summary>
     public bool IsMoved(MockupElement now, IReadOnlyDictionary<string, MockupElement> all, IReadOnlyList<MockupArrangement> arranged)
@@ -136,7 +147,11 @@ internal sealed class LiveSheet(BitmapSource source, Mockup original)
         // What lies on something turned is turned with it, also when it has to be drawn on its own.
         var turned = e.Angle != 0 ? e : Tree.Around(e.Id).Select(id => all.GetValueOrDefault(id)).FirstOrDefault(p => p is { Angle: not 0 } && LiveTree.Holds(p.Bounds, e.Bounds));
         dc.PushTransform(turned is null ? Transform.Identity : new RotateTransform(turned.Angle, turned.Bounds.X + turned.Bounds.Width / 2.0, turned.Bounds.Y + turned.Bounds.Height / 2.0));
-        dc.DrawImage(Part(e, was, [.. gone.Values.Where(g => Tree.Around(g.Id).Contains(e.Id))], ground, retyped), r);
+        // What lay over its edge, as a badge does, is not part of it. When it goes away that is drawn again on its own, and so is left out.
+        var isAway = gone.ContainsKey(e.Id) && (e.Bounds != was.Bounds || e.Angle != 0) && !Tree.Around(e.Id).Any(gone.ContainsKey);
+        bool HangsOver(MockupElement g) => (isAway || gone.ContainsKey(g.Id)) && LivePage.Area(g.Bounds) < LivePage.Area(was.Bounds) && LivePage.Meet(g.Bounds, was.Bounds) is not null
+            && !Tree.Around(g.Id).Contains(e.Id) && !LiveTree.Holds(was.Bounds, g.Bounds) && !Tree.Around(g.Id).Any(p => gone.ContainsKey(p) || LivePage.Meet(Tree.Before(p)!.Bounds, was.Bounds) is not null && !LiveTree.Holds(Tree.Before(p)!.Bounds, was.Bounds));
+        dc.DrawImage(Part(e, was, [.. Tree.Was.Where(g => gone.ContainsKey(g.Id) && Tree.Around(g.Id).Contains(e.Id) || HangsOver(g))], ground, retyped), r);
         if (retyped && !wordless && e.Text is { Length: > 0 } text)
         {
             var ink = MockupArt.Parse(e.TextHex) ?? MockupArt.Readable(ground ?? Look(was).Ground);

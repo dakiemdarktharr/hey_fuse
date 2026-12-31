@@ -591,6 +591,180 @@ public class LiveTests
         Assert.Equal((0, 0, 1), (result.Landed, result.Wanted, result.OutOfView));
     });
 
+    /// <summary>A header with a way in, one large card, and more under it than over it.</summary>
+    private static readonly LiveSamples.Part[] Tall =
+    [
+        Shop, new("Button", "Log in", new(880, 20, 90, 36), LiveSamples.Green, Colors.White, 16), new("Link", "Help", new(600, 26, 60, 24), null, LiveSamples.Green, 17),
+        new("", "", new(60, 100, 880, 260), LiveSamples.Card), new("Text", "Big summer sale", new(100, 140, 300, 40), null, LiveSamples.Dark, 30),
+        .. new[] { "Kettles", "Lamps", "Bikes", "Chairs", "Tables" }.Select((n, i) => new LiveSamples.Part("Text", n, new(60, 400 + i * 50, 120, 30), null, LiveSamples.Dark, 22)),
+    ];
+
+    /// <summary>The page once its large card is gone: what was under it has moved up.</summary>
+    private static LiveSamples.Part[] Short(Func<LiveSamples.Part, LiveSamples.Part?> how) =>
+        [.. Tall.Where(p => p.Kind != "" && p.Name != "Big summer sale").Select(p => p.Place.Y >= 400 ? p with { Place = Rect.Offset(p.Place, 0, -280) } : p).Select(how).OfType<LiveSamples.Part>()];
+
+    [Fact]
+    public void What_got_lost_over_a_card_that_was_taken_away_is_still_said() => Ui.Run(() =>
+    {
+        var page = Build(Tall);
+        var editor = new MockupEditor(page);
+        editor.Select(page.Elements.Single(e => e.Kind == MockupKind.Box).Id);
+        editor.Remove();
+        Assert.Empty(LiveCheck.Compare(page, editor.State, Build(Short(p => p)))!.Left);
+        var result = LiveCheck.Compare(page, editor.State, Build(Short(p => p.Name == "Log in" ? null : p)))!;
+        Assert.Contains("Log in", Assert.Single(result.Left).Title);
+        // Out of sight because the page is scrolled under a header that stays is not lost.
+        LiveSamples.Part[] side = [.. Tall.Where(p => p.Name is not ("Help" or "Log in")), new("Button", "Buy", new(700, 300, 90, 36), LiveSamples.Green, Colors.White, 16), new("Text", "Menu", new(20, 300, 30, 20), null, LiveSamples.Dark, 14)];
+        page = Build(side);
+        editor = new MockupEditor(page);
+        editor.Select(Part(page, "Tables").Id);
+        editor.Remove();
+        result = LiveCheck.Compare(page, editor.State, Build(side.Select(p => p.Place.Y < 60 || p.Name == "Menu" ? p : p with { Place = Rect.Offset(p.Place, 0, -390) }).Where(p => p.Place.Y > 0 && p.Name != "Tables")))!;
+        Assert.Empty(result.Left);
+    });
+
+    [Fact]
+    public void What_was_moved_over_a_card_that_was_taken_away_is_looked_for_where_it_belongs() => Ui.Run(() =>
+    {
+        var page = Build(Tall);
+        var editor = new MockupEditor(page);
+        editor.Select(page.Elements.Single(e => e.Kind == MockupKind.Box).Id);
+        editor.Remove();
+        editor.Select(Part(page, "Help").Id);
+        editor.Nudge(100, 0);
+        var result = LiveCheck.Compare(page, editor.State, Build(Short(p => p.Name == "Help" ? p with { Place = Rect.Offset(p.Place, 100, 0) } : p)))!;
+        Assert.Empty(result.Left);
+        Assert.Equal(result.Wanted, result.Landed);
+        result = LiveCheck.Compare(page, editor.State, Build(Short(p => p)))!;
+        Assert.Contains("Help", Assert.Single(result.Left).Title);
+    });
+
+    [Fact]
+    public void A_card_dragged_over_a_button_moved_before_leaves_it_there() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Select(Part(page, "Book a seat").Id);
+        editor.Nudge(20, 60);
+        var put = Part(editor.State, "Book a seat").Bounds;
+        var card = Panel(page, "Kettles");
+        var at = new PixelPoint(card.Bounds.X + 5, card.Bounds.Y + 5);
+        editor.Press(at);
+        var under = put.Y - card.Bounds.Y - 60;
+        editor.Drag(new(at.X, at.Y + under));
+        Assert.True(LiveTree.Holds(editor.Find(card.Id)!.Bounds, put));
+        editor.Drag(new(at.X, at.Y + under + 1));
+        Assert.Equal(put, Part(editor.State, "Book a seat").Bounds);
+        editor.Release();
+        Assert.Equal(put, Part(editor.State, "Book a seat").Bounds);
+
+        editor.Undo();
+        editor.Select(card.Id);
+        for (var i = 0; i < 4; i++) editor.Nudge(0, 100);
+        Assert.Equal(put, Part(editor.State, "Book a seat").Bounds);
+    });
+
+    [Fact]
+    public void A_card_pulled_wider_by_its_left_edge_did_not_take_anything_along() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        var card = Panel(page, "Kettles");
+        editor.Select(card.Id);
+        var edge = new PixelPoint(card.Bounds.X, card.Bounds.Y + card.Bounds.Height / 2);
+        editor.Press(edge);
+        editor.Drag(new(edge.X - 40, edge.Y));
+        editor.Release();
+        Assert.Equal(40, editor.Find(card.Id)!.Bounds.Width - card.Bounds.Width);
+        Assert.DoesNotContain("everything on it", Assert.Single(AiBrief.LiveChanges(page, editor.State)));
+    });
+
+    [Fact]
+    public void A_badge_over_the_edge_of_a_card_goes_whole() => Ui.Run(() =>
+    {
+        var red = Color.FromRgb(0xC0, 0x10, 0x20);
+        LiveSamples.Part[] parts = [Shop, new("", "", new(100, 100, 400, 240), LiveSamples.Card), new("Text", "A lamp", new(130, 260, 120, 30), null, LiveSamples.Dark, 22), new("Button", "Sale", new(450, 80, 100, 50), red, Colors.White, 16)];
+        var page = Build(parts);
+        var source = Pixels.From(BitmapFrame.Create(new MemoryStream(page.Source.Png), BitmapCreateOptions.None, BitmapCacheOption.OnLoad)).Freeze();
+        var (card, badge) = (page.Elements.Single(e => e.Kind == MockupKind.Box), Part(page, "Sale"));
+        PixelPoint on = new(badge.Bounds.X + 14, badge.Bounds.Y + 36), beside = new(badge.Bounds.X + 80, badge.Bounds.Y + 25);
+        Pixels Picture(MockupEditor editor) => Pixels.From(new MockupArt(source, new LiveSheet(source, page)).Picture(editor.State, editor.InDrawingOrder, editor.Homes));
+        Assert.Equal(red, Pixels.From(source).At(on.X, on.Y));
+
+        var editor = new MockupEditor(page);
+        editor.Select(badge.Id);
+        editor.Remove();
+        var picture = Picture(editor);
+        Assert.True(Pixels.Distance(picture.At(on.X, on.Y), LiveSamples.Card) < 12, picture.At(on.X, on.Y).ToString());
+        Assert.True(Pixels.Distance(picture.At(beside.X, beside.Y), LiveSamples.Paper) < 12, picture.At(beside.X, beside.Y).ToString());
+
+        editor = new MockupEditor(page);
+        editor.Select(card.Id);
+        editor.Nudge(0, 300);
+        picture = Picture(editor);
+        Assert.Equal(red, picture.At(on.X, on.Y));
+        Assert.Equal(red, picture.At(beside.X, beside.Y));
+        Assert.True(Pixels.Distance(picture.At(on.X, on.Y + 300), LiveSamples.Card) < 12, picture.At(on.X, on.Y + 300).ToString());
+    });
+
+    [Fact]
+    public void A_part_put_on_a_turned_card_can_be_taken_hold_of_again() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        var card = Panel(page, "Lamps");
+        editor.Select(card.Id);
+        editor.Press(editor.Knob(card));
+        editor.Drag(new(card.Bounds.Center.X + 200, card.Bounds.Center.Y - 1100));
+        editor.Release();
+        Assert.NotEqual(0, editor.Find(card.Id)!.Angle);
+        var button = Part(page, "Book a seat");
+        editor.Select(button.Id);
+        editor.Nudge(card.Bounds.Center.X - button.Bounds.Center.X, card.Bounds.Center.Y - button.Bounds.Center.Y);
+        editor.Select(null);
+        Assert.Equal(button.Id, editor.Hit(card.Bounds.Center));
+    });
+
+    [Fact]
+    public void A_row_that_became_a_column_with_new_words_in_it_is_checked_whole() => Ui.Run(() =>
+    {
+        LiveSamples.Part[] Pair(string name, int x, int y) => [Shop, new("Button", "Book a seat", new(60, 200, 180, 48), LiveSamples.Green, Colors.White, 18), new("Button", name, new(x, y, 180, 48), LiveSamples.Green, Colors.White, 18)];
+        var page = Build(Pair("Call us", 260, 200));
+        var editor = new MockupEditor(page);
+        editor.Select(Part(page, "Book a seat").Id);
+        editor.Toggle(Part(page, "Call us").Id);
+        editor.Arrange();
+        Assert.True(Assert.Single(editor.State.Arranged).IsColumn);
+        var put = Part(editor.State, "Call us").Bounds;
+        editor.Retype(Part(page, "Call us").Id, "Write to us");
+        var result = LiveCheck.Compare(page, editor.State, Build(Pair("Write to us", put.X, put.Y - LiveSamples.Bar)))!;
+        Assert.Equal((2, 2, 0), (result.Landed, result.Wanted, result.Unknown));
+    });
+
+    [Fact]
+    public void A_part_with_new_words_place_and_colour_is_three_changes_when_none_was_made() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        var button = Part(page, "Book a seat");
+        editor.Retype(button.Id, "Buy");
+        editor.Select(button.Id);
+        editor.Nudge(300, 60);
+        editor.Recolour("#C01020");
+        var result = LiveCheck.Compare(page, editor.State, Build())!;
+        Assert.Equal((0, 3, 3), (result.Landed, result.Wanted, result.Left.Count));
+    });
+
+    [Fact]
+    public void An_open_note_stays_in_sight_when_the_screen_gets_smaller() => InWindow((window, _) =>
+    {
+        Circle(window.Editor, 780, 400);
+        var note = window.View.Note!;
+        window.View.Place(new(new(0, 0, 900, 700), new(0, 0, 900, 700), 1));
+        Assert.InRange(System.Windows.Controls.Canvas.GetLeft(note), 0, window.View.Width - Mockups.NoteBox.BoxWidth);
+        Assert.InRange(System.Windows.Controls.Canvas.GetTop(note), 0, window.View.Height - 50);
+    });
+
     [Fact]
     public void Things_side_by_side_over_a_paragraph_are_not_a_row_with_it() => Ui.Run(() =>
     {

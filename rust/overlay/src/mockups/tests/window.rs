@@ -10,7 +10,7 @@ use fuse_ui::*;
 
 use crate::mockups::art::{MOTION_LENGTH, motion};
 use crate::mockups::editor::{Editor, Press};
-use crate::mockups::note_box::NoteBox;
+use crate::mockups::note_box::{BOX_WIDTH, NoteBox};
 use crate::mockups::note_sheet;
 use crate::mockups::pins::PIN;
 use crate::mockups::samples::*;
@@ -619,6 +619,29 @@ fn another_screen_layout_keeps_the_work() {
     assert_eq!(element(&window, "button").bounds.x, 74);
     let page = window.view.to_units().bounds(rect(0.0, 0.0, 800.0, 500.0));
     assert!(page.right() <= 1280.0 && page.bottom() <= 720.0, "{page:?}");
+}
+
+#[test]
+fn an_open_note_stays_in_sight_when_the_screen_gets_smaller() {
+    let desk = Desk::new("smaller");
+    let window = desk.open(live(), &[]);
+    circle(&window, 780, 400);
+    desk.stage.change_display(&[screen(900, 700, 1.0, 0, 0)]);
+    desk.host().lay_out();
+    let place = note(&window).el.rect();
+    assert!((0.0..=900.0 - BOX_WIDTH).contains(&place.x) && (0.0..=650.0).contains(&place.y), "{place:?}");
+}
+
+#[test]
+fn words_being_retyped_are_kept_when_the_screen_changes() {
+    let desk = Desk::new("retyped");
+    let window = desk.open(pricing(), &[]);
+    window.view.start_retyping(&element(&window, "button"));
+    let field = window.view.retyping().unwrap();
+    field.widget::<Input>().unwrap().set_text(&field, "Mua");
+    desk.stage.change_display(&[screen(1600, 900, 1.25, 0, 0)]);
+    assert!(window.view.retyping().is_none());
+    assert_eq!(element(&window, "button").text.as_deref(), Some("Mua"));
 }
 
 /// Not a check: draws the editor for looking at. `FUSE_PICTURES` names the folder.

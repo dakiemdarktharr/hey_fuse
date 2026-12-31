@@ -13,6 +13,7 @@ use crate::mockups::brief::{self, DATA_END, DATA_START, PinState, live_changes};
 use crate::mockups::editor::{Editor, Press};
 use crate::mockups::live_check::{Checked, compare, overtaken};
 use crate::mockups::live_sheet::LiveSheet;
+use crate::mockups::live_tree::holds;
 use crate::mockups::samples::*;
 use crate::mockups::{live_page, note_sheet};
 use crate::stage::offscreen::color_at;
@@ -571,6 +572,203 @@ fn a_change_nobody_can_check_is_not_taken_for_done() {
     let scrolled: Vec<_> = crate::mockups::samples::page().into_iter().map(up).filter(|p| p.place.y > 0.0).collect();
     let result = check(&page, &editor, &build(&scrolled));
     assert_eq!((result.landed, result.wanted, result.out_of_view), (0, 0, 1));
+}
+
+/// A header with a way in, one large card, and more under it than over it.
+fn tall() -> Vec<Part> {
+    let row = |(i, name): (i32, &str)| part("Text", name, rect(60.0, 400.0 + i as f64 * 50.0, 120.0, 30.0), None, Some((DARK, 22.0)));
+    let mut all = shop(&[]);
+    all.extend([
+        part("Button", "Log in", rect(880.0, 20.0, 90.0, 36.0), Some(GREEN), Some((Color::WHITE, 16.0))),
+        part("Link", "Help", rect(600.0, 26.0, 60.0, 24.0), None, Some((GREEN, 17.0))),
+        part("", "", rect(60.0, 100.0, 880.0, 260.0), Some(CARD), None),
+        part("Text", "Big summer sale", rect(100.0, 140.0, 300.0, 40.0), None, Some((DARK, 30.0))),
+    ]);
+    all.extend((0..).zip(["Kettles", "Lamps", "Bikes", "Chairs", "Tables"]).map(row));
+    all
+}
+/// The page once its large card is gone: what was under it has moved up.
+fn short(how: impl Fn(Part) -> Option<Part>) -> Mockup {
+    let left = tall().into_iter().filter(|p| !p.kind.is_empty() && p.name != "Big summer sale");
+    let up = |p: Part| if p.place.y >= 400.0 { Part { place: p.place.shift(pt(0.0, -280.0)), ..p } } else { p };
+    build(&left.map(up).filter_map(how).collect::<Vec<_>>())
+}
+fn only_card(page: &Mockup) -> &MockupElement {
+    page.elements.iter().find(|e| e.kind == MockupKind::Box).unwrap()
+}
+
+#[test]
+fn what_got_lost_over_a_card_that_was_taken_away_is_still_said() {
+    let page = build(&tall());
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&only_card(&page).id));
+    editor.remove();
+    assert!(check(&page, &editor, &short(Some)).left.is_empty());
+    let left = check(&page, &editor, &short(|p| (p.name != "Log in").then_some(p))).left;
+    assert!(left.len() == 1 && left[0].title.contains("Log in"), "{left:?}");
+
+    // Out of sight because the page is scrolled under a header that stays is not lost.
+    let mut side: Vec<_> = tall().into_iter().filter(|p| !["Help", "Log in"].contains(&&*p.name)).collect();
+    side.extend([
+        part("Button", "Buy", rect(700.0, 300.0, 90.0, 36.0), Some(GREEN), Some((Color::WHITE, 16.0))),
+        part("Text", "Menu", rect(20.0, 300.0, 30.0, 20.0), None, Some((DARK, 14.0))),
+    ]);
+    let page = build(&side);
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&named(&page, "Tables").id));
+    editor.remove();
+    for p in side.iter_mut().filter(|p| p.place.y >= 60.0 && p.name != "Menu") {
+        p.place.y -= 390.0;
+    }
+    side.retain(|p| p.place.y > 0.0 && p.name != "Tables");
+    assert!(check(&page, &editor, &build(&side)).left.is_empty());
+}
+
+#[test]
+fn what_was_moved_over_a_card_that_was_taken_away_is_looked_for_where_it_belongs() {
+    let page = build(&tall());
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&only_card(&page).id));
+    editor.remove();
+    editor.select(Some(&named(&page, "Help").id));
+    editor.nudge(100, 0);
+    let to_the_right = |p: Part| if p.name == "Help" { Part { place: p.place.shift(pt(100.0, 0.0)), ..p } } else { p };
+    let result = check(&page, &editor, &short(|p| Some(to_the_right(p))));
+    assert!(result.left.is_empty() && result.landed == result.wanted, "{result:?}");
+    let left = check(&page, &editor, &short(Some)).left;
+    assert!(left.len() == 1 && left[0].title.contains("Help"), "{left:?}");
+}
+
+#[test]
+fn a_card_dragged_over_a_button_moved_before_leaves_it_there() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    let button = &named(&page, "Book a seat").id;
+    editor.select(Some(button));
+    editor.nudge(20, 60);
+    let put = bounds(&editor, button);
+    let card = panel(&page, "Kettles");
+    let from = PixelPoint::new(card.bounds.x + 5, card.bounds.y + 5);
+    let under = from.y + put.y - card.bounds.y - 60;
+    editor.press(from, Press::Plain);
+    editor.drag(PixelPoint::new(from.x, under));
+    assert!(holds(bounds(&editor, &card.id), put));
+    editor.drag(PixelPoint::new(from.x, under + 1));
+    assert_eq!(bounds(&editor, button), put);
+    editor.release();
+    assert_eq!(bounds(&editor, button), put);
+
+    editor.undo();
+    editor.select(Some(&card.id));
+    (0..4).for_each(|_| editor.nudge(0, 100));
+    assert_eq!(bounds(&editor, button), put);
+}
+
+#[test]
+fn a_card_pulled_wider_by_its_left_edge_did_not_take_anything_along() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    let card = panel(&page, "Kettles");
+    editor.select(Some(&card.id));
+    let edge = PixelPoint::new(card.bounds.x, card.bounds.center().y);
+    drag(&mut editor, edge, PixelPoint::new(edge.x - 40, edge.y));
+    assert_eq!(bounds(&editor, &card.id).width, card.bounds.width + 40);
+    let changes = live_changes(&page, editor.state());
+    assert!(changes.len() == 1 && !changes[0].contains("everything on it"), "{changes:?}");
+    // What the user moves on it by just as much did not go along either.
+    editor.select(Some(&named(&page, "Kettles").id));
+    editor.nudge(-40, 0);
+    editor.recolour("#C01020");
+    let changes = live_changes(&page, editor.state());
+    assert!(changes.len() == 2 && changes[1].contains("moved from"), "{changes:?}");
+}
+
+#[test]
+fn a_badge_over_the_edge_of_a_card_goes_whole() {
+    let red = Color::rgb(0xC0, 0x10, 0x20);
+    let page = build(&[
+        shop(&[]).remove(0),
+        part("", "", rect(100.0, 100.0, 400.0, 240.0), Some(CARD), None),
+        part("Text", "A lamp", rect(130.0, 260.0, 120.0, 30.0), None, Some((DARK, 22.0))),
+        part("Button", "Sale", rect(450.0, 80.0, 100.0, 50.0), Some(red), Some((Color::WHITE, 16.0))),
+    ]);
+    let source = Image::decode(&page.source.png, None).unwrap();
+    let badge = named(&page, "Sale");
+    let (on, beside) = ((badge.bounds.x + 14, badge.bounds.y + 36), (badge.bounds.x + 80, badge.bounds.y + 25));
+    let look = |picture: &Image, (x, y): (i32, i32)| {
+        let [r, g, b] = color_at(picture, x, y);
+        Color::rgb(r, g, b)
+    };
+    let picture = |editor: &Editor| {
+        let art = MockupArt::new(source.clone(), Some(LiveSheet::new(&source, &page)));
+        art.picture(editor.state(), &editor.in_drawing_order(), editor.homes()).unwrap()
+    };
+    assert_eq!(look(&source, on), red);
+
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&badge.id));
+    editor.remove();
+    let without = picture(&editor);
+    assert!(distance(look(&without, on), CARD) < 12, "{:?}", look(&without, on));
+    assert!(distance(look(&without, beside), PAPER) < 12, "{:?}", look(&without, beside));
+
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&only_card(&page).id));
+    editor.nudge(0, 300);
+    let below = picture(&editor);
+    assert_eq!((look(&below, on), look(&below, beside)), (red, red));
+    let under = look(&below, (on.0, on.1 + 300));
+    assert!(distance(under, CARD) < 12, "{under:?}");
+}
+
+#[test]
+fn a_part_put_on_a_turned_card_can_be_taken_hold_of_again() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    let card = panel(&page, "Lamps");
+    let middle = card.bounds.center();
+    editor.select(Some(&card.id));
+    let knob = editor.knob(card);
+    drag(&mut editor, knob, PixelPoint::new(middle.x + 200, middle.y - 1100));
+    assert_ne!(editor.find(&card.id).unwrap().angle, 0.0);
+    let button = named(&page, "Book a seat");
+    let from = button.bounds.center();
+    editor.select(Some(&button.id));
+    editor.nudge(middle.x - from.x, middle.y - from.y);
+    editor.select(None);
+    assert_eq!(editor.hit(middle).map(|e| &e.id), Some(&button.id));
+}
+
+#[test]
+fn a_row_that_became_a_column_with_new_words_in_it_is_checked_whole() {
+    let pair = |name: &str, x: i32, y: i32| {
+        let button = |name: &str, x: f64, y: f64| part("Button", name, rect(x, y, 180.0, 48.0), Some(GREEN), Some((Color::WHITE, 18.0)));
+        build(&[shop(&[]).remove(0), button("Book a seat", 60.0, 200.0), button(name, x as f64, y as f64)])
+    };
+    let page = pair("Call us", 260, 200);
+    let mut editor = Editor::new(page.clone());
+    let call = &named(&page, "Call us").id;
+    editor.select(Some(&named(&page, "Book a seat").id));
+    editor.toggle(call);
+    editor.arrange();
+    assert!(editor.state().arranged.len() == 1 && editor.state().arranged[0].is_column);
+    let put = bounds(&editor, call);
+    editor.retype(call, "Write to us");
+    let result = check(&page, &editor, &pair("Write to us", put.x, put.y));
+    assert_eq!(result, Checked { landed: 2, wanted: 2, ..Checked::default() });
+}
+
+#[test]
+fn a_part_with_new_words_place_and_colour_is_three_changes_when_none_was_made() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    let button = &named(&page, "Book a seat").id;
+    editor.retype(button, "Buy");
+    editor.select(Some(button));
+    editor.nudge(300, 60);
+    editor.recolour("#C01020");
+    let result = check(&page, &editor, &page);
+    assert_eq!((count(&result), result.left.len()), ((0, 3), 3));
 }
 
 #[test]

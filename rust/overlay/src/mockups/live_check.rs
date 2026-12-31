@@ -74,6 +74,8 @@ struct Matches<'a> {
     /// Found under the words the user gave it.
     reads: ById<'a>,
     scrolled: (i32, i32),
+    /// What the user left alone and is there: where it was, and where it is.
+    still: Vec<(PixelRect, PixelRect)>,
 }
 
 /// None when this is another page. `all`: the parts as the user wants them.
@@ -102,8 +104,8 @@ fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'
     for (e, says) in named.iter().filter(|(e, _)| is_still(e)) {
         seen.extend(free.take(says, &[e.bounds]).map(|there| (&*e.id, there)));
     }
-    let gone: Vec<_> = named.iter().filter_map(|(e, _)| Some(moved(e.bounds, seen.get(&*e.id)?.bounds))).collect();
-    free.scrolled = middle_of(&gone);
+    let still: Vec<_> = named.iter().filter_map(|(e, _)| Some((e.bounds, seen.get(&*e.id)?.bounds))).collect();
+    free.scrolled = middle_of(&still.iter().map(|(was, is)| moved(*was, *is)).collect::<Vec<_>>());
     for (e, says) in named.iter().filter(|(e, _)| !is_still(e)) {
         let Some(want) = all.get(&*e.id) else { continue };
         let near = [want.bounds, e.bounds];
@@ -118,7 +120,7 @@ fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'
         seen.extend(free.take(says, &[e.bounds]).map(|there| (&*e.id, there)));
     }
 
-    let found = Matches { seen, reads, scrolled: free.scrolled };
+    let found = Matches { seen, reads, scrolled: free.scrolled, still };
     let named: Vec<_> = named.into_iter().map(|(e, _)| e).collect();
     found.is_same_page(before, &named, all, now).then_some(found)
 }
@@ -126,6 +128,14 @@ fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'
 impl Matches<'_> {
     fn there(&self, id: &str) -> Option<&MockupElement> {
         self.reads.get(id).or_else(|| self.seen.get(id)).copied()
+    }
+
+    /// How far the page went at one height: a header may stay where everything under it moves up.
+    fn at(&self, place: PixelRect) -> (i32, i32) {
+        let off = |was: PixelRect| (was.y - place.bottom() + 1).max(place.y - was.bottom() + 1).max(0);
+        let Some(least) = self.still.iter().map(|s| off(s.0)).min() else { return self.scrolled };
+        let row: Vec<_> = self.still.iter().filter(|s| off(s.0) == least).map(|(was, is)| moved(*was, *is)).collect();
+        middle_of(&row)
     }
 
     /// `named`: the parts of the page before that have a name.
@@ -167,6 +177,17 @@ pub fn overtaken(before: &Mockup, wanted: &Mockup, later_before: &Mockup, later_
     before.elements.iter().filter(is_along).map(|e| e.id.clone()).collect()
 }
 
+/// How far the user's changes may move what is under them.
+fn grown(before: &Mockup, wanted: &Mockup, tree: &LiveTree, all: &ById) -> i32 {
+    let arranged: HashSet<_> = wanted.arranged.iter().flat_map(|a| &a.ids).collect();
+    let outer = before.elements.iter().filter(|e| tree.parent(&e.id).is_none_or(|p| all.contains_key(&*p.id)));
+    let height = |e: &MockupElement| match all.get(&*e.id) {
+        Some(want) if !arranged.contains(&e.id) => (want.bounds.height - e.bounds.height).abs(),
+        _ => e.bounds.height,
+    };
+    outer.map(height).sum()
+}
+
 struct Report {
     page: PixelRect,
     checked: Checked,
@@ -199,7 +220,8 @@ pub fn compare(before: &Mockup, wanted: &Mockup, now: &Mockup, overtaken: &HashS
     let found = find(before, &all, now)?;
     let tree = LiveTree::new(before);
     let mut report = Report { page: whole(now), checked: Checked::default() };
-    let page = Pages { before, wanted, now, tree: &tree, all: &all, found: &found };
+    let grown = grown(before, wanted, &tree, &all);
+    let page = Pages { before, wanted, now, tree: &tree, all: &all, found: &found, grown };
     let asked: Vec<_> = before.elements.iter().filter(|e| !overtaken.contains(&e.id)).collect();
     for switched in wanted.arranged.iter().filter(|a| !a.ids.iter().any(|id| overtaken.contains(id))) {
         page.check_arranged(&mut report, switched);
@@ -212,7 +234,7 @@ pub fn compare(before: &Mockup, wanted: &Mockup, now: &Mockup, overtaken: &HashS
     for was in &asked {
         let is_kept = all.get(&*was.id).is_some_and(|kept| kept.text == was.text);
         if let Some(control) = was.control.as_ref().filter(|_| is_kept && key(was).is_some() && !found.seen.contains_key(&*was.id))
-            && let Some(spot) = shift(was.bounds, found.scrolled).intersect(report.page)
+            && let Some(spot) = page.in_view(was.bounds)
         {
             let lost = report.flaw(fill("CheckLost", &[&name(was)]), fill("CheckLostFix", &[control]), FlawSeverity::Critical, spot);
             report.checked.left.insert(0, lost);
@@ -236,22 +258,32 @@ struct Pages<'a> {
     all: &'a ById<'a>,
     /// What each thing of the old page is on the new one.
     found: &'a Matches<'a>,
+    /// How far the user's changes may move what is under them.
+    grown: i32,
 }
 
 impl Pages<'_> {
-    /// Something that was there is in the window now, or would be if it were still there.
-    fn is_in_view(&self, was: PixelRect) -> bool {
-        shift(was, self.found.scrolled).intersect(whole(self.now)).is_some()
+    /// Where something of the old page belongs on the new one. What was taken away or has another size moves what is under it by about as
+    /// much. A header that stays while the rest is scrolled looks the same but for the distance.
+    fn placed(&self, old: PixelRect) -> PixelRect {
+        let (scrolled, at) = (self.found.scrolled, self.found.at(old));
+        shift(old, if self.grown > 0 && (at.1 - scrolled.1).abs() <= self.grown + 64 { at } else { scrolled })
+    }
+    /// What of it is in the window now, or would be if it were still there.
+    fn in_view(&self, old: PixelRect) -> Option<PixelRect> {
+        self.placed(old).intersect(whole(self.now))
+    }
+    fn is_in_view(&self, old: PixelRect) -> bool {
+        self.in_view(old).is_some()
     }
 
     fn check_arranged(&self, report: &mut Report, switched: &MockupArrangement) {
-        let seen = &self.found.seen;
         let box_of = |group: &Vec<String>| {
-            let boxes: Vec<_> = group.iter().filter_map(|id| Some(seen.get(&**id)?.bounds)).collect();
+            let boxes: Vec<_> = group.iter().filter_map(|id| Some(self.found.there(id)?.bounds)).collect();
             (!boxes.is_empty()).then(|| union(&boxes))
         };
         let boxes: Vec<_> = switched.groups.iter().filter_map(box_of).collect();
-        let things: Vec<_> = switched.ids.iter().filter_map(|id| seen.get(&**id).copied()).collect();
+        let things: Vec<_> = switched.ids.iter().filter_map(|id| self.found.there(id)).collect();
         let ([first, _, ..], [head, ..]) = (&boxes[..], &things[..]) else {
             // Too little of it has a name to be found.
             let is_wanted = |group: &&Vec<String>| group.iter().any(|id| self.all.contains_key(&**id));
@@ -302,7 +334,7 @@ impl Pages<'_> {
         }
         let under_old_words = there.filter(|_| !is_retyped || key(want) == key(was));
         let found = self.found.reads.get(&*was.id).copied().or(under_old_words).or_else(|| self.panel_of(was));
-        let place = shift(b, self.found.scrolled);
+        let place = self.placed(b);
         let is_out = !self.is_in_view(a) && !self.is_in_view(b);
         if is_retyped {
             // Words taken away are done when the old ones are gone; other capitals or spaces need a look at the very letters.
@@ -314,7 +346,8 @@ impl Pages<'_> {
                 report.say(is_done, fill("CheckText", &[&name(was)]), fix, Major, there.map_or(place, |t| t.bounds));
             }
         }
-        let Some(it) = found else {
+        // With its old words it still tells whether the rest was done.
+        let Some(it) = found.or(there) else {
             if is_retyped {
                 return;
             }
@@ -340,9 +373,14 @@ impl Pages<'_> {
             report.say(is_sized, fill("CheckSize", &[&name(it)]), fill("CheckSizeTo", &[&b.width, &b.height]), Major, it.bounds);
         }
         if is_moved && want.angle == 0.0 {
-            let off = moved(it.bounds, place);
-            let is_placed = off.0.abs() <= near && off.1.abs() <= near;
-            report.say(is_placed, fill("CheckPlace", &[&name(it)]), fill("CheckPlaceTo", &[&toward(off)]), Major, it.bounds);
+            let is_at = |place: PixelRect| {
+                let off = moved(it.bounds, place);
+                off.0.abs() <= near && off.1.abs() <= near
+            };
+            let ways = [self.found.scrolled, self.found.at(b), self.found.at(a)];
+            let is_placed = is_at(place) || ways.into_iter().any(|way| is_at(shift(b, way)));
+            let fix = fill("CheckPlaceTo", &[&toward(moved(it.bounds, place))]);
+            report.say(is_placed, fill("CheckPlace", &[&name(it)]), fix, Major, it.bounds);
         }
         self.check_paint(report, was, want, it);
     }

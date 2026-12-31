@@ -317,6 +317,10 @@ impl MockupView {
         self.room.set(room);
         self.to_units.set(Matrix::new(scale, 0.0, 0.0, scale, x, y));
         self.place_pins();
+        self.finish_retyping();
+        if let Some(note) = self.note() {
+            self.place_note(&note);
+        }
         self.face.invalidate_paint();
         self.draw();
     }
@@ -688,11 +692,15 @@ impl MockupView {
     pub fn note(&self) -> Option<Rc<NoteBox>> {
         self.note.borrow().clone()
     }
-    /// Beside the loop, on whichever side has room; with no loop, at the top left of the page.
     pub fn open_note(&self, note: &Rc<NoteBox>) {
         self.close_note();
         *self.note.borrow_mut() = Some(note.clone());
         self.over.add(note.el.clone());
+        self.place_note(note);
+        self.draw();
+    }
+    /// Beside the loop, on whichever side has room; with no loop, at the top left of the page.
+    fn place_note(&self, note: &NoteBox) {
         let size = note.el.measure(Size::new(BOX_WIDTH, f64::INFINITY));
         let page = self.to_view(self.page());
         let area = self.see(Editor::focus).map_or(Rect::at(page.origin(), Size::default()), |focus| self.to_view(focus));
@@ -706,7 +714,6 @@ impl MockupView {
             within(area.x, MARGIN, size.w, room.w)
         };
         note.el.set_at(pt(x, within(area.y, STRIP_ROOM, size.h, room.h)));
-        self.draw();
     }
     pub fn close_note(&self) {
         if let Some(note) = self.note.take() {

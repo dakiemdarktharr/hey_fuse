@@ -41,10 +41,12 @@ public sealed class TermsWindow : IDisposable
     {
         if (_window is null) _ = CreateAsync(near);
         else if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        // Without a browser on this PC it is gone again, and the page is open elsewhere.
+        if (_window is not { } window) return;
         // On top for a moment, so it does not open under the window in front when Windows keeps the keyboard elsewhere.
-        _window!.Topmost = true;
-        _window.Topmost = false;
-        _window.Activate();
+        window.Topmost = true;
+        window.Topmost = false;
+        window.Activate();
     });
 
     private async Task CreateAsync(PixelPoint near)

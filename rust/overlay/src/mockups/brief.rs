@@ -190,7 +190,7 @@ pub fn live_changes(original: &Mockup, now: &Mockup) -> Vec<String> {
     }
     for was in &original.elements {
         let on = tree.parent(&was.id);
-        let with_all = if tree.has_children(&was.id) { get("LiveWithAll") } else { "" };
+        let with_all = if tree.took_along(&was.id, &all) { get("LiveWithAll") } else { "" };
         let Some(e) = all.get(&*was.id).copied() else {
             if on.is_none_or(|p| all.contains_key(&*p.id)) {
                 lines.push(fill("BriefRemoved", &[&name(was)]) + with_all);

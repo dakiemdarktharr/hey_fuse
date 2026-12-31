@@ -51,7 +51,8 @@ pub enum Press {
 }
 
 enum Gesture {
-    Move(MockupElement),
+    /// With what goes along, settled when the move begins, so what it passes over on the way stays.
+    Move(MockupElement, HashSet<String>),
     Resize(MockupElement, Sides),
     Turn(MockupElement),
     Loop,
@@ -83,6 +84,8 @@ pub struct Editor {
     selected: Option<String>,
     /// What was added to `selected` with Shift.
     also: Vec<String>,
+    /// What goes along with the arrow keys, settled when the move begins.
+    nudged: HashSet<String>,
     hover: Option<String>,
     guides: Vec<Guide>,
     unit: f64,
@@ -203,6 +206,7 @@ impl Editor {
             earlier: None,
             selected: None,
             also: vec![],
+            nudged: HashSet::new(),
             hover: None,
             guides: vec![],
             unit: 1.0,
@@ -345,7 +349,8 @@ impl Editor {
     /// What lies on something turned is part of its picture, and no longer where its own box says.
     fn is_turned_along(&self, e: &MockupElement) -> bool {
         let state = self.state();
-        state.is_live && e.angle == 0.0 && state.elements.iter().any(|p| p.angle != 0.0 && holds(p.bounds, e.bounds))
+        let is_on = |p: &MockupElement| holds(p.bounds, e.bounds) && self.tree().around(&e.id).any(|a| a.id == p.id);
+        state.is_live && e.angle == 0.0 && state.elements.iter().any(|p| p.angle != 0.0 && is_on(p))
     }
 
     /// The page as Fuse found it.
@@ -434,7 +439,7 @@ impl Editor {
                 if self.also.is_empty() {
                     self.selected = Some(held.id.clone());
                 }
-                Gesture::Move(held)
+                Gesture::Move(held, self.selected_family())
             }
             // Empty paper, the background, the desk around the page, or asked for: a loop starts here.
             (None, None) => {
@@ -452,11 +457,10 @@ impl Editor {
         let Some((from, gesture)) = self.press.take() else { return };
         let (dx, dy) = (at.x - from.x, at.y - from.y);
         match &gesture {
-            Gesture::Move(held) => {
+            Gesture::Move(held, along) => {
                 if self.draft.is_some() || (dx.abs() + dy.abs()) as f64 >= 3.0 * self.unit {
-                    let along = self.selected_family();
-                    let to = self.moved(held, dx, dy, &along);
-                    self.draft = Some(Rc::new(self.shift(&along, to.x - held.bounds.x, to.y - held.bounds.y)));
+                    let to = self.moved(held, dx, dy, along);
+                    self.draft = Some(Rc::new(self.shift(along, to.x - held.bounds.x, to.y - held.bounds.y)));
                 }
             }
             Gesture::Turn(held) => {
@@ -637,9 +641,12 @@ impl Editor {
             return;
         }
         let ids: Vec<_> = self.selection().iter().map(|e| &*e.id).collect();
-        let key = format!("nudge {}", ids.join(" "));
-        let to = self.shift(&self.selected_family(), dx, dy);
-        self.counts.moves += self.commit(to, Some(key)) as u32;
+        let key = Some(format!("nudge {}", ids.join(" ")));
+        if key != self.merge_key || self.can_redo() {
+            self.nudged = self.selected_family();
+        }
+        let to = self.shift(&self.nudged, dx, dy);
+        self.counts.moves += self.commit(to, key) as u32;
     }
 
     pub fn select(&mut self, id: Option<&str>) {

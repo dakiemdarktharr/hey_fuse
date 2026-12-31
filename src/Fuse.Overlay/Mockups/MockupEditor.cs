@@ -162,14 +162,16 @@ internal sealed class MockupEditor
     }
 
     /// <summary>What lies on something turned is part of its picture, and no longer where its own box says.</summary>
-    private bool IsTurnedAlong(MockupElement e) => State.IsLive && e.Angle == 0 && State.Elements.Any(p => p.Angle != 0 && LiveTree.Holds(p.Bounds, e.Bounds));
+    private bool IsTurnedAlong(MockupElement e) => State.IsLive && e.Angle == 0 && State.Elements.Any(p => p.Angle != 0 && LiveTree.Holds(p.Bounds, e.Bounds) && Tree.Around(e.Id).Contains(p.Id));
 
     private LiveTree? _tree;
+    private LiveTree Tree => _tree ??= new(_history[0]);
+    /// <summary>What goes along with the drag, and with the arrow keys: settled when the move begins, so what it passes over on the way stays.</summary>
+    private HashSet<string> _dragged = [], _nudged = [];
 
     private IEnumerable<MockupElement> On(MockupElement top)
     {
-        var tree = _tree ??= new(_history[0]);
-        return State.Elements.Where(e => LiveTree.Holds(top.Bounds, e.Bounds) && (tree.Around(e.Id).Contains(top.Id) || tree.Before(e.Id)?.Bounds != e.Bounds));
+        return State.Elements.Where(e => LiveTree.Holds(top.Bounds, e.Bounds) && (Tree.Around(e.Id).Contains(top.Id) || Tree.Before(e.Id)?.Bounds != e.Bounds));
     }
 
     /// <summary>
@@ -245,7 +247,7 @@ internal sealed class MockupEditor
             // Taking hold of one of several moves them all.
             if (!Selection.Contains(id)) _also.Clear();
             if (_also.Count == 0) Selected = id;
-            (_gesture, _held) = (Gesture.Move, Find(id));
+            (_gesture, _held, _dragged) = (Gesture.Move, Find(id), Family(Selection));
         }
         else
         {
@@ -266,7 +268,7 @@ internal sealed class MockupEditor
         {
             case Gesture.Move when _held is { } held && (_draft is not null || Math.Abs(dx) + Math.Abs(dy) >= 3 * Unit):
                 var to = Moved(held, dx, dy);
-                _draft = Shift(Family(Selection), to.X - held.Bounds.X, to.Y - held.Bounds.Y);
+                _draft = Shift(_dragged, to.X - held.Bounds.X, to.Y - held.Bounds.Y);
                 break;
             case Gesture.Turn when _held is { } held:
                 var (mx, my) = Middle(held.Bounds);
@@ -405,7 +407,7 @@ internal sealed class MockupEditor
         (int Shift, Guide? Guide) best = (0, null);
         var bestDistance = double.MaxValue;
         // What moves along is no line to snap to.
-        var along = _gesture == Gesture.Move && State.IsLive ? Family(Selection) : [];
+        var along = _gesture == Gesture.Move && State.IsLive ? _dragged : [];
         foreach (var other in State.Elements)
         {
             if (other.Id == except || along.Contains(other.Id) || IsBackground(other)) continue;
@@ -423,7 +425,9 @@ internal sealed class MockupEditor
     public void Nudge(int dx, int dy)
     {
         if (_press is not null || Find(Selected) is not { } element) return;
-        if (Commit(Shift(Family(Selection), dx, dy), "nudge " + string.Join(' ', Selection))) Moves++;
+        var key = "nudge " + string.Join(' ', Selection);
+        if (key != _mergeKey || CanRedo) _nudged = Family(Selection);
+        if (Commit(Shift(_nudged, dx, dy), key)) Moves++;
         Changed?.Invoke();
     }
 
@@ -574,8 +578,7 @@ internal sealed class MockupEditor
         PixelPoint[] Homes()
         {
             var now = arranged.Elements.ToDictionary(e => e.Id);
-            var tree = _tree ??= new(_history[0]);
-            return [.. all.Select(e => tree.Along(e.Id, now) is var (dx, dy) && now[e.Id].Bounds is var b ? new PixelPoint(b.X - dx, b.Y - dy) : default)];
+            return [.. all.Select(e => Tree.Along(e.Id, now) is var (dx, dy) && now[e.Id].Bounds is var b ? new PixelPoint(b.X - dx, b.Y - dy) : default)];
         }
     }
 
