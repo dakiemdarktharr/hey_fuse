@@ -341,6 +341,23 @@ fn diagnostics_list_each_check_and_only_lines_with_a_fix_act() {
 }
 
 #[test]
+fn a_late_check_does_not_bring_back_diagnostics_the_user_closed_or_cover_what_came_since() {
+    let desk = Desk::new("late-diagnostics");
+    desk.front.show_diagnostics(&checks());
+    desk.front.update_diagnostics(&checks()[..1]);
+    assert!(desk.shows("DiagnosticVersion") && !desk.shows("DiagnosticMic"));
+    desk.esc();
+    desk.front.update_diagnostics(&checks());
+    assert!(desk.is_clear());
+
+    desk.front.show_diagnostics(&checks());
+    desk.front.show_error("Hỏng.");
+    desk.front.update_diagnostics(&checks());
+    desk.says("Hỏng.");
+    assert!(!desk.shows("DiagnosticVersion"));
+}
+
+#[test]
 fn alt_f4_on_a_panel_closes_it_and_the_island_rests() {
     let desk = Desk::new("panel-alt-f4");
     desk.front.show_diagnostics(&checks());

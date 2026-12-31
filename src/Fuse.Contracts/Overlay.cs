@@ -72,6 +72,8 @@ public interface IOverlay
     void ShowHello(string text);
     /// <summary>The diagnostics panel. Rows with an action act when clicked; the panel has two buttons, copy report and open log.</summary>
     void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows);
+    /// <summary>What was found out since, for the diagnostics panel. Nothing happens when the user has closed it or is looking at something else.</summary>
+    void UpdateDiagnostics(IReadOnlyList<DiagnosticRow> rows);
     /// <summary>
     /// Opens the editor on a rebuilt screen: elements can be moved, resized, retyped and given a motion; a loop drawn in it marks an
     /// area and opens the note box, which takes text and pasted pictures. Enter in the note box raises <see cref="MockupRevisionRequested"/>
@@ -102,6 +104,8 @@ public interface IOverlay
     event Action<MenuChoice>? MenuChosen;
     /// <summary>The user approved fixing these flaws from the review. No further confirmation is needed.</summary>
     event Action<IReadOnlyList<DesignFlaw>>? FixRequested;
+    /// <summary>The user wants the review on the screen as a rebuild they can adjust. The panel is closed by then.</summary>
+    event Action? RebuildRequested;
     /// <summary>The user finished the step being pointed at and wants the next one.</summary>
     event Action? NextStepRequested;
     event Action? CancelRequested;

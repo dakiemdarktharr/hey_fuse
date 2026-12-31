@@ -1,6 +1,7 @@
 using Fuse.Core;
 using System.IO;
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Fuse.Brain;
@@ -39,6 +40,7 @@ public partial class ConductorTests
     public ConductorTests()
     {
         var screen = _screen;
+        _overlay.EditorTold = _mockups.SetRevised;
         _commands = new(_overlay, m => { lock (_log) _log.Add(m); });
         _conductor = new(new(_settings, _keys, screen, screen, screen, _brain, _images, _overlay, _voice, [_editor], new PictureShelf(),
             _ => Task.CompletedTask, () => { _forgotten++; return Task.CompletedTask; }, () => _window, () => new(5, 5),
@@ -776,6 +778,11 @@ public partial class ConductorTests
         await _conductor.Job;
         Assert.Empty(_brain.Requests);
         Assert.Equal(0, _editor.Applied);
+        // Nor does its rebuild take a picture of the window that happens to be in front.
+        _overlay.Rebuild();
+        await _conductor.Job;
+        Assert.Empty(_mockups.Rebuilds);
+        Assert.Empty(_windowCaptures);
     }
 
     [Fact]
@@ -881,6 +888,94 @@ public partial class ConductorTests
         Assert.Equal([Flaw], _overlay.Pinned);
         Assert.Single(_brain.Requests);
     }
+
+    [Fact]
+    public async Task A_new_question_does_not_wait_behind_the_rebuild_it_replaces()
+    {
+        _mockups.Hangs = true;
+        _overlay.Command("rebuild");
+        for (var i = 0; i < 500 && _mockups.Rebuilds.Count == 0; i++) await Task.Delay(10);
+        Assert.NotNull(_overlay.Progress);
+        await Type("chữ này có đủ to không?");
+        Assert.Single(_brain.Requests);
+        Assert.Null(_overlay.Progress);
+    }
+
+    [Fact]
+    public async Task The_rebuild_button_of_a_review_takes_what_was_reviewed_whatever_was_circled_since()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        var reviewed = _overlay.Reviewed!;
+        _screen.Shade = 90;
+        _brain.Answer(new BrainEvent.TextDelta("Một câu trả lời."));
+        _overlay.Typed = new("cái này là gì?", []);
+        Circle();
+        await _conductor.Job;
+
+        _overlay.Command("lastReview");
+        await _conductor.Job;
+        _overlay.Rebuild();
+        await _conductor.Job;
+        Assert.Equal(reviewed.Png, Assert.Single(_mockups.Rebuilds).Source.Png);
+        Assert.Equal([Flaw], _overlay.Pinned);
+    }
+
+    [Fact]
+    public async Task A_window_reviewed_again_after_it_moved_has_its_marks_where_it_is_now()
+    {
+        _window = new(0, 0, 200, 150);
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        _window = new(150, 100, 200, 150);
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        Assert.Single(_brain.Requests);
+        Assert.Equal(_window, _overlay.ReviewArea);
+    }
+
+    [Fact]
+    public async Task A_rebuild_of_a_review_keeps_the_brand_of_the_reviewed_document()
+    {
+        _screen.Title = "A";
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        _overlay.Menu(MenuChoice.Review);
+        await _conductor.Job;
+        _screen.Title = "B";
+        _brain.Answer(new BrainEvent.TextDelta("Một câu trả lời."));
+        await Type("cái này là gì?");
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        Assert.Equal([Flaw], _overlay.Pinned);
+        var brands = new BrandMemory(_brandFile);
+        Assert.NotEmpty(brands.Read(BrandMemory.ProjectKey("POWERPNT", "A")));
+        Assert.Empty(brands.Read(BrandMemory.ProjectKey("POWERPNT", "B")));
+    }
+
+    [Theory]
+    [InlineData(DesignApp.FigmaWeb)]
+    [InlineData(DesignApp.Blender)]
+    public async Task How_to_connect_an_app_names_words_the_text_box_knows(DesignApp app)
+    {
+        _screen.App = app;
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _brain.Answer(new BrainEvent.TextDelta("Làm bằng tay thế này."));
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        var words = Regex.Match(_overlay.Reply, "type \"(.+?)\" in Fuse's text box").Groups[1].Value;
+        Assert.Equal(app == DesignApp.Blender ? "connect blender" : "connect figma", words);
+    }
+
+    [Theory]
+    [InlineData("Progman", true)]
+    [InlineData("Shell_TrayWnd", true)]
+    [InlineData("Shell_SecondaryTrayWnd", true)]
+    [InlineData("Chrome_WidgetWin_1", false)]
+    public void The_desktop_and_every_taskbar_are_no_window_to_adjust(string name, bool expected) => Assert.Equal(expected, Desktop.IsDesktopClass(name));
 
     [Fact]
     public async Task A_rebuild_remembers_the_brand_and_later_reviews_and_rebuilds_of_the_project_keep_it()
@@ -1196,15 +1291,23 @@ public partial class ConductorTests
             KnownBrands.Add(knownBrand);
             return RebuildAsync(source, focus, note, references, ct);
         }
-        public bool Fails;
+        public bool Fails, Hangs;
+        private static async Task<Mockup> Never(CancellationToken ct)
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            throw new InvalidOperationException();
+        }
         public Mockup Made = null!;
         private TaskCompletionSource _revised = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>The editor was told how it went.</summary>
         public Task Revised => _revised.Task;
+        public void SetRevised() => _revised.TrySetResult();
         public void ResetRevised() => _revised = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Task<Mockup> RebuildAsync(Screenshot source, PixelRect? focus, string note, IReadOnlyList<string> references, CancellationToken ct = default)
         {
             Rebuilds.Add((source, focus, note, references));
+            if (Hangs) return Never(ct);
             if (Fails) throw new MockupException("Không dựng được.", "test");
             Made = new(source, "#FFFFFF", [new("b1", MockupKind.Button, new(10, 10, 50, 20), "OK")], ["Xanh #1F6FEB"]);
             return Task.FromResult(Made);
@@ -1213,16 +1316,8 @@ public partial class ConductorTests
         public Task<MockupChange> ReviseAsync(MockupRevision revision, CancellationToken ct = default)
         {
             Revisions.Add(revision);
-            try
-            {
-                if (Fails) throw new MockupException("Không sửa được.", "test");
-                return Task.FromResult(new MockupChange(revision.Current, "Bigger button."));
-            }
-            finally
-            {
-                // Let the conductor show the result before the test looks.
-                _ = Task.Delay(50).ContinueWith(_ => _revised.TrySetResult(), TaskScheduler.Default);
-            }
+            if (Fails) throw new MockupException("Không sửa được.", "test");
+            return Task.FromResult(new MockupChange(revision.Current, "Bigger button."));
         }
     }
 
@@ -1269,6 +1364,7 @@ public partial class ConductorTests
     {
         public byte Shade;
         public DesignApp App = DesignApp.PowerPoint;
+        public string Title = "Deck";
         public int Captures;
         public Task<Screenshot> CaptureMonitorAsync(PixelPoint at, CancellationToken ct = default)
         {
@@ -1282,7 +1378,7 @@ public partial class ConductorTests
         public Task<(ForegroundApp App, IReadOnlyList<UiElement> Elements)> ReadAsync(PixelPoint at, TimeSpan budget, CancellationToken ct = default) =>
             ReadThrows is { } thrown ? throw thrown
             : ReadFails is { } failed ? Task.FromException<(ForegroundApp, IReadOnlyList<UiElement>)>(failed)
-            : Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, App == DesignApp.PowerPoint ? "POWERPNT" : "chrome", "Deck", App, null) { WindowHandle = Window }, Elements));
+            : Task.FromResult<(ForegroundApp, IReadOnlyList<UiElement>)>((new(1, App == DesignApp.PowerPoint ? "POWERPNT" : "chrome", Title, App, null) { WindowHandle = Window }, Elements));
         public PixelRect Resolve(ScreenContext context, PointTarget target) => new(1, 1, 1, 1);
     }
 
@@ -1388,7 +1484,8 @@ public partial class ConductorTests
         public void ClearMarks() { }
         public void BeginReply() { Reply = ""; Add("begin"); }
         public void AppendReply(string text) => Reply += text;
-        public void ShowProgress(string? message) { }
+        public string? Progress;
+        public void ShowProgress(string? message) => Progress = message;
         public DesignReview? Review;
         public Screenshot? Reviewed;
         public void ShowReview(DesignReview review, Screenshot region) { (Review, ReviewArea, Reviewed) = (review, region.ScreenBounds, region); Add("review"); }
@@ -1413,6 +1510,9 @@ public partial class ConductorTests
         public void SetCommands(IReadOnlyList<CommandEntry> commands) => Commands = commands;
         public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows) { Diagnostics = rows; Add("diagnostics"); }
         public event Action<string>? CommandChosen;
+        public void UpdateDiagnostics(IReadOnlyList<DiagnosticRow> rows) => ShowDiagnostics(rows);
+        public event Action? RebuildRequested;
+        public void Rebuild() => RebuildRequested?.Invoke();
         public event Action<string>? DiagnosticAction;
         public event Action? CopyReportRequested;
         public event Action? OpenLogRequested;
@@ -1462,8 +1562,9 @@ public partial class ConductorTests
             ShowMockup(mockup, flaws, say);
             return !BreaksMockup;
         }
-        public void UpdateMockup(MockupChange change) { if (RefusesMockup) throw new ArgumentException("size"); Change = change; Mockup = change.Result; Add("mockup changed"); }
-        public void ShowMockupProblem(string userMessage) { MockupProblem = userMessage; Add("mockup problem"); }
+        public void UpdateMockup(MockupChange change) { if (RefusesMockup) throw new ArgumentException("size"); Change = change; Mockup = change.Result; Add("mockup changed"); EditorTold?.Invoke(); }
+        public void ShowMockupProblem(string userMessage) { MockupProblem = userMessage; Add("mockup problem"); EditorTold?.Invoke(); }
+        public Action? EditorTold;
         public event Action<MockupRevision>? MockupRevisionRequested;
         public void Revise(MockupRevision revision) => MockupRevisionRequested?.Invoke(revision);
 

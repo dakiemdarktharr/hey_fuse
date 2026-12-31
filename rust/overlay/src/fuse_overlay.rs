@@ -328,6 +328,9 @@ impl Overlay for FuseOverlay {
     fn show_diagnostics(&self, rows: Vec<DiagnosticRow>) {
         self.post(move |front| front.show_diagnostics(&rows));
     }
+    fn update_diagnostics(&self, rows: Vec<DiagnosticRow>) {
+        self.post(move |front| front.update_diagnostics(&rows));
+    }
     fn show_mockup(&self, mockup: Mockup, flaws: Vec<DesignFlaw>, say: Option<&str>) {
         let say = say.map(str::to_owned);
         self.post(move |front| {

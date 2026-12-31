@@ -192,9 +192,12 @@ public sealed class StatusTests : IDisposable
         await voice.EnableAsync();
 
         var testing = voice.MicLevelAsync(TimeSpan.FromMilliseconds(300));
-        await Task.Delay(50);
         mic.Level = 0.5f;
-        mic.Send(2);
+        while (!testing.IsCompleted)
+        {
+            mic.Send(2);
+            await Task.Delay(20);
+        }
         Assert.Equal(0.5f, await testing, 4);
         Assert.False(mic.Disposed);
         Assert.Equal(VoiceState.Ready, voice.Status.State);

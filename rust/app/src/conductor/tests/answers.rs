@@ -183,6 +183,9 @@ fn the_sample_shows_a_whole_review_without_asking_claude_and_its_buttons_change_
     assert_eq!((rig.asked(), rig.overlay.count("review")), (0, 1));
     rig.does(OverlayEvent::FixRequested(vec![flaw()]));
     rig.does(OverlayEvent::IdeaChosen(idea()));
+    // Nor does its rebuild take a picture of the window that happens to be in front.
+    rig.does(OverlayEvent::RebuildRequested);
+    assert!(rig.mockups.with(|m| m.rebuilds.is_empty()) && rig.screen.with(|s| s.window_captures.is_empty()));
     assert_eq!((rig.asked(), rig.applied()), (0, 0));
     assert!(rig.overlay.reply().contains("sample"));
 }
@@ -531,6 +534,49 @@ fn rebuild_after_a_review_uses_the_reviewed_picture_and_pins_its_flaws() {
     assert_eq!(only_rebuild(&rig).source.png, reviewed.png);
     assert_eq!(rig.overlay.with(|o| o.pinned.clone()), [flaw()]);
     assert_eq!(rig.asked(), 1);
+}
+
+#[test]
+fn the_rebuild_button_of_a_review_takes_what_was_reviewed_whatever_was_circled_since() {
+    let rig = Rig::new();
+    rig.brain.answer([review(vec![flaw()])]);
+    rig.menu(MenuChoice::Review);
+    let reviewed = rig.overlay.with(|o| o.review.clone()).unwrap().1;
+    rig.screen.with(|s| s.shade = 90);
+    rig.brain.answer([text("only words")]);
+    rig.circle();
+    rig.command("lastReview");
+    rig.does(OverlayEvent::RebuildRequested);
+    assert_eq!(only_rebuild(&rig).source.png, reviewed.png);
+    assert_eq!(rig.overlay.with(|o| o.pinned.clone()), [flaw()]);
+}
+
+#[test]
+fn a_window_reviewed_again_after_it_moved_has_its_marks_where_it_is_now() {
+    let rig = Rig::new();
+    rig.brain.answer([review(vec![flaw()])]);
+    rig.menu(MenuChoice::Review);
+    let moved = PixelRect::new(150, 100, 400, 300);
+    rig.screen.with(|s| s.window_at = moved);
+    rig.menu(MenuChoice::Review);
+    assert_eq!(rig.asked(), 1);
+    assert_eq!(rig.overlay.with(|o| o.review.as_ref().unwrap().1.screen_bounds), moved);
+}
+
+#[test]
+fn a_rebuild_of_a_review_keeps_the_brand_of_the_reviewed_document() {
+    let rig = Rig::new();
+    rig.screen.with(|s| s.title = "A".into());
+    rig.brain.answer([review(vec![flaw()])]);
+    rig.menu(MenuChoice::Review);
+    rig.screen.with(|s| s.title = "B".into());
+    rig.brain.answer([text("only words")]);
+    rig.types("what is this?");
+    rig.command("rebuild");
+    assert_eq!(rig.overlay.with(|o| o.pinned.clone()), [flaw()]);
+    let brands = BrandMemory::new(rig.keep.join("brand.json"));
+    let known = |title| brands.read(project_key("POWERPNT", title).as_deref()).unwrap();
+    assert!(!known("A").is_empty() && known("B").is_empty());
 }
 
 #[test]

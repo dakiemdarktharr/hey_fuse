@@ -81,7 +81,7 @@ impl AppSetup {
             "Right-click the canvas, then choose Plugins > Development > Import plugin from manifest.".into(),
             format!("In the file window, paste this path and press Enter: {}", manifest.display()),
             "Right-click again and choose Plugins > Development > Fuse Bridge.".into(),
-            "Enter the Figma code from the Fuse icon by the clock. You only do this once.".into(),
+            "Type \"figma code\" in Fuse's text box to copy the Figma code, then paste it into the Fuse Bridge window. You only do this once.".into(),
             "Keep the Fuse Bridge window open while Fuse edits.".into(),
         ];
         Ok(SetupGuide { file: manifest, steps })

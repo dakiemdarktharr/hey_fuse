@@ -367,8 +367,11 @@ impl Shared {
     fn turn_on(self: &Arc<Self>, cancel: &Cancel) -> Outcome<()> {
         self.set_status(VoiceState::Downloading.into());
         let track = |download: VoiceDownload| {
-            let done = download.bytes_done as f64 * 100.0 / download.total_bytes.max(1) as f64;
-            self.set_status(VoiceStatus { state: VoiceState::Downloading, percent: Some(done.min(100.0)), problem: None });
+            // How it ended is said by whoever ended it.
+            if !download.has_stopped {
+                let done = download.bytes_done as f64 * 100.0 / download.total_bytes.max(1) as f64;
+                self.set_status(VoiceStatus { state: VoiceState::Downloading, percent: Some(done.min(100.0)), problem: None });
+            }
             (self.parts.listeners.download)(download);
         };
         self.parts.store.ensure(&track, cancel)?;

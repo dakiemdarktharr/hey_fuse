@@ -70,6 +70,15 @@ public sealed class EvalTests : IDisposable
         Assert.Contains("=== dev: 1 calls, 0 failed", Score(limit, good));
     }
 
+    [Fact]
+    public void A_guidance_stopped_between_two_steps_is_asked_again()
+    {
+        var guide = Files.Cases().First(c => c.Steps is { Length: > 1 }) with { Runs = 1 };
+        var turns = Enumerable.Range(1, guide.Steps!.Length).Select(t => Answer(guide.Id, "Here", turn: t)).ToList();
+        Assert.Single(Asker.Left([guide], turns[..^1]));
+        Assert.Empty(Asker.Left([guide], turns));
+    }
+
     [Theory]
     [InlineData("slide-axis", "cut-axis", "The axis does not start at zero")]
     [InlineData("slide-axis", "tiny-source", "The source line is too small to read")]

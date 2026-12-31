@@ -5,8 +5,8 @@
 Trạng thái: đang phát triển sớm. Fuse chạy từ đầu đến cuối, nhưng phần lớn mới thử trên file mẫu. Xem mục "Chưa thử" ở cuối.
 
 ## Lần đầu mở
-1. Mở Fuse. Fuse hỏi ngôn ngữ (Tiếng Việt hoặc English). Đổi được sau trong Cài đặt.
-2. Fuse nằm ở khay, biểu tượng cạnh đồng hồ. Bấm chuột phải để mở Cài đặt, Nối với Figma, Nối với Blender hoặc Thoát Fuse. Bấm đúp mở Cài đặt.
+1. Mở Fuse. Chữ trên Fuse là tiếng Anh; bạn gõ và nói tiếng Việt hay tiếng Anh đều được.
+2. Fuse nằm ở khay, biểu tượng cạnh đồng hồ. Bấm chuột phải để mở Cài đặt (Settings) hoặc thoát (Quit Fuse). Bấm đúp mở Cài đặt.
 3. Fuse cần Claude Code, đã cài và đã đăng nhập. Ảnh cần app Codex, đăng nhập bằng tài khoản ChatGPT. Fuse không dùng OpenAI API key.
 
 ## Gọi Fuse
@@ -41,13 +41,13 @@ Sửa cảnh đang mở ở Object Mode qua add-on Fuse Bridge. Fuse từ chối
 
 ### Figma
 Chạy qua plugin Fuse Bridge trong **app Figma trên máy** (bản trình duyệt không thêm được plugin):
-1. Bấm chuột phải biểu tượng Fuse cạnh đồng hồ, chọn **Nối với Figma**. Fuse ghi file plugin và mở thư mục.
+1. Gõ "nối với figma" trong ô chữ của Fuse. Fuse ghi file plugin và mở thư mục.
 2. Trong Figma (app máy), mở file thiết kế. Bấm chuột phải vào vùng vẽ, chọn Plugins > Development > Import plugin from manifest, dán đường dẫn Fuse hiện ra.
-3. Bấm chuột phải lần nữa, chạy **Fuse Bridge**. Nhập mã Figma lấy từ chuột phải biểu tượng Fuse > Sao chép mã nối Figma. Chỉ cần làm một lần.
+3. Bấm chuột phải lần nữa, chạy **Fuse Bridge**. Gõ "mã figma" trong ô chữ của Fuse để chép mã, rồi dán vào đó. Chỉ cần làm một lần.
 4. Giữ cửa sổ Fuse Bridge mở khi Fuse đang sửa. Fuse từ chối layer bị khóa, layer ở trang khác, thiếu font, và đặt vị trí trong auto layout.
 
 ### Add-on Blender
-Bấm chuột phải biểu tượng Fuse, chọn **Nối với Blender**. Fuse cài add-on vào Blender 5.0 trở lên mới nhất trên máy và bật lên. Lúc này Blender phải đóng. Nếu lỗi, Fuse hiện đường dẫn file zip và các bước cài tay (Edit > Preferences > Add-ons > Install from Disk).
+Gõ "nối với blender" trong ô chữ của Fuse. Fuse cài add-on vào Blender 5.0 trở lên mới nhất trên máy và bật lên. Lúc này Blender phải đóng. Nếu lỗi, Fuse hiện đường dẫn file zip và các bước cài tay (Edit > Preferences > Add-ons > Install from Disk).
 
 ## Ảnh
 Ảnh do app Codex tạo, đăng nhập bằng ChatGPT. Mỗi ảnh mất khoảng 30 đến 60 giây. Có thể hủy khi đang chạy. Fuse hiện ảnh; bạn giữ, thử lại hoặc bỏ. Ảnh giữ lại được lưu trong thư mục ảnh chụp, mục `Generated`. Ảnh bạn thả vào (PNG hoặc JPEG dưới 50 MB) có thể được chèn theo kế hoạch.
@@ -59,11 +59,11 @@ Fuse chỉ mở trang tìm Pinterest sau khi bạn duyệt đúng từ khóa nó
 Bật trong Cài đặt. Fuse tải khoảng 890 MB model giọng (Whisper để nhận dạng, Supertonic để đọc) và kiểm tra SHA-256. Nhận dạng chạy trên máy bạn. Giữ phím để ngắt khi Fuse đang đọc.
 
 ## Cài đặt
-Ngôn ngữ, giọng nói, phím Menu, khởi động cùng Windows, lưu ảnh chụp (mặc định tắt), và thư mục ảnh chụp.
+Giọng nói, phím Menu, khởi động cùng Windows, lưu ảnh chụp (mặc định tắt), và thư mục ảnh chụp.
 
 ## Dữ liệu rời khỏi máy
 - **Claude Code** (tài khoản bạn đã đăng nhập) nhận câu bạn gõ hoặc nói, file bạn thả vào, và ảnh màn hình. Khi nhận xét một vùng, Fuse chỉ gửi vùng đó. Khi hỏi hoặc nhờ sửa, Fuse gửi **cả màn hình bạn đang trỏ vào**, kèm tên các nút và chữ trong cửa sổ. Khi nhờ sửa, Fuse gửi cả nội dung slide, trang Figma hoặc cảnh Blender đang mở.
-- **Tìm web** của Claude: Fuse hiện câu cần tìm và chờ bạn duyệt. Bạn cũng có thể cho phép tìm suốt cuộc trò chuyện. Khi trong cuộc trò chuyện đã có file bạn thả vào, Fuse từ chối tìm web.
+- **Tìm web** của Claude: Fuse hiện câu cần tìm và chờ bạn duyệt. Khi trong cuộc trò chuyện đã có file bạn thả vào, Fuse từ chối tìm web.
 - **Codex** (ảnh): nhận câu lệnh, ảnh bạn thả vào, và ảnh màn hình nếu bạn nhờ vẽ dựa trên thứ đang hiện.
 - **Pinterest**: chỉ từ khóa bạn đã duyệt, khi mở trang.
 - Nhận dạng và đọc giọng chạy trên máy bạn.

@@ -71,7 +71,11 @@ fn main() {
     // What it was is in the log by then.
     let ran = catch_unwind(AssertUnwindSafe(|| app::run(log, say.clone(), &instance)));
     match ran {
-        Ok(Ok(())) => {}
+        Ok(Ok(usage)) => {
+            // Sending can take a second, and a Fuse opened meanwhile has to start instead of calling this one.
+            instance.give_up();
+            usage.close();
+        }
         Ok(Err(e)) => {
             say(&format!("Fuse did not start: {e}"));
             let message = if let Fail::Because { message, .. } = &e { message } else { "Fuse did not start. Open it again." };

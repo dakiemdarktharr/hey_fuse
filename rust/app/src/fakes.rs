@@ -32,6 +32,9 @@ pub struct Screen {
     pub shade: u8,
     pub app: DesignApp,
     pub window: WindowHandle,
+    pub title: String,
+    /// Where a window is whose picture is taken.
+    pub window_at: PixelRect,
     pub elements: Vec<UiElement>,
     pub captures: u32,
     pub window_captures: Vec<WindowHandle>,
@@ -43,8 +46,18 @@ pub struct Screen {
 pub type FakeScreen = Shared<Screen>;
 
 pub fn screen(app: DesignApp) -> Arc<FakeScreen> {
-    let screen =
-        Screen { shade: 0, app, window: 0, elements: vec![], captures: 0, window_captures: vec![], window_fails: None, slow: None };
+    let screen = Screen {
+        shade: 0,
+        app,
+        window: 0,
+        title: "Deck".into(),
+        window_at: MONITOR,
+        elements: vec![],
+        captures: 0,
+        window_captures: vec![],
+        window_fails: None,
+        slow: None,
+    };
     Arc::new(Shared::new(screen))
 }
 
@@ -67,7 +80,11 @@ impl ScreenCapture for FakeScreen {
         if let Some(slow) = slow {
             slow.wait(cancel)?;
         }
-        fails.map_or_else(|| self.capture_monitor(PixelPoint::default(), cancel), Err)
+        if let Some(e) = fails {
+            return Err(e);
+        }
+        let seen = self.capture_monitor(PixelPoint::default(), cancel)?;
+        Ok(Screenshot { screen_bounds: self.with(|s| s.window_at), ..seen })
     }
 }
 
@@ -78,7 +95,7 @@ impl ScreenReader for FakeScreen {
             let app = ForegroundApp {
                 window: s.window,
                 process_name: process.into(),
-                window_title: "Deck".into(),
+                window_title: s.title.clone(),
                 app: s.app,
                 ..Default::default()
             };
@@ -642,6 +659,7 @@ impl Overlay for FakeOverlay {
     }
     fn show_hello(&self, _: &str) {}
     fn show_diagnostics(&self, _: Vec<DiagnosticRow>) {}
+    fn update_diagnostics(&self, _: Vec<DiagnosticRow>) {}
     fn show_mockup(&self, mockup: Mockup, flaws: Vec<DesignFlaw>, say: Option<&str>) {
         self.with(|o| {
             (o.mockup, o.pinned, o.said) = (Some(mockup), flaws, say.map(Into::into));

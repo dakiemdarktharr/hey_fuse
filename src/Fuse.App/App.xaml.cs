@@ -265,7 +265,8 @@ public partial class App : Application
 
     private void Compose()
     {
-        // First in, so it is disposed last and the exit event goes out with everything else.
+        // Disposed last, so the exit event goes out with everything else. Even after the start signal: sending can take a second, and a
+        // Fuse opened meanwhile has to start instead of calling this one.
         _usage = new Usage(Usage.DefaultFolder, () => _settings.Current.ShareUsage, Usage.KeyFromBuild(), new Dictionary<string, object>
         {
             ["app_version"] = Version,
@@ -273,7 +274,7 @@ public partial class App : Application
             ["screens"] = System.Windows.Forms.Screen.AllScreens.Length,
             ["scale_percent"] = (int)Math.Round(System.Windows.Forms.Screen.PrimaryScreen is { } screen ? 100.0 * screen.Bounds.Width / System.Windows.SystemParameters.PrimaryScreenWidth : 100),
         }, _log.Write);
-        _owned.Add(_usage);
+        _owned.Insert(0, _usage);
         if (Edition.IsLaunch)
         {
             ComposeLaunch();
@@ -312,8 +313,8 @@ public partial class App : Application
         var voice = _voice = new LocalVoice(models, new Progress<VoiceDownload>(d =>
         {
             var percent = d.TotalBytes == 0 ? 0 : d.BytesDone * 100 / d.TotalBytes;
-            _tray?.Describe(percent >= 100 ? Tray.HowToCall : $"Fuse · downloading voice {percent}%");
-            if (saidDownloading || percent >= 100) return;
+            _tray?.Describe(d.HasStopped || percent >= 100 ? Tray.HowToCall : $"Fuse · downloading voice {percent}%");
+            if (saidDownloading || d.HasStopped || percent >= 100) return;
             saidDownloading = true;
             overlay.BeginReply();
             overlay.AppendReply($"Downloading voice, about {d.TotalBytes / 1_000_000} MB. You can keep typing. Point at the Fuse icon by the clock to see the progress.");
@@ -392,8 +393,14 @@ public partial class App : Application
         _feed = feed;
         _installFolder = feed.InstallFolder;
         // Unread settings are guesses, and a guess must not switch on a start with Windows the user switched off.
-        if (_settings.ReadProblem is null) ApplyStartWithWindows(_settings.Current.StartWithWindows);
-        _settings.Changed += s => ApplyStartWithWindows(s.StartWithWindows);
+        if (_settings.ReadProblem is null && !ApplyStartWithWindows(_settings.Current.StartWithWindows)) _startMessages.Add(NoStartWithWindows);
+        var startsWithWindows = _settings.Current.StartWithWindows;
+        _settings.Changed += s =>
+        {
+            var isAsked = s.StartWithWindows != startsWithWindows;
+            startsWithWindows = s.StartWithWindows;
+            if (!ApplyStartWithWindows(s.StartWithWindows) && isAsked) _overlay!.ShowError(NoStartWithWindows);
+        };
         var updater = _updater = new Updater(feed, currentJob, _log.Write, m => Dispatcher.BeginInvoke(() => _tray?.Notify(m)), () => Dispatcher.BeginInvoke(() => Shutdown()), tellNextStart: KeepFailedUpdate);
         _owned.Add(updater);
         _owned.Add(_tray = new Tray(ShowSettings, Shutdown, () => updater.MenuItem, () => _ = updater.RestartIntoUpdateAsync(),
@@ -468,13 +475,22 @@ public partial class App : Application
             return;
         }
         bool isChecked;
-        _overlay!.ShowProgress("Checking for a new version…");
+        // The panel has a Stop.
+        using var stop = new CancellationTokenSource();
+        void Stop() => stop.Cancel();
+        _overlay!.CancelRequested += Stop;
+        _overlay.ShowProgress("Checking for a new version…");
         try
         {
-            isChecked = await updater.CheckOnceAsync(CancellationToken.None);
+            isChecked = await updater.CheckOnceAsync(stop.Token);
+        }
+        catch (OperationCanceledException) when (stop.IsCancellationRequested)
+        {
+            return;
         }
         finally
         {
+            _overlay.CancelRequested -= Stop;
             _overlay.ShowProgress(null);
         }
         if (!isChecked)
@@ -645,7 +661,7 @@ public partial class App : Application
             _log.Write($"Claude Code check failed: {x}");
             _claude = new(false, null, null, x.Message);
         }
-        await Dispatcher.InvokeAsync(() => _overlay!.ShowDiagnostics(HealthRows()));
+        await Dispatcher.InvokeAsync(() => _overlay!.UpdateDiagnostics(HealthRows()));
     }
 
     private bool IsInstallOpen()
@@ -701,11 +717,11 @@ public partial class App : Application
         {
             _log.Write(x.ToString());
             // The row said "listening"; it must not stay so behind the error.
-            _overlay!.ShowDiagnostics(HealthRows());
+            _overlay!.UpdateDiagnostics(HealthRows());
             _overlay.ShowError(x.Message);
             return;
         }
-        _overlay!.ShowDiagnostics(HealthRows());
+        _overlay!.UpdateDiagnostics(HealthRows());
     }
 
     private void CopyReport()
@@ -815,8 +831,10 @@ public partial class App : Application
 
     private string? _installFolder;
 
-    /// <summary>Starts Fuse when the user signs in to Windows. Points at the installer's own Fuse.exe, which survives updates.</summary>
-    private void ApplyStartWithWindows(bool on)
+    private const string NoStartWithWindows = "Fuse couldn't set itself to start with Windows because Windows blocked it. Open Fuse yourself.";
+
+    /// <summary>Starts Fuse when the user signs in to Windows. False when Windows does not allow it. Points at the installer's own Fuse.exe, which survives updates.</summary>
+    private bool ApplyStartWithWindows(bool on)
     {
         try
         {
@@ -824,11 +842,12 @@ public partial class App : Application
             var exe = _installFolder is { } root && File.Exists(Path.Combine(root, "Fuse.exe")) ? Path.Combine(root, "Fuse.exe") : Environment.ProcessPath!;
             if (on) run.SetValue("Fuse", $"\"{exe}\"");
             else run.DeleteValue("Fuse", throwOnMissingValue: false);
+            return true;
         }
         catch (Exception x) when (x is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
             _log.Write(x.ToString());
-            _startMessages.Add("Fuse couldn't set itself to start with Windows because Windows blocked it. Open Fuse yourself.");
+            return false;
         }
     }
 

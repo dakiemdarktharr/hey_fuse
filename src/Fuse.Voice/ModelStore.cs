@@ -6,7 +6,11 @@ using Fuse.Contracts;
 namespace Fuse.Voice;
 
 /// <summary>Progress of the whole model download, in bytes.</summary>
-public sealed record VoiceDownload(string File, long BytesDone, long TotalBytes);
+public sealed record VoiceDownload(string File, long BytesDone, long TotalBytes)
+{
+    /// <summary>It ended before everything was here: turned off, or failed.</summary>
+    public bool HasStopped { get; init; }
+}
 
 internal sealed record ModelFile(string Path, string Url, long Size, string Sha256);
 
@@ -47,6 +51,7 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
         var total = files.Sum(f => f.Size);
         long done = 0;
         var current = "";
+        var isUnderWay = false;
         try
         {
             var missing = new List<ModelFile>();
@@ -58,6 +63,7 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
             }
             if (missing.Count == 0) return;
 
+            isUnderWay = true;
             using var http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
             // Large files take longer than the default 100 s; the caller's token cancels.
             http.Timeout = Timeout.InfiniteTimeSpan;
@@ -67,10 +73,15 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
                 await DownloadAsync(http, file, done, total, progress, ct);
                 done += file.Size;
             }
+            isUnderWay = false;
         }
         catch (Exception e) when (e is HttpRequestException or IOException or UnauthorizedAccessException)
         {
             throw new VoiceException($"Could not download a voice model ({current}). Check the network and disk space, then turn voice on again.", e);
+        }
+        finally
+        {
+            if (isUnderWay) progress?.Report(new(current, done, total) { HasStopped = true });
         }
     }
 
@@ -88,6 +99,7 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
             if (await MatchesAsync(part, file, ct))
             {
                 File.Move(part, target, overwrite: true);
+                progress?.Report(new(file.Path, before + file.Size, total));
                 return;
             }
             have = 0;

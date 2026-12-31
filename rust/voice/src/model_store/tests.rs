@@ -36,7 +36,7 @@ fn a_model_is_downloaded_once_with_progress_and_then_reused() {
     store.ensure(&|_| {}, &Cancel::new()).unwrap();
     assert_eq!(requests.load(SeqCst), 1);
     let last = seen.lock().unwrap().last().cloned();
-    assert_eq!(last, Some(VoiceDownload { file: NAME.into(), bytes_done: 5000, total_bytes: 5000 }));
+    assert_eq!(last, Some(VoiceDownload { file: NAME.into(), bytes_done: 5000, total_bytes: 5000, has_stopped: false }));
     assert_eq!(fs::read(store.path_of(NAME)).unwrap(), content());
 }
 
@@ -116,6 +116,38 @@ fn a_silent_connection_ends_with_a_message_and_the_next_try_continues() {
     healthy.ensure(&|_| {}, &Cancel::new()).unwrap();
     assert_eq!(asked.load(SeqCst), 2000);
     assert_eq!(fs::read(healthy.path_of(NAME)).unwrap(), content());
+}
+
+#[test]
+fn a_download_that_ends_always_says_so() {
+    let folder = TempFolder::new();
+    let last = |store: &ModelStore, cancel: &Cancel| {
+        let seen = Mutex::new(vec![]);
+        let end = store.ensure(&|p| seen.lock().unwrap().push(p), cancel);
+        (end.is_ok(), seen.into_inner().unwrap().pop().unwrap())
+    };
+    let mut stalled = store(&folder, stalls(2000));
+    stalled.silence = Duration::from_millis(300);
+    let (is_there, end) = last(&stalled, &Cancel::new());
+    assert!(!is_there && end.has_stopped);
+
+    // Turned off meanwhile.
+    let cancel = Cancel::new();
+    let (is_there, end) = thread::scope(|scope| {
+        scope.spawn(|| {
+            thread::sleep(Duration::from_millis(100));
+            cancel.cancel();
+        });
+        last(&store(&folder, stalls(2000)), &cancel)
+    });
+    assert!(!is_there && end.has_stopped);
+
+    // Everything was here but for the name.
+    let store = store(&folder, FakeWeb::new(|_, _, _| reply(200, content())));
+    fs::write(part(&store), content()).unwrap();
+    let (is_there, end) = last(&store, &Cancel::new());
+    assert!(is_there && !end.has_stopped);
+    assert_eq!(end.bytes_done, end.total_bytes);
 }
 
 #[test]

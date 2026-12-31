@@ -78,6 +78,8 @@ internal sealed partial class Conductor : IDisposable
     private volatile IAppEditor? _lastEditor;
     /// <summary>The last full review and a fingerprint of the pixels it was about, so asking again about the same pixels costs no call.</summary>
     private volatile CachedReview? _lastReview;
+    /// <summary>The review on the screen, also while Claude still adds to it. Null before the first one and for the sample.</summary>
+    private volatile CachedReview? _shownReview;
     /// <summary>The user's objections to the last review and Fuse's answers, oldest first; a new review starts it again.</summary>
     private volatile IReadOnlyList<ObjectionTurn> _thread = [];
     private volatile bool _canUndo, _isDemo;
@@ -85,9 +87,9 @@ internal sealed partial class Conductor : IDisposable
     private (PixelRect Area, long At)? _lastArea;
     private static readonly TimeSpan AreaStaysFresh = TimeSpan.FromMinutes(2);
     /// <summary>The project of the last thing Fuse looked at, and of the open editor.</summary>
-    private volatile string? _lastProject, _mockupProject;
+    private volatile string? _mockupProject;
     internal static readonly string[] RebuildWords = ["dựng lại", "bàn dựng", "dựng lại màn hình", "rebuild", "mockup", "debug screen"];
-    private sealed record CachedReview(Ask Ask, string Pixels, DesignReview Review, Screenshot Seen, long At = 0);
+    private sealed record CachedReview(Ask Ask, string Pixels, DesignReview Review, Screenshot Seen, string? Project, long At);
 
     // Only touched by activation events, which arrive in order on one thread.
     private PixelPoint _startedAt;
@@ -124,6 +126,7 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.NewConversationRequested += OnNewConversation;
         parts.Overlay.MenuChosen += OnMenu;
         parts.Overlay.FixRequested += OnFix;
+        parts.Overlay.RebuildRequested += OnRebuildReviewed;
         parts.Overlay.IdeaChosen += OnIdea;
         parts.Overlay.MockupRevisionRequested += OnRevision;
         parts.Overlay.TutorialSkipped += EndTutorial;
@@ -159,6 +162,7 @@ internal sealed partial class Conductor : IDisposable
         _isDemo = false;
         // Its buttons act on what was reviewed, not on whatever was asked since.
         _last = kept.Ask;
+        _shownReview = kept;
         // A new reply: the overlay drops a review that comes after one was put away.
         _parts.Overlay.BeginReply();
         _parts.Overlay.ShowReview(kept.Review, kept.Seen);
@@ -469,6 +473,14 @@ internal sealed partial class Conductor : IDisposable
         Start(ct => AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, Window: last.Window, Findings: $"{idea.Title}. {idea.Why}\nSketch:\n{idea.PreviewSvg}"), ct));
     }
 
+    /// <summary>The button on a review: exactly what was reviewed, however long ago and whatever was circled since.</summary>
+    private void OnRebuildReviewed()
+    {
+        if (SaysItIsASample()) return;
+        if (_shownReview is not { } shown || _parts.Mockups is null) return;
+        Start(ct => OpenMockupAsync(shown.Seen, "", [], shown.Review.Flaws, shown.Project, ct));
+    }
+
     /// <summary>The sample review acts on nothing: its buttons only say so.</summary>
     private bool SaysItIsASample()
     {
@@ -691,7 +703,7 @@ internal sealed partial class Conductor : IDisposable
         if (_lastReview is { } reviewed && Environment.TickCount64 - reviewed.At < AreaStaysFresh.TotalMilliseconds
             && (_lastArea is not { } circled || circled.At <= reviewed.At) && !_isDemo)
         {
-            await OpenMockupAsync(reviewed.Seen, note, references, reviewed.Review.Flaws, _lastProject, ct);
+            await OpenMockupAsync(reviewed.Seen, note, references, reviewed.Review.Flaws, reviewed.Project, ct);
             return;
         }
         var circledArea = _lastArea is { } last && Environment.TickCount64 - last.At < AreaStaysFresh.TotalMilliseconds ? last.Area : (PixelRect?)null;
@@ -740,6 +752,8 @@ internal sealed partial class Conductor : IDisposable
         catch (OperationCanceledException)
         {
             outcome = "cancelled";
+            // Whatever the user asked for instead must not stay behind it.
+            _parts.Overlay.ShowProgress(null);
             throw;
         }
         finally
@@ -859,7 +873,6 @@ internal sealed partial class Conductor : IDisposable
         if (ask.Reference is { } wanted) screen = screen with { Screenshot = wanted, Elements = [] };
 
         var project = BrandMemory.ProjectKey(screen.App.ProcessName, screen.App.WindowTitle);
-        _lastProject = project;
         var pictures = ShelvePictures(ask.Files ?? []);
         var document = editor is not null && ask.Kind == RequestKind.EditPlan ? await editor.DescribeAsync(ct) : null;
 
@@ -879,8 +892,10 @@ internal sealed partial class Conductor : IDisposable
         var pixels = isReview ? Fingerprint(seen) : "";
         if (isReview && ask.Text.Length == 0 && _lastReview is { } kept && kept.Pixels == pixels)
         {
-            // Nothing changed on screen since the last review, so it is shown again at once. What a fix compares against stays as it was.
-            overlay.ShowReview(kept.Review, kept.Seen);
+            // Nothing changed on screen since the last review, so it is shown again at once, where the window is now.
+            // What a fix compares against stays as it was.
+            _shownReview = _lastReview = kept with { Ask = ask, Seen = seen, At = Environment.TickCount64 };
+            overlay.ShowReview(kept.Review, seen);
             _parts.Track("review_shown", new Dictionary<string, object?> { ["flaws"] = kept.Review.Flaws.Count, ["cached"] = true });
             return;
         }
@@ -912,7 +927,8 @@ internal sealed partial class Conductor : IDisposable
                     break;
                 case BrainEvent.Suggestions found:
                     review = found.Review;
-                    overlay.ShowReview(WithRepeats(found.Review, skills), seen);
+                    _shownReview = new(ask, pixels, WithRepeats(review, skills), seen, project, Environment.TickCount64);
+                    overlay.ShowReview(_shownReview.Review, seen);
                     _parts.Track("review_shown", new Dictionary<string, object?>
                     {
                         ["flaws"] = found.Review.Flaws.Count, ["ideas"] = found.Review.Ideas.Count, ["cached"] = false,
@@ -934,7 +950,7 @@ internal sealed partial class Conductor : IDisposable
         await pointing;
         if (review is not null)
         {
-            _lastReview = new(ask, pixels, WithRepeats(review, skills), seen, Environment.TickCount64);
+            _lastReview = new(ask, pixels, WithRepeats(review, skills), seen, project, Environment.TickCount64);
             _thread = [];
             if (skills is not null) RecordSkills(review);
         }
@@ -967,8 +983,8 @@ internal sealed partial class Conductor : IDisposable
 
     private string? HowToConnect(DesignApp app) => app switch
     {
-        DesignApp.FigmaWeb => "To let Fuse edit this for you, open the file in the Figma desktop app and run the Fuse Bridge plugin. If you don't have it yet, right-click the Fuse icon by the clock and choose Connect Figma.",
-        DesignApp.Blender => "To let Fuse edit this for you, keep one Blender window open with the Fuse Bridge add-on. If you don't have it yet, close Blender, right-click the Fuse icon by the clock and choose Connect Blender.",
+        DesignApp.FigmaWeb => "To let Fuse edit this for you, open the file in the Figma desktop app and run the Fuse Bridge plugin. If you don't have it yet, type \"connect figma\" in Fuse's text box.",
+        DesignApp.Blender => "To let Fuse edit this for you, keep one Blender window open with the Fuse Bridge add-on. If you don't have it yet, close Blender and type \"connect blender\" in Fuse's text box.",
         _ => null,
     };
 

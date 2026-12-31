@@ -75,7 +75,9 @@ internal static class Asker
     /// <summary>What is still to be asked, round by round, so a slow hour does not land on one case.</summary>
     internal static List<(Case Case, int Run)> Left(IReadOnlyList<Case> cases, IEnumerable<Call> calls)
     {
-        var done = Files.Latest(calls).GroupBy(c => (c.Id, c.Run)).Where(g => !g.Any(IsUnasked)).Select(g => g.Key).ToHashSet();
+        // One stopped between two steps of a guidance starts over: the later steps need what was said before them.
+        var turns = cases.DistinctBy(c => c.Id).ToDictionary(c => c.Id, c => c.Steps?.Length ?? 1);
+        var done = Files.Latest(calls).GroupBy(c => (c.Id, c.Run)).Where(g => !g.Any(IsUnasked) && g.Count() >= turns.GetValueOrDefault(g.Key.Id)).Select(g => g.Key).ToHashSet();
         return [.. Enumerable.Range(1, cases.Max(c => c.Runs)).SelectMany(run => cases.Where(c => run <= c.Runs && !done.Contains((c.Id, run))).Select(c => (Case: c, Run: run)))];
     }
 

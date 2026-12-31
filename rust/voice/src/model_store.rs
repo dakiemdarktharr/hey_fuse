@@ -19,6 +19,8 @@ pub struct VoiceDownload {
     pub file: String,
     pub bytes_done: u64,
     pub total_bytes: u64,
+    /// It ended before everything was here: turned off, or failed.
+    pub has_stopped: bool,
 }
 
 pub struct ModelFile {
@@ -115,13 +117,13 @@ impl ModelStore {
                 missing.push(file);
             }
         }
+        let tell = |file: &str, bytes_done, has_stopped| progress(VoiceDownload { file: file.into(), bytes_done, total_bytes: total, has_stopped });
         for file in missing {
             *current = &file.path;
-            self.download(
-                file,
-                &|written| progress(VoiceDownload { file: file.path.clone(), bytes_done: done + written, total_bytes: total }),
-                cancel,
-            )?;
+            if let Err(why) = self.download(file, &|written| tell(&file.path, done + written, false), cancel) {
+                tell(&file.path, done, true);
+                return Err(why);
+            }
             done += file.size;
         }
         Ok(())
@@ -136,6 +138,7 @@ impl ModelStore {
         // Finished, but never given its name, for example because a virus scanner was holding it.
         if is_match(&part, file, cancel)? {
             fs::rename(part, target)?;
+            written(file.size);
             return Ok(());
         }
 
