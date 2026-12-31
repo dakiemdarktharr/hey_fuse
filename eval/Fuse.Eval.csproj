@@ -8,5 +8,6 @@
     <ProjectReference Include="..\src\Fuse.Core\Fuse.Core.csproj" />
     <ProjectReference Include="..\src\Fuse.Design\Fuse.Design.csproj" />
     <ProjectReference Include="..\src\Fuse.Editing\Fuse.Editing.csproj" />
+    <InternalsVisibleTo Include="Fuse.Brain.Tests" />
   </ItemGroup>
 </Project>

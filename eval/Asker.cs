@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using Fuse.Brain;
 using Fuse.Contracts;
 using Fuse.Design;
@@ -26,14 +27,13 @@ internal static class Asker
     private static object ActionSet(DesignApp app) => Actions[app].GetField("All", BindingFlags.Public | BindingFlags.Static)!.GetValue(null)!;
 
     /// <returns>Why the editor would refuse the plan, or null.</returns>
-    private static string? Refusal(EditPlan plan)
+    internal static string? Refusal(EditPlan plan)
     {
         var set = ActionSet(plan.App);
-        var say = Activator.CreateInstance(Internal("Say"), BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic, null, [(Func<UiLanguage>)(() => UiLanguage.English)], null);
         var check = set.GetType().GetMethods(BindingFlags.Public | BindingFlags.Instance).Single(m => m.Name == "Check");
         try
         {
-            check.Invoke(set, [plan, say]);
+            check.Invoke(set, [plan]);
             return null;
         }
         catch (TargetInvocationException e) when (e.InnerException is EditException refused) { return refused.Message; }
@@ -42,11 +42,9 @@ internal static class Asker
     /// <param name="ids">Empty for every case. "name*3" asks three times whatever the case says.</param>
     public static async Task RunAsync(string file, int most, string[] ids)
     {
-        var done = Files.Calls(file).Select(c => (c.Id, c.Run)).ToHashSet();
         var all = Files.Cases();
         var cases = ids.Length == 0 ? all : [.. ids.Select(id => id.Split('*')).Select(p => all.Single(c => c.Id == p[0]) is var c && p.Length > 1 ? c with { Runs = int.Parse(p[1]) } : c)];
-        // Round by round, so a slow hour does not land on one case.
-        var left = Enumerable.Range(1, cases.Max(c => c.Runs)).SelectMany(run => cases.Where(c => run <= c.Runs && !done.Contains((c.Id, run))).Select(c => (Case: c, Run: run))).ToList();
+        var left = Left(cases, Files.Calls(file));
         Console.WriteLine($"{left.Sum(x => x.Case.Steps?.Length ?? 1)} calls left, at most {most} now.");
 
         var advisor = new Watch();
@@ -61,7 +59,7 @@ internal static class Asker
             if (turns.Count > most) break;
             most -= turns.Count;
             await brain.ResetAsync();
-            await brain.WarmUpAsync(Language(c));
+            await brain.WarmUpAsync();
             await Task.Delay(Hold);
             for (var turn = 0; turn < turns.Count; turn++)
             {
@@ -74,7 +72,15 @@ internal static class Asker
         }
     }
 
-    private static UiLanguage Language(Case c) => c.Lang == "en" ? UiLanguage.English : UiLanguage.Vietnamese;
+    /// <summary>What is still to be asked, round by round, so a slow hour does not land on one case.</summary>
+    internal static List<(Case Case, int Run)> Left(IReadOnlyList<Case> cases, IEnumerable<Call> calls)
+    {
+        var done = Files.Latest(calls).GroupBy(c => (c.Id, c.Run)).Where(g => !g.Any(IsUnasked)).Select(g => g.Key).ToHashSet();
+        return [.. Enumerable.Range(1, cases.Max(c => c.Runs)).SelectMany(run => cases.Where(c => run <= c.Runs && !done.Contains((c.Id, run))).Select(c => (Case: c, Run: run)))];
+    }
+
+    /// <summary>Claude Code reported a problem instead, such as the usage limit or no connection. Any other failure is Claude's answer and stays.</summary>
+    private static bool IsUnasked(Call call) => call.Failed is { } why && Regex.IsMatch(why, @"\A\w*/\w*: ");
 
     private static async Task<Call> AskAsync(ClaudeBrain brain, Case c, int run, int turn, string? image, Watch advisor, List<string> problems)
     {
@@ -83,7 +89,7 @@ internal static class Asker
         var kind = c.Type switch { "review" => RequestKind.RegionSuggestions, "plan" => RequestKind.EditPlan, "guide" => RequestKind.LiveGuidance, _ => RequestKind.Question };
         PixelRect? region = c.Region is [var x, var y, var w, var h] ? new(x, y, w, h) : kind == RequestKind.RegionSuggestions ? picture!.ScreenBounds : null;
         var document = c.Document is null ? null : File.ReadAllText(Path.Combine(Files.Root, "eval", "documents", c.Document)).ReplaceLineEndings("\n").Trim();
-        var request = new BrainRequest(kind, turn == 0 ? c.Text : "", screen, region, [], Language(c), document);
+        var request = new BrainRequest(kind, turn == 0 ? c.Text : "", screen, region, [], document);
 
         double? first = null, last = null, block = null, early = null;
         int? earlyFlaws = null;
