@@ -18,7 +18,7 @@ pub trait Hand {
     fn scroll(&mut self, at: PixelPoint, right: i32, down: i32, cancel: &Cancel) -> Outcome<()>;
     fn write(&mut self, text: &str, cancel: &Cancel) -> Outcome<()>;
     fn press(&mut self, keys: &[Key], cancel: &Cancel) -> Outcome<()>;
-    /// Puts text on the clipboard, presses Ctrl+V, and gives the user their own copied text back.
+    /// Puts text on the clipboard, presses Ctrl+V, and gives the user back what they had copied.
     fn paste(&mut self, text: &str, cancel: &Cancel) -> Outcome<()>;
     /// Lets go of everything that may still be down. Safe to call at any time.
     fn let_go(&mut self);
@@ -53,11 +53,11 @@ pub trait Desk: Send {
     /// Fails, with a detail for the log, when Windows did not take every event.
     fn send(&mut self, events: &[Event]) -> Result<(), String>;
     fn pause(&mut self, time: Duration, cancel: &Cancel) -> Outcome<()>;
-    /// None when what was copied is no text.
+    /// None when nothing was copied, or nothing Fuse can put back.
     fn copied(&mut self) -> Result<Option<Copied>, String>;
     fn copy(&mut self, what: &Copied) -> Result<(), String>;
-    /// Copies `theirs`, but only while `ours` is still what was copied last.
-    fn put_back(&mut self, ours: &str, theirs: &Copied) -> Result<(), String>;
+    /// Copies `theirs`, or leaves nothing copied when there is none, but only while `ours` is still what was copied last.
+    fn put_back(&mut self, ours: &str, theirs: Option<&Copied>) -> Result<(), String>;
 }
 
 pub struct RealDesk;
@@ -78,7 +78,7 @@ impl Desk for RealDesk {
     fn copy(&mut self, what: &Copied) -> Result<(), String> {
         patiently(|| clipboard::set(what))
     }
-    fn put_back(&mut self, ours: &str, theirs: &Copied) -> Result<(), String> {
+    fn put_back(&mut self, ours: &str, theirs: Option<&Copied>) -> Result<(), String> {
         patiently(|| clipboard::replace(ours, theirs))
     }
 }
@@ -95,7 +95,7 @@ fn patiently<T>(mut attempt: impl FnMut() -> windows::core::Result<T>) -> Result
 }
 
 const WHEEL_NOTCH: i32 = 120;
-/// How long an app may take to read the clipboard before the user's own text goes back on it.
+/// How long an app may take to read the clipboard before what the user had copied goes back on it.
 const CLIPBOARD_READ: Duration = Duration::from_millis(2500);
 
 const fn ms(time: u64) -> Duration {
@@ -246,10 +246,8 @@ impl<D: Desk> Hand for WindowsHand<D> {
         let before = self.desk.copied().map_err(clipboard_is_held)?;
         self.desk.copy(&Copied::in_passing(text)).map_err(clipboard_is_held)?;
         let pasted = self.press(&[keys::CTRL, keys::V], cancel).and_then(|()| self.desk.pause(CLIPBOARD_READ, cancel));
-        // Also after a stop. Losing the user's own text is worth telling before anything else.
-        if let Some(before) = before {
-            self.desk.put_back(text, &before).map_err(clipboard_is_held)?;
-        }
+        // Also after a stop. Losing what the user had copied is worth telling before anything else.
+        self.desk.put_back(text, before.as_ref()).map_err(clipboard_is_held)?;
         pasted
     }
 
@@ -320,9 +318,9 @@ mod tests {
             self.clipboard = Some(what.clone());
             Ok(())
         }
-        fn put_back(&mut self, ours: &str, theirs: &Copied) -> Result<(), String> {
-            if self.clipboard.as_ref().is_some_and(|now| now.text == ours) {
-                self.clipboard = Some(theirs.clone());
+        fn put_back(&mut self, ours: &str, theirs: Option<&Copied>) -> Result<(), String> {
+            if self.clipboard.as_ref().is_some_and(|now| now.text.as_deref() == Some(ours)) {
+                self.clipboard = theirs.cloned();
             }
             Ok(())
         }
@@ -376,7 +374,7 @@ mod tests {
         let paper = || Paper { clipboard: Some(theirs.clone()), ..Default::default() };
         let mut hand = WindowsHand::at(paper());
         hand.paste("<svg/>", &Cancel::new()).unwrap();
-        assert_eq!(hand.desk.pasted.iter().flatten().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["<svg/>"]);
+        assert_eq!(hand.desk.pasted.iter().flatten().filter_map(|c| c.text.as_deref()).collect::<Vec<_>>(), ["<svg/>"]);
         assert_eq!(hand.desk.clipboard.as_ref(), Some(&theirs));
 
         // Also when stopped half-way.
@@ -390,6 +388,14 @@ mod tests {
         let mut hand = WindowsHand::at(Paper { user_copies: Some(Copied::unmarked("newer")), ..paper() });
         hand.paste("<svg/>", &Cancel::new()).unwrap();
         assert_eq!(hand.desk.clipboard, Some(Copied::unmarked("newer")));
+    }
+
+    #[test]
+    fn what_fuse_pastes_does_not_stay_when_nothing_can_be_put_back() {
+        let mut hand = WindowsHand::at(Paper::default());
+        hand.paste("<svg/>", &Cancel::new()).unwrap();
+        assert_eq!(hand.desk.pasted.len(), 1);
+        assert_eq!(hand.desk.clipboard, None);
     }
 
     #[test]

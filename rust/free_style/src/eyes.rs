@@ -81,8 +81,8 @@ impl Eyes for WindowsEyes {
     fn copied_text(&self) -> Option<String> {
         // Other programs hold the clipboard for a moment now and then.
         for _ in 0..5 {
-            if let Ok(copied) = win::clipboard::copied() {
-                return Some(copied.map(|copied| copied.text).unwrap_or_default());
+            if let Ok(text) = win::clipboard::text() {
+                return Some(text.unwrap_or_default());
             }
             thread::sleep(Duration::from_millis(30));
         }
