@@ -171,10 +171,13 @@ impl MockupWindow {
         if !self.is_live() {
             return Ok(page);
         }
-        let left = self.left().into_iter().filter(|f| !f.is_done).map(|f| brief::left(&f.flaw));
+        let left = self.left();
+        // As on its pin and in the brief.
+        let first = left.len() + 1;
+        let left = left.into_iter().filter(|f| !f.is_done).map(|f| brief::left(&f.flaw));
         self.view.see(|e| {
             let changes = brief::live_changes(&self.rebuild.borrow(), e.state());
-            note_sheet::draw(&page, &e.state().notes, &left.chain(changes).collect::<Vec<_>>())
+            note_sheet::draw(&page, &e.state().notes, &left.chain(changes).collect::<Vec<_>>(), first)
         })
     }
     /// The review's flaws, or what an earlier check found still not right, without the user's own notes.
@@ -204,11 +207,11 @@ impl MockupWindow {
         let saved = self.save(&picture);
         let path = saved.as_ref().ok().map(|p| p.display().to_string());
         let brief = self.brief(path.as_deref());
-        self.copies.set(self.copies.get() + 1);
         if let Err(why) = (self.asks.copy)(&picture, &brief) {
             // Another program holds the clipboard.
             return self.view.tell(Some(&fill("BriefNotCopied", &[&why])));
         }
+        self.copies.set(self.copies.get() + 1);
         if is_live {
             let now = self.view.see(|e| e.state().clone());
             let was = self.rebuild.borrow().clone();
@@ -230,6 +233,20 @@ impl MockupWindow {
 
     fn open_note(&self) {
         self.view.finish_retyping();
+        if let Some(open) = self.view.note() {
+            if open.is_waiting() {
+                // Fuse's answer still has to land here.
+                return self.view.edit(|e| e.circle(&open.ring()));
+            }
+            // What was written about the circle before stays there. Fuse can do only one at a time, so elsewhere the words go along to the
+            // new one.
+            if open.is_ready() {
+                if !self.is_live() {
+                    return self.open(&open);
+                }
+                self.keep(&open);
+            }
+        }
         let with = |act: fn(&Self)| -> Act {
             let me = self.me.clone();
             Rc::new(move || {
@@ -245,7 +262,11 @@ impl MockupWindow {
             }
         });
         let note = NoteBox::new(&self.pasting, self.stage.is_motion_on(), hint, sent, with(Self::close_note));
-        self.view.open_note(&note);
+        self.open(&note);
+    }
+    fn open(&self, note: &Rc<NoteBox>) {
+        self.view.see(|e| note.be_about(e));
+        self.view.open_note(note);
         note.field.input.focus();
     }
     fn close_note(&self) {
@@ -259,14 +280,8 @@ impl MockupWindow {
     }
     fn send(&self, note: &NoteBox) {
         self.view.finish_retyping();
-        let (text, pictures) = (note.note(), note.files());
         if self.is_live() {
-            // Nothing to wait for: the note goes with the copy.
-            self.view.edit(|e| {
-                let ring = e.ring().unwrap_or_default().to_vec();
-                e.add_note(MockupNote { text, area: e.focus(), pictures, ring });
-            });
-            self.notes.set(self.notes.get() + 1);
+            self.keep(note);
             return self.close_note();
         }
         let current_png = match self.picture().and_then(|p| p.encode_png().map_err(said)) {
@@ -276,15 +291,21 @@ impl MockupWindow {
         let revision = self.view.see(|e| MockupRevision {
             current: (**e.state()).clone(),
             current_png,
-            note: text,
-            focus: e.focus(),
-            focus_ids: e.focus_ids(),
-            references: pictures,
+            note: note.note(),
+            focus: note.area(),
+            focus_ids: e.focus_ids_in(&note.ring()),
+            references: note.files(),
         });
         note.wait();
         self.notes.set(self.notes.get() + 1);
         self.view.tell(None);
         (self.asks.revise)(revision);
+    }
+    /// On a live page there is nothing to wait for: the note goes with the copy.
+    fn keep(&self, note: &NoteBox) {
+        self.notes.set(self.notes.get() + 1);
+        let kept = MockupNote { text: note.note(), area: note.area(), pictures: note.files(), ring: note.ring() };
+        self.view.edit(|e| e.add_note(kept));
     }
 
     /// Fuse's version, as one step the user can undo, with a line saying what it did. Fails, with nothing changed, when it cannot be

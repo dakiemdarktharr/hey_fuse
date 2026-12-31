@@ -96,7 +96,8 @@ impl PinNote {
         let pin: Rc<RefCell<Option<Rc<Pin>>>> = Rc::default();
         let below = |el: El, by: f64| el.margin(edges(0.0, by, 0.0, 0.0));
         let title = text(spec("", bold(14.0), true));
-        let fix = below(text(spec("", ink::body(13.0), true)), 4.0);
+        // What another AI has to put right can be a page of words; the start of it is enough to know which one it is.
+        let fix = below(text(TextSpec { max_lines: Some(10), ..spec("", ink::body(13.0), true) }), 4.0);
         let why = below(text(spec("", ink::body(12.5), true)), 4.0).ink(Some(ink::mix(ink::IRON, ink::PAPER, 0.78)));
         let ticked = pin.clone();
         let done = PaperCheck::new(get("PinDone"), false, move |is_done| {

@@ -78,6 +78,8 @@ pub struct Editor {
     homes: HashMap<String, PixelRect>,
     press: Option<(PixelPoint, Gesture)>,
     ring: Option<Vec<PixelPoint>>,
+    /// The loop there was before the one being drawn.
+    earlier: Option<Vec<PixelPoint>>,
     selected: Option<String>,
     /// What was added to `selected` with Shift.
     also: Vec<String>,
@@ -198,6 +200,7 @@ impl Editor {
             homes: HashMap::new(),
             press: None,
             ring: None,
+            earlier: None,
             selected: None,
             also: vec![],
             hover: None,
@@ -295,7 +298,7 @@ impl Editor {
         self.cancel();
         self.remember(&mockup);
         self.commit(mockup, None);
-        self.drop_lost_selection();
+        self.drop_gone();
     }
     pub fn undo(&mut self) {
         self.go(self.now.checked_sub(1));
@@ -308,12 +311,16 @@ impl Editor {
         let Some(to) = to else { return };
         self.now = to;
         self.merge_key = None;
-        self.drop_lost_selection();
+        self.drop_gone();
     }
-    fn drop_lost_selection(&mut self) {
-        if self.selected().is_none() {
-            self.selected = None;
-        }
+    /// What is no longer on the page is no longer selected; without its first, nothing is, or the rest would come back with the next
+    /// click.
+    fn drop_gone(&mut self) {
+        let page = self.state().clone();
+        let is_there = |id: &String| page.elements.iter().any(|e| e.id == *id);
+        self.selected = self.selected.take().filter(is_there);
+        let has_first = self.selected.is_some();
+        self.also.retain(|id| has_first && is_there(id));
     }
 
     // ---- Finding things
@@ -428,7 +435,8 @@ impl Editor {
             (None, None) => {
                 self.selected = None;
                 self.also.clear();
-                self.ring = Some(vec![self.clamp(at)]);
+                let start = self.clamp(at);
+                self.earlier = self.ring.replace(vec![start]);
                 Gesture::Loop
             }
         };
@@ -480,10 +488,11 @@ impl Editor {
         let Some((_, gesture)) = self.press.take() else { return false };
         self.guides.clear();
         if matches!(gesture, Gesture::Loop) {
-            // A click on empty paper only puts the selection down.
+            // A click on empty paper only puts the selection down. A note still open keeps its circle.
             let is_closed = self.ring.as_deref().is_some_and(|r| self.is_loop(r));
+            let earlier = self.earlier.take();
             if !is_closed {
-                self.ring = None;
+                self.ring = earlier;
             }
             return is_closed;
         }
@@ -502,15 +511,21 @@ impl Editor {
     /// Drops a gesture that has not ended. A loop already closed stays.
     pub fn cancel(&mut self) {
         if matches!(self.press.take(), Some((_, Gesture::Loop))) {
-            self.ring = None;
+            self.ring = self.earlier.take();
         }
         self.draft = None;
         self.guides.clear();
     }
 
+    /// Back to the circle of a note that stays open.
+    pub fn circle(&mut self, ring: &[PixelPoint]) {
+        self.ring = (!ring.is_empty()).then(|| ring.to_vec());
+    }
+
     /// The note it belonged to was closed or sent.
     pub fn forget_loop(&mut self) {
         self.ring = None;
+        self.earlier = None;
     }
 
     fn clamp(&self, at: PixelPoint) -> PixelPoint {
@@ -805,12 +820,18 @@ impl Editor {
 
     /// Elements inside or touching the loop: one with a corner or its middle inside it, or one the line passes over. An element much
     /// larger than the loop holds it rather than being circled, so it is left out.
-    pub fn focus_ids(&self) -> Vec<String> {
-        let Some(ring) = self.ring().filter(|r| r.len() >= 3) else { return vec![] };
+    pub fn focus_ids_in(&self, ring: &[PixelPoint]) -> Vec<String> {
+        if ring.len() < 3 {
+            return vec![];
+        }
         let around = bounds_of(ring);
         let most = 4.0 * around.width.max(1) as f64 * around.height.max(1) as f64;
         let circled = self.in_drawing_order().into_iter().filter(|e| area(e.bounds) <= most && touches(e.bounds, ring));
         circled.map(|e| e.id.clone()).collect()
+    }
+    #[cfg(test)]
+    pub fn focus_ids(&self) -> Vec<String> {
+        self.focus_ids_in(self.ring().unwrap_or_default())
     }
 }
 

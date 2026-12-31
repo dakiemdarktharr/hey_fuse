@@ -554,12 +554,9 @@ impl MockupView {
         }
         *self.pinned.borrow_mut() = state.notes.clone();
         self.close_pin_note();
-        self.pins.borrow_mut().retain(|pin| {
-            if pin.note.is_some() {
-                self.pin_layer.remove(&pin.el);
-            }
-            pin.note.is_none()
-        });
+        // Taken out first: a pin that goes from under the pointer is told so at once, and looks at the pins.
+        let gone: Vec<_> = self.pins.borrow_mut().extract_if(.., |pin| pin.note.is_some()).collect();
+        gone.iter().for_each(|pin| self.pin_layer.remove(&pin.el));
         for note in &state.notes {
             let bounds = note.area.unwrap_or(self.page());
             let flaw = DesignFlaw { title: note.text.clone(), severity: FlawSeverity::Major, bounds, ..Default::default() };
@@ -808,9 +805,12 @@ impl MockupView {
 
     fn on_key_event(&self, event: &Event) -> bool {
         let Event::KeyDown { key, mods, .. } = event else { return false };
+        let focused = self.el.host().and_then(|h| h.focused()).filter(|e| *e != self.el);
         // Typing in the note or over an element is not a key on the page.
-        let is_typing = || self.el.host().and_then(|h| h.focused()).is_some_and(|e| e.widget::<Input>().is_some());
-        self.retyping.borrow().is_none() && !is_typing() && self.on_key(*key, *mods)
+        let is_typing = focused.as_ref().is_some_and(|e| e.widget::<Input>().is_some());
+        // A button or a pin that has the keyboard is pressed with these.
+        let is_pressing = focused.is_some() && matches!(*key, Key::ENTER | Key::SPACE);
+        self.retyping.borrow().is_none() && !is_typing && !is_pressing && self.on_key(*key, *mods)
     }
     /// Keys on the page: undo and redo, arrows to nudge, Space to play, Enter for a note about the whole page, Esc to put things down.
     pub fn on_key(&self, key: Key, mods: Mods) -> bool {
