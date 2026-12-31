@@ -137,7 +137,8 @@ function Start-Fuse {
     Start-Process (Join-Path $data 'current\Fuse.exe')
     $script:fuse = Wait-For { Get-Process Fuse -ErrorAction SilentlyContinue | Select-Object -First 1 } 'Fuse to start'
     # The island itself is only drawn; what Windows is told about is its clock.
-    $null = Wait-For { Find-InFuse 'IslandClock' } 'the island' 60
+    # The first time a line lies over it.
+    $null = Wait-For { (Find-InFuse 'IslandClock') -or (Find-InFuse 'Hello') } 'the island' 60
     Start-Sleep 2
 }
 function Call-Fuse([switch]$ByClick) {
@@ -176,7 +177,7 @@ try {
     $exe = Join-Path $data 'current\Fuse.exe'
     Check 'The installer finishes and Fuse is there' ($installing.ExitCode -eq 0 -and (Test-Path $exe)) "exit code $($installing.ExitCode)"
     $report.build = [ordered]@{
-        version = $Version; commit = $env:GITHUB_SHA; run = "$env:GITHUB_RUN_ID"
+        version = $Version; commit = $env:COMMIT; run = "$env:GITHUB_RUN_ID"
         setup_sha256 = (Get-FileHash $Setup).Hash; dll_sha256 = (Get-FileHash (Join-Path $data 'current\Fuse.dll')).Hash
         product_version = (Get-Item (Join-Path $data 'current\Fuse.dll')).VersionInfo.ProductVersion
         windows = [Environment]::OSVersion.Version.ToString(); edge = (Get-Item $edgeExe).VersionInfo.ProductVersion
@@ -233,8 +234,8 @@ try {
     Call-Fuse
     Wait-Editor
     Check 'After half the changes it says 1 of 2' ((Get-Told) -like '1 of 2 changes are there.*') (Get-Told)
-    $said = Get-Said
-    Check 'Only what is left is pinned' ($said -like '*Buy tea has the wrong size*' -and $said -notlike '*Old offer is still there*')
+    $pins = @(1..5 | ForEach-Object { $pin = Find-InFuse "Pin$_"; if ($pin) { $pin.Current.Name } })
+    Check 'Only what is left is pinned' ($pins.Count -eq 1 -and $pins[0] -match 'Buy tea.*has the wrong size') ($pins -join ' / ')
     Save-Screen 'half-done'
     if (-not [Hands]::OpenClipboard([IntPtr]::Zero)) { throw 'The clipboard could not be held.' }
     try {
@@ -256,8 +257,7 @@ try {
     Call-Fuse
     Wait-Editor
     $told = Get-Told
-    $said = Get-Said
-    Check 'A similar document gets nothing of the first one' ($told -notmatch 'changes? (is|are) there|be checked' -and $said -notmatch 'still there|wrong size|was not found') $told
+    Check 'A similar document gets nothing of the first one' ($told -like 'Drag anything.*' -and -not (Find-InFuse 'Pin1')) $told
     Save-Screen 'similar-document'
     Push 'Close'
     Wait-NoEditor
@@ -283,6 +283,7 @@ $f.Text = 'Cover'; $f.TopMost = $true; $f.StartPosition = 'Manual'; $f.SetBounds
     Check 'Under another window it says so and opens no editor' (-not (Find-InFuse 'CopyForAi'))
     Save-Screen 'covered'
     Stop-Process $covering -Force
+    Push 'Close'
 
     # ---- All done, called with a click on the island this time
     $null = Write-Page 'shop.html' $shop 'Buy tea' "width:$($size.Groups[1].Value)px;height:$($size.Groups[2].Value)px" $false
