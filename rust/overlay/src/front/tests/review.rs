@@ -261,7 +261,7 @@ fn a_rebuild_is_offered_beside_fix_only_when_fuse_can_rebuild() {
     desk.front.set_commands(vec![CommandEntry { id: "rebuild".into(), label: "Rebuild".into(), words: vec![], empty_box_rank: 0 }]);
     arrive(&desk, a_review());
     desk.press("Rebuild");
-    assert_eq!(desk.log(), ["command rebuild"]);
+    assert_eq!(desk.log(), ["rebuild"]);
     assert!(desk.is_clear());
 }
 

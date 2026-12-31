@@ -42,8 +42,11 @@ internal static class Desktop
     private static bool IsDesktop(nint window)
     {
         var name = new char[64];
-        return window == GetShellWindow() || new string(name, 0, GetClassName(window, name, name.Length)) is "WorkerW" or "Progman" or "Shell_TrayWnd";
+        return window == GetShellWindow() || IsDesktopClass(new(name, 0, GetClassName(window, name, name.Length)));
     }
+
+    /// <summary>The desktop, or a taskbar: each monitor after the first has one of another class.</summary>
+    internal static bool IsDesktopClass(string name) => name is "WorkerW" or "Progman" or "Shell_TrayWnd" or "Shell_SecondaryTrayWnd";
 
     private static nint BehindFuse(nint window)
     {

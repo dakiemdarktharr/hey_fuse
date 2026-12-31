@@ -13,17 +13,17 @@ pub(super) fn is_asked_by(text: &str) -> bool {
 impl Conductor {
     /// Opens the editor on the area just circled, or else the window in front.
     pub(super) fn rebuild(&self, note: &str, references: &[PathBuf], cancel: &Cancel) -> Outcome<()> {
-        let (circled, review, last_project) = {
+        let (circled, review) = {
             let state = self.state();
             let circled = state.last_area.filter(|(_, at)| at.elapsed() < AREA_STAYS_FRESH);
             let is_newest = |review: &&LastReview| {
                 review.at.elapsed() < AREA_STAYS_FRESH && state.last_area.is_none_or(|(_, at)| at <= review.at) && !state.is_demo
             };
-            (circled, state.last_review.as_ref().filter(is_newest).cloned(), state.last_project.clone())
+            (circled, state.last_review.as_ref().filter(is_newest).cloned())
         };
         // Right after a review, the rebuild is of exactly what was reviewed, with its flaws pinned on it.
         if let Some(reviewed) = review {
-            return self.open_mockup(reviewed.seen, note, references, reviewed.review.flaws, last_project, cancel);
+            return self.open_mockup(reviewed.seen, note, references, reviewed.review.flaws, reviewed.project, cancel);
         }
         let parts = &self.parts;
         let source = match circled {
@@ -36,6 +36,15 @@ impl Conductor {
         };
         let project = (parts.active_title)().and_then(|(process, title)| project_key(&process, &title));
         self.open_mockup(source, note, references, vec![], project, cancel)
+    }
+
+    /// The button on a review: exactly what was reviewed, however long ago and whatever was circled since.
+    pub(super) fn on_rebuild_reviewed(&self) {
+        if self.says_it_is_a_sample() {
+            return;
+        }
+        let Some(shown) = self.state().shown_review.clone() else { return };
+        self.start(move |me, cancel| me.open_mockup(shown.seen, "", &[], shown.review.flaws, shown.project, cancel));
     }
 
     fn open_mockup(

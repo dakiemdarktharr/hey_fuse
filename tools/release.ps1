@@ -19,7 +19,9 @@ $dev = Join-Path $PSScriptRoot 'dev.ps1'
 
 # Sessions share this checkout, so its files can hold someone's unfinished work. Build only from a clean, tested commit:
 # git worktree add --detach <folder> <commit>, link <folder>\.tools to this .tools, run this script there.
-$dirty = git -C $root status --porcelain --untracked-files=no
+$dirty = @(git -C $root status --porcelain --untracked-files=no)
+# New files too, where a build takes every file it finds.
+$dirty += git -C $root status --porcelain --untracked-files=all -- src rust | Where-Object { $_ -like '[?][?]*' }
 if ($dirty) { throw "Release refused: $root has uncommitted changes, which would go into the package. Run this from a clean worktree of the tested commit.`n$($dirty -join "`n")" }
 
 # Older layouts: a loose app folder and zip per version.

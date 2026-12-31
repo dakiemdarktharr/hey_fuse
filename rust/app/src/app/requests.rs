@@ -100,8 +100,14 @@ impl App {
             return self.reply(&format!("This is the full Fuse {VERSION}. {by_hand}"));
         }
         self.overlay.show_progress(Some("Checking for a new version…"), None);
-        let checked = self.updater.check_once(&Cancel::new());
+        // The panel has a Stop.
+        let stop = Cancel::new();
+        *self.checking.lock().unwrap() = stop.clone();
+        let checked = self.updater.check_once(&stop);
         self.overlay.show_progress(None, None);
+        if stop.is_cancelled() {
+            return;
+        }
         if !matches!(checked, Ok(true)) {
             let again = if edition::IS_LAUNCH { "try" } else { "type \"update\"" };
             let why = "Couldn't check for or download an update. Check the internet connection and free disk space, then";
@@ -243,7 +249,7 @@ impl App {
                 (app.say)(&format!("Claude Code check: {problem}"));
             }
             *full.claude.lock().unwrap() = Some(status);
-            app.overlay.show_diagnostics(app.rows());
+            app.overlay.update_diagnostics(app.rows());
         });
     }
 
@@ -254,7 +260,7 @@ impl App {
             "restartKeys" | "lockFolder" | "micTest" => self.away(move |app| {
                 let fixed = app.fix(&action);
                 // Also after a failure: a row that said "listening" must not stay so behind the error.
-                app.overlay.show_diagnostics(app.rows());
+                app.overlay.update_diagnostics(app.rows());
                 if let Err(e) = fixed {
                     app.fail(&e);
                 }

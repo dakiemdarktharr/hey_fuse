@@ -111,6 +111,7 @@ struct LastReview {
     review: DesignReview,
     /// The pixels it was about, so asking again about the same pixels costs no call.
     seen: Screenshot,
+    project: Option<String>,
     at: Instant,
 }
 
@@ -119,6 +120,8 @@ struct LastReview {
 struct State {
     last: Option<Ask>,
     last_review: Option<LastReview>,
+    /// The review on the screen, also while Claude still adds to it. None before the first one.
+    shown_review: Option<LastReview>,
     /// The document as it was described when it was reviewed.
     reviewed: Option<Later<Option<String>>>,
     /// The user's objections to the last review and Fuse's answers, oldest first; a new review starts it again.
@@ -128,8 +131,7 @@ struct State {
     is_demo: bool,
     /// The last circled area and when, so "rebuild" right after circling rebuilds that area.
     last_area: Option<(PixelRect, Instant)>,
-    /// The project of the last thing Fuse looked at, and of the open editor.
-    last_project: Option<String>,
+    /// The project of the open editor.
     mockup_project: Option<String>,
 
     hold: Hold,
@@ -297,6 +299,7 @@ impl Conductor {
         match event {
             OverlayEvent::MenuChosen(choice) => self.on_menu(choice),
             OverlayEvent::FixRequested(flaws) => self.on_fix(&flaws),
+            OverlayEvent::RebuildRequested => self.on_rebuild_reviewed(),
             OverlayEvent::IdeaChosen(idea) => self.on_idea(&idea),
             OverlayEvent::NextStepRequested => self.on_next_step(),
             OverlayEvent::CancelRequested => {
@@ -667,7 +670,8 @@ impl Conductor {
                 let mut state = me.state();
                 state.is_demo = false;
                 // Its buttons act on what was reviewed, not on whatever was asked since.
-                state.last = Some(kept.ask);
+                state.last = Some(kept.ask.clone());
+                state.shown_review = Some(kept.clone());
             }
             // A new reply: the overlay drops a review that comes after one was put away.
             me.parts.overlay.begin_reply();

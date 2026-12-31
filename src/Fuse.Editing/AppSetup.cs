@@ -46,7 +46,7 @@ public sealed class AppSetup
                 "Right-click the canvas, then choose Plugins > Development > Import plugin from manifest.",
                 $"In the file window, paste this path and press Enter: {manifest}",
                 "Right-click again and choose Plugins > Development > Fuse Bridge.",
-                "Enter the Figma code from the Fuse icon by the clock. You only do this once.",
+                "Type \"figma code\" in Fuse's text box to copy the Figma code, then paste it into the Fuse Bridge window. You only do this once.",
                 "Keep the Fuse Bridge window open while Fuse edits.",
             ]);
     }

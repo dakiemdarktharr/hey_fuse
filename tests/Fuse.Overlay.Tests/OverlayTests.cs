@@ -41,6 +41,7 @@ public partial class OverlayTests
             Overlay.MenuChosen += choice => Log.Add("menu " + choice);
             Overlay.IdeaChosen += idea => Log.Add("idea " + idea.Title);
             Overlay.FixRequested += flaws => Log.Add("fix " + flaws.Count);
+            Overlay.RebuildRequested += () => Log.Add("rebuild");
             Overlay.CommandChosen += id => Log.Add("command " + id);
             Overlay.DiagnosticAction += id => Log.Add("diagnostic " + id);
             Overlay.CopyReportRequested += () => Log.Add("copy report");
@@ -785,6 +786,28 @@ public partial class OverlayTests
         new("voice", "Giọng nói: đang tải 41%", false),
         new("mic", "Microphone: say something", false, "testMic"),
     ];
+
+    [Fact]
+    public Task A_late_check_does_not_bring_back_diagnostics_the_user_closed_or_cover_what_came_since() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowDiagnostics(SomeChecks);
+        await Ui.Settle();
+        desk.Overlay.UpdateDiagnostics([SomeChecks[0]]);
+        await Ui.Settle();
+        Assert.Single(All<DiagnosticLine>(desk.Panel!));
+        desk.Key(Key.Escape);
+        await Ui.Settle();
+        desk.Overlay.UpdateDiagnostics(SomeChecks);
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+
+        desk.Overlay.ShowDiagnostics(SomeChecks);
+        desk.Overlay.ShowReview(Samples.Review, Samples.Region);
+        await Ui.Settle();
+        desk.Overlay.UpdateDiagnostics(SomeChecks);
+        await Ui.Settle();
+        Assert.Contains("Fix", All<PaperButton>(desk.Panel!).Select(b => AutomationProperties.GetAutomationId(b)));
+    });
 
     [Fact]
     public Task Diagnostics_lists_each_check_and_only_lines_with_a_fix_act() => OnUi(async desk =>

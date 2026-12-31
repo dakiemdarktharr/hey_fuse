@@ -112,6 +112,7 @@ impl App {
             commands,
             are_keys_failed: AtomicBool::new(false),
             kind,
+            checking: Mutex::default(),
             watch: Mutex::default(),
         });
         let _ = late.set(app.me.clone());
@@ -500,7 +501,7 @@ impl Base {
             }),
             download: Arc::new(move |now: VoiceDownload| {
                 let percent = (now.bytes_done * 100).checked_div(now.total_bytes).unwrap_or(0);
-                if percent >= 100 {
+                if now.has_stopped || percent >= 100 {
                     return describe(&ui, HOW_TO_CALL.into());
                 }
                 describe(&ui, format!("Fuse · downloading voice {percent}%"));

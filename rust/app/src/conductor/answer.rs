@@ -114,7 +114,6 @@ impl Conductor {
         }
 
         let project = project_key(&screen.app.process_name, &screen.app.window_title);
-        self.state().last_project = project.clone();
         let pictures = self.shelve_pictures(&ask.files)?;
         let document = match &editor {
             Some(editor) if ask.kind == RequestKind::EditPlan => Some(editor.describe(cancel)?),
@@ -139,10 +138,15 @@ impl Conductor {
         if is_review && ask.text.is_empty() {
             let kept = self.state().last_review.as_ref().filter(|kept| kept.seen.png == seen.png).cloned();
             if let Some(kept) = kept {
-                // Nothing changed on screen since the last review, so it is shown again at once. What a fix compares against stays as it
-                // was.
+                // Nothing changed on screen since the last review, so it is shown again at once, where the window is now. What a fix
+                // compares against stays as it was.
                 let flaws = kept.review.flaws.len();
-                overlay.show_review(kept.review, kept.seen);
+                let shown = LastReview { ask: ask.clone(), seen: seen.clone(), at: Instant::now(), ..kept };
+                {
+                    let mut state = self.state();
+                    (state.last_review, state.shown_review) = (Some(shown.clone()), Some(shown.clone()));
+                }
+                overlay.show_review(shown.review, shown.seen);
                 (parts.track)("review_shown", &[("flaws", flaws.into()), ("cached", true.into())]);
                 return Ok(());
             }
@@ -164,6 +168,8 @@ impl Conductor {
             findings: ask.findings.clone(),
             ..Default::default()
         };
+        let reviewed =
+            |review| LastReview { ask: ask.clone(), review, seen: seen.clone(), project: project.clone(), at: Instant::now() };
         let mut found = Answer::default();
         let mut pointing = Later::known(Ok(()));
         parts.brain.ask(&request, cancel, &mut |event| {
@@ -190,6 +196,7 @@ impl Conductor {
                 BrainEvent::Suggestions(review) => {
                     let (flaws, ideas) = (review.flaws.len(), review.ideas.len());
                     let review = with_repeats(review, skills.as_ref());
+                    self.state().shown_review = Some(reviewed(review.clone()));
                     overlay.show_review(review.clone(), seen.clone());
                     found.review = Some(review);
                     (parts.track)("review_shown", &[("flaws", flaws.into()), ("ideas", ideas.into()), ("cached", false.into())]);
@@ -218,7 +225,7 @@ impl Conductor {
                 self.record_skills(&review);
             }
             let mut state = self.state();
-            state.last_review = Some(LastReview { ask: ask.clone(), review, seen: seen.clone(), at: Instant::now() });
+            state.last_review = Some(reviewed(review));
             state.thread.clear();
         }
         let speaking = self.speak(&found.reply, cancel);

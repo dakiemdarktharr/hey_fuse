@@ -70,7 +70,12 @@ fn is_desktop(window: HWND) -> bool {
     // SAFETY: the slice carries its length; stale handles are fine.
     let (shell, length) = unsafe { (GetShellWindow(), GetClassNameW(window, &mut name)) };
     let name = String::from_utf16_lossy(&name[..length.max(0) as usize]);
-    window == shell || matches!(name.as_str(), "WorkerW" | "Progman" | "Shell_TrayWnd")
+    window == shell || is_desktop_class(&name)
+}
+
+/// The desktop, or a taskbar: each monitor after the first has one of another class.
+fn is_desktop_class(name: &str) -> bool {
+    matches!(name, "WorkerW" | "Progman" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
 }
 
 fn behind_fuse(mut window: HWND) -> Option<HWND> {
@@ -108,4 +113,15 @@ fn bounds(window: HWND) -> Option<PixelRect> {
     }
     let rect = |r: RECT| PixelRect::new(r.left, r.top, r.right - r.left, r.bottom - r.top);
     rect(frame).intersect(rect(monitor.rcMonitor))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_desktop_and_every_taskbar_are_no_window_to_adjust() {
+        assert!(["Progman", "Shell_TrayWnd", "Shell_SecondaryTrayWnd"].into_iter().all(is_desktop_class));
+        assert!(!is_desktop_class("Chrome_WidgetWin_1"));
+    }
 }

@@ -139,6 +139,8 @@ pub struct Front {
     welcome: Slot,
     /// A review, an error, a bubble.
     result: Slot,
+    /// The diagnostics last shown, open or not.
+    diagnostics: Slot,
     reply: RefCell<Option<Answering>>,
     hello: Slot,
 
@@ -220,6 +222,7 @@ impl Front {
             progress: RefCell::default(),
             welcome: RefCell::default(),
             result: RefCell::default(),
+            diagnostics: RefCell::default(),
             reply: RefCell::default(),
             hello: RefCell::default(),
             next_question: Cell::default(),
@@ -832,7 +835,7 @@ impl Front {
             rebuild: can_rebuild.then(|| {
                 self.act(|front| {
                     front.close_review();
-                    front.raise(OverlayEvent::CommandChosen(REBUILD_COMMAND.into()));
+                    front.raise(OverlayEvent::RebuildRequested);
                 })
             }),
             objected: Some(Rc::new(self.with(|front, text| {
@@ -1057,8 +1060,17 @@ impl Front {
         let copy = self.act(|front| front.raise(OverlayEvent::CopyReportRequested));
         let log = self.act(|front| front.raise(OverlayEvent::OpenLogRequested));
         let panel = factory::diagnostics(rows, act, copy, log, self.act(Self::close_result));
-        self.set_result(Some(Rc::new(panel)));
+        let panel = Rc::new(panel);
+        self.diagnostics.replace(Some(panel.clone()));
+        self.set_result(Some(panel));
         self.refresh();
+    }
+
+    pub fn update_diagnostics(&self, rows: &[DiagnosticRow]) {
+        let is_open = self.diagnostics.borrow().as_ref().is_some_and(|panel| self.is_result(panel));
+        if is_open {
+            self.show_diagnostics(rows);
+        }
     }
 
     // ---- Questions. Each gives a number for [`Self::call_off`].

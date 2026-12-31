@@ -459,7 +459,7 @@ public partial class OverlayTests
         var rebuild = All<PaperButton>(other.Panel!).Single(b => b.Text == "Adjust in a rebuild" && IsShown(b));
         Click(rebuild);
         await Ui.Settle();
-        Assert.Equal(["command rebuild"], other.Log);
+        Assert.Equal(["rebuild"], other.Log);
         Assert.Null(other.Panel);
     });
 

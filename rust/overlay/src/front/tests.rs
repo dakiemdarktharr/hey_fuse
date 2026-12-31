@@ -296,6 +296,7 @@ fn short(event: &OverlayEvent) -> String {
         OverlayEvent::IdeaChosen(idea) => format!("idea {}", idea.title),
         OverlayEvent::MenuChosen(choice) => format!("menu {choice:?}"),
         OverlayEvent::FixRequested(flaws) => format!("fix {}", flaws.len()),
+        OverlayEvent::RebuildRequested => "rebuild".into(),
         OverlayEvent::NextStepRequested => "next".into(),
         OverlayEvent::CancelRequested => "cancel".into(),
         OverlayEvent::UndoRequested => "undo".into(),

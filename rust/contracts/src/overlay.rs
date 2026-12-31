@@ -36,6 +36,8 @@ pub enum OverlayEvent {
     MenuChosen(MenuChoice),
     /// The user approved fixing these flaws from the review. No further confirmation is needed.
     FixRequested(Vec<DesignFlaw>),
+    /// The user wants the review on the screen as a rebuild they can adjust. The panel is closed by then.
+    RebuildRequested,
     /// The user finished the step being pointed at and wants the next one.
     NextStepRequested,
     CancelRequested,
@@ -120,6 +122,8 @@ pub trait Overlay: Send + Sync {
     fn show_hello(&self, text: &str);
     /// The diagnostics panel. Rows with an action act when clicked; the panel has two buttons, copy report and open log.
     fn show_diagnostics(&self, rows: Vec<DiagnosticRow>);
+    /// What was found out since, for the diagnostics panel. Nothing happens when the user has closed it or is looking at something else.
+    fn update_diagnostics(&self, rows: Vec<DiagnosticRow>);
     /// Opens the editor on a rebuilt screen: elements can be moved, resized, retyped and given a motion; a loop drawn in it marks an
     /// area and opens the note box, which takes text and pasted pictures. The flaws are pinned where they are, in image pixels of the
     /// mockup's source; the pins are never part of the copied picture. `say` is one line in the editor's strip.

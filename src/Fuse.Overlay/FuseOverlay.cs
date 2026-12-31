@@ -394,7 +394,8 @@ public sealed class FuseOverlay : IOverlay, IDisposable
     }
 
     public event Action<string>? CommandChosen;
-    /// <summary>The command App publishes for rebuilding the area just reviewed.</summary>
+    public event Action? RebuildRequested;
+    /// <summary>The command App publishes when Fuse can rebuild.</summary>
     internal const string RebuildCommand = "rebuild";
     public event Action<string>? DiagnosticAction;
     public event Action? CopyReportRequested;
@@ -782,7 +783,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }, _commands.Any(c => c.Id == RebuildCommand) ? () =>
         {
             Close();
-            Raise(() => CommandChosen?.Invoke(RebuildCommand));
+            Raise(RebuildRequested);
         } : null, text =>
         {
             // The box keeps the keyboard: the user may well say more.
@@ -991,15 +992,21 @@ public sealed class FuseOverlay : IOverlay, IDisposable
 
     // ---- Diagnostics
 
-    public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows)
+    private PanelView? _diagnostics;
+
+    public void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows) => ShowDiagnostics(rows, onlyIfOpen: false);
+    public void UpdateDiagnostics(IReadOnlyList<DiagnosticRow> rows) => ShowDiagnostics(rows, onlyIfOpen: true);
+
+    private void ShowDiagnostics(IReadOnlyList<DiagnosticRow> rows, bool onlyIfOpen)
     {
         ArgumentNullException.ThrowIfNull(rows);
         var copy = rows.ToArray();
         Post(() =>
         {
+            if (onlyIfOpen && (_diagnostics is null || Result != _diagnostics)) return;
             CloseWelcome();
             // The panel stays open while its rows act, so a fixed row can be seen fixed.
-            Result = PanelFactory.Diagnostics(copy, action => Raise(() => DiagnosticAction?.Invoke(action)),
+            Result = _diagnostics = PanelFactory.Diagnostics(copy, action => Raise(() => DiagnosticAction?.Invoke(action)),
                 () => Raise(CopyReportRequested), () => Raise(OpenLogRequested), CloseResult);
             Refresh();
         });

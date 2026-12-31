@@ -259,6 +259,29 @@ public sealed class ModelStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task ADownloadThatEndsAlwaysSaysSo()
+    {
+        var seen = new List<VoiceDownload>();
+        var stalled = new Server(_ => new(HttpStatusCode.OK) { Content = new StreamContent(new Stalls(_content[..2000])) });
+        await Assert.ThrowsAsync<VoiceException>(() => new ModelStore(_folder, [File()], stalled, TimeSpan.FromMilliseconds(300)).EnsureAsync(new Collect(seen), default)).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(seen[^1].HasStopped);
+
+        // Turned off meanwhile.
+        using var off = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
+        seen.Clear();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => new ModelStore(_folder, [File()], stalled).EnsureAsync(new Collect(seen), off.Token)).WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(seen[^1].HasStopped);
+
+        // Everything was here but for the name.
+        seen.Clear();
+        var store = new ModelStore(_folder, [File()], Serving());
+        System.IO.File.WriteAllBytes(store.PathOf("m/model.bin") + ".part", _content);
+        await store.EnsureAsync(new Collect(seen), default);
+        Assert.Equal(seen[^1].TotalBytes, seen[^1].BytesDone);
+        Assert.DoesNotContain(seen, d => d.HasStopped);
+    }
+
+    [Fact]
     public async Task AFinishedDownloadThatOnlyMissedItsNameIsNotDownloadedAgain()
     {
         var server = Serving();

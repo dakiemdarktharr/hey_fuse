@@ -68,6 +68,8 @@ pub struct App {
     commands: Arc<CommandBoard>,
     are_keys_failed: AtomicBool,
     kind: Kind,
+    /// Stops the look for a new version that the user asked for.
+    checking: Mutex<Cancel>,
     /// Ends the watch on the settings.
     watch: Mutex<Option<Box<dyn Send + Sync>>>,
 }
@@ -99,8 +101,9 @@ struct Full {
     adding: Turn,
 }
 
-/// Runs Fuse until it quits. Called on the UI thread; a failure is one that keeps it from starting.
-pub fn run(log: Arc<Log>, say: Say, again: &win::single::Instance) -> Outcome<()> {
+/// Runs Fuse until it quits. Called on the UI thread; a failure is one that keeps it from starting. What it gives back is still to be
+/// closed.
+pub fn run(log: Arc<Log>, say: Say, again: &win::single::Instance) -> Outcome<Arc<Usage>> {
     let settings = Arc::new(SettingsFile::open(match win::trial_folder() {
         Some(folder) => folder.join("settings.json"),
         None => SettingsFile::default_path(),
@@ -129,7 +132,7 @@ pub fn run(log: Arc<Log>, say: Say, again: &win::single::Instance) -> Outcome<()
     }
     fuse_ui::run();
     app.end();
-    Ok(())
+    Ok(app.usage.clone())
 }
 
 fn forget_pasted_pictures(say: &Say) {
@@ -283,10 +286,11 @@ impl App {
                 }
             }
             event => {
-                if let Some(full) = self.full()
-                    && matches!(event, OverlayEvent::CancelRequested)
-                {
-                    full.adding.cancel();
+                if matches!(event, OverlayEvent::CancelRequested) {
+                    self.checking.lock().unwrap().cancel();
+                    if let Some(full) = self.full() {
+                        full.adding.cancel();
+                    }
                 }
                 match &self.kind {
                     Kind::Launch(conductor) => conductor.on_overlay(event),
@@ -405,7 +409,6 @@ impl App {
             }
         }
         self.overlay.close();
-        self.usage.close();
     }
 }
 

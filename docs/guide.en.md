@@ -5,8 +5,8 @@
 Status: early development. Fuse runs end to end, but most of it has only been tried on test files. See "Not tried yet" at the end.
 
 ## First start
-1. Open Fuse. It asks for a language (Tiếng Việt or English). You can change it later in Settings.
-2. Fuse lives in the tray, the icon by the clock. Right-click it for Settings, Connect Figma, Connect Blender and Quit. Double-click opens Settings.
+1. Open Fuse. Its words are in English; you can type and speak Vietnamese or English.
+2. Fuse lives in the tray, the icon by the clock. Right-click it for Settings and Quit. Double-click opens Settings.
 3. Fuse needs Claude Code, installed and signed in. Pictures need the Codex app, signed in with your ChatGPT account. Fuse does not use an OpenAI API key.
 
 ## Calling Fuse
@@ -41,13 +41,13 @@ Edits the open scene in Object Mode through the Fuse Bridge add-on. Fuse refuses
 
 ### Figma
 Works through the Fuse Bridge plugin in the **Figma desktop app** (the browser version cannot load the plugin):
-1. Right-click the Fuse icon by the clock and choose **Connect Figma**. Fuse writes the plugin files and opens their folder.
+1. Type "connect figma" in Fuse's text box. Fuse writes the plugin files and opens their folder.
 2. In Figma (desktop), open the design file. Right-click the canvas, choose Plugins > Development > Import plugin from manifest, and paste the path Fuse shows.
-3. Right-click again and run **Fuse Bridge**. Enter the Figma code from the Fuse icon (right-click > Copy the Figma code). You only do this once.
+3. Right-click again and run **Fuse Bridge**. Type "figma code" in Fuse's text box to copy the code, and paste it there. You only do this once.
 4. Keep the Fuse Bridge window open while Fuse edits. Fuse refuses locked layers, layers on another page, missing fonts, and positioning inside auto layout.
 
 ### Blender add-on
-Right-click the Fuse icon and choose **Connect Blender**. Fuse installs the add-on into the newest Blender 5.0 or newer on this PC and turns it on. Blender must be closed for this step. If it fails, Fuse shows the zip path and the manual steps (Edit > Preferences > Add-ons > Install from Disk).
+Type "connect blender" in Fuse's text box. Fuse installs the add-on into the newest Blender 5.0 or newer on this PC and turns it on. Blender must be closed for this step. If it fails, Fuse shows the zip path and the manual steps (Edit > Preferences > Add-ons > Install from Disk).
 
 ## Pictures
 Pictures are made by the Codex app, signed in with ChatGPT. Each picture takes about 30 to 60 seconds. You can cancel while it works. Fuse shows a picture; you can keep it, try again or discard it. Kept pictures go to the screenshot folder under `Generated`. Pictures you drop in (PNG or JPEG under 50 MB) can be inserted by a plan.
@@ -59,11 +59,11 @@ Fuse opens a Pinterest search page only after you confirm the exact search words
 Turn voice on in Settings. Fuse then downloads about 890 MB of speech models (Whisper for recognition, Supertonic for speech) and checks their SHA-256. Recognition runs on your PC. Press and hold to interrupt Fuse while it speaks.
 
 ## Settings
-Language, voice, Menu key, start with Windows, save screenshots (off by default), and the screenshot folder.
+Voice, Menu key, start with Windows, save screenshots (off by default), and the screenshot folder.
 
 ## What leaves this PC
 - **Claude Code** (your signed-in account) receives what you typed or said, files you dropped in, and a screen image. For a review, Fuse sends only that area. For a question or an edit, it sends **the whole monitor you are pointing at**, with the names of buttons and text in the window. For an edit, it also sends the contents of the open slide, Figma page or Blender scene.
-- **Web search** by Claude: Fuse shows the exact query and waits for your approval. You can also allow searches for the rest of the conversation. Once a file you dropped in is part of a conversation, Fuse refuses web search.
+- **Web search** by Claude: Fuse shows the exact query and waits for your approval. Once a file you dropped in is part of a conversation, Fuse refuses web search.
 - **Codex** (pictures): receives the prompt, pictures you dropped in, and a screen image if you ask for something based on what is showing.
 - **Pinterest**: only the search words you approved, when you open the page.
 - Voice recognition and speech run on your PC.
