@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
@@ -55,6 +55,8 @@ pub struct Updater {
     stop: Cancel,
     said: Mutex<HashSet<String>>,
     ready: Mutex<Option<String>>,
+    /// Held by the one check that runs: Velopack refuses a second download while one runs, which would read as a broken connection.
+    checking: Mutex<()>,
     is_applying: AtomicBool,
 }
 
@@ -68,6 +70,7 @@ impl Updater {
             stop: Cancel::new(),
             said: Mutex::default(),
             ready: Mutex::default(),
+            checking: Mutex::default(),
             is_applying: AtomicBool::new(false),
         })
     }
@@ -106,6 +109,7 @@ impl Updater {
 
     /// False when the check or the download failed, so it is not known to be the newest version or not ready.
     pub fn check_once(&self, cancel: &Cancel) -> Outcome<bool> {
+        let _alone = self.checking.lock().unwrap_or_else(PoisonError::into_inner);
         self.wait_until_idle(cancel)?;
         let log = &self.outside.log;
         let version = match self.feed.check() {
@@ -316,6 +320,7 @@ impl UpdateFeed for VelopackFeed {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::jobs::Later;
     use crate::testing::{held, until};
 
     struct FakeFeed(Mutex<Feed>);
@@ -327,6 +332,8 @@ mod tests {
         check_fails: Option<String>,
         download_fails: Option<String>,
         apply_fails: Option<String>,
+        /// A download takes until this is done.
+        downloading: Job,
         checks: u32,
         downloads: u32,
         applied: Vec<bool>,
@@ -345,9 +352,13 @@ mod tests {
             feed.check_fails.clone().map_or(Ok(feed.newest.clone()), Err)
         }
         fn download(&self) -> Result<(), String> {
-            let mut feed = self.0.lock().unwrap();
-            feed.downloads += 1;
-            feed.download_fails.clone().map_or(Ok(()), Err)
+            let (fails, downloading) = {
+                let mut feed = self.0.lock().unwrap();
+                feed.downloads += 1;
+                (feed.download_fails.clone(), feed.downloading.clone())
+            };
+            downloading.join();
+            fails.map_or(Ok(()), Err)
         }
         fn apply_after_exit(&self, restart: bool) -> Result<(), String> {
             let mut feed = self.0.lock().unwrap();
@@ -387,6 +398,7 @@ mod tests {
                 check_fails: None,
                 download_fails: None,
                 apply_fails: None,
+                downloading: Job::default(),
                 checks: 0,
                 downloads: 0,
                 applied: vec![],
@@ -523,6 +535,29 @@ mod tests {
         rig.feed().download_fails = None;
         rig.check();
         assert_eq!(rig.updater.menu_item().unwrap(), "Update to 1.2.4");
+    }
+
+    #[test]
+    fn asking_for_an_update_while_it_is_being_downloaded_waits_for_that_download() {
+        let rig = Rig::new(Some("1.2.3"));
+        let (download, end) = held();
+        rig.feed().downloading = download;
+        let check = || {
+            let updater = rig.updater.clone();
+            Later::start(move || updater.check_once(&Cancel::new()))
+        };
+        let background = check();
+        until(|| rig.feed().downloads == 1);
+        let asked = check();
+        a_moment();
+        assert!(!asked.job().is_done());
+        assert_eq!(rig.counts().1, 1);
+
+        drop(end);
+        assert_eq!(background.wait(&Cancel::new()), Ok(Ok(true)));
+        assert_eq!(asked.wait(&Cancel::new()), Ok(Ok(true)));
+        assert_eq!(rig.counts().1, 1);
+        assert!(rig.warnings().is_empty());
     }
 
     #[test]
