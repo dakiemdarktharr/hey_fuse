@@ -136,12 +136,13 @@ function Get-Button([string]$title, [string]$name) { (Wait-For { $p = Find-Page 
 function Start-Fuse {
     Start-Process (Join-Path $data 'current\Fuse.exe')
     $script:fuse = Wait-For { Get-Process Fuse -ErrorAction SilentlyContinue | Select-Object -First 1 } 'Fuse to start'
-    $null = Wait-For { Find-InFuse 'Island' } 'the island' 60
+    # The island itself is only drawn; what Windows is told about is its clock.
+    $null = Wait-For { Find-InFuse 'IslandClock' } 'the island' 60
     Start-Sleep 2
 }
 function Call-Fuse([switch]$ByClick) {
     if ($ByClick) {
-        $r = (Find-InFuse 'Island').Current.BoundingRectangle
+        $r = (Wait-For { Find-InFuse 'IslandClock' } 'the island').Current.BoundingRectangle
         [Hands]::Click([int]($r.X + $r.Width / 2), [int]($r.Y + $r.Height / 2))
     } else { [Hands]::Keys(500, 0x11, 0x5B, 0x12) } # Ctrl + Win + Alt, held and let go
 }
@@ -184,8 +185,9 @@ try {
 
     # ---- No window
     Start-Fuse
+    $hello = Get-Said
     Save-Screen 'first-start'
-    Check 'The first start says how to begin' ((Get-Said) -like '*Open a page, then click here.*')
+    Check 'The first start says how to begin' ($hello -like '*Open a page, then click here.*') $hello
     (New-Object -ComObject Shell.Application).MinimizeAll()
     Start-Sleep 1
     [Hands]::SetForegroundWindow([Hands]::GetShellWindow()) | Out-Null
@@ -344,5 +346,5 @@ finally {
     $report | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $Out 'report.json') -Encoding UTF8
 }
 $failed = @($report.checks | Where-Object { -not $_.ok })
-if ($report.stopped -or $failed.Count -gt 0) { Write-Host "$($failed.Count) checks failed."; exit 1 }
+if ($report.stopped -or $failed.Count -gt 0) { Write-Host "$($failed.Count) checks failed$(if ($report.stopped) { ', and it stopped before the end' })."; exit 1 }
 Write-Host "All $($report.checks.Count) checks passed."
