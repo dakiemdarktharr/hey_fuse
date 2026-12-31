@@ -114,6 +114,7 @@ impl MockupWindow {
             view.tell(Some(get("LiveHint")));
         }
         let surface = stage.create(view.el.clone(), Layer::Board)?;
+        surface.on_put_away(with(|me| (me.asks.close)()));
         let place = with(Self::place);
         let display = stage.on_event(Rc::new(move |event| {
             if *event == StageEvent::DisplayChanged {

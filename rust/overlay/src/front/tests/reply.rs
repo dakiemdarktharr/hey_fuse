@@ -341,6 +341,25 @@ fn diagnostics_list_each_check_and_only_lines_with_a_fix_act() {
 }
 
 #[test]
+fn alt_f4_on_a_panel_closes_it_and_the_island_rests() {
+    let desk = Desk::new("panel-alt-f4");
+    desk.front.show_diagnostics(&checks());
+    desk.sheet().press_alt_f4();
+    assert!(desk.is_clear() && desk.island().state() == IslandState::Idle);
+    // A question put away like that has been answered.
+    let (asked, done) = Asked::new();
+    desk.front.confirm_plan(&a_plan(), done);
+    desk.sheet().press_alt_f4();
+    desk.settle();
+    assert!(!asked.answer() && desk.is_clear());
+    // One that Esc does not close comes back.
+    let checking = ClaudeSetup { stage: ClaudeSetupStage::Checking, done: None, problem: None, version: None };
+    desk.front.show_claude_setup(Some(checking));
+    desk.sheet().press_alt_f4();
+    assert!(!desk.is_clear() && desk.sheet().is_visible());
+}
+
+#[test]
 fn a_known_share_puts_the_spark_there() {
     let desk = Desk::new("share");
     let burnt = || desk.panel().unwrap().cord.as_ref().unwrap().burnt();

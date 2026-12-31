@@ -314,9 +314,11 @@ fn a_click_belongs_to_what_is_drawn_and_goes_through_what_is_not() {
 fn closing_a_panel_from_the_keyboard_only_puts_it_away_and_leaving_it_is_told() {
     let (stage, ..) = stage();
     let panel = stage.make(black(), Layer::Panel).unwrap();
-    let left = Rc::new(Cell::new(0));
+    let (left, put_away) = (Rc::new(Cell::new(0)), Rc::new(Cell::new(0)));
     let count = left.clone();
     panel.on_deactivated(Rc::new(move || count.set(count.get() + 1)));
+    let count = put_away.clone();
+    panel.on_put_away(Rc::new(move || count.set(count.get() + 1)));
     panel.show(away(0, 0, 60, 60));
     // SAFETY: only this thread's own active window changes.
     unsafe { SetActiveWindow(panel.hwnd()) }.unwrap_or_default();
@@ -324,7 +326,11 @@ fn closing_a_panel_from_the_keyboard_only_puts_it_away_and_leaving_it_is_told() 
     // SAFETY: a window of ours.
     unsafe { SendMessageW(panel.hwnd(), WM_CLOSE, None, None) };
     pump(1);
-    assert!(!panel.is_visible() && !panel.is_active() && left.get() == 1);
+    assert!(!panel.is_visible() && !panel.is_active() && left.get() == 1 && put_away.get() == 1);
+    // Hidden by Fuse itself, it was not put away.
+    panel.show(away(0, 0, 60, 60));
+    panel.hide();
+    assert_eq!(put_away.get(), 1);
     panel.show(away(0, 0, 60, 60));
     assert!(panel.is_visible());
 }

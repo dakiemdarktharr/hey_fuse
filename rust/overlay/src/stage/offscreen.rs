@@ -148,6 +148,7 @@ impl Stage for Desktop {
             released: Cell::default(),
             keeps_app_in_front: Cell::default(),
             deactivated: RefCell::new(Rc::new(|| ())),
+            put_away: RefCell::new(Rc::new(|| ())),
         });
         let mut surfaces = self.surfaces.borrow_mut();
         surfaces.retain(|s| s.strong_count() > 0);
@@ -218,6 +219,7 @@ pub struct Sheet {
     pub released: Cell<u32>,
     pub keeps_app_in_front: Cell<bool>,
     deactivated: RefCell<Rc<dyn Fn()>>,
+    put_away: RefCell<Rc<dyn Fn()>>,
 }
 
 impl Sheet {
@@ -228,6 +230,11 @@ impl Sheet {
             let deactivated = self.deactivated.borrow().clone();
             deactivated();
         }
+    }
+    pub fn press_alt_f4(&self) {
+        self.hide();
+        let put_away = self.put_away.borrow().clone();
+        put_away();
     }
 }
 
@@ -274,5 +281,8 @@ impl Surface for Sheet {
     }
     fn on_deactivated(&self, listener: Rc<dyn Fn()>) {
         *self.deactivated.borrow_mut() = listener;
+    }
+    fn on_put_away(&self, listener: Rc<dyn Fn()>) {
+        *self.put_away.borrow_mut() = listener;
     }
 }

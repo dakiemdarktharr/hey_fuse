@@ -95,6 +95,8 @@ pub trait Surface {
     /// Clicks reach the content while the user's own app stays in front.
     fn keep_app_in_front(&self, keep: bool);
     fn on_deactivated(&self, listener: Rc<dyn Fn()>);
+    /// The user put it away with Alt+F4. It is hidden by then.
+    fn on_put_away(&self, listener: Rc<dyn Fn()>);
 }
 
 #[cfg(test)]
