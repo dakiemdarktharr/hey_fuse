@@ -17,12 +17,12 @@ public partial class ConductorTests
 
     private static readonly string[] Words = ["no_window", "covered", "no_parts", "cancelled", "error", "success"];
 
-    /// <summary>One event, of the six words, with nothing in it but two numbers and the word.</summary>
+    /// <summary>One event, of the six words, with nothing in it but three numbers and the word.</summary>
     private static void CountedOnce(Launch fuse, string outcome, bool hasParts)
     {
         Assert.Equal([outcome], fuse.Outcomes);
         Assert.Contains(outcome, Words);
-        Assert.Equal(["ms", "outcome", "parts"], fuse.Last.Keys.Order());
+        Assert.Equal(["counting", "ms", "outcome", "parts"], fuse.Last.Keys.Order());
         Assert.InRange((long)fuse.Last["ms"], 0, 60_000);
         if (hasParts) Assert.InRange((long)fuse.Last["parts"], 1, 100);
         else Assert.Equal(0L, fuse.Last["parts"]);
@@ -220,6 +220,8 @@ public partial class ConductorTests
             }
             var sent = posted.Bodies[0];
             foreach (var outcome in new[] { "success", "error", "no_window" }) Assert.Contains($"\"outcome\":\"{outcome}\"", sent);
+            // Every one says how it was counted, apart from the numbers of older versions.
+            Assert.Equal(3, sent.Split("\"counting\":2").Length - 1);
             Assert.DoesNotContain("ank", sent);
             Assert.DoesNotContain("Deck", sent);
         }

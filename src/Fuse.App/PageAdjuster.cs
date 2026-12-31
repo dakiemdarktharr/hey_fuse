@@ -58,6 +58,13 @@ internal sealed class PageAdjuster : IDisposable
         }
     }
 
+    /// <summary>
+    /// Which way of counting an "adjust" event follows. Events without it come from 1.0.0 and before: their "ok" also covers failures, and
+    /// an attempt without a window is missing. The app version can't tell them apart, since a build made without -p:Version says 1.0.0 too,
+    /// and neither can the day of arrival, since unsent events wait on the PC. Raise it when an outcome or what counts as an attempt changes.
+    /// </summary>
+    internal const int Counting = 2;
+
     /// <summary>One attempt. However it ends, it is counted once, also when it was called off before it began.</summary>
     public async Task AdjustAsync(CancellationToken ct)
     {
@@ -118,7 +125,7 @@ internal sealed class PageAdjuster : IDisposable
         }
         finally
         {
-            _track("adjust", new Dictionary<string, object?> { ["parts"] = parts, ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome });
+            _track("adjust", new Dictionary<string, object?> { ["parts"] = parts, ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome, ["counting"] = Counting });
         }
     }
 
