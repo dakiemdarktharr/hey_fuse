@@ -43,8 +43,8 @@ impl Column {
     }
 }
 
-/// The page alone when there is nothing to say about it.
-pub fn draw(page: &Image, notes: &[MockupNote], changes: &[String]) -> Result<Image, String> {
+/// The page alone when there is nothing to say about it. `first`: the number of the first note, as on its pin and in the brief.
+pub fn draw(page: &Image, notes: &[MockupNote], changes: &[String], first: usize) -> Result<Image, String> {
     if notes.is_empty() && changes.is_empty() {
         return Ok(page.clone());
     }
@@ -60,7 +60,7 @@ pub fn draw(page: &Image, notes: &[MockupNote], changes: &[String]) -> Result<Im
     }
     for (i, note) in notes.iter().enumerate() {
         let names = || note.pictures.iter().map(|p| pasting::name(p)).collect::<Vec<_>>().join(", ");
-        column.note(i + 1, &if note.text.is_empty() { names() } else { note.text.clone() });
+        column.note(first + i, &if note.text.is_empty() { names() } else { note.text.clone() });
     }
     if !changes.is_empty() {
         if !notes.is_empty() {
@@ -81,7 +81,7 @@ pub fn draw(page: &Image, notes: &[MockupNote], changes: &[String]) -> Result<Im
             let Some(area) = note.area else { continue };
             circle(canvas, note, area, size);
             let inside = |v: i32, most: i32| (v as f64).clamp(size, (most as f64 - size).max(size));
-            number(canvas, i + 1, pt(inside(area.x, wide), inside(area.y, high)), size);
+            number(canvas, first + i, pt(inside(area.x, wide), inside(area.y, high)), size);
         }
         column.words.iter().for_each(|(text, at)| canvas.text(*at, text, ink::PAPER));
         column.marks.iter().for_each(|(n, at)| number(canvas, *n, *at, size));

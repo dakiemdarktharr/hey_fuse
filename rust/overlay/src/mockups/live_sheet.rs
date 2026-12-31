@@ -132,7 +132,10 @@ impl LiveSheet {
         let is_retyped = is_wordless || e.text != was.text && e.kind != MockupKind::Image;
         let ground = self.new_ground(e, was, all);
         let holes: Vec<_> = gone.iter().copied().filter(|g| self.tree.around(&g.id).any(|a| a.id == e.id)).collect();
-        canvas.with_transform(art::turn(e), |canvas| {
+        // What lies on something turned is turned with it, also when it has to be drawn on its own.
+        let around = self.tree.around(&e.id).filter_map(|p| all.get(&*p.id).copied());
+        let turned = std::iter::once(e).chain(around.filter(|p| holds(p.bounds, e.bounds))).find(|p| p.angle != 0.0);
+        canvas.with_transform(turned.map_or(Matrix::IDENTITY, art::turn), |canvas| {
             canvas.image(&self.part(e, was, &holes, ground, is_retyped), r, None, 1.0);
             if let Some(text) = e.text.as_deref().filter(|t| is_retyped && !is_wordless && !t.is_empty()) {
                 let ink = art::parse(e.text_hex.as_deref()).unwrap_or_else(|| art::readable(ground.or(Some(self.look(was).ground))));

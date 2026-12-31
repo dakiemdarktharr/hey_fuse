@@ -137,7 +137,8 @@ pub fn write_live(original: &Mockup, now: &Mockup, flaws: &[PinState], picture_p
         page.line(get("LiveNotes"));
         for (i, note) in now.notes.iter().enumerate() {
             let place = note.area.map_or(get("LiveNotePage").into(), |area| fill("LiveNoteAt", &[&boxed(area)]));
-            let mut line = format!("{}. {} {place}", i + 1, quote_up_to(&note.text, 2000));
+            // As on its pin: the flaws have the numbers before, fixed or not.
+            let mut line = format!("{}. {} {place}", flaws.len() + i + 1, quote_up_to(&note.text, 2000));
             for picture in &note.pictures {
                 line += " ";
                 line += &fill("LiveNotePicture", &[&quote_up_to(&picture.to_string_lossy(), 400)]);

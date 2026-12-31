@@ -221,6 +221,28 @@ fn the_picture_shows_the_change_and_nothing_where_the_card_was() {
 }
 
 #[test]
+fn words_on_a_turned_card_stay_turned_when_it_gets_another_colour() {
+    let page = live();
+    let source = Image::decode(&page.source.png, None).unwrap();
+    let mut editor = Editor::new(page.clone());
+    let card = panel(&page, "Kettles");
+    editor.select(Some(&card.id));
+    // By the knob, half round: what was at the top is at the bottom.
+    let (knob, middle) = (editor.knob(card), card.bounds.center());
+    drag(&mut editor, knob, PixelPoint::new(middle.x, card.bounds.bottom() + 60));
+    assert_eq!(editor.find(&card.id).unwrap().angle.abs(), 180.0);
+    let photo = named(&page, "Kettles photo").bounds.center();
+    let across = PixelPoint::new(2 * middle.x - photo.x, 2 * middle.y - photo.y);
+    editor.select(Some(&card.id));
+    editor.recolour("#FFD23F");
+    let art = MockupArt::new(source.clone(), Some(LiveSheet::new(&source, &page)));
+    let picture = art.picture(editor.state(), &editor.in_drawing_order(), editor.homes()).unwrap();
+    let orange = [ORANGE_RED.r, ORANGE_RED.g, ORANGE_RED.b];
+    assert_eq!(color_at(&picture, across.x, across.y + 20), orange);
+    assert_ne!(color_at(&picture, photo.x, photo.y - 20), orange);
+}
+
+#[test]
 fn the_brief_lists_changes_notes_and_everything_that_must_go_on_working() {
     let page = live();
     let mut editor = Editor::new(page.clone());
@@ -270,10 +292,10 @@ fn the_brief_of_a_rebuild_says_what_changed_what_is_fixed_and_which_brand_to_kee
 fn the_copied_picture_carries_the_circle_and_the_words_of_every_note() {
     let page = live();
     let picture = Image::decode(&page.source.png, None).unwrap();
-    assert_eq!(note_sheet::draw(&picture, &[], &[]).unwrap().width(), picture.width());
+    assert_eq!(note_sheet::draw(&picture, &[], &[], 1).unwrap().width(), picture.width());
     let ring = [(100, 150), (200, 100), (300, 150), (200, 200)].map(|(x, y)| PixelPoint::new(x, y)).to_vec();
     let drawn = MockupNote { text: "Bigger".into(), area: Some(PixelRect::new(100, 100, 200, 100)), pictures: vec![], ring };
-    let sheet = note_sheet::draw(&picture, std::slice::from_ref(&drawn), &[]).unwrap();
+    let sheet = note_sheet::draw(&picture, std::slice::from_ref(&drawn), &[], 1).unwrap();
     assert!(sheet.width() > picture.width());
     assert_eq!(sheet.height(), picture.height());
     // On the line as it was drawn, not on a box round it.
@@ -281,11 +303,11 @@ fn the_copied_picture_carries_the_circle_and_the_words_of_every_note() {
     assert_eq!(color_at(&sheet, 250, 125), orange);
     assert_ne!(color_at(&sheet, 299, 199), orange);
     // The words lie in the column beside the page, and other words make a different picture.
-    let other = note_sheet::draw(&picture, &[MockupNote { text: "Smaller".into(), ..drawn.clone() }], &[]).unwrap();
+    let other = note_sheet::draw(&picture, &[MockupNote { text: "Smaller".into(), ..drawn.clone() }], &[], 1).unwrap();
     assert!(other.pixels() != sheet.pixels());
     // Many long notes make it taller instead of cutting them off.
     let long = MockupNote { text: "a long note ".repeat(40), ..drawn };
-    let many = note_sheet::draw(&picture, &vec![long; 12], &["moved".into()]).unwrap();
+    let many = note_sheet::draw(&picture, &vec![long; 12], &["moved".into()], 1).unwrap();
     assert!(many.height() > picture.height());
 }
 

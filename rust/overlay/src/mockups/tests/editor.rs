@@ -42,6 +42,20 @@ fn a_drag_moves_by_the_image_pixels_it_covers_and_undo_puts_it_back() {
 }
 
 #[test]
+fn what_was_selected_beside_something_gone_does_not_come_back() {
+    let mut editor = editor();
+    editor.select(Some("button"));
+    editor.remove();
+    editor.undo();
+    editor.select(Some("button"));
+    editor.toggle("title");
+    editor.redo();
+    assert!(editor.selection().is_empty());
+    editor.toggle("photo");
+    assert_eq!(editor.selection().iter().map(|e| &*e.id).collect::<Vec<_>>(), ["photo"]);
+}
+
+#[test]
 fn a_short_wobble_is_a_click_not_a_move() {
     let mut editor = editor();
     drag(&mut editor, at(144, 354), 1, 1);

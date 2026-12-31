@@ -1,13 +1,15 @@
 //! Beside a circled spot: what Fuse should do there, with pictures to take ideas from pasted or dropped in. Enter sends; while Fuse works
 //! it shows the cord and keeps the words.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
+use fuse_contracts::{PixelPoint, PixelRect};
 use fuse_ui::*;
 
 use super::colour_card::paper;
+use super::editor::Editor;
 use crate::panels::controls::{Field, Look, PaperButton, bold, paper_input, set_plain, spec};
 use crate::panels::cord::Cord;
 use crate::panels::pasting::{self, Pasting};
@@ -20,6 +22,8 @@ pub struct NoteBox {
     pub el: El,
     pub field: Field,
     files: RefCell<Vec<PathBuf>>,
+    ring: RefCell<Vec<PixelPoint>>,
+    area: Cell<Option<PixelRect>>,
     list: El,
     problem: El,
     send: PaperButton,
@@ -73,7 +77,20 @@ impl NoteBox {
                 .width(BOX_WIDTH)
                 .name(hint)
                 .on_first(move |_, event| hears.upgrade().is_some_and(|me| me.hears(event, &closed)));
-            Self { el, field, files: RefCell::default(), list, problem, send, cord_at, cord: RefCell::default(), moves, sent }
+            Self {
+                el,
+                field,
+                files: RefCell::default(),
+                ring: RefCell::default(),
+                area: Cell::default(),
+                list,
+                problem,
+                send,
+                cord_at,
+                cord: RefCell::default(),
+                moves,
+                sent,
+            }
         })
     }
 
@@ -82,6 +99,18 @@ impl NoteBox {
     }
     pub fn files(&self) -> Vec<PathBuf> {
         self.files.borrow().clone()
+    }
+    /// What it is about, which stays when the user clicks or circles something else meanwhile.
+    pub fn be_about(&self, editor: &Editor) {
+        *self.ring.borrow_mut() = editor.ring().unwrap_or_default().to_vec();
+        self.area.set(editor.focus());
+    }
+    /// Empty for the whole page.
+    pub fn ring(&self) -> Vec<PixelPoint> {
+        self.ring.borrow().clone()
+    }
+    pub fn area(&self) -> Option<PixelRect> {
+        self.area.get()
     }
     /// Sent, and Fuse has not answered yet.
     pub fn is_waiting(&self) -> bool {
