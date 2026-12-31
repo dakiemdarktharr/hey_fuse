@@ -64,14 +64,14 @@ public partial class App : Application
     {
         base.OnStartup(e);
         // Opening Fuse while it runs shows its settings, because a tray icon is easy to miss.
-        var open = new EventWaitHandle(false, EventResetMode.AutoReset, InstanceName, out var isFirst);
-        _owned.Add(open);
-        if (!isFirst)
+        var open = StartSignal.Open(InstanceName, out var isFirst);
+        if (open is not null) _owned.Add(open);
+        if (open is null || !isFirst)
         {
-            open.Set();
+            open?.Set();
             // Another program can hold the same name. Then nobody hears the signal, and closing without a word looks like a broken Fuse.
             using var me = Process.GetCurrentProcess();
-            if (!Process.GetProcessesByName(me.ProcessName).Any(p => p.Id != me.Id && p.SessionId == me.SessionId))
+            if (open is null || !Process.GetProcessesByName(me.ProcessName).Any(p => p.Id != me.Id && p.SessionId == me.SessionId))
             {
                 _log.Write("Fuse did not start: another program holds its start signal.");
                 System.Windows.MessageBox.Show("Another program is keeping Fuse from starting. Restart Windows, then open Fuse again.", "Fuse");
@@ -121,7 +121,11 @@ public partial class App : Application
         var isFirstLaunch = _settings.Current.Language is null;
         ForgetPastedPictures();
         Compose();
-        if (isFirstLaunch) _ = MarkLaunched();
+        if (isFirstLaunch)
+        {
+            _ = MarkLaunched();
+            NoteVersion(); // or the second start would take this version for an update
+        }
         TellFailedUpdate();
         // Without Claude Code its own panel opens and installs it; an error saying the same would still be there afterwards.
         var problems = (IReadOnlyList<string>)[.. _startMessages];
@@ -204,21 +208,29 @@ public partial class App : Application
     /// <summary>Tia says hello once after each update, so the user knows Fuse is still there and what changed in how to call it.</summary>
     private void SayHelloAfterUpdate()
     {
+        if (NoteVersion() is not { } seen || seen == Version) return;
+        if (seen.Length == 0 && _settings.Current.TutorialDone) return; // version tracking began with this build; nothing to announce
+        _overlay!.ShowHello(Edition.IsLaunch
+            ? $"Fuse {Version} is Adjust page only. Open a page, then click here."
+            : $"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command.",
+            Edition.IsLaunch ? HelloTime : null);
+    }
+
+    /// <summary>Remembers that this version ran. The version that ran before, empty when none is known, null when that cannot be read or written.</summary>
+    private string? NoteVersion()
+    {
         try
         {
-            var seen = File.Exists(SeenVersionPath) ? File.ReadAllText(SeenVersionPath).Trim() : null;
-            if (seen == Version) return;
+            var seen = File.Exists(SeenVersionPath) ? File.ReadAllText(SeenVersionPath).Trim() : "";
+            if (seen == Version) return seen;
             Directory.CreateDirectory(Path.GetDirectoryName(SeenVersionPath)!);
             File.WriteAllText(SeenVersionPath, Version);
-            if (seen is null && _settings.Current.TutorialDone) return; // version tracking began with this build; nothing to announce
-            _overlay!.ShowHello(Edition.IsLaunch
-                ? $"Fuse {Version} is Adjust page only. Open a page, then click here."
-                : $"Fuse is now {Version}. Hold Ctrl+Win+Alt to call it; type in the box to see every command.",
-                Edition.IsLaunch ? HelloTime : null);
+            return seen;
         }
         catch (Exception x) when (x is IOException or UnauthorizedAccessException)
         {
             _log.Write($"Could not read or write the seen version: {x.Message}");
+            return null;
         }
     }
 

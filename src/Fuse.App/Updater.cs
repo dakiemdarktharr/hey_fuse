@@ -33,6 +33,8 @@ internal sealed class Updater(
 
     private readonly CancellationTokenSource _stop = new();
     private readonly HashSet<string> _warned = [];
+    /// <summary>One check at a time: Velopack refuses a second download while one runs, which would read as a broken connection.</summary>
+    private readonly SemaphoreSlim _checking = new(1, 1);
     private readonly Func<TimeSpan, CancellationToken, Task> _wait = wait ?? Task.Delay;
     private volatile string? _ready;
     private int _applying;
@@ -73,13 +75,26 @@ internal sealed class Updater(
     /// <returns>False when the check or the download failed, so it is not known to be the newest version or not ready.</returns>
     internal async Task<bool> CheckOnceAsync(CancellationToken ct)
     {
+        await _checking.WaitAsync(ct);
+        try
+        {
+            return await CheckAloneAsync(ct);
+        }
+        finally
+        {
+            _checking.Release();
+        }
+    }
+
+    private async Task<bool> CheckAloneAsync(CancellationToken ct)
+    {
         await IdleAsync(ct);
         string? version;
         try
         {
             version = await feed.CheckAsync(ct);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (!IsStopped(e, ct))
         {
             log($"Updates: the check failed, trying again in {Interval.TotalHours:0} hours. {e.Message}");
             return false;
@@ -91,7 +106,7 @@ internal sealed class Updater(
         {
             await feed.DownloadAsync(ct);
         }
-        catch (Exception e) when (e is not OperationCanceledException)
+        catch (Exception e) when (!IsStopped(e, ct))
         {
             log($"Updates: downloading {version} failed. {e}");
             WarnOnce("download " + version, $"Fuse could not download update {version}. It will try again later; if this keeps happening, check the internet connection and free disk space.");
@@ -100,6 +115,9 @@ internal sealed class Updater(
         MarkReady(version);
         return true;
     }
+
+    /// <summary>A server that does not answer in time also ends in a cancelled task, but that is a failure like any other.</summary>
+    private static bool IsStopped(Exception e, CancellationToken ct) => e is OperationCanceledException && ct.IsCancellationRequested;
 
     /// <summary>The tray item: installs and reopens Fuse once the current job is done.</summary>
     public async Task RestartIntoUpdateAsync()

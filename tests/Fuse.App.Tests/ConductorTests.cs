@@ -900,6 +900,26 @@ public partial class ConductorTests
     }
 
     [Fact]
+    public async Task A_brand_memory_or_skill_log_another_program_holds_does_not_stop_the_answer()
+    {
+        File.WriteAllText(_skillFile, "{}");
+        _settings.Set(_settings.Current with { KeepSkillLog = true });
+        _overlay.Command("rebuild"); // the project now has a remembered brand
+        await _conductor.Job;
+        try
+        {
+            using var brand = File.Open(_brandFile, FileMode.Open, FileAccess.Read, FileShare.None);
+            using var skills = File.Open(_skillFile, FileMode.Open, FileAccess.Read, FileShare.None);
+            _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+            Circle();
+            await _conductor.Job;
+            Assert.Equal(Flaw.Title, Assert.Single(_overlay.Review!.Flaws).Title);
+            Assert.Null(_overlay.Error);
+        }
+        finally { File.Delete(_skillFile); }
+    }
+
+    [Fact]
     public async Task With_brand_memory_off_nothing_is_kept_or_sent()
     {
         _settings.Set(_settings.Current with { KeepBrand = false });
