@@ -383,6 +383,177 @@ public class LiveTests
         Assert.DoesNotContain("Private tab", Brief(page, editor.State));
     });
 
+    // ---- What the check must not mix up
+
+    private static readonly LiveSamples.Part Shop = new("Text", "Shop", new(60, 20, 200, 40), null, LiveSamples.Dark, 30);
+    private static LiveSamples.Part Add(int y) => new("Button", "Add", new(700, y, 90, 36), LiveSamples.Green, Colors.White, 16);
+    private static LiveSamples.Part[] Adds(params int[] tops) => [Shop, .. tops.Select(Add)];
+
+    [Theory]
+    [InlineData(200, 300, 400)]
+    [InlineData(100, 200, 300)]
+    public void One_of_several_alike_that_was_taken_away_is_not_mistaken_for_the_others(params int[] tops) => Ui.Run(() =>
+    {
+        var page = Build(Adds(100, 200, 300, 400));
+        var editor = new MockupEditor(page);
+        editor.Select(page.Elements.Where(e => e.Text == "Add").MinBy(e => e.Bounds.Y)!.Id);
+        editor.Remove();
+        var result = LiveCheck.Compare(page, editor.State, Build(Adds(tops)))!;
+        Assert.Equal((1, 1), Count(result));
+        Assert.Empty(result.Left);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, page)));
+    });
+
+    [Fact]
+    public void One_of_several_alike_that_was_moved_is_found_where_it_went() => Ui.Run(() =>
+    {
+        var page = Build(Adds(100, 200, 300, 400));
+        var editor = new MockupEditor(page);
+        editor.Select(page.Elements.Single(e => e.Text == "Add" && e.Bounds.Y == 200).Id);
+        editor.Nudge(0, 150);
+        var result = LiveCheck.Compare(page, editor.State, Build(Adds(100, 300, 350, 400)))!;
+        Assert.Equal((1, 1), Count(result));
+        Assert.Empty(result.Left);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, page)));
+        // Scrolled by just the step from one to the next, each is still itself.
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build([Shop with { Place = Rect.Offset(Shop.Place, 0, 100) }, .. Adds(200, 300, 400, 500).Skip(1)]))));
+    });
+
+    [Fact]
+    public void Two_things_that_should_read_the_same_are_two_changes() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Retype(Part(page, "Book a seat").Id, "Buy");
+        editor.Retype(Part(page, "See the dates").Id, "Buy");
+        // Both are asked for in the way they were, so the link counts as one of the words.
+        static LiveSamples.Part[] Said(string button, string link) => Change(p => p.Name switch { "Book a seat" => p with { Name = button }, "See the dates" => p with { Name = link }, _ => p });
+        Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, Build(Said("Buy", "Buy")))));
+        var words = Build([.. LiveSamples.Page, new("Text", "Red", new(60, 560, 80, 22), null, LiveSamples.Dark, 16), new("Text", "Blue", new(300, 560, 80, 22), null, LiveSamples.Dark, 16)]);
+        editor = new MockupEditor(words);
+        editor.Retype(Part(words, "Red").Id, "Green");
+        editor.Retype(Part(words, "Blue").Id, "Green");
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(words, editor.State, Build([.. LiveSamples.Page, new("Text", "Green", new(60, 560, 80, 22), null, LiveSamples.Dark, 16), new("Text", "Blue", new(300, 560, 80, 22), null, LiveSamples.Dark, 16)]))));
+    });
+
+    [Theory]
+    [InlineData("BOOK A SEAT")]
+    [InlineData("")]
+    public void New_words_with_other_capitals_or_none_at_all_are_seen_when_they_are_there(string words) => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Retype(Part(page, "Book a seat").Id, words);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, page)));
+        var result = LiveCheck.Compare(page, editor.State, Build(Change(p => p.Name == "Book a seat" ? p with { Name = words } : p)))!;
+        Assert.Equal((1, 1), Count(result));
+        Assert.Empty(result.Left);
+    });
+
+    [Fact]
+    public void A_large_change_made_exactly_does_not_make_it_another_page() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        foreach (var card in page.Elements.Where(e => e.Kind == MockupKind.Box))
+        {
+            editor.Select(card.Id);
+            editor.Remove();
+        }
+        var result = LiveCheck.Compare(page, editor.State, Build(Change(p => p.Place.Y is > 170 and < 420 ? null : p)));
+        Assert.NotNull(result);
+        Assert.Equal((3, 3), Count(result));
+        Assert.Equal((0, 3), Count(LiveCheck.Compare(page, editor.State, page)));
+    });
+
+    [Fact]
+    public void A_change_nobody_can_check_is_not_taken_for_done() => Ui.Run(() =>
+    {
+        LiveSamples.Part[] parts = [.. LiveSamples.Page, new("Picture", "", new(700, 480, 160, 90), Colors.OrangeRed)];
+        var page = Build(parts);
+        var picture = page.Elements.Single(e => e.Kind == MockupKind.Image && e.Text is null);
+        var editor = new MockupEditor(page);
+        editor.Select(picture.Id);
+        editor.Remove();
+        var result = LiveCheck.Compare(page, editor.State, Build(parts))!;
+        Assert.Equal((0, 0, 1), (result.Landed, result.Wanted, result.Unknown));
+        editor.Undo();
+        editor.Select(picture.Id);
+        editor.Nudge(0, 40);
+        Assert.Equal(1, LiveCheck.Compare(page, editor.State, Build(parts))!.Unnamed);
+        // Nor is something that went only because the page is scrolled.
+        editor = new MockupEditor(page);
+        editor.Select(Part(page, "Fix things together").Id);
+        editor.Remove();
+        result = LiveCheck.Compare(page, editor.State, Build(Change(p => p with { Place = Rect.Offset(p.Place, 0, -150) }).Where(p => p.Place.Y > 0)))!;
+        Assert.Equal((0, 0, 1), (result.Landed, result.Wanted, result.OutOfView));
+    });
+
+    [Fact]
+    public void Things_side_by_side_over_a_paragraph_are_not_a_row_with_it() => Ui.Run(() =>
+    {
+        LiveSamples.Part[] parts =
+        [
+            Shop, new("", "Card", new(100, 100, 500, 200), LiveSamples.Card),
+            new("Text", "Acme", new(130, 120, 100, 30), null, LiveSamples.Dark, 22), new("Text", "Sign in", new(450, 120, 100, 30), null, LiveSamples.Dark, 22),
+            new("Text", "A paragraph as wide as the card", new(130, 200, 420, 30), null, LiveSamples.Dark, 22),
+        ];
+        var page = Build(parts);
+        var editor = new MockupEditor(page);
+        editor.Select(page.Elements.Single(e => e.Kind == MockupKind.Box).Id);
+        Assert.False(editor.IsRow);
+        editor.Arrange();
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, page)) is var (landed, wanted) ? (landed, Math.Min(wanted, 1)) : default);
+        Assert.Contains(LiveCheck.Compare(page, editor.State, page)!.Left, l => l.Title.Contains("side by side", StringComparison.OrdinalIgnoreCase));
+    });
+
+    [Fact]
+    public void What_is_moved_after_the_cards_became_a_column_is_said_and_checked_too() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Select(Panel(page, "Kettles").Id);
+        editor.Toggle(Panel(page, "Lamps").Id);
+        editor.Toggle(Panel(page, "Bikes").Id);
+        editor.Arrange();
+        Assert.Single(AiBrief.LiveChanges(page, editor.State));
+        editor.Select(Part(page, "Kettles").Id);
+        editor.Nudge(0, 60);
+        Assert.Equal(2, AiBrief.LiveChanges(page, editor.State).Count);
+        Assert.Equal((0, 2), Count(LiveCheck.Compare(page, editor.State, page)));
+        editor.Select(Panel(page, "Lamps").Id);
+        editor.Nudge(300, 0);
+        Assert.Equal(3, AiBrief.LiveChanges(page, editor.State).Count);
+        Assert.Equal((0, 3), Count(LiveCheck.Compare(page, editor.State, page)));
+        // As a column again, they stand where they were put, and nothing more is said.
+        editor.Undo();
+        editor.Undo();
+        Assert.Single(AiBrief.LiveChanges(page, editor.State));
+    });
+
+    [Fact]
+    public void Long_new_words_and_emoji_reach_the_other_AI_whole() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        var words = string.Concat(Enumerable.Repeat("a long sentence ", 20)) + "\U0001F680 END";
+        editor.Retype(Part(page, "Book a seat").Id, words);
+        Assert.Contains("now reads \"" + words + "\"", Brief(page, editor.State));
+        var left = LiveCheck.Compare(page, editor.State, page)!.Left;
+        Assert.Contains("\U0001F680 END", Brief(page, page, [.. left]));
+    });
+
+    [Fact]
+    public void Characters_of_two_halves_stay_whole_and_half_ones_go()
+    {
+        Assert.Equal("\"Buy \U0001F680 \U00020BB7\"", AiBrief.Quote("Buy \U0001F680\uFE0F \U00020BB7"));
+        Assert.Equal("a b", AiBrief.Clean("a\uD83D b"));
+        // Marks nobody sees, also those outside the first plane.
+        Assert.Equal("ab", AiBrief.Clean("a\U000E0041\u200Bb"));
+        var cut = AiBrief.Clean(new string('x', 198) + "\U0001F680 and more");
+        Assert.Equal(new string('x', 198) + "…", cut);
+    }
+
     [Fact]
     public void Another_page_is_not_compared() => Ui.Run(() =>
         Assert.Null(LiveCheck.Compare(Build(), Build(), Build([new("Text", "Something else", new(60, 60, 400, 40), null, LiveSamples.Dark, 30), new("Button", "Pay", new(60, 200, 120, 40), LiveSamples.Green, Colors.White, 18)]))));

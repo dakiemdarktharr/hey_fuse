@@ -35,7 +35,13 @@ internal sealed class PageAdjuster : IDisposable
     private readonly Action<string> _log;
     private readonly Action<string, IReadOnlyDictionary<string, object?>?> _track;
     /// <summary>What the user copied for their own AI and Fuse has not yet seen done: the page before, and as they want it.</summary>
-    private readonly List<(Mockup Before, Mockup Wanted)> _copied = [];
+    private readonly List<Copy> _copied = [];
+
+    private sealed record Copy(Mockup Before, Mockup Wanted)
+    {
+        /// <summary>Parts that a later copy, done and gone from the list, asked something else of.</summary>
+        public HashSet<string> Overtaken { get; } = [];
+    }
 
     public PageAdjuster(IOverlay overlay, IScreenReader reader, Func<nint> window, Func<PixelRect?> bounds,
         Func<nint, PixelRect, CancellationToken, Task<Screenshot>> capture, Action<string> log, Action<string, IReadOnlyDictionary<string, object?>?> track)
@@ -53,7 +59,7 @@ internal sealed class PageAdjuster : IDisposable
         {
             // The same editor copied again: the newer wish counts.
             _copied.RemoveAll(c => ReferenceEquals(c.Before, before));
-            _copied.Add((before, wanted));
+            _copied.Add(new(before, wanted));
             if (_copied.Count > MostCopied) _copied.RemoveAt(0);
         }
     }
@@ -100,12 +106,13 @@ internal sealed class PageAdjuster : IDisposable
                 return;
             }
             parts = page.Elements.Count;
-            (Mockup Before, Mockup Wanted)[] copied;
-            lock (_copied) copied = [.. _copied];
-            var checks = await Task.Run(() => copied.Select(c => (Copy: c, Result: LiveCheck.Compare(c.Before, c.Wanted, page))).Where(c => c.Result is not null).ToArray(), ct);
-            int landed = checks.Sum(c => c.Result!.Landed), wanted = checks.Sum(c => c.Result!.Wanted);
-            DesignFlaw[] left = [.. checks.SelectMany(c => c.Result!.Left)];
-            var say = checks.Length == 0 ? null : landed == wanted && left.Length == 0 ? "Every change is there." : $"{landed} of {wanted} changes are there.";
+            (Copy Copy, HashSet<string> Overtaken)[] copied;
+            lock (_copied) copied = [.. _copied.Select(c => (c, c.Overtaken.ToHashSet()))];
+            var checks = await Task.Run(() => copied.Select((c, i) => (c.Copy, Result: Check(c.Copy, c.Overtaken, copied.Skip(i + 1).Select(l => l.Copy), page))).Where(c => c.Result is not null).ToArray(), ct);
+            int landed = checks.Sum(c => c.Result!.Landed), wanted = checks.Sum(c => c.Result!.Wanted), unknown = checks.Sum(c => c.Result!.Unknown);
+            // Two copies miss the same lost button.
+            DesignFlaw[] left = [.. checks.SelectMany(c => c.Result!.Left).Distinct()];
+            var say = Say(landed, wanted, unknown, left.Length > 0);
             if (!await _overlay.ShowMockupAsync(page, left, say, ct))
             {
                 _log($"Page taken apart into {parts} parts, but its editor could not be opened.");
@@ -114,7 +121,12 @@ internal sealed class PageAdjuster : IDisposable
             outcome = AdjustOutcome.Success;
             // Notes are judged by the user, once; what is measured stays until it is there. Only now that it was seen.
             lock (_copied)
-                foreach (var done in checks.Where(c => c.Result!.Landed == c.Result.Wanted && c.Result.Left.All(l => l.Severity != FlawSeverity.Critical))) _copied.Remove(done.Copy);
+                foreach (var done in checks.Where(c => c.Result!.Landed == c.Result.Wanted && c.Result.OutOfView == 0 && c.Result.Left.All(l => l.Severity != FlawSeverity.Critical)))
+                {
+                    // An older wish must not come back because the one that replaced it is done.
+                    foreach (var older in _copied.TakeWhile(c => c != done.Copy)) older.Overtaken.UnionWith(LiveCheck.Overtaken(older.Before, older.Wanted, done.Copy.Before, done.Copy.Wanted));
+                    _copied.Remove(done.Copy);
+                }
             _log($"Page taken apart: {parts} parts in {Environment.TickCount64 - started} ms{(checks.Length > 0 ? $", {landed} of {wanted} changes landed" : "")}.");
         }
         // One nobody asked for is a part of Fuse that gave up: an error, as the user is told.
@@ -127,6 +139,21 @@ internal sealed class PageAdjuster : IDisposable
         {
             _track("adjust", new Dictionary<string, object?> { ["parts"] = parts, ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome, ["counting"] = Counting });
         }
+    }
+
+    private static LiveCheck.Result? Check(Copy copy, HashSet<string> overtaken, IEnumerable<Copy> later, Mockup page)
+    {
+        foreach (var newer in later) overtaken.UnionWith(LiveCheck.Overtaken(copy.Before, copy.Wanted, newer.Before, newer.Wanted));
+        return LiveCheck.Compare(copy.Before, copy.Wanted, page, overtaken);
+    }
+
+    /// <summary>What the check came to, in one line; null when there is nothing to say.</summary>
+    internal static string? Say(int landed, int wanted, int unknown, bool isSomethingLeft)
+    {
+        var cannot = unknown == 0 ? null : unknown == 1 ? "1 change can't be checked." : $"{unknown} changes can't be checked.";
+        if (wanted == 0) return cannot ?? (isSomethingLeft ? "What to look at is pinned on the page." : null);
+        if (landed == wanted && !isSomethingLeft && cannot is null) return "Every change is there.";
+        return $"{landed} of {wanted} changes are there." + (cannot is null ? "" : " " + cannot);
     }
 
     public void Dispose() => _overlay.MockupCopied -= OnCopied;

@@ -19,76 +19,160 @@ public static class LiveCheck
     private const double SamePageRenamed = .9;
 
     /// <param name="Landed">How many of the changes are there.</param>
-    /// <param name="Wanted">How many there were.</param>
+    /// <param name="Wanted">How many could be checked.</param>
     /// <param name="Left">What is not, each with where it is now and what to do; also what got lost, and the notes only the user can judge.</param>
-    public sealed record Result(int Landed, int Wanted, IReadOnlyList<DesignFlaw> Left);
+    public sealed record Result(int Landed, int Wanted, IReadOnlyList<DesignFlaw> Left)
+    {
+        /// <summary>Changes nobody can tell about: to something without a name, or to something that is out of the window now.</summary>
+        public int Unknown => Unnamed + OutOfView;
+        public int Unnamed { get; init; }
+        /// <summary>These can be told once the page is scrolled to them.</summary>
+        public int OutOfView { get; init; }
+    }
+
+    /// <summary>Which part of the page now is which part of the page before.</summary>
+    /// <param name="Seen">Found under its old words.</param>
+    /// <param name="Reads">Found under the words the user gave it.</param>
+    /// <param name="X">How far the page is scrolled.</param>
+    private sealed record Matches(Dictionary<string, MockupElement> Seen, Dictionary<string, MockupElement> Reads, int X, int Y);
+
+    /// <returns>Null when this is another page.</returns>
+    private static Matches? Match(Mockup before, IReadOnlyDictionary<string, MockupElement> all, Mockup now)
+    {
+        var free = now.Elements.Where(e => Key(e) is not null).GroupBy(e => Key(e)!).ToDictionary(g => g.Key, g => g.ToList());
+        MockupElement[] named = [.. before.Elements.Where(e => Key(e) is not null)];
+        if (named.Length == 0) return null;
+        bool IsKept(MockupElement e) => all.TryGetValue(e.Id, out var w) && w.Text == e.Text;
+        bool IsStill(MockupElement e) => IsKept(e) && all[e.Id].Bounds == e.Bounds;
+
+        // What there is only one of tells first how far the page is scrolled, or the nearest of several alike may be its neighbour.
+        MockupElement[] single = [.. named.GroupBy(e => Key(e)!).Where(g => g.Count() == 1 && free.GetValueOrDefault(g.Key) is { Count: 1 }).Select(g => g.First()).Where(IsStill)];
+        int dx = Middle(single.Select(e => free[Key(e)!][0].Bounds.X - e.Bounds.X)), dy = Middle(single.Select(e => free[Key(e)!][0].Bounds.Y - e.Bounds.Y));
+
+        // Of several alike, those the user left alone have the first choice, then those they changed, and what they took away gets what is left.
+        Dictionary<string, MockupElement> seen = [], reads = [];
+        foreach (var e in named.Where(IsStill)) Take(seen, e, Key(e), e.Bounds);
+        MockupElement[] still = [.. named.Where(e => IsStill(e) && seen.ContainsKey(e.Id))];
+        (dx, dy) = (Middle(still.Select(e => seen[e.Id].Bounds.X - e.Bounds.X)), Middle(still.Select(e => seen[e.Id].Bounds.Y - e.Bounds.Y)));
+        foreach (var e in named.Where(e => all.ContainsKey(e.Id) && !IsStill(e)))
+        {
+            var want = all[e.Id];
+            if (Key(want) is { } reworded && reworded != Key(e)) Take(reads, e, reworded, want.Bounds, e.Bounds);
+            if (!reads.ContainsKey(e.Id)) Take(seen, e, Key(e), want.Bounds, e.Bounds);
+        }
+
+        MockupElement[] kept = [.. named.Where(IsKept)];
+        if (kept.Length == 0) kept = [.. named.Where(e => all.ContainsKey(e.Id))];
+        if (kept.Length == 0) kept = named;
+        foreach (var e in named.Where(e => !all.ContainsKey(e.Id))) Take(seen, e, Key(e), e.Bounds);
+        if (kept.Count(e => seen.ContainsKey(e.Id) || reads.ContainsKey(e.Id)) < Math.Max(1, kept.Length * SamePage)) return null;
+        if (before.WindowTitle != now.WindowTitle)
+        {
+            // Not a panel, which is named after what is on it, nor what has scrolled out of the window.
+            MockupElement[] alone = [.. named.Where(e => e.Kind != MockupKind.Box && IsKept(e) && LivePage.Meet(Moved(e.Bounds, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is not null)];
+            if (alone.Length == 0 || alone.Count(e => seen.ContainsKey(e.Id)) < alone.Length * SamePageRenamed) return null;
+        }
+        return new(seen, reads, dx, dy);
+
+        void Take(Dictionary<string, MockupElement> into, MockupElement e, string? key, params PixelRect[] near)
+        {
+            if (key is null || free.GetValueOrDefault(key) is not { Count: > 0 } some) return;
+            var match = some.MinBy(s => near.Min(n => Math.Abs(s.Bounds.X - n.X - dx) + Math.Abs(s.Bounds.Y - n.Y - dy)))!;
+            some.Remove(match);
+            into[e.Id] = match;
+        }
+    }
+
+    /// <summary>
+    /// The parts of an earlier copy that the user changed again in a later one of the same page, and what lies on them: there the later
+    /// wish counts. Empty when it is another page.
+    /// </summary>
+    public static IReadOnlyCollection<string> Overtaken(Mockup before, Mockup wanted, Mockup laterBefore, Mockup laterWanted)
+    {
+        if (Match(before, wanted.Elements.ToDictionary(e => e.Id), laterBefore) is not { } found) return [];
+        var later = laterWanted.Elements.ToDictionary(e => e.Id);
+        var (tree, laterTree) = (new LiveTree(before), new LiveTree(laterBefore));
+        var again = laterBefore.Elements.Where(e => !later.TryGetValue(e.Id, out var want) || !laterTree.IsCarried(want, later)).Select(e => e.Id).ToHashSet();
+        var changed = before.Elements.Where(e => (found.Reads.GetValueOrDefault(e.Id) ?? found.Seen.GetValueOrDefault(e.Id)) is { } there && again.Contains(there.Id)).Select(e => e.Id).ToHashSet();
+        return [.. before.Elements.Select(e => e.Id).Where(id => changed.Contains(id) || tree.Around(id).Any(changed.Contains))];
+    }
 
     /// <param name="before">The page as the user found it.</param>
     /// <param name="wanted">The same page as they changed it.</param>
     /// <param name="now">The page taken apart again.</param>
+    /// <param name="overtaken">Parts to say nothing about, because the user has asked for something else there since.</param>
     /// <returns>Null when this is another page.</returns>
-    public static Result? Compare(Mockup before, Mockup wanted, Mockup now)
+    public static Result? Compare(Mockup before, Mockup wanted, Mockup now, IReadOnlySet<string>? overtaken = null)
     {
-        var tree = new LiveTree(before);
         var all = wanted.Elements.ToDictionary(e => e.Id);
-        var free = now.Elements.Where(e => Key(e) is not null).GroupBy(e => Key(e)!).ToDictionary(g => g.Key, g => g.ToList());
+        if (Match(before, all, now) is not var (seen, reads, dx, dy)) return null;
+        var tree = new LiveTree(before);
+        bool IsOvertaken(string id) => overtaken?.Contains(id) == true;
+        bool IsInView(PixelRect old) => LivePage.Meet(Moved(old, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is not null;
 
-        // Unchanged things first: they tell whether this is the page, and how far it is scrolled.
-        var seen = new Dictionary<string, MockupElement>();
-        MockupElement[] named = [.. before.Elements.Where(e => Key(e) is not null)];
-        foreach (var e in named)
-            if (Free(e, e.Bounds) is { } match)
-            {
-                free[Key(e)!].Remove(match);
-                seen[e.Id] = match;
-            }
-        if (named.Length == 0 || seen.Count < Math.Max(1, named.Length * SamePage)) return null;
-        MockupElement[] still = [.. named.Where(e => seen.ContainsKey(e.Id) && all.TryGetValue(e.Id, out var w) && w.Bounds == e.Bounds)];
-        int dx = Middle(still.Select(e => seen[e.Id].Bounds.X - e.Bounds.X)), dy = Middle(still.Select(e => seen[e.Id].Bounds.Y - e.Bounds.Y));
-        if (before.WindowTitle != now.WindowTitle)
-        {
-            // Not a panel, which is named after what is on it, nor what has scrolled out of the window.
-            MockupElement[] alone = [.. named.Where(e => e.Kind != MockupKind.Box && all.TryGetValue(e.Id, out var w) && w.Text == e.Text
-                && LivePage.Meet(Moved(e.Bounds, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is not null)];
-            if (alone.Length == 0 || alone.Count(e => seen.ContainsKey(e.Id)) < alone.Length * SamePageRenamed) return null;
-        }
-
-        int landed = 0, asked = 0;
+        int landed = 0, asked = 0, unnamed = 0, outOfView = 0;
         var left = new List<DesignFlaw>();
         // Words that Fuse made readable on a panel's new colour belong to the change of the panel.
         bool IsPaintedAlong(MockupElement was, MockupElement want) => was.TextHex != want.TextHex && was.FillHex == want.FillHex
             && tree.Around(was.Id).Any(p => all.TryGetValue(p, out var panel) && tree.Before(p)!.FillHex != panel.FillHex);
-        var arranged = wanted.Arranged.SelectMany(a => a.Ids).ToHashSet();
         foreach (var switched in wanted.Arranged)
         {
+            if (switched.Ids.Any(IsOvertaken)) continue;
             var things = switched.Ids.Where(seen.ContainsKey).Select(i => seen[i]).ToArray();
-            if (things.Length < 2) continue;
-            var first = things[0].Bounds;
+            var groups = switched.Groups.Count > 0 ? switched.Groups : [.. switched.Ids.Select(i => new[] { i })];
+            PixelRect[] boxes = [.. groups.Select(g => g.Where(seen.ContainsKey).Select(i => seen[i].Bounds).ToArray()).Where(g => g.Length > 0).Select(MockupEditor.Union)];
+            if (boxes.Length < 2)
+            {
+                if (groups.Count(g => g.Any(all.ContainsKey)) > 1) unnamed++;
+                continue;
+            }
+            var first = boxes[0];
             // A few pixels over each other do not make a column.
-            var isColumn = things.Skip(1).All(t => Math.Min(t.Bounds.X + t.Bounds.Width, first.X + first.Width) - Math.Max(t.Bounds.X, first.X) > Math.Min(t.Bounds.Width, first.Width) * .3);
-            Say(isColumn == switched.IsColumn, Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), first, FlawSeverity.Major);
+            var isColumn = boxes.Skip(1).All(b => Math.Min(b.X + b.Width, first.X + first.Width) - Math.Max(b.X, first.X) > Math.Min(b.Width, first.Width) * .3);
+            Say(isColumn == switched.IsColumn, Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), things[0].Bounds, FlawSeverity.Major);
         }
-        foreach (var was in before.Elements)
+        foreach (var was in before.Elements.Where(e => !IsOvertaken(e.Id)))
         {
             if (!all.TryGetValue(was.Id, out var want))
             {
                 // Taking a panel away takes what is on it; one line for the panel says it.
-                if (Key(was) is null || tree.Parent(was.Id) is { } p && !all.ContainsKey(p)) continue;
-                Say(!seen.TryGetValue(was.Id, out var there), Words.Get("CheckStillThere", Name(was)), Words.Get("CheckTakeAway"), there?.Bounds ?? was.Bounds, FlawSeverity.Major);
+                if (tree.Parent(was.Id) is { } p && !all.ContainsKey(p)) continue;
+                if (Key(was) is null) unnamed++;
+                else if (!seen.ContainsKey(was.Id) && !IsInView(was.Bounds)) outOfView++;
+                else Say(!seen.TryGetValue(was.Id, out var there), Words.Get("CheckStillThere", Name(was)), Words.Get("CheckTakeAway"), there?.Bounds ?? was.Bounds, FlawSeverity.Major);
                 continue;
             }
-            if (tree.IsCarried(want, all) || Key(was) is null) continue;
+            if (tree.IsCarried(want, all)) continue;
             var retyped = want.Text != was.Text;
-            var it = retyped ? Free(want, want.Bounds) : seen.GetValueOrDefault(was.Id);
+            var isResized = want.Bounds.Width != was.Bounds.Width || want.Bounds.Height != was.Bounds.Height;
+            var isMoved = tree.IsMoved(want, all, wanted.Arranged);
+            var isPainted = was.FillHex != want.FillHex || was.TextHex != want.TextHex;
+            if (Key(was) is null)
+            {
+                if (retyped || isResized || isMoved || want.Angle != 0 || isPainted && !IsPaintedAlong(was, want)) unnamed++;
+                continue;
+            }
+            var it = reads.GetValueOrDefault(was.Id) ?? (retyped && Key(want) != Key(was) ? null : seen.GetValueOrDefault(was.Id));
             // A panel is known by its words; when those changed, by what still lies on it.
             if (it is null && was.Kind == MockupKind.Box)
                 it = now.Elements.Where(e => e.Kind == MockupKind.Box && before.Elements.Any(c => tree.Parent(c.Id) == was.Id && seen.TryGetValue(c.Id, out var child) && LiveTree.Holds(e.Bounds, child.Bounds))).MinBy(e => LivePage.Area(e.Bounds));
             var place = Moved(want.Bounds, dx, dy);
-            if (retyped) Say(it is not null, Words.Get("CheckText", Name(was)), Words.Get("CheckTextNow", AiBrief.Clean(want.Text, 80)), seen.GetValueOrDefault(was.Id)?.Bounds ?? place, FlawSeverity.Major);
+            var isOut = !IsInView(was.Bounds) && !IsInView(want.Bounds);
+            if (retyped)
+            {
+                var old = seen.GetValueOrDefault(was.Id);
+                // Words taken away are done when the old ones are gone; other capitals or spaces need a look at the very letters.
+                var isDone = Key(want) is null ? old is null : it is not null && Spaced(it.Text) == Spaced(want.Text);
+                if (it is null && old is null && isOut) outOfView++;
+                else Say(isDone, Words.Get("CheckText", Name(was)), Words.Get("CheckTextNow", AiBrief.Clean(want.Text, AiBrief.MostOwnChars)), old?.Bounds ?? place, FlawSeverity.Major);
+            }
             if (it is null)
             {
-                // Something the user did not take away and that is not there is said below, if it did something.
-                if (!retyped && was.Control is null) Say(false, Words.Get("CheckGone", Name(was)), Words.Get("CheckBring"), place, FlawSeverity.Minor);
+                if (retyped) continue;
+                if (isOut) outOfView++;
+                // Something that did something and is not there is said below.
+                else if (was.Control is not null) asked++;
+                else Say(false, Words.Get("CheckGone", Name(was)), Words.Get("CheckBring"), place, FlawSeverity.Minor);
                 continue;
             }
             var near = Math.Max(12, before.Source.Width / 40);
@@ -98,10 +182,9 @@ public static class LiveCheck
                 var (w, h) = Around(want);
                 Say(Math.Abs(it.Bounds.Width - w) <= Math.Max(near, w * .12) && Math.Abs(it.Bounds.Height - h) <= Math.Max(near, h * .12), Words.Get("CheckTurn", Name(it)), Words.Get("CheckTurnTo", want.Angle), it.Bounds, FlawSeverity.Major);
             }
-            else if (want.Bounds.Width != was.Bounds.Width || want.Bounds.Height != was.Bounds.Height)
+            else if (isResized)
                 Say(Close(it.Bounds.Width, want.Bounds.Width) && Close(it.Bounds.Height, want.Bounds.Height), Words.Get("CheckSize", Name(it)), Words.Get("CheckSizeTo", want.Bounds.Width, want.Bounds.Height), it.Bounds, FlawSeverity.Major);
-            var isShifted = tree.Parent(was.Id) is not { } on || !all.TryGetValue(on, out var panel) || tree.Before(on) is var had && (want.Bounds.X - was.Bounds.X != panel.Bounds.X - had!.Bounds.X || want.Bounds.Y - was.Bounds.Y != panel.Bounds.Y - had.Bounds.Y);
-            if ((want.Bounds.X != was.Bounds.X || want.Bounds.Y != was.Bounds.Y) && isShifted && want.Angle == 0 && !arranged.Contains(was.Id) && !tree.Around(was.Id).Any(arranged.Contains))
+            if (isMoved && want.Angle == 0)
                 Say(Math.Abs(it.Bounds.X - place.X) <= near && Math.Abs(it.Bounds.Y - place.Y) <= near, Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, place)), it.Bounds, FlawSeverity.Major);
             string[] wrong = [.. new[] { (was.FillHex, want.FillHex, it.FillHex), (was.TextHex, want.TextHex, it.TextHex) }
                 .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !(MockupArt.Parse(c.Item3) is { } seenNow && Pixels.Distance(seenNow, MockupArt.Parse(c.Item2)!.Value) <= 24)).Select(c => c.Item2!)];
@@ -111,18 +194,18 @@ public static class LiveCheck
                 if (it.TextHex is not null && wrong.Length > 0 && tree.Around(was.Id).Any(p => seen.TryGetValue(p, out var on) && on.FillHex is not null && on.FillHex != tree.Before(p)!.FillHex))
                     left.Add(new(Words.Get("CheckColour", Name(it)), Words.Get("CheckColourTo", string.Join(", ", wrong)), FlawSeverity.Major, LivePage.Meet(it.Bounds, new(0, 0, now.Source.Width, now.Source.Height)) ?? new(0, 0, 40, 40)));
             }
-            else if (was.FillHex != want.FillHex || was.TextHex != want.TextHex)
+            else if (isPainted)
                 Say(wrong.Length == 0, Words.Get("CheckColour", Name(it)), Words.Get("CheckColourTo", string.Join(", ", wrong)), it.Bounds, FlawSeverity.Major);
         }
         // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
         foreach (var was in before.Elements)
-            if (was.Control is not null && all.TryGetValue(was.Id, out var kept) && kept.Text == was.Text && Key(was) is not null && !seen.ContainsKey(was.Id)
+            if (was.Control is not null && !IsOvertaken(was.Id) && all.TryGetValue(was.Id, out var kept) && kept.Text == was.Text && Key(was) is not null && !seen.ContainsKey(was.Id)
                 && LivePage.Meet(Moved(was.Bounds, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is { } spot)
                 left.Insert(0, new(Words.Get("CheckLost", Name(was)), Words.Get("CheckLostFix", was.Control), FlawSeverity.Critical, spot));
         // The user's words cannot be measured, so they judge them.
         foreach (var note in wanted.Notes)
             left.Add(new(AiBrief.Clean(note.Text, 80), Words.Get("CheckNote"), FlawSeverity.Minor, note.Area is { } area ? LivePage.Meet(Moved(area, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) ?? new(0, 0, 40, 40) : new(0, 0, 40, 40)));
-        return new(landed, asked, [.. left.Take(MostFlaws)]);
+        return new(landed, asked, [.. left.Take(MostFlaws)]) { Unnamed = unnamed, OutOfView = outOfView };
 
         void Say(bool isThere, string title, string fix, PixelRect at, FlawSeverity severity)
         {
@@ -130,14 +213,13 @@ public static class LiveCheck
             if (isThere) landed++;
             else left.Add(new(title, fix, severity, LivePage.Meet(at, new(0, 0, now.Source.Width, now.Source.Height)) ?? new(0, 0, 40, 40)));
         }
-
-        MockupElement? Free(MockupElement e, PixelRect near) => Key(e) is { } key && free.TryGetValue(key, out var some)
-            ? some.MinBy(s => Math.Abs(s.Bounds.X - near.X) + Math.Abs(s.Bounds.Y - near.Y)) : null;
     }
 
     /// <summary>The same thing on two looks at a page: what it does, or that it is a panel or a picture, and what it says.</summary>
     private static string? Key(MockupElement e) => string.IsNullOrWhiteSpace(e.Text) ? null
-        : (e.Control ?? (e.Kind is MockupKind.Box or MockupKind.Image ? e.Kind.ToString() : "words")) + " " + string.Join(' ', e.Text.ToLowerInvariant().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        : (e.Control ?? (e.Kind is MockupKind.Box or MockupKind.Image ? e.Kind.ToString() : "words")) + " " + Spaced(e.Text.ToLowerInvariant());
+
+    private static string Spaced(string? text) => string.Join(' ', (text ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
 
     private static string Name(MockupElement e) => AiBrief.Name(e);
     private static PixelRect Moved(PixelRect r, int dx, int dy) => r with { X = r.X + dx, Y = r.Y + dy };

@@ -89,7 +89,7 @@ internal static class AiBrief
             text.AppendLine(Words.Get("LiveNotes"));
             foreach (var (index, note) in now.Notes.Index())
             {
-                text.Append(CultureInfo.InvariantCulture, $"{index + 1}. ").Append(Quote(note.Text, 2000)).Append(note.Area is { } area ? " " + Words.Get("LiveNoteAt", Box(area)) : " " + Words.Get("LiveNotePage"));
+                text.Append(CultureInfo.InvariantCulture, $"{index + 1}. ").Append(Quote(note.Text, MostOwnChars)).Append(note.Area is { } area ? " " + Words.Get("LiveNoteAt", Box(area)) : " " + Words.Get("LiveNotePage"));
                 foreach (var picture in note.Pictures) text.Append(' ').Append(Words.Get("LiveNotePicture", Quote(picture, 400)));
                 text.AppendLine();
             }
@@ -106,7 +106,7 @@ internal static class AiBrief
     }
 
     /// <summary>What is still not right, in quotes: it carries names read off the page. The picture shows the same words.</summary>
-    public static string Left(DesignFlaw flaw) => Quote(flaw.Title) + (flaw.Fix.Length > 0 ? ": " + Quote(flaw.Fix) : "");
+    public static string Left(DesignFlaw flaw) => Quote(flaw.Title) + (flaw.Fix.Length > 0 ? ": " + Quote(flaw.Fix, MostOwnChars) : "");
 
     private const int MostWorks = 60;
 
@@ -116,12 +116,10 @@ internal static class AiBrief
         var tree = new LiveTree(original);
         var all = now.Elements.ToDictionary(e => e.Id);
         var lines = new List<string>();
-        var arranged = new HashSet<string>();
         foreach (var switched in now.Arranged)
         {
             MockupElement[] things = [.. switched.Ids.Where(all.ContainsKey).Select(i => all[i])];
             if (things.Length < 2) continue;
-            arranged.UnionWith(switched.Ids);
             lines.Add(Words.Get(switched.IsColumn ? "LiveToColumn" : "LiveToRow", string.Join(", ", things.Select(Name))));
         }
         foreach (var was in original.Elements)
@@ -135,12 +133,11 @@ internal static class AiBrief
             if (tree.IsCarried(e, all)) continue;
             var parts = new List<string>();
             var (a, b) = (was.Bounds, e.Bounds);
-            // Said in the line about the row or column, or by the thing it lies on.
-            var along = tree.Parent(e.Id) is { } on && all.TryGetValue(on, out var panel) && tree.Before(on) is { } had && panel.Bounds.X - had.Bounds.X == b.X - a.X && panel.Bounds.Y - had.Bounds.Y == b.Y - a.Y;
-            if ((a.X != b.X || a.Y != b.Y) && !along && !arranged.Contains(e.Id) && !tree.Around(e.Id).Any(arranged.Contains)) parts.Add(Words.Get("BriefMoved", Point(a), Point(b)) + (tree.HasChildren(e.Id) ? Words.Get("LiveWithAll") : ""));
+            // Else it is said in the line about the row or column, or by the thing it lies on.
+            if (tree.IsMoved(e, all, now.Arranged)) parts.Add(Words.Get("BriefMoved", Point(a), Point(b)) + (tree.HasChildren(e.Id) ? Words.Get("LiveWithAll") : ""));
             if (a.Width != b.Width || a.Height != b.Height) parts.Add(Words.Get("BriefResized", Size(a), Size(b)));
             if (e.Angle != 0) parts.Add(Words.Get("LiveTurned", e.Angle));
-            if ((was.Text ?? "") != (e.Text ?? "")) parts.Add(Words.Get("BriefRetyped", Quote(was.Text), Quote(e.Text)));
+            if ((was.Text ?? "") != (e.Text ?? "")) parts.Add(Words.Get("BriefRetyped", Quote(was.Text), Quote(e.Text, MostOwnChars)));
             if (was.FillHex != e.FillHex) parts.Add(Words.Get("LiveFill", was.FillHex ?? "-", e.FillHex ?? "-"));
             if (was.TextHex != e.TextHex) parts.Add(Words.Get("LiveInk", was.TextHex ?? "-", e.TextHex ?? "-"));
             if (parts.Count > 0) lines.Add(Name(was) + Words.Get("LiveAt", Box(a)) + ": " + string.Join("; ", parts));
@@ -151,6 +148,8 @@ internal static class AiBrief
     /// <summary>The marker lines around what came from the screen. Cleaned text never holds a line break, so it can never stand alone as one.</summary>
     public const string DataStart = "<<<<< FUSE DATA", DataEnd = "FUSE DATA >>>>>";
     public const int MostChars = 200;
+    /// <summary>For words the user wrote, which the other AI is to put on the page or do whole.</summary>
+    public const int MostOwnChars = 2000;
 
     /// <summary>
     /// One line, in quotes: line breaks become spaces, invisible and control characters go, double quotes become single ones,
@@ -161,12 +160,21 @@ internal static class AiBrief
     public static string Clean(string? text, int most = MostChars)
     {
         var kept = new StringBuilder();
-        foreach (var c in (text ?? "").ReplaceLineEndings(" "))
+        var rest = (text ?? "").ReplaceLineEndings(" ").AsSpan();
+        while (rest.Length > 0)
         {
-            var kind = CharUnicodeInfo.GetUnicodeCategory(c);
-            if (kind is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.Surrogate or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned) continue;
+            // Half an emoji is no character, and is left out.
+            var isWhole = Rune.DecodeFromUtf16(rest, out var rune, out var length) == System.Buffers.OperationStatus.Done;
+            rest = rest[length..];
+            if (!isWhole || Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator or UnicodeCategory.PrivateUse or UnicodeCategory.OtherNotAssigned) continue;
             // Marks of other kinds that draw nothing either: words hidden in them would reach the AI unseen.
-            if (PanelFactory.DrawsNothing(new Rune(c))) continue;
+            if (PanelFactory.DrawsNothing(rune)) continue;
+            if (!rune.IsBmp)
+            {
+                kept.Append(rune.ToString());
+                continue;
+            }
+            var c = (char)rune.Value;
             var next = char.IsWhiteSpace(c) ? ' ' : c == '"' ? '\'' : c;
             // No double spaces, and at most two angle brackets in a row.
             if (next == ' ' && kept.Length > 0 && kept[^1] == ' ') continue;
@@ -174,7 +182,7 @@ internal static class AiBrief
             kept.Append(next);
         }
         var line = kept.ToString().Trim();
-        return line.Length <= most ? line : line[..(most - 1)].TrimEnd() + "…";
+        return line.Length <= most ? line : line[..(char.IsHighSurrogate(line[most - 2]) ? most - 2 : most - 1)].TrimEnd() + "…";
     }
 
     public const int MostBrandChars = 120;
@@ -204,7 +212,7 @@ internal static class AiBrief
             var (a, b) = (old.Bounds, element.Bounds);
             if (a.X != b.X || a.Y != b.Y) parts.Add(Words.Get("BriefMoved", Point(a), Point(b)));
             if (a.Width != b.Width || a.Height != b.Height) parts.Add(Words.Get("BriefResized", Size(a), Size(b)));
-            if ((old.Text ?? "") != (element.Text ?? "")) parts.Add(Words.Get("BriefRetyped", Quote(old.Text), Quote(element.Text)));
+            if ((old.Text ?? "") != (element.Text ?? "")) parts.Add(Words.Get("BriefRetyped", Quote(old.Text), Quote(element.Text, MostOwnChars)));
             if (old.Motion != element.Motion) parts.Add(Words.Get("BriefMotion", Words.Get("Motion_" + element.Motion)));
             if (parts.Count > 0) lines.Add(Name(element) + ": " + string.Join("; ", parts));
         }

@@ -30,7 +30,13 @@ public sealed record MockupElement(
 
 /// <summary>Things the user put side by side, or one under another, in one step.</summary>
 /// <param name="Was">Where each of them was before, so switching back brings back the very layout it had.</param>
-public sealed record MockupArrangement(IReadOnlyList<string> Ids, bool IsColumn, IReadOnlyList<PixelRect> Was);
+public sealed record MockupArrangement(IReadOnlyList<string> Ids, bool IsColumn, IReadOnlyList<PixelRect> Was)
+{
+    /// <summary>The things of the row or column, each made of one or more of <see cref="Ids"/>, such as a picture with its words under it.</summary>
+    public IReadOnlyList<IReadOnlyList<string>> Groups { get; init; } = [];
+    /// <summary>Where each of them was put, as if what it lies on had never moved. Anywhere else, the user moved it there afterwards.</summary>
+    public IReadOnlyList<PixelPoint> Put { get; init; } = [];
+}
 
 /// <summary>What the user wrote about a spot of a live page.</summary>
 /// <param name="Area">In image pixels; null for a note about the whole page.</param>

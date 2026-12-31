@@ -92,7 +92,8 @@ internal sealed class PinNote : Border
         Padding = new(12, 8, 12, 10);
         Width = NoteWidth;
         _title = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 14, FontWeight = FontWeights.Bold };
-        _fix = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13, Margin = new(0, 4, 0, 0) };
+        // New words of the user's can be long, and the brief has them whole.
+        _fix = new TextBlock { TextWrapping = TextWrapping.Wrap, TextTrimming = TextTrimming.CharacterEllipsis, MaxHeight = 180, FontSize = 13, Margin = new(0, 4, 0, 0) };
         _why = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new(0, 4, 0, 0), Foreground = Ink.Solid(Ink.Mix(Ink.IronColor, Ink.PaperColor, .78)) };
         Done = new CheckBox { Content = Words.Get("PinDone"), Margin = new(0, 8, 0, 0) }.Id("PinDone");
         Done.Checked += (_, _) => done(true);

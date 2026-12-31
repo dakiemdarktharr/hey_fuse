@@ -32,6 +32,22 @@ internal sealed class LiveTree
         for (var p = Parent(id); p is not null; p = Parent(p)) yield return p;
     }
 
+    /// <summary>How far what it lies in has moved, which takes it along.</summary>
+    public (int X, int Y) Along(string id, IReadOnlyDictionary<string, MockupElement> all)
+        => Parent(id) is { } p && all.TryGetValue(p, out var now) && _was[p] is var was ? (now.Bounds.X - was.Bounds.X, now.Bounds.Y - was.Bounds.Y) : default;
+
+    /// <summary>The user moved it itself: it neither went along with what it lies in nor stands where a row or column put it.</summary>
+    public bool IsMoved(MockupElement now, IReadOnlyDictionary<string, MockupElement> all, IReadOnlyList<MockupArrangement> arranged)
+    {
+        var was = _was[now.Id].Bounds;
+        if (now.Bounds.X == was.X && now.Bounds.Y == was.Y) return false;
+        PixelPoint home = new(was.X, was.Y);
+        foreach (var a in arranged)
+            if (a.Ids.ToList().IndexOf(now.Id) is var i and >= 0 && i < a.Put.Count) home = a.Put[i];
+        var (dx, dy) = Along(now.Id, all);
+        return now.Bounds.X != home.X + dx || now.Bounds.Y != home.Y + dy;
+    }
+
     /// <summary>It looks and lies as it did, seen from what it lies in: nothing to say or to draw about it on its own.</summary>
     public bool IsCarried(MockupElement now, IReadOnlyDictionary<string, MockupElement> all)
     {

@@ -550,12 +550,20 @@ internal sealed class MockupEditor
         if (Selection.Count == 1 && Find(Selected) is { } panel)
             moved[panel.Id] = panel with { Bounds = panel.Bounds with { Width = Math.Max(Smallest, panel.Bounds.Width + after.Width - before.Width), Height = Math.Max(Smallest, panel.Bounds.Height + after.Height - before.Height) } };
         MockupElement[] all = [.. things.SelectMany(t => t)];
+        var arranged = With(State, moved);
         // Switched back is as if never switched.
-        if (Commit(With(State, moved) with { Arranged = back is null ? [.. State.Arranged, new([.. all.Select(e => e.Id)], isRow, [.. all.Select(e => e.Bounds)])] : [.. State.Arranged.Where(a => a != back)] })) Arranges++;
+        if (Commit(arranged with { Arranged = back is null ? [.. State.Arranged, new([.. all.Select(e => e.Id)], isRow, [.. all.Select(e => e.Bounds)]) { Groups = [.. things.Select(t => t.Select(e => e.Id).ToArray())], Put = Homes() }] : [.. State.Arranged.Where(a => a != back)] })) Arranges++;
         Changed?.Invoke();
+
+        PixelPoint[] Homes()
+        {
+            var now = arranged.Elements.ToDictionary(e => e.Id);
+            var tree = _tree ??= new(_history[0]);
+            return [.. all.Select(e => tree.Along(e.Id, now) is var (dx, dy) && now[e.Id].Bounds is var b ? new PixelPoint(b.X - dx, b.Y - dy) : default)];
+        }
     }
 
-    private static PixelRect Union(IEnumerable<PixelRect> boxes)
+    internal static PixelRect Union(IEnumerable<PixelRect> boxes)
     {
         int left = boxes.Min(b => b.X), top = boxes.Min(b => b.Y);
         return new(left, top, boxes.Max(b => b.X + b.Width) - left, boxes.Max(b => b.Y + b.Height) - top);
