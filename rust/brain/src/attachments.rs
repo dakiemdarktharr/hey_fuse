@@ -189,8 +189,21 @@ fn read_word(file: File, name: &str, cancel: &Cancel) -> Result<String, Problem>
             Err(fail) => fail.into(),
         })?;
         let is_word = namespace == ResolveResult::Bound(Namespace("http://schemas.openxmlformats.org/wordprocessingml/2006/main"));
+        let is_compatibility = namespace == ResolveResult::Bound(Namespace("http://schemas.openxmlformats.org/markup-compatibility/2006"));
         match event {
+            // Passed over, but still counted, to find where it ends.
+            Event::Start(_) if reading.skipped.is_some() => reading.depth += 1,
+            Event::Empty(_) if reading.skipped.is_some() => {}
+            Event::End(_) if reading.skipped.is_some() => {
+                reading.depth = reading.depth.saturating_sub(1);
+                if reading.skipped == Some(reading.depth) {
+                    reading.skipped = None;
+                }
+            }
             Event::Start(element) => {
+                if is_compatibility {
+                    reading.open_choice(&element);
+                }
                 reading.depth += 1;
                 reading.open(&element, is_word, false);
             }
@@ -200,6 +213,9 @@ fn read_word(file: File, name: &str, cancel: &Cancel) -> Result<String, Problem>
                 reading.is_in_text = false;
                 if is_word && element.local_name().as_ref() == "p" {
                     reading.end_line();
+                }
+                if is_compatibility && element.local_name().as_ref() == "AlternateContent" {
+                    reading.pairs.pop();
                 }
             }
             Event::Text(text) if reading.is_in_text => reading.add(&text.xml10_content()),
@@ -229,6 +245,11 @@ struct Word {
     length: usize,
     depth: usize,
     is_in_text: bool,
+    /// How long the text was where each open pair began. Word writes some things twice, for example a text box: as a Choice, and as a
+    /// Fallback for older programs. The Fallback is read only where the Choice had no text.
+    pairs: Vec<usize>,
+    /// The depth of the Fallback being passed over.
+    skipped: Option<usize>,
 }
 
 impl Word {
@@ -240,6 +261,14 @@ impl Word {
     fn end_line(&mut self) {
         if !self.text.is_empty() && !self.text.ends_with('\n') {
             self.add("\n");
+        }
+    }
+
+    fn open_choice(&mut self, element: &BytesStart) {
+        match element.local_name().as_ref() {
+            "AlternateContent" => self.pairs.push(self.length),
+            "Fallback" if self.pairs.last().is_some_and(|began| self.length > *began) => self.skipped = Some(self.depth),
+            _ => {}
         }
     }
 

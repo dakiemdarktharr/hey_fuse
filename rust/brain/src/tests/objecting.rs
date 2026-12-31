@@ -92,6 +92,39 @@ fn an_unreadable_reply_is_asked_again_once() {
 }
 
 #[test]
+fn a_failure_says_what_is_wrong() {
+    for (words, expected) in [
+        ("silent", "isn't responding"),
+        ("crash", "stopped unexpectedly"),
+        ("stop refusal", "declined"),
+        ("error authentication_failed no_credential", "isn't signed in"),
+        ("error rate_limit x", "usage limit"),
+        ("error server_error connection_failed", "Couldn't reach"),
+    ] {
+        let asker = asker_with(|o| {
+            if words == "silent" {
+                o.silence_timeout = Duration::from_secs(3);
+            }
+        });
+        let events = asker.all(&objection(words, &[]));
+        let (message, _) = only_failure(&events);
+        assert!(message.contains(expected), "{words}: {message}");
+    }
+}
+
+#[test]
+fn a_new_process_that_starts_with_an_objection_gets_the_recap_with_the_next_question() {
+    let asker = asker_with(|o| o.interrupt_timeout = Duration::from_millis(300));
+    asker.say("who");
+    let cancel = Cancel::new();
+    let end = asker.brain.ask(&ask("stubborn"), &cancel, &mut |_| cancel.cancel()); // is killed
+    assert_eq!(end, Err(Fail::Cancelled));
+    reply(&asker.all(&objection(r#"say [OBJECTION]{"text":"Ok.","kept":[1]}[/OBJECTION]"#, &[])));
+    assert!(asker.say("prompt").contains("User: who"));
+    assert!(!asker.say("prompt").contains("User: who")); // known by now
+}
+
+#[test]
 fn a_search_is_refused_at_once_rather_than_waiting_for_an_approval_nobody_can_give() {
     // The stand-in echoes "deny", which is no reply.
     only_failure(&asker().all(&objection("permission WebSearch", &[])));

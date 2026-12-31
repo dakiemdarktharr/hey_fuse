@@ -56,11 +56,19 @@ fn edges(image: &Screenshot, screen: PixelRect) -> Option<(i32, i32, i32, i32)> 
 }
 
 /// The type and bytes to send. Photographic screens can exceed the API's image limit as PNG; those are sent as JPEG at the same size.
-pub fn for_model(png: &Png, limit: usize) -> Outcome<(&'static str, Png)> {
-    if png.len() <= limit {
-        return Ok(("image/png", png.clone()));
+/// The user's own pictures come in other types too: one the API does not take is sent as PNG.
+pub fn for_model(image: &Png, limit: usize) -> Outcome<(&'static str, Png)> {
+    let unreadable = |e: windows::core::Error| {
+        Fail::new("Fuse can't read this picture. Save it as PNG or JPEG, then try again.", format!("The picture: {}", e.message()))
+    };
+    let media_type = match &image[..] {
+        [0x89, b'P', b'N', b'G', ..] => "image/png",
+        [0xFF, 0xD8, 0xFF, ..] => "image/jpeg",
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => "image/webp",
+        _ => return for_model(&win::to_png(image).map_err(unreadable)?, limit),
+    };
+    if image.len() <= limit {
+        return Ok((media_type, image.clone()));
     }
-    let jpeg = win::to_jpeg(png, 0.88)
-        .map_err(|e| Fail::new("Couldn't use this picture of your screen. Try again.", format!("The JPEG: {}", e.message())))?;
-    Ok(("image/jpeg", jpeg))
+    Ok(("image/jpeg", win::to_jpeg(image, 0.88).map_err(unreadable)?))
 }

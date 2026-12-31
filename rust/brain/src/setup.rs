@@ -142,7 +142,7 @@ impl ClaudeCodeSetup {
             }
             Ok::<(), Fail>(())
         });
-        if cancel.is_cancelled() {
+        if ended.is_err() {
             self.remove_leftovers(downloads(&folder).filter(is_new));
         }
         let code = match ended {

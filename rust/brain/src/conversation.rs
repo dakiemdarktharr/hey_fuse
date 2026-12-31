@@ -175,6 +175,8 @@ pub struct Conversation {
     pub context_tokens: i64,
     /// Whether an answer is still being written.
     pub is_answering: bool,
+    /// Whether the running process has been told what was said before it. An objection does not tell it.
+    pub is_recapped: bool,
     /// The clock that closes a process nobody asks anything.
     idle: Option<(Cancel, JoinHandle<()>)>,
 }
@@ -194,6 +196,7 @@ impl Conversation {
     pub fn close(&mut self, kill: bool) -> String {
         self.context_tokens = 0;
         self.is_answering = false;
+        self.is_recapped = false;
         self.process.take().map(|process| process.close(kill)).unwrap_or_default()
     }
 
