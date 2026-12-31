@@ -5,10 +5,11 @@ use std::collections::{HashSet, VecDeque};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use fuse_contracts::{Cancel, PixelRect, WebPage};
+use fuse_contracts::{Cancel, PixelRect, WebPage, WindowHandle};
+use windows::core::Result;
 
 use crate::win;
-use crate::win::automation::{Automation, Element, explain};
+use crate::win::automation::{Automation, explain};
 use crate::window_stack::{TopWindow, WindowStack};
 
 const RETRY: Duration = Duration::from_millis(40);
@@ -20,6 +21,25 @@ const PICTURE_SIDE: i32 = 16;
 
 const TEXT: i32 = 50020;
 const DOCUMENT: i32 = 50030;
+
+/// What the walk asks of UI Automation, so tests can give a tree of their own.
+pub trait Tree {
+    type Part: Part;
+    fn window(&self, window: WindowHandle) -> Result<Option<Self::Part>>;
+    fn children(&self, of: &Self::Part) -> Result<Vec<Result<Self::Part>>>;
+}
+
+/// One element of the tree. All but its value are as they were when it was read.
+pub trait Part {
+    fn control_type(&self) -> Result<i32>;
+    fn bounds(&self) -> Result<PixelRect>;
+    fn name(&self) -> Result<String>;
+    fn is_offscreen(&self) -> Result<bool>;
+    /// Selected or pressed.
+    fn is_on(&self) -> Result<bool>;
+    /// What it holds right now: for a page, its address. Never ask this of a field, which holds what the user typed.
+    fn value(&self) -> Result<Option<String>>;
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct FoundControl {
@@ -69,17 +89,36 @@ fn repeats(label: Option<&str>, control_type: i32, name: &str) -> bool {
     control_type == TEXT && label.is_some_and(|label| label.to_lowercase().contains(&name.to_lowercase()))
 }
 
+/// A page and its address, which go together: a side panel is a page too.
+#[derive(Clone, Debug, PartialEq)]
+struct FoundPage {
+    /// What is visible of it. Empty when it did not say.
+    place: PixelRect,
+    url: Option<String>,
+}
+
+impl FoundPage {
+    /// The page the user works on is the largest, but never the developer tools around it.
+    fn is_rather(&self, known: &Self) -> bool {
+        if self.is_tools() == known.is_tools() { self.place.area() > known.place.area() } else { known.is_tools() }
+    }
+
+    fn is_tools(&self) -> bool {
+        const TOOLS: &str = "devtools:";
+        self.url.as_deref().and_then(|url| url.get(..TOOLS.len())).is_some_and(|start| start.eq_ignore_ascii_case(TOOLS))
+    }
+}
+
 /// What has been read so far.
 #[derive(Clone, Default)]
 pub struct Findings {
     pub controls: Vec<FoundControl>,
     /// Kind and name of the controls that are selected or pressed.
     pub switched_on: Vec<(&'static str, String)>,
-    pub url: Option<String>,
     pub problems: Vec<String>,
     /// Whether a page answered, even one that does not say where it is.
     page_seen: bool,
-    page: Option<PixelRect>,
+    page: Option<FoundPage>,
     pictures: Vec<PixelRect>,
     /// A browser window may be walked twice.
     seen: HashSet<FoundControl>,
@@ -87,19 +126,32 @@ pub struct Findings {
 
 impl Findings {
     pub fn web_page(&self) -> Option<WebPage> {
-        self.page.map(|bounds| WebPage { bounds, pictures: self.pictures.clone() })
+        let page = self.page.as_ref().filter(|page| page.place.width > 0)?;
+        Some(WebPage { bounds: page.place, pictures: self.pictures.clone() })
+    }
+
+    /// The address of that page.
+    pub fn url(&self) -> Option<&str> {
+        self.page.as_ref()?.url.as_deref()
     }
 }
 
 /// An element whose children are still to be read.
-struct Node {
-    element: Element,
+struct Node<P> {
+    element: P,
     window: usize,
     visible: PixelRect,
     /// Name of the nearest listed ancestor, whose text parts would repeat it.
     label: Option<String>,
-    in_page: bool,
-    is_page: bool,
+    /// What is visible of the page or frame it is in, or that it is. None outside a page.
+    page: Option<PixelRect>,
+    /// A page that may not be built yet when nothing is in it.
+    is_awaited: bool,
+}
+
+/// A frame this large holds what the user works on. Smaller ones are often advertisements and trackers that stay empty.
+fn is_most_of(frame: Option<PixelRect>, page: Option<PixelRect>) -> bool {
+    frame.zip(page).is_some_and(|(frame, page)| frame.area() * 2 >= page.area())
 }
 
 pub struct TreeWalk {
@@ -122,57 +174,61 @@ impl TreeWalk {
     }
 
     /// Blocks on the other app.
-    pub fn run(&self, budget: Duration, stop: &Cancel) -> windows::core::Result<()> {
+    pub fn run(&self, budget: Duration, stop: &Cancel) -> Result<()> {
         let started = Instant::now();
         let uia = Automation::start(budget)?;
+        self.walk(&uia, budget.saturating_sub(started.elapsed()), stop);
+        Ok(())
+    }
+
+    fn walk<T: Tree>(&self, uia: &T, budget: Duration, stop: &Cancel) {
+        let started = Instant::now();
         // Chromium builds a page's tree only once something asks the page's own child window for it, and until then leaves the page
         // out of the main window.
-        let mut pages: Vec<Element> = vec![];
+        let mut pages: Vec<T::Part> = vec![];
         if self.hosts_page {
             let children = self.windows.iter().flat_map(|w| win::page_windows(w.handle));
             pages.extend(children.filter_map(|child| self.attempt(uia.window(child)).flatten()));
         }
-        let mut queue = VecDeque::from(self.roots(&uia));
+        let mut queue = VecDeque::from(self.roots(uia));
         let mut empty_pages = vec![];
 
         while !stop.is_cancelled() && started.elapsed() < budget {
             let Some(node) = queue.pop_front() else {
                 if pages.is_empty() || self.page_seen() {
                     if empty_pages.is_empty() {
-                        return Ok(());
+                        return;
                     }
                 } else if pages.iter().any(|page| self.attempt(uia.children(page)).is_some_and(|c| !c.is_empty())) {
                     pages.clear();
-                    queue.extend(self.roots(&uia));
+                    queue.extend(self.roots(uia));
                     continue;
                 }
                 if stop.sleep(RETRY).is_err() {
-                    return Ok(());
+                    return;
                 }
                 queue.extend(empty_pages.drain(..));
                 continue;
             };
             let children = self.attempt(uia.children(&node.element));
-            if self.hosts_page && node.is_page && children.as_ref().is_none_or(|c| c.is_empty()) {
+            if node.is_awaited && children.as_ref().is_none_or(|c| c.is_empty()) {
                 empty_pages.push(node);
                 continue;
             }
-            for child in children.iter().flat_map(|c| c.iter()) {
+            for child in children.into_iter().flatten() {
                 if stop.is_cancelled() {
                     break;
                 }
                 queue.extend(self.attempt(child).and_then(|child| self.visit(child, &node)));
             }
         }
-        Ok(())
     }
 
-    fn roots(&self, uia: &Automation) -> Vec<Node> {
+    fn roots<T: Tree>(&self, uia: &T) -> Vec<Node<T::Part>> {
         let root = |(i, window): (usize, &TopWindow)| {
             let visible = window.bounds.intersect(self.monitor)?;
             let element = self.attempt(uia.window(window.handle)).flatten()?;
-            let is_page = self.attempt(element.control_type()) == Some(DOCUMENT);
-            Some(Node { element, window: i, visible, label: None, in_page: false, is_page })
+            Some(Node { element, window: i, visible, label: None, page: None, is_awaited: false })
         };
         self.windows.iter().enumerate().filter_map(root).collect()
     }
@@ -181,49 +237,62 @@ impl TreeWalk {
         self.found.lock().unwrap().page_seen
     }
 
+    /// The part the user sees. In a browser's page things hang out of their container, such as a menu below its bar, and the browser
+    /// itself says what scrolling hides. A part that only sticks out is still cut, since the container may clip it.
+    fn shown<P>(&self, bounds: PixelRect, parent: &Node<P>, is_offscreen: bool) -> Option<PixelRect> {
+        let on_the_page = || parent.page.filter(|_| self.hosts_page && !is_offscreen).and_then(|page| bounds.intersect(page));
+        bounds.intersect(parent.visible).or_else(on_the_page)
+    }
+
     /// Lists the element if it is a control, and returns it if its children should be read.
-    fn visit(&self, element: Element, parent: &Node) -> Option<Node> {
+    fn visit<P: Part>(&self, element: P, parent: &Node<P>) -> Option<Node<P>> {
         let control_type = self.attempt(element.control_type()).unwrap_or_default();
         let bounds = self.attempt(element.bounds()).unwrap_or_default();
         let has_size = bounds.width > 0 && bounds.height > 0;
-        let shown = if has_size { bounds.intersect(parent.visible) } else { None };
+        // One that does not say counts as on the screen.
+        let is_offscreen = self.attempt(element.is_offscreen()).unwrap_or_default();
+        let shown = if has_size { self.shown(bounds, parent, is_offscreen) } else { None };
+        let kind = kind_of(control_type);
         // Some containers report no size although their children have one.
         if has_size && shown.is_none() {
-            return None;
+            // What flows over a box as tall as the window is still in view when the box itself has scrolled away.
+            let is_tall = |page: &PixelRect| i64::from(bounds.height) * 2 >= i64::from(page.height);
+            let around = parent.page.filter(|page| self.hosts_page && is_tall(page) && !is_leaf(kind))?;
+            let label = parent.label.clone();
+            return Some(Node { element, window: parent.window, visible: around, label, page: Some(around), is_awaited: false });
         }
-        let is_page = control_type == DOCUMENT;
-        let in_page = parent.in_page || is_page;
-        if is_page && !parent.in_page && self.hosts_page {
+        let is_document = control_type == DOCUMENT;
+        let page = if is_document { shown.or(parent.page).or(Some(parent.visible)) } else { parent.page };
+        let is_top_page = is_document && parent.page.is_none() && self.hosts_page;
+        if is_top_page {
             self.found_page(&element, shown);
         }
 
-        let kind = kind_of(control_type);
         let name = self.attempt(element.name()).unwrap_or_default().trim().to_owned();
         let mut label = parent.label.clone();
-        // One that does not say counts as on the screen.
-        let is_on_screen = || !self.attempt(element.is_offscreen()).unwrap_or_default();
         let is_uncovered = |area: PixelRect| self.stack.is_visible_at(&self.windows[parent.window], area.center());
         let at_least = |side: i32| shown.filter(|r| r.width >= side && r.height >= side);
         if let Some(kind) = kind
             && !name.is_empty()
             && let Some(area) = at_least(MIN_SIDE)
-            && is_on_screen()
+            && !is_offscreen
         {
             if !repeats(label.as_deref(), control_type, &name) && is_uncovered(area) {
                 // A browser's own selected tab says nothing about the tool used in the page.
-                let is_tool = self.attempt(element.is_on()).unwrap_or_default() && in_page == self.hosts_page;
+                let is_tool = self.attempt(element.is_on()).unwrap_or_default() && page.is_some() == self.hosts_page;
                 self.found_control(FoundControl { window: parent.window, kind, name: name.clone(), bounds: area }, is_tool);
             }
             label = Some(name);
         } else if kind == Some("Image")
-            && in_page
+            && page.is_some()
             && let Some(picture) = at_least(PICTURE_SIDE)
-            && is_on_screen()
+            && !is_offscreen
             && is_uncovered(picture)
         {
             self.found_picture(picture);
         }
-        let next = Node { element, window: parent.window, visible: shown.unwrap_or(parent.visible), label, in_page, is_page };
+        let is_awaited = is_top_page || (is_document && self.hosts_page && is_most_of(shown, parent.page));
+        let next = Node { element, window: parent.window, visible: shown.unwrap_or(parent.visible), label, page, is_awaited };
         (!is_leaf(kind)).then_some(next)
     }
 
@@ -244,21 +313,17 @@ impl TreeWalk {
         }
     }
 
-    fn found_page(&self, page: &Element, shown: Option<PixelRect>) {
-        let url = self.attempt(page.value()).flatten();
+    fn found_page<P: Part>(&self, page: &P, shown: Option<PixelRect>) {
+        let page = FoundPage { place: shown.unwrap_or_default(), url: self.attempt(page.value()).flatten() };
         let mut found = self.found.lock().unwrap();
         found.page_seen = true;
-        found.url = found.url.take().or(url);
-        // A side panel is a page too; the one the user works on is the largest.
-        if let Some(place) = shown
-            && found.page.is_none_or(|known| place.area() > known.area())
-        {
-            found.page = Some(place);
+        if found.page.as_ref().is_none_or(|known| page.is_rather(known)) {
+            found.page = Some(page);
         }
     }
 
     /// Controls come and go while they are read, so one that fails is skipped and reported instead of ending the read.
-    fn attempt<T>(&self, answer: windows::core::Result<T>) -> Option<T> {
+    fn attempt<T>(&self, answer: Result<T>) -> Option<T> {
         answer
             .inspect_err(|e| {
                 let problems = &mut self.found.lock().unwrap().problems;
@@ -280,5 +345,161 @@ mod tests {
         assert!(!repeats(Some("Save file"), TEXT, "Undo"));
         assert!(!repeats(Some("Save file"), 50000, "Save"));
         assert!(!repeats(None, TEXT, "Save"));
+    }
+
+    // ---- Made-up browser windows, because how a page is built decides what is found. No real app is read.
+
+    const BUTTON: i32 = 50000;
+    const GROUP: i32 = 50026;
+    const SCREEN: PixelRect = PixelRect::new(0, 0, 1000, 800);
+    const PAGE: &str = "https://a.example/";
+    const TOOLS: &str = "devtools://devtools/bundled/devtools_app.html";
+
+    /// One element of the made-up tree. Bounds are not cut by its parent's, as in Chromium.
+    #[derive(Clone)]
+    struct Drawn {
+        control_type: i32,
+        name: &'static str,
+        bounds: PixelRect,
+        children: Vec<Drawn>,
+        is_offscreen: bool,
+        url: Option<&'static str>,
+    }
+
+    impl Drawn {
+        fn offscreen(self) -> Self {
+            Self { is_offscreen: true, ..self }
+        }
+    }
+
+    impl Part for Drawn {
+        fn control_type(&self) -> Result<i32> {
+            Ok(self.control_type)
+        }
+        fn bounds(&self) -> Result<PixelRect> {
+            Ok(self.bounds)
+        }
+        fn name(&self) -> Result<String> {
+            Ok(self.name.into())
+        }
+        fn is_offscreen(&self) -> Result<bool> {
+            Ok(self.is_offscreen)
+        }
+        fn is_on(&self) -> Result<bool> {
+            Ok(false)
+        }
+        fn value(&self) -> Result<Option<String>> {
+            Ok(self.url.map(Into::into))
+        }
+    }
+
+    /// The window with everything in it.
+    struct Drawing(Drawn);
+
+    impl Tree for Drawing {
+        type Part = Drawn;
+        fn window(&self, _: WindowHandle) -> Result<Option<Drawn>> {
+            Ok(Some(self.0.clone()))
+        }
+        fn children(&self, of: &Drawn) -> Result<Vec<Result<Drawn>>> {
+            Ok(of.children.iter().cloned().map(Ok).collect())
+        }
+    }
+
+    fn part(control_type: i32, name: &'static str, place: (i32, i32, i32, i32), children: Vec<Drawn>) -> Drawn {
+        let (x, y, width, height) = place;
+        Drawn { control_type, name, bounds: PixelRect::new(x, y, width, height), children, is_offscreen: false, url: None }
+    }
+
+    fn button(name: &'static str, place: (i32, i32, i32, i32)) -> Drawn {
+        part(BUTTON, name, place, vec![])
+    }
+
+    fn group(place: (i32, i32, i32, i32), children: Vec<Drawn>) -> Drawn {
+        part(GROUP, "", place, children)
+    }
+
+    fn page(url: &'static str, place: (i32, i32, i32, i32), children: Vec<Drawn>) -> Drawn {
+        Drawn { url: Some(url), ..part(DOCUMENT, "", place, children) }
+    }
+
+    const WHOLE: (i32, i32, i32, i32) = (0, 0, 1000, 800);
+
+    struct Walked {
+        names: Vec<String>,
+        url: Option<String>,
+        page: Option<PixelRect>,
+        took: Duration,
+    }
+
+    fn walk(in_window: Vec<Drawn>) -> Walked {
+        let (class, title) = (String::new(), String::new());
+        // No window has this handle, so none is asked for its pages.
+        let window = TopWindow { handle: -1, owner: -1, process: 1, class, title, bounds: SCREEN, is_layered: false };
+        let walk = TreeWalk::new(WindowStack::new(vec![window.clone()], |_| 0), vec![window], SCREEN, true);
+        let started = Instant::now();
+        walk.walk(&Drawing(group(WHOLE, in_window)), Duration::from_secs(3), &Cancel::new());
+        let (took, found) = (started.elapsed(), walk.snapshot());
+        let mut names: Vec<_> = found.controls.iter().map(|c| c.name.clone()).collect();
+        names.sort();
+        Walked { names, url: found.url().map(Into::into), page: found.web_page().map(|page| page.bounds), took }
+    }
+
+    #[test]
+    fn what_hangs_out_of_its_container_is_found() {
+        let menu = group((0, 60, 200, 240), vec![button("In the menu", (0, 80, 200, 40))]);
+        let card = button("Above the footer", (300, 580, 200, 100));
+        let parts = vec![group((0, 0, 1000, 60), vec![menu]), group((0, 700, 1000, 100), vec![card])];
+        assert_eq!(walk(vec![page(PAGE, WHOLE, parts)]).names, ["Above the footer", "In the menu"]);
+    }
+
+    #[test]
+    fn the_content_of_a_box_as_tall_as_the_page_is_found_after_the_box_scrolled_away() {
+        let parts = vec![button("In view", (100, 100, 100, 40)), button("Above", (100, -900, 100, 40)).offscreen()];
+        let main = group((0, -1000, 1000, 800), parts).offscreen();
+        assert_eq!(walk(vec![page(PAGE, WHOLE, vec![main])]).names, ["In view"]);
+    }
+
+    #[test]
+    fn what_a_scrolling_part_hides_stays_out() {
+        let list = |hidden: Drawn| group((0, 0, 200, 100), vec![button("Shown", (0, 10, 200, 40)), hidden]);
+        let hidden = button("Scrolled out", (0, 300, 200, 40));
+        assert_eq!(walk(vec![page(PAGE, WHOLE, vec![list(hidden.clone().offscreen())])]).names, ["Shown"]);
+        // Outside a page, an app's own container still cuts what is in it.
+        assert_eq!(walk(vec![list(hidden), page(PAGE, WHOLE, vec![group(WHOLE, vec![])])]).names, ["Shown"]);
+    }
+
+    #[test]
+    fn an_empty_frame_in_the_page_is_not_waited_for() {
+        let frame = page("https://ads.example/", (600, 100, 300, 250), vec![]);
+        let found = walk(vec![page(PAGE, WHOLE, vec![button("Save", (10, 10, 80, 30)), frame])]);
+        assert_eq!(found.names, ["Save"]);
+        assert!(found.took < Duration::from_millis(1500), "{:?}", found.took);
+    }
+
+    #[test]
+    fn a_page_that_is_not_built_yet_is_waited_for() {
+        assert!(walk(vec![page(PAGE, WHOLE, vec![])]).took >= Duration::from_millis(2900));
+    }
+
+    #[test]
+    fn the_address_is_that_of_the_page_and_not_of_a_side_panel() {
+        let panel = page("https://panel.example/", (0, 0, 300, 800), vec![group((0, 0, 10, 10), vec![])]);
+        let editor = page("https://www.figma.com/design/a", (300, 0, 700, 800), vec![group((300, 0, 10, 10), vec![])]);
+        let found = walk(vec![panel, editor]);
+        assert_eq!(found.url.as_deref(), Some("https://www.figma.com/design/a"));
+        assert_eq!(found.page, Some(PixelRect::new(300, 0, 700, 800)));
+    }
+
+    #[test]
+    fn docked_developer_tools_are_not_the_page() {
+        let tools = page(TOOLS, WHOLE, vec![group((700, 0, 10, 10), vec![])]);
+        let inspected = page(PAGE, (0, 0, 600, 800), vec![group((0, 0, 10, 10), vec![])]);
+        for order in [vec![tools.clone(), inspected.clone()], vec![inspected, tools.clone()]] {
+            let found = walk(order);
+            assert_eq!((found.url.as_deref(), found.page), (Some(PAGE), Some(PixelRect::new(0, 0, 600, 800))));
+        }
+        // In a window of their own they are what the user looks at.
+        assert_eq!(walk(vec![tools]).page, Some(SCREEN));
     }
 }

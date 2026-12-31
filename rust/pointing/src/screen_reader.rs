@@ -54,7 +54,7 @@ impl AutomationReader {
         for problem in &found.problems {
             (self.diagnostic)(format!("Reading {process}: {problem}"));
         }
-        let app = identify(&process, &main.title, found.url.as_deref());
+        let app = identify(&process, &main.title, found.url());
         let foreground = ForegroundApp {
             window: main.handle,
             process_name: process,
