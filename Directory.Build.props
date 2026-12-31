@@ -5,5 +5,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <LangVersion>latest</LangVersion>
+    <!-- Only a release has a version, from tools\release.ps1. Without this, .NET calls every build 1.0.0, like the published release of that name. -->
+    <Version>0.0.0</Version>
   </PropertyGroup>
 </Project>
