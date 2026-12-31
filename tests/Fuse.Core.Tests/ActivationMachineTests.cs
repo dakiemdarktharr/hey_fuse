@@ -338,6 +338,15 @@ public class ActivationMachineTests
         AssertClean();
     }
 
+    [Theory]
+    [InlineData(Native.WmLButtonDown, false, Native.MouseEventLeftDown)]
+    [InlineData(Native.WmRButtonDown, false, Native.MouseEventRightDown)]
+    [InlineData(Native.WmLButtonDown, true, Native.MouseEventRightDown)]
+    [InlineData(Native.WmRButtonDown, true, Native.MouseEventLeftDown)]
+    [InlineData(Native.WmMButtonDown, true, Native.MouseEventMiddleDown)]
+    public void A_replayed_press_is_the_button_the_user_pressed(int message, bool isSwapped, uint flags) =>
+        Assert.Equal((flags, 0), ActivationSource.ReplayOf(message, 0, isSwapped));
+
     /// <summary>Random typing, with everything released at the end, must never strand a key or open Start because of Fuse.</summary>
     [Fact]
     public void Random_input_never_leaves_a_key_stuck()

@@ -114,6 +114,13 @@ public class MeasureTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void SaysNothingAboutEqualLinesWithCapitalsOrDigits()
+    {
+        Assert.DoesNotContain("almost", Facts(Lines(["Dành cho một người mới bắt đầu.", "Lưu tối đa 20 dự án.", "Xuất PNG và PDF không giới hạn."], [18, 18, 18], [34, 34])));
+        Assert.DoesNotContain("almost", Facts(Lines(["Email support", "24/7 SLA for USA and EU", "Custom domains", "Audit log here"], [20, 20, 20, 20], [32, 32, 32])));
+    }
+
+    [Fact]
     public void SaysNothingAboutSizesOrSpacingOnTheSamples()
     {
         foreach (var name in new[] { "ui-clean.png", "ui-form.png", "slide-dense.png" })

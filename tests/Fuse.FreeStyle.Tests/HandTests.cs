@@ -24,11 +24,24 @@ public class HandTests
         Assert.All(_sent, i => Assert.Equal(OwnInput.Marker, i.Type == 0 ? i.Mouse.ExtraInfo : i.Key.ExtraInfo));
     }
 
+    [Theory]
+    [InlineData(false, 0x0002u, 0x0004u, 0x0008u, 0x0010u)]
+    [InlineData(true, 0x0008u, 0x0010u, 0x0002u, 0x0004u)]
+    public async Task A_click_is_the_button_meant_also_when_the_user_has_swapped_them(bool isSwapped, uint leftDown, uint leftUp, uint rightDown, uint rightUp)
+    {
+        var hand = new WindowsHand(i => { _sent.AddRange(i); return i.Length; }, (_, _) => Task.CompletedTask, isSwapped: () => isSwapped);
+        await hand.ClickAsync(new(10, 10), MouseButton.Left, 1, false, default);
+        await hand.ClickAsync(new(10, 10), MouseButton.Right, 1, false, default);
+        await hand.ClickAsync(new(10, 10), MouseButton.Middle, 1, false, default);
+        const uint move = 0x0001;
+        Assert.Equal([leftDown, leftUp, rightDown, rightUp, 0x0020u, 0x0040u], _sent.Select(i => i.Mouse.Flags).Where(f => (f & move) == 0));
+    }
+
     [Fact]
     public async Task A_stopped_drag_lets_go_of_the_button_and_the_key()
     {
         using var stop = new CancellationTokenSource();
-        var hand = new WindowsHand(i => { _sent.AddRange(i); if (i.Any(e => e is { Type: 0, Mouse.Flags: 0x0002 })) stop.Cancel(); return i.Length; }, (_, ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; });
+        var hand = new WindowsHand(i => { _sent.AddRange(i); if (i.Any(e => e is { Type: 0, Mouse.Flags: 0x0002 })) stop.Cancel(); return i.Length; }, (_, ct) => { ct.ThrowIfCancellationRequested(); return Task.CompletedTask; }, isSwapped: () => false);
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hand.DragAsync(new(1, 1), new(500, 500), true, stop.Token));
         hand.LetGo();
         Assert.Equal((0u, 0x0004u), (_sent[^2].Type, _sent[^2].Mouse.Flags));

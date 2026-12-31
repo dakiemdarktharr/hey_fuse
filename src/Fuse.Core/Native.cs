@@ -10,6 +10,7 @@ internal static class Native
     public const int LlkhfExtended = 0x01, LlkhfUp = 0x80;
     public const int WmRButtonDown = 0x0204, WmMButtonDown = 0x0207, WmMouseWheel = 0x020A, WmXButtonDown = 0x020B, WmMouseHWheel = 0x020E;
     public const uint KeyEventExtended = 0x0001, KeyEventUp = 0x0002;
+    public const int SmSwapButton = 23;
     public const uint MouseEventLeftDown = 0x0002, MouseEventRightDown = 0x0008, MouseEventMiddleDown = 0x0020, MouseEventXDown = 0x0080,
         MouseEventWheel = 0x0800, MouseEventHWheel = 0x1000;
     public const uint EventSystemDesktopSwitch = 0x0020;

@@ -276,7 +276,11 @@ internal static class PixelMeasure
         {
             var letters = chain.Select(l => l.Letters).ToList();
             var usual = Median(letters);
-            if (letters.Count(h => Math.Abs(h - usual) <= 1) >= 2 && letters.Any(h => Math.Abs(h - usual) >= 2))
+            // Capitals and digits also raise the band most letters fill. A line of another size stands higher or lower as a whole.
+            var rises = chain.Select(l => l.Baseline - l.Bounds.Y).ToList();
+            var usualRise = Median(rises);
+            var isOtherSize = letters.Zip(rises).Any(l => Math.Abs(l.First - usual) >= 2 && Math.Abs(l.Second - usualRise) >= 2 && l.First > usual == l.Second > usualRise);
+            if (letters.Count(h => Math.Abs(h - usual) <= 1) >= 2 && isOtherSize)
                 Compare(Series.LetterHeight, chain, letters, l => l.Bounds, 0);
             else
                 Compare(Series.LinePitch, chain, chain.Zip(chain.Skip(1), (a, b) => b.Baseline - a.Baseline).ToList(), l => l.Bounds, 1);
