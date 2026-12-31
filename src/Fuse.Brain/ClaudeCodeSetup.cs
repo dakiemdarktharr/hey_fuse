@@ -237,8 +237,9 @@ public sealed partial class ClaudeCodeSetup
 
     private static void Kill(Process process)
     {
+        // Already gone, or Windows won't let go of part of it. Nothing may come out of here: a timer calls it too.
         try { process.Kill(entireProcessTree: true); }
-        catch (InvalidOperationException) { } // already gone
+        catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException) { }
     }
 
     [GeneratedRegex(@"https://\S+")]
