@@ -39,7 +39,9 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
     private const int PictureSide = 16;
 
     /// <param name="Label">Name of the nearest listed ancestor, whose text parts would repeat it.</param>
-    private readonly record struct Node(IUiaElement Element, int Window, PixelRect Visible, string? Label, bool InPage);
+    /// <param name="Page">What is visible of the page or frame it is in, or that it is. Null outside a page.</param>
+    /// <param name="IsAwaited">A page that may not be built yet when nothing is in it.</param>
+    private readonly record struct Node(IUiaElement Element, int Window, PixelRect Visible, string? Label, PixelRect? Page, bool IsAwaited = false);
 
     private readonly Lock _gate = new();
     private readonly List<FoundControl> _controls = [];
@@ -47,21 +49,21 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
     private readonly HashSet<FoundControl> _seen = [];
     private readonly List<(string Kind, string Name)> _switchedOn = [];
     private readonly List<string> _problems = [];
-    private string? _url;
     private bool _pageSeen;
-    private PixelRect? _page;
+    private (PixelRect Place, string? Url)? _page;
     /// <summary>A browser window may be walked twice.</summary>
     private readonly HashSet<PixelRect> _pictures = [];
 
     public (IReadOnlyList<FoundControl> Controls, IReadOnlyList<(string Kind, string Name)> SwitchedOn, string? Url, IReadOnlyList<string> Problems, WebPage? Page) Snapshot()
     {
-        lock (_gate) return ([.. _controls], [.. _switchedOn], _url, [.. _problems], _page is { } page ? new(page, [.. _pictures]) : null);
+        lock (_gate) return ([.. _controls], [.. _switchedOn], _page?.Url, [.. _problems], _page is { Place: { Width: > 0 } place } ? new(place, [.. _pictures]) : null);
     }
 
-    public void Run(TimeSpan budget, CancellationToken stop)
+    /// <param name="uia">Tests give a tree of their own.</param>
+    public void Run(TimeSpan budget, CancellationToken stop, IUiAutomation? uia = null)
     {
         var clock = Stopwatch.StartNew();
-        var uia = Uia.Create(budget);
+        uia ??= Uia.Create(budget);
         var cache = uia.CreateCacheRequest();
         foreach (var property in (int[])[Uia.BoundingRectangle, Uia.ControlType, Uia.Name, Uia.IsOffscreen, Uia.IsSelected, Uia.ToggleState]) cache.AddProperty(property);
         var all = uia.ControlViewCondition;
@@ -73,7 +75,7 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
             {
                 var window = windows[i];
                 if (Geometry.Intersect(window.Bounds, monitor) is not { } visible) continue;
-                if (Try(() => uia.ElementFromHandleBuildCache(window.Handle, cache)) is { } root) queue.Enqueue(new(root, i, visible, null, false));
+                if (Try(() => uia.ElementFromHandleBuildCache(window.Handle, cache)) is { } root) queue.Enqueue(new(root, i, visible, null, null));
             }
         }
 
@@ -103,7 +105,7 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
             }
             var children = Try(() => node.Element.FindAllBuildCache(Uia.ScopeChildren, all, cache));
             var count = children is null ? 0 : Try(() => children.Length);
-            if (count == 0 && hostsPage && IsPage(node)) emptyPages.Add(node);
+            if (count == 0 && node.IsAwaited) emptyPages.Add(node);
             for (var i = 0; i < count && !stop.IsCancellationRequested; i++)
             {
                 var index = i;
@@ -112,7 +114,18 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
         }
     }
 
-    private bool IsPage(Node node) => Try(() => node.Element.CachedControlType) == ControlKinds.Document;
+    /// <summary>
+    /// The part the user sees, or null for none. In a browser's page things hang out of their container, such as a menu below its bar, and the browser
+    /// itself says what scrolling hides. A part that only sticks out is still cut, since the container may clip it.
+    /// </summary>
+    private PixelRect? Shown(PixelRect bounds, Node parent, bool isOffscreen) =>
+        Geometry.Intersect(bounds, parent.Visible) ?? (hostsPage && parent.Page is { } page && !isOffscreen ? Geometry.Intersect(bounds, page) : null);
+
+    /// <summary>The page the user works on: the largest, since a side panel is a page too, but never the developer tools around it.</summary>
+    private static bool IsRather((PixelRect Place, string? Url) page, (PixelRect Place, string? Url) known) =>
+        IsTools(page.Url) == IsTools(known.Url) ? page.Place.Area > known.Place.Area : IsTools(known.Url);
+
+    private static bool IsTools(string? url) => url?.StartsWith("devtools:", StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>Lists the element if it is a control, and returns it if its children should be read.</summary>
     private Node? Visit(IUiaElement element, Node parent)
@@ -120,25 +133,29 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
         var type = Try(() => element.CachedControlType);
         var bounds = Try(() => Native.ToPixelRect(element.CachedBoundingRectangle));
         var hasSize = bounds.Width > 0 && bounds.Height > 0;
-        var shown = hasSize ? Geometry.Intersect(bounds, parent.Visible) : null;
+        var isOffscreen = Try(() => element.CachedIsOffscreen) != 0;
+        var shown = hasSize ? Shown(bounds, parent, isOffscreen) : null;
         // Some containers report no size although their children have one.
-        if (hasSize && shown is null) return null;
+        if (hasSize && shown is null)
+            // What flows over a box as tall as the window is still in view when the box itself has scrolled away.
+            return hostsPage && parent.Page is { } around && bounds.Height * 2L >= around.Height && !ControlKinds.IsLeaf(ControlKinds.Name(type))
+                ? new Node(element, parent.Window, around, parent.Label, around) : null;
 
-        var inPage = parent.InPage || type == ControlKinds.Document;
-        if (type == ControlKinds.Document && !parent.InPage && hostsPage)
+        var isDocument = type == ControlKinds.Document;
+        var page = isDocument ? shown ?? parent.Page ?? parent.Visible : parent.Page;
+        var isTopPage = isDocument && parent.Page is null && hostsPage;
+        if (isTopPage)
         {
             _pageSeen = true;
-            ReadAddress(element);
-            // A side panel is a page too; the one the user works on is the largest.
-            if (shown is { } place)
-                lock (_gate)
-                    if (_page is not { } known || (long)place.Width * place.Height > (long)known.Width * known.Height) _page = place;
+            (PixelRect, string?) found = (shown ?? default, ReadAddress(element));
+            lock (_gate)
+                if (_page is not { } known || IsRather(found, known)) _page = found;
         }
 
         var kind = ControlKinds.Name(type);
         var name = (Try(() => element.CachedName) ?? "").Trim();
         var label = parent.Label;
-        if (kind is not null && name.Length > 0 && shown is { Width: >= MinSide, Height: >= MinSide } area && Try(() => element.CachedIsOffscreen) == 0)
+        if (kind is not null && name.Length > 0 && shown is { Width: >= MinSide, Height: >= MinSide } area && !isOffscreen)
         {
             var repeats = type == ControlKinds.Text && label is not null && label.Contains(name, StringComparison.CurrentCultureIgnoreCase);
             if (!repeats && stack.IsVisibleAt(windows[parent.Window], area.Center))
@@ -149,23 +166,22 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
                     var control = new FoundControl(parent.Window, kind, name, area);
                     if (_seen.Add(control)) _controls.Add(control);
                     // A browser's own selected tab says nothing about the tool used in the page.
-                    if (isOn && inPage == hostsPage) _switchedOn.Add((kind, name));
+                    if (isOn && (page is not null) == hostsPage) _switchedOn.Add((kind, name));
                 }
             }
             label = name;
         }
-        else if (kind == "Image" && inPage && shown is { Width: >= PictureSide, Height: >= PictureSide } picture && Try(() => element.CachedIsOffscreen) == 0 && stack.IsVisibleAt(windows[parent.Window], picture.Center))
+        else if (kind == "Image" && page is not null && shown is { Width: >= PictureSide, Height: >= PictureSide } picture && !isOffscreen && stack.IsVisibleAt(windows[parent.Window], picture.Center))
         {
             lock (_gate) _pictures.Add(picture);
         }
-        return ControlKinds.IsLeaf(kind) ? null : new Node(element, parent.Window, shown ?? parent.Visible, label, inPage);
+        return ControlKinds.IsLeaf(kind) ? null : new Node(element, parent.Window, shown ?? parent.Visible, label, page, isTopPage || isDocument && IsMostOf(shown, parent.Page));
     }
 
-    private void ReadAddress(IUiaElement page)
-    {
-        if (Try(() => page.GetCurrentPropertyValue(Uia.ValueValue)) is string { Length: > 0 } url)
-            lock (_gate) _url ??= url;
-    }
+    /// <summary>A frame this large holds what the user works on. Smaller ones are often advertisements and trackers that stay empty.</summary>
+    private static bool IsMostOf(PixelRect? frame, PixelRect? page) => frame?.Area * 2 >= page?.Area;
+
+    private string? ReadAddress(IUiaElement page) => Try(() => page.GetCurrentPropertyValue(Uia.ValueValue)) as string;
 
     /// <summary>Controls come and go while they are read, so one that fails is skipped and reported instead of ending the read.</summary>
     private T? Try<T>(Func<T> call)

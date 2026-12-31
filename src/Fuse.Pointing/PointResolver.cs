@@ -52,6 +52,8 @@ public sealed partial class PointResolver : IPointResolver
     internal static string Normalize(string text)
     {
         var words = new StringBuilder();
+        // Half an emoji, which an app leaves when it cuts a name, cannot be normalized; this puts a mark there.
+        text = Encoding.UTF8.GetString(Encoding.UTF8.GetBytes(text));
         foreach (var c in Shortcut().Replace(text, " ").Replace('đ', 'd').Replace('Đ', 'D').Normalize(NormalizationForm.FormD))
         {
             if (CharUnicodeInfo.GetUnicodeCategory(c) == UnicodeCategory.NonSpacingMark) continue;

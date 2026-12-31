@@ -26,6 +26,13 @@ internal static class Desktop
         return window == 0 || IsDesktop(window) || IsIconic(window) ? 0 : window;
     }
 
+    /// <summary>The window at the top of its owner chain: the app's main window for a dialog, and any other window itself.</summary>
+    public static nint MainWindow(nint window)
+    {
+        const int rootOwner = 3;
+        return GetAncestor(window, rootOwner);
+    }
+
     private static bool IsFuse(nint window)
     {
         GetWindowThreadProcessId(window, out var process);
@@ -95,6 +102,7 @@ internal static class Desktop
     [DllImport("user32", CharSet = CharSet.Unicode)] private static extern int GetWindowText(nint window, char[] text, int max);
     [DllImport("user32")] private static extern nint GetShellWindow();
     [DllImport("user32")] private static extern nint GetWindow(nint window, uint which);
+    [DllImport("user32")] private static extern nint GetAncestor(nint window, int kind);
     [DllImport("user32")] private static extern bool IsWindowVisible(nint window);
     [DllImport("user32", EntryPoint = "GetWindowLongW")] private static extern int GetWindowLong(nint window, int index);
     [DllImport("user32")] private static extern bool IsIconic(nint window);
