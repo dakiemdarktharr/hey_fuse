@@ -17,6 +17,13 @@ public class PageSvgTests
     }
 
     [Fact]
+    public void Words_in_two_styles_keep_the_space_between_them()
+    {
+        var page = PageSvg.Clean("""<svg viewBox="0 0 1440 900"><text x="80" y="200"><tspan>Bring the</tspan> <tspan fill="#FF5C00">toaster</tspan></text></svg>""", _ => { });
+        Assert.Contains("the</tspan> <tspan", PageSvg.Fill(page, Art, Art).Svg);
+    }
+
+    [Fact]
     public void A_page_may_be_larger_than_a_thumbnail_but_not_endless()
     {
         string With(int n) => $"<svg viewBox=\"0 0 1440 900\">{string.Concat(Enumerable.Repeat("<rect width=\"1\" height=\"1\"/>", n))}</svg>";

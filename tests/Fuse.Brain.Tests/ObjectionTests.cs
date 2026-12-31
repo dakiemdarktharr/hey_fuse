@@ -88,6 +88,30 @@ public class ObjectionTests
         Assert.StartsWith("Fuse couldn't read Claude's answer", Assert.IsType<BrainEvent.Failed>(Assert.Single(events)).UserMessage);
     }
 
+    [Theory]
+    [InlineData("silent", "isn't responding")]
+    [InlineData("crash", "stopped unexpectedly")]
+    [InlineData("stop refusal", "declined")]
+    [InlineData("error authentication_failed no_credential", "isn't signed in")]
+    [InlineData("error rate_limit x", "usage limit")]
+    [InlineData("error server_error connection_failed", "Couldn't reach")]
+    public async Task A_failure_says_what_is_wrong(string ask, string expected)
+    {
+        await using var brain = TestData.Brain(o => ask == "silent" ? o with { SilenceTimeout = TimeSpan.FromSeconds(3) } : o);
+        Assert.Contains(expected, Assert.IsType<BrainEvent.Failed>(Assert.Single(await brain.AllAsync(Objection(ask)))).UserMessage);
+    }
+
+    [Fact]
+    public async Task A_new_process_that_starts_with_an_objection_gets_the_recap_with_the_next_question()
+    {
+        await using var brain = TestData.Brain(o => o with { InterruptTimeout = TimeSpan.FromMilliseconds(300) });
+        await brain.AllAsync(TestData.Ask("who"));
+        await foreach (var e in brain.AskAsync(TestData.Ask("stubborn"))) break; // is killed
+        Assert.IsType<BrainEvent.ObjectionAnswered>((await brain.AllAsync(Objection("""say [OBJECTION]{"text":"Ok.","kept":[1]}[/OBJECTION]""")))[0]);
+        Assert.Contains("User: who", (await brain.AllAsync(TestData.Ask("prompt"))).TextOf());
+        Assert.DoesNotContain("User: who", (await brain.AllAsync(TestData.Ask("prompt"))).TextOf()); // known by now
+    }
+
     [Fact]
     public async Task A_search_is_refused_at_once_rather_than_waiting_for_an_approval_nobody_can_give()
     {

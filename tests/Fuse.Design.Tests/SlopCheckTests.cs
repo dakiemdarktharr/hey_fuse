@@ -52,6 +52,20 @@ public class SlopCheckTests
     }
 
     [Fact]
+    public void Words_in_two_styles_are_read_with_the_space_between_them() =>
+        Assert.Contains("Proof", Assert.Single(SlopCheck.Find(Page(Clean + Text("<tspan>Trusted</tspan> <tspan>by our neighbours</tspan>", 80, 1900, 20)))));
+
+    [Fact]
+    public void Sizes_in_percent_are_parts_of_the_page()
+    {
+        const string white = "fill=\"#FFFFFF\"", grey = "fill=\"#B9C4BF\"";
+        Assert.Empty(SlopCheck.Find(Page(Clean + "<rect y=\"50%\" width=\"100%\" height=\"300\" fill=\"#111111\"/>" + Text("Open every day until nine", 80, 1100, 20, white))));
+        // The page's only ground.
+        var page = PageSvg.Clean($"<svg viewBox=\"0 0 1440 2000\"><rect width=\"100%\" height=\"100%\" fill=\"#FFFFFF\"/>{Text("Open every day until nine", 80, 1100, 20, grey)}</svg>", _ => { });
+        Assert.Contains("Too faint", Assert.Single(SlopCheck.Find(page)));
+    }
+
+    [Fact]
     public void A_line_made_to_stall_the_check_does_not()
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();

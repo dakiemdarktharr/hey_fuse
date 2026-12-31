@@ -18,6 +18,8 @@
     <ProjectReference Include="..\..\src\Fuse.Contracts\Fuse.Contracts.csproj" />
     <!-- The real review rules, so early flaws are checked against what the app will accept. -->
     <ProjectReference Include="..\..\src\Fuse.Design\Fuse.Design.csproj" />
+    <!-- The tool that measures Fuse; it asks through ClaudeBrain. Nothing here asks a real model. -->
+    <ProjectReference Include="..\..\eval\Fuse.Eval.csproj" />
     <ProjectReference Include="FakeClaude\FakeClaude.csproj" />
     <ProjectReference Include="FakeCodex\FakeCodex.csproj" />
     <Content Include="..\..\data\questions.json" CopyToOutputDirectory="PreserveNewest" />

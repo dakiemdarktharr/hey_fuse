@@ -222,7 +222,7 @@ public class WindowCaptureTests
         // All but the first draw only black, which counts as a failed capture.
         Assert.Contains("outside every screen", await Message(offScreen));
         Assert.Contains("hidden or on another virtual desktop", await Message(hidden));
-        Assert.Contains("Circle the part", await Message(blank));
+        Assert.Contains("open what it shows in another window", await Message(blank));
         Assert.Contains("Another window is over", await Message(covered));
 
         static async Task<string> Message(nint window) => (await Assert.ThrowsAsync<WindowCaptureException>(() =>

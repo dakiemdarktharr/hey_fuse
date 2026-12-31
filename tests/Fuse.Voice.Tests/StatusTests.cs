@@ -155,6 +155,26 @@ public sealed class StatusTests : IDisposable
     }
 
     [Fact]
+    public async Task MicLevelDoesNotWaitForTheDownload()
+    {
+        var server = new Server(_small, _large);
+        await using var voice = Voice(server, new Mic(0.25f));
+        using var cancel = new CancellationTokenSource();
+        var enabling = voice.EnableAsync(cancel.Token);
+        await server.Asked.Task;
+        try
+        {
+            Assert.Equal(0.25f, await voice.MicLevelAsync(TimeSpan.FromMilliseconds(50)).WaitAsync(TimeSpan.FromSeconds(5)), 4);
+            Assert.Equal(VoiceState.Downloading, voice.Status.State);
+        }
+        finally
+        {
+            cancel.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => enabling);
+        }
+    }
+
+    [Fact]
     public async Task MicLevelOfSilenceIsBelowSpeech()
     {
         await using var voice = Voice(new Server(_small, _large), new Mic(0.002f));

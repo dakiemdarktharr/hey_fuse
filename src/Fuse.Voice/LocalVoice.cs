@@ -180,7 +180,10 @@ public sealed class LocalVoice : IVoice
     /// </summary>
     public async Task<float> MicLevelAsync(TimeSpan duration, IProgress<float>? live = null, CancellationToken ct = default)
     {
-        await _lifecycle.WaitAsync(ct);
+        bool isShared;
+        lock (_state) isShared = _session is not null;
+        // Only the open microphone needs voice to stay as it is. Turning voice on can take a whole download, too long to wait for.
+        if (isShared) await _lifecycle.WaitAsync(ct);
         IMicrophone? own = null;
         IMicrophone microphone;
         var peak = 0f;
@@ -194,7 +197,7 @@ public sealed class LocalVoice : IVoice
         void Broke(Exception e) => failed.TrySetResult(e);
         try
         {
-            microphone = _session?.Microphone ?? (own = _openMicrophone());
+            microphone = (isShared ? _session?.Microphone : null) ?? (own = _openMicrophone());
             microphone.Frame += Heard;
             microphone.Failed += Broke;
             try
@@ -227,7 +230,7 @@ public sealed class LocalVoice : IVoice
         finally
         {
             own?.Dispose();
-            _lifecycle.Release();
+            if (isShared) _lifecycle.Release();
         }
         lock (failed) return peak;
     }
