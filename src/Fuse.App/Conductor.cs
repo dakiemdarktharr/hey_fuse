@@ -656,7 +656,7 @@ internal sealed partial class Conductor : IDisposable
         {
             return memory.Read(project);
         }
-        catch (InvalidDataException x)
+        catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidDataException)
         {
             _parts.Log(x.ToString());
             return [];
@@ -1076,6 +1076,11 @@ internal sealed partial class Conductor : IDisposable
         {
             _parts.Log(e.ToString());
             _parts.Overlay.ShowError("The skill log is damaged, so this review isn't counted. Turn it off and delete it in Settings to start again.");
+            return null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _parts.Log($"Skill log not read: {e.Message}");
             return null;
         }
     }

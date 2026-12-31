@@ -13,6 +13,7 @@ public class UpdaterTests
         public Exception? CheckFails { get; set; }
         public Exception? DownloadFails { get; set; }
         public Exception? ApplyFails { get; set; }
+        public Task Downloading { get; set; } = Task.CompletedTask;
         public int Checks, Downloads;
         public List<bool> Applied { get; } = [];
 
@@ -25,7 +26,7 @@ public class UpdaterTests
         public Task DownloadAsync(CancellationToken ct)
         {
             Downloads++;
-            return DownloadFails is null ? Task.CompletedTask : Task.FromException(DownloadFails);
+            return DownloadFails is null ? Downloading : Task.FromException(DownloadFails);
         }
 
         public void ApplyAfterExit(bool restart)
@@ -113,6 +114,43 @@ public class UpdaterTests
         Assert.Empty(_warnings);
         Assert.Equal(2, _log.Count(l => l.Contains("No such host")));
         Assert.Null(updater.MenuItem);
+    }
+
+    [Fact]
+    public async Task A_server_that_does_not_answer_in_time_does_not_end_the_checks()
+    {
+        _feed.CheckFails = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.", new TimeoutException());
+        var waits = 0;
+        using var updater = Create((_, ct) => ++waits < 3 ? Task.CompletedTask : Task.Delay(Timeout.Infinite, ct));
+        updater.Start();
+        await WaitUntil(() => _feed.Checks == 3);
+
+        // Asked for by hand, it is answered too.
+        Assert.False(await updater.CheckOnceAsync(default));
+        _feed.CheckFails = null;
+        _feed.Newest = "1.2.3";
+        _feed.DownloadFails = new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout.");
+        Assert.False(await updater.CheckOnceAsync(default));
+        Assert.Contains("1.2.3", Assert.Single(_warnings));
+    }
+
+    [Fact]
+    public async Task Asking_for_an_update_while_it_is_being_downloaded_waits_for_that_download()
+    {
+        _feed.Newest = "1.2.3";
+        var download = new TaskCompletionSource();
+        _feed.Downloading = download.Task;
+        using var updater = Create();
+        var background = updater.CheckOnceAsync(default);
+        var asked = updater.CheckOnceAsync(default);
+        Assert.Equal(1, _feed.Downloads);
+        Assert.False(asked.IsCompleted);
+
+        download.SetResult();
+        Assert.True(await background);
+        Assert.True(await asked);
+        Assert.Equal(1, _feed.Downloads);
+        Assert.Empty(_warnings);
     }
 
     [Fact]
