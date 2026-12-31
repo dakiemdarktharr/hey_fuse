@@ -108,7 +108,7 @@ pub struct LocalVoice(Arc<Shared>);
 
 struct Shared {
     parts: Parts,
-    /// Held while voice is being turned on or off, or the microphone is tested.
+    /// Held while voice is being turned on or off, or its open microphone is tested.
     lifecycle: Turns,
     speaking: Turns,
     wants_partials: AtomicBool,
@@ -204,7 +204,11 @@ impl LocalVoice {
     /// kept.
     pub fn mic_level(&self, duration: Duration, live: Option<Sink<f32>>, cancel: &Cancel) -> Outcome<f32> {
         let shared = &*self.0;
-        let _turn = shared.lifecycle.wait(cancel)?;
+        let is_on = || shared.state.lock().unwrap().live.is_some();
+        // Only the open microphone needs voice to stay as it is. Turning voice on can take a whole download, too long to wait for.
+        let turn = if is_on() { Some(shared.lifecycle.wait(cancel)?) } else { None };
+        // It may have been turned off during the wait.
+        let is_shared = turn.is_some() && is_on();
         let peak = Arc::new(Mutex::new(0f32));
         let broke = Arc::new(Mutex::new(None));
         // Cancelled by the caller, or by the microphone breaking.
@@ -228,15 +232,16 @@ impl LocalVoice {
                 }
             })
         };
-        let is_on = shared.state.lock().unwrap().live.is_some();
-        let own = if is_on {
+        let own = if is_shared {
             *shared.level_test.lock().unwrap() = Some(sink);
             None
         } else {
             Some((shared.parts.open_microphone)(sink).map_err(no_microphone)?)
         };
         let waited = ended.sleep(duration);
-        *shared.level_test.lock().unwrap() = None;
+        if is_shared {
+            *shared.level_test.lock().unwrap() = None;
+        }
         drop(own);
         if let Some(why) = broke.lock().unwrap().take() {
             return Err(no_microphone(why));

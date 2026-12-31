@@ -60,6 +60,32 @@ fn a_server_that_starts_over_replaces_the_partial_file() {
     assert_eq!(fs::read(store.path_of(NAME)).unwrap(), content());
 }
 
+#[test]
+fn a_finished_download_that_only_missed_its_name_is_not_downloaded_again() {
+    let folder = TempFolder::new();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let counted = requests.clone();
+    let store = store(
+        &folder,
+        FakeWeb::new(move |_, _, _| {
+            counted.fetch_add(1, SeqCst);
+            reply(200, content())
+        }),
+    );
+    fs::create_dir_all(folder.path().join("m")).unwrap();
+    fs::write(part(&store), content()).unwrap();
+    store.ensure(&|_| {}, &Cancel::new()).unwrap();
+    assert_eq!(requests.load(SeqCst), 0);
+    assert_eq!(fs::read(store.path_of(NAME)).unwrap(), content());
+
+    // As long as the right one, but damaged.
+    fs::remove_file(store.path_of(NAME)).unwrap();
+    fs::write(part(&store), vec![0; content().len()]).unwrap();
+    store.ensure(&|_| {}, &Cancel::new()).unwrap();
+    assert_eq!(requests.load(SeqCst), 1);
+    assert_eq!(fs::read(store.path_of(NAME)).unwrap(), content());
+}
+
 /// Sends the first bytes, then goes silent.
 fn stalls(first: usize) -> Arc<FakeWeb> {
     FakeWeb::new(move |_, _, cancel| {
