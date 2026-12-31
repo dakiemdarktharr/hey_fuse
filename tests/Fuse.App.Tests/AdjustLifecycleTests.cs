@@ -210,6 +210,69 @@ public partial class ConductorTests
         Assert.Equal(0, desk.Revisions);
     }
 
+    [Fact]
+    public async Task A_newer_wish_for_the_same_part_replaces_the_older_one()
+    {
+        using var desk = new Desk();
+        desk.Open(LiveSamples.Page, Cafe);
+        await desk.Adjust();
+        desk.Edit("See the dates", (editor, _) => editor.Nudge(0, 110));
+        desk.Edit("Book a seat", (editor, button) => editor.Retype(button.Id, "Book a bench"));
+        desk.Copy();
+        desk.Close();
+        // They thought better of the link, and of nothing else.
+        await desk.Adjust();
+        desk.Edit("See the dates", (editor, _) => editor.Nudge(300, 0));
+        var right = desk.Place("See the dates");
+        desk.Copy();
+        desk.Close();
+        var moved = With(LiveSamples.Page, "See the dates", p => At(p, right));
+        desk.Open(moved, Cafe);
+        await desk.Adjust();
+        Assert.Equal("1 of 2 changes are there.", desk.Said);
+        Assert.Contains("Book a seat", Assert.Single(desk.Pinned));
+        desk.Close();
+        // The newer copy is done and forgotten, and the older wish for the link does not come back.
+        await desk.Adjust();
+        Assert.Equal("0 of 1 changes are there.", desk.Said);
+        desk.Close();
+        desk.Open(With(moved, "Book a seat", p => p with { Name = "Book a bench" }), Cafe);
+        await desk.Adjust();
+        Assert.Equal("Every change is there.", desk.Said);
+    }
+
+    [Fact]
+    public async Task What_cannot_be_checked_is_never_called_done()
+    {
+        using var desk = new Desk();
+        desk.Open([.. LiveSamples.Page, new("Picture", "", new(700, 480, 160, 90), Colors.OrangeRed)], Cafe);
+        await desk.Adjust();
+        desk.See(m =>
+        {
+            m.Editor.Select(m.Editor.State.Elements.Single(e => e.Kind == MockupKind.Image && e.Text is null).Id);
+            m.Editor.Remove();
+            return 0;
+        });
+        desk.Copy();
+        desk.Close();
+        await desk.Adjust();
+        Assert.Equal("1 change can't be checked.", desk.Said);
+    }
+
+    [Fact]
+    public async Task A_copy_with_only_a_note_is_not_counted_as_changes()
+    {
+        using var desk = new Desk();
+        desk.Open(LiveSamples.Page, Cafe);
+        await desk.Adjust();
+        desk.See(m => { m.Editor.AddNote(new("Warmer", null, [])); return 0; });
+        desk.Copy();
+        desk.Close();
+        await desk.Adjust();
+        Assert.Equal("What to look at is pinned on the page.", desk.Said);
+        Assert.Equal("Warmer", Assert.Single(desk.Pinned));
+    }
+
     /// <summary>Two papers of one app: the same bar and the same places, other words.</summary>
     private static LiveSamples.Part[] Invoice(string number, string who, string sum) =>
     [

@@ -13,7 +13,7 @@ internal static class LiveSamples
     public const int Bar = 60, Width = 1000, Height = 700;
     public static readonly Color Paper = Color.FromRgb(0xFA, 0xFA, 0xF7), Card = Color.FromRgb(0xE3, 0xEB, 0xDD), Green = Color.FromRgb(0x0B, 0x4A, 0x3A), Dark = Color.FromRgb(0x10, 0x18, 0x14);
 
-    /// <param name="Kind">As Windows names it; "" for a panel it does not list.</param>
+    /// <param name="Kind">As Windows names it; "" for a panel it does not list, "Picture" for one the browser tells of but nobody named.</param>
     public sealed record Part(string Kind, string Name, Rect Place, Color? Fill = null, Color? Ink = null, double Size = 0);
 
     public static readonly Part[] Page =
@@ -54,7 +54,7 @@ internal static class LiveSamples
         using var png = new MemoryStream();
         encoder.Save(png);
         PixelRect Screen(Rect r) => new(100 + (int)r.X, 50 + Bar + (int)r.Y, (int)r.Width, (int)r.Height);
-        UiElement[] elements = [new(1, "Button", "Reload", new(110, 60, 30, 30)), .. page.Where(p => p.Kind.Length > 0).Select((p, i) => new UiElement(i + 2, p.Kind, p.Name, Screen(p.Place)))];
-        return (new(png.ToArray(), Width, Height + Bar, new(100, 50, Width, Height + Bar)), new(1, "chrome", title, DesignApp.Unknown, null) { Page = new(new(100, 50 + Bar, Width, Height), []) }, elements);
+        UiElement[] elements = [new(1, "Button", "Reload", new(110, 60, 30, 30)), .. page.Where(p => p.Kind is not ("" or "Picture")).Select((p, i) => new UiElement(i + 2, p.Kind, p.Name, Screen(p.Place)))];
+        return (new(png.ToArray(), Width, Height + Bar, new(100, 50, Width, Height + Bar)), new(1, "chrome", title, DesignApp.Unknown, null) { Page = new(new(100, 50 + Bar, Width, Height), [.. page.Where(p => p.Kind == "Picture").Select(p => Screen(p.Place))]) }, elements);
     }
 }
