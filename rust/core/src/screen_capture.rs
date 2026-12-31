@@ -76,7 +76,7 @@ impl DesktopCapture {
             Ok(()) => self.is_save_failing.store(false, Relaxed),
             Err(e) if !self.is_save_failing.swap(true, Relaxed) => {
                 let why = windows_message(&e);
-                let message = format!("Could not save the screenshot to {}: {why} Your question was still sent.", folder.display());
+                let message = format!("Could not save the screenshot to {}: {why} Fuse goes on without the copy.", folder.display());
                 (self.on_save_failed)(Fail::new(message, e.to_string()));
             }
             Err(_) => {}
@@ -142,7 +142,7 @@ fn message_for(obstacle: Obstacle) -> &'static str {
         Obstacle::Covered => {
             "Another window is over this one and Fuse couldn't capture it on its own, so nothing was sent. Minimize or move the other window, then try again."
         }
-        Obstacle::Unknown => "Fuse couldn't capture this window, so nothing was sent. Circle the part you want looked at instead.",
+        Obstacle::Unknown => "Fuse couldn't capture this window, so nothing was sent. Try again, or open what it shows in another window.",
     }
 }
 

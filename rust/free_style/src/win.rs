@@ -22,8 +22,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, GA_ROOT, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetCursorPos, GetForegroundWindow, GetSystemMetrics,
     GetWindowLongPtrW, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsGUIThread, IsIconic, IsWindow, IsWindowVisible,
-    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SetForegroundWindow, SetWindowLongPtrW,
-    ShowWindow, WS_EX_TRANSPARENT, WindowFromPoint,
+    SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_RESTORE, SetForegroundWindow,
+    SetWindowLongPtrW, ShowWindow, WS_EX_TRANSPARENT, WindowFromPoint,
 };
 use windows::core::{BOOL, Error, PCWSTR, PWSTR, w};
 
@@ -252,7 +252,9 @@ pub fn cursor() -> PixelPoint {
 
 /// Hands events to Windows, marked as Fuse's own.
 pub fn send(events: &[Event]) -> Result<(), String> {
-    let inputs: Vec<INPUT> = events.iter().map(|event| input(*event)).collect();
+    // SAFETY: takes no pointers.
+    let is_swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    let inputs: Vec<INPUT> = events.iter().map(|event| input(*event, is_swapped)).collect();
     // SAFETY: each input is of the type its union says.
     let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
     if sent as usize == inputs.len() {
@@ -262,13 +264,22 @@ pub fn send(events: &[Event]) -> Result<(), String> {
     Err(format!("SendInput took fewer than {} events (error 0x{:08X})", inputs.len(), why.code().0))
 }
 
-fn input(event: Event) -> INPUT {
+/// `is_swapped` says whether the user has swapped the mouse buttons in Windows.
+fn input(event: Event, is_swapped: bool) -> INPUT {
     match event {
         Event::Move(to) => {
             let (dx, dy) = to_absolute(to, desktop());
             mouse(MOUSEINPUT { dx, dy, dwFlags: MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK, ..Default::default() })
         }
-        Event::Button { button, down } => mouse(MOUSEINPUT { dwFlags: button_flag(button, down), ..Default::default() }),
+        Event::Button { button, down } => {
+            // SendInput names the buttons as they are before the user's swap.
+            let sent = match button {
+                MouseButton::Left if is_swapped => MouseButton::Right,
+                MouseButton::Right if is_swapped => MouseButton::Left,
+                _ => button,
+            };
+            mouse(MOUSEINPUT { dwFlags: button_flag(sent, down), ..Default::default() })
+        }
         Event::Wheel(turn) => mouse(MOUSEINPUT { mouseData: turn.cast_unsigned(), dwFlags: MOUSEEVENTF_WHEEL, ..Default::default() }),
         Event::SidewaysWheel(turn) => {
             mouse(MOUSEINPUT { mouseData: turn.cast_unsigned(), dwFlags: MOUSEEVENTF_HWHEEL, ..Default::default() })
@@ -368,7 +379,10 @@ mod tests {
 
     /// Flags, then what the event is about, then the marker.
     fn parts(event: Event) -> (u32, u32, usize) {
-        let made = input(event);
+        parts_of(input(event, false))
+    }
+
+    fn parts_of(made: INPUT) -> (u32, u32, usize) {
         // SAFETY: reads the part of the union that the type names.
         unsafe {
             if made.r#type == INPUT_MOUSE {
@@ -410,6 +424,15 @@ mod tests {
         let made = EVERY_KIND.map(|event| (parts(event).0, parts(event).1));
         let turn = (-120_i32).cast_unsigned();
         assert_eq!(made, [(0xC001, 0), (2, 0), (4, 0), (0x800, turn), (0x1000, 120), (2, 0x10), (4, 0x1EA3), (6, 0x1EA3)]);
+    }
+
+    #[test]
+    fn a_click_is_the_button_meant_also_when_the_user_has_swapped_them() {
+        use MouseButton::{Left, Middle, Right};
+        for (is_swapped, left, right) in [(false, [2, 4], [8, 0x10]), (true, [8, 0x10], [2, 4])] {
+            let sent = |button| [true, false].map(|down| parts_of(input(Event::Button { button, down }, is_swapped)).0);
+            assert_eq!([sent(Left), sent(Right), sent(Middle)], [left, right, [0x20, 0x40]], "swapped: {is_swapped}");
+        }
     }
 
     #[test]
