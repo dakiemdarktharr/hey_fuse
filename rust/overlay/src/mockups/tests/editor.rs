@@ -179,6 +179,24 @@ fn a_tight_loop_names_only_what_it_goes_round_and_can_start_on_an_element() {
 }
 
 #[test]
+fn the_circle_of_a_note_closed_or_answered_while_the_next_is_drawn_does_not_come_back() {
+    for is_answered in [false, true] {
+        let mut editor = editor();
+        assert!(draw(&mut editor, Press::Plain, &[at(30, 20), at(460, 20), at(460, 120), at(30, 120), at(32, 24)]));
+        editor.press(at(30, 420), Press::Plain);
+        editor.drag(at(60, 440));
+        editor.forget_loop();
+        if is_answered {
+            let page = (**editor.state()).clone();
+            editor.replace(page);
+        }
+        editor.drag(at(90, 450));
+        assert!(!editor.release());
+        assert_eq!((editor.ring(), editor.focus()), (None, None));
+    }
+}
+
+#[test]
 fn words_and_motion_are_changes_that_undo_one_at_a_time() {
     let mut editor = editor();
     let look = |editor: &Editor| editor.find("button").map(|e| (e.text.clone().unwrap(), e.motion)).unwrap();

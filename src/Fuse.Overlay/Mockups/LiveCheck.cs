@@ -168,9 +168,11 @@ public static class LiveCheck
             var isResized = want.Bounds.Width != was.Bounds.Width || want.Bounds.Height != was.Bounds.Height;
             var isMoved = tree.IsMoved(want, all, wanted.Arranged);
             var isPainted = was.FillHex != want.FillHex || was.TextHex != want.TextHex;
+            // Else Fuse changed it along with something else, as the words on a panel that was painted dark.
+            var isAsked = retyped || isResized || isMoved || want.Angle != 0 || isPainted && !IsPaintedAlong(was, want);
             if (Key(was) is null)
             {
-                if (retyped || isResized || isMoved || want.Angle != 0 || isPainted && !IsPaintedAlong(was, want)) unnamed++;
+                if (isAsked) unnamed++;
                 continue;
             }
             var it = reads.GetValueOrDefault(was.Id) ?? (retyped && Key(want) != Key(was) ? null : seen.GetValueOrDefault(was.Id));
@@ -192,7 +194,7 @@ public static class LiveCheck
             if (it is null)
             {
                 if (retyped) continue;
-                if (isOut) outOfView++;
+                if (isOut) outOfView += isAsked ? 1 : 0;
                 // Something that did something and is not there is said below.
                 else if (was.Control is not null) asked++;
                 else Say(false, Words.Get("CheckGone", Name(was)), Words.Get("CheckBring"), place, FlawSeverity.Minor);

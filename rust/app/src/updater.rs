@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use fuse_contracts::{Cancel, Outcome};
+use fuse_contracts::{Cancel, Fail, Outcome};
 use velopack::sources::{FileSource, GithubSource, UpdateSource};
 use velopack::{UpdateCheck, UpdateInfo, UpdateManager};
 
@@ -110,6 +110,7 @@ impl Updater {
     /// False when the check or the download failed, so it is not known to be the newest version or not ready.
     pub fn check_once(&self, cancel: &Cancel) -> Outcome<bool> {
         let _alone = self.checking.lock().unwrap_or_else(PoisonError::into_inner);
+        cancel.check()?;
         self.wait_until_idle(cancel)?;
         let log = &self.outside.log;
         let version = match self.feed.check() {
@@ -134,6 +135,19 @@ impl Updater {
         }
         self.mark_ready(version);
         Ok(true)
+    }
+
+    /// A check the user asked for, which ends for them as soon as they stop it. Velopack cannot be stopped halfway, so a download that has
+    /// begun goes on quietly, as one of its own accord would.
+    pub fn check_now(self: &Arc<Self>, cancel: &Cancel) -> Outcome<bool> {
+        let (send, answer) = mpsc::channel();
+        let stopped = send.clone();
+        let _guard = cancel.on_cancel(move || {
+            let _ = stopped.send(Err(Fail::Cancelled));
+        });
+        let (me, until) = (self.clone(), cancel.clone());
+        thread::spawn(move || send.send(me.check_once(&until)));
+        answer.recv().unwrap_or(Err(Fail::Cancelled))
     }
 
     /// The tray item: installs and reopens Fuse once the current job is done, which it waits for.
@@ -558,6 +572,27 @@ mod tests {
         assert_eq!(asked.wait(&Cancel::new()), Ok(Ok(true)));
         assert_eq!(rig.counts().1, 1);
         assert!(rig.warnings().is_empty());
+    }
+
+    #[test]
+    fn stopping_a_check_ends_it_at_once_though_the_download_goes_on() {
+        let rig = Rig::new(Some("1.2.3"));
+        let (download, end) = held();
+        rig.feed().downloading = download;
+        let stop = Cancel::new();
+        let (updater, stopping) = (rig.updater.clone(), stop.clone());
+        let (send, ended) = mpsc::channel();
+        thread::spawn(move || send.send(updater.check_now(&stopping)));
+        until(|| rig.feed().downloads == 1);
+        stop.cancel();
+        assert_eq!(ended.recv_timeout(Duration::from_secs(10)).unwrap(), Err(Fail::Cancelled));
+        assert_eq!(rig.updater.ready_version(), None);
+        // One that is stopped while it waits for that download never begins.
+        assert_eq!(rig.updater.check_now(&stop), Err(Fail::Cancelled));
+        drop(end);
+        until(|| rig.updater.ready_version().is_some());
+        assert!(rig.updater.check_now(&Cancel::new()).unwrap());
+        assert_eq!(rig.counts(), (2, 1));
     }
 
     #[test]

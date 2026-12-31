@@ -327,9 +327,11 @@ impl Pages<'_> {
         let is_retyped = want.text != was.text;
         let is_resized = (a.width, a.height) != (b.width, b.height);
         let is_moved = self.tree.is_moved(want, self.all, &self.wanted.arranged);
+        // Else Fuse changed it along with something else, as the words on a panel that was painted dark.
+        let is_painted = is_repainted(was, want) && !self.is_painted_along(was, want);
+        let is_asked = is_retyped || is_resized || is_moved || want.angle != 0.0 || is_painted;
         if key(was).is_none() {
-            let is_painted = is_repainted(was, want) && !self.is_painted_along(was, want);
-            report.checked.unnamed += (is_retyped || is_resized || is_moved || want.angle != 0.0 || is_painted) as usize;
+            report.checked.unnamed += is_asked as usize;
             return;
         }
         let under_old_words = there.filter(|_| !is_retyped || key(want) == key(was));
@@ -352,7 +354,7 @@ impl Pages<'_> {
                 return;
             }
             if is_out {
-                report.checked.out_of_view += 1;
+                report.checked.out_of_view += is_asked as usize;
             } else if was.control.is_some() {
                 // Something that did something and is not there is said later.
                 report.checked.wanted += 1;

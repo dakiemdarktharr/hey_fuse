@@ -103,7 +103,7 @@ impl App {
         // The panel has a Stop.
         let stop = Cancel::new();
         *self.checking.lock().unwrap() = stop.clone();
-        let checked = self.updater.check_once(&stop);
+        let checked = self.updater.check_now(&stop);
         self.overlay.show_progress(None, None);
         if stop.is_cancelled() {
             return;

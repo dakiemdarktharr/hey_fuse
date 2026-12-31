@@ -415,6 +415,15 @@ public class LiveTests
         editor.Recolour("#0B4A3A");
         Assert.NotEqual(Part(page, "Bikes").TextHex, Part(editor.State, "Bikes").TextHex);
         Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build())));
+        // Nor when it went out of the window.
+        LiveSamples.Part[] parts = [.. Tall, .. new[] { "Until Sunday", "In every shop" }.Select((n, i) => new LiveSamples.Part("Text", n, new(100, 220 + i * 50, 160, 26), null, LiveSamples.Dark, 18))];
+        page = Build(parts);
+        editor = new MockupEditor(page);
+        editor.Select(Panel(page, "Big summer sale").Id);
+        editor.Recolour("#0B4A3A");
+        Assert.All(["Until Sunday", "In every shop"], n => Assert.NotEqual(Part(page, n).TextHex, Part(editor.State, n).TextHex));
+        var scrolled = Build([.. parts.Select(p => p with { Place = Rect.Offset(p.Place, 0, -390) }).Where(p => p.Place.Y > 0)]);
+        Assert.Equal(1, LiveCheck.Compare(page, editor.State, scrolled)!.OutOfView);
     });
 
     [Theory]

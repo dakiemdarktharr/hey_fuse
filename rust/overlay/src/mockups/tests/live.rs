@@ -373,6 +373,20 @@ fn a_card_painted_dark_is_one_change_not_one_for_every_word_on_it() {
     editor.recolour("#0B4A3A");
     assert_ne!(named(editor.state(), "Bikes").text_hex, named(&page, "Bikes").text_hex);
     assert_eq!(count(&check(&page, &editor, &live())), (0, 1));
+    // Nor when it went out of the window.
+    let mut parts = tall();
+    let small = |(name, y): (&str, f64)| part("Text", name, rect(100.0, y, 160.0, 26.0), None, Some((DARK, 18.0)));
+    parts.extend([("Until Sunday", 220.0), ("In every shop", 270.0)].map(small));
+    let page = build(&parts);
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&panel(&page, "Big summer sale").id));
+    editor.recolour("#0B4A3A");
+    for name in ["Until Sunday", "In every shop"] {
+        assert_ne!(named(editor.state(), name).text_hex, named(&page, name).text_hex);
+    }
+    let up = |p: Part| Part { place: p.place.shift(pt(0.0, -390.0)), ..p };
+    let scrolled: Vec<_> = parts.into_iter().map(up).filter(|p| p.place.y > 0.0).collect();
+    assert_eq!(check(&page, &editor, &build(&scrolled)).out_of_view, 1);
 }
 
 #[test]

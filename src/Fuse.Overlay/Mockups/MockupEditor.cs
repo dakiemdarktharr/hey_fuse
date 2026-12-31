@@ -281,8 +281,9 @@ internal sealed class MockupEditor
             case Gesture.Resize when _held is { } held:
                 _draft = With(_history[_now], held with { Bounds = Resized(held, dx, dy) });
                 break;
-            case Gesture.Loop when _loop![^1] != at:
-                _loop.Add(Clamp(at));
+            // Its note may have been closed or answered since the press.
+            case Gesture.Loop when _loop is { } loop && loop[^1] != at:
+                loop.Add(Clamp(at));
                 break;
             default:
                 return;
@@ -328,7 +329,7 @@ internal sealed class MockupEditor
     /// <summary>The note it belonged to was closed or sent.</summary>
     public void ForgetLoop()
     {
-        _loop = null;
+        (_loop, _earlier) = (null, null);
         Changed?.Invoke();
     }
 

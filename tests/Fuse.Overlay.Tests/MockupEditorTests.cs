@@ -193,6 +193,24 @@ public class MockupEditorTests
         Assert.Empty(editor.FocusIds());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_circle_of_a_note_closed_or_answered_while_the_next_is_drawn_does_not_come_back(bool isAnswered)
+    {
+        var editor = Editor();
+        Loop(editor, new(30, 20), new(460, 20), new(460, 120), new(30, 120), new(32, 24));
+        Assert.NotNull(editor.Focus);
+        editor.Press(new(30, 420));
+        editor.Drag(new(60, 440));
+        editor.ForgetLoop();
+        if (isAnswered) editor.Replace(Samples.Pricing());
+        editor.Drag(new(90, 450));
+        editor.Release();
+        Assert.Null(editor.Loop);
+        Assert.Null(editor.Focus);
+    }
+
     [Fact]
     public void Words_and_motion_are_changes_that_undo_one_at_a_time()
     {
