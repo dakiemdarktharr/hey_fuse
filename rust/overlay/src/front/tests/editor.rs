@@ -47,6 +47,18 @@ fn the_editor_says_how_it_was_used_once_however_it_ends() {
 }
 
 #[test]
+fn alt_f4_closes_the_editor_and_the_next_one_opens() {
+    let desk = Desk::new("alt-f4");
+    desk.front.show_mockup(pricing(), &[], None);
+    desk.stage.visible(Layer::Board).unwrap().press_alt_f4();
+    desk.settle();
+    assert!(!is_editing(&desk) && desk.front.mockup().is_none());
+    assert_eq!(sessions(&desk).len(), 1);
+    desk.front.show_mockup(pricing(), &[], None);
+    assert!(is_editing(&desk) && desk.stage.visible(Layer::Board).is_some());
+}
+
+#[test]
 fn copy_for_ai_gives_the_picture_and_the_brief_and_leaves_no_file_behind() {
     let desk = Desk::new("copy");
     desk.front.show_mockup(pricing(), &pricing_flaws(), None);

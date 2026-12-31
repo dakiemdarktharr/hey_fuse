@@ -82,6 +82,12 @@ impl PanelHost {
             });
         }));
         let me = host.me.clone();
+        host.surface.on_put_away(Rc::new(move || {
+            if let Some(host) = me.upgrade() {
+                host.put_away();
+            }
+        }));
+        let me = host.me.clone();
         host.surface.host().on_laid_out(move || {
             if let Some(host) = me.upgrade() {
                 host.resized();
@@ -134,6 +140,16 @@ impl PanelHost {
         // Files are dragged in from Explorer, so going there must not close the box they are meant for.
         if !self.surface.is_active() && !(panel.takes_files && self.stage.is_explorer_in_front()) {
             panel.close();
+        }
+    }
+
+    /// With Alt+F4 the window is gone already; the panel in it ends as with Esc, or the island would go on holding its shape.
+    fn put_away(&self) {
+        let Some(panel) = self.current() else { return };
+        panel.escape();
+        // One that Esc does not close, such as an installation under way, comes back.
+        if self.current().is_some_and(|now| Rc::ptr_eq(&now, &panel)) {
+            self.place();
         }
     }
 

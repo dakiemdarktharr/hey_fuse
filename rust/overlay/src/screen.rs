@@ -254,6 +254,7 @@ pub(crate) struct ScreenSurface {
     is_active: Cell<bool>,
     keeps_app_in_front: Cell<bool>,
     deactivated: RefCell<Vec<Rc<dyn Fn()>>>,
+    put_away: RefCell<Vec<Rc<dyn Fn()>>>,
     retry: RefCell<Option<Timer>>,
     is_misplaced: Cell<bool>,
     /// Where the window ended when it last went elsewhere than asked, without an error.
@@ -279,6 +280,7 @@ impl WindowStage {
             is_active: Cell::default(),
             keeps_app_in_front: Cell::new(layer == Layer::Tia),
             deactivated: RefCell::default(),
+            put_away: RefCell::default(),
             retry: RefCell::default(),
             is_misplaced: Cell::default(),
             ended_at: Cell::default(),
@@ -319,6 +321,8 @@ impl ScreenSurface {
                 later(move || {
                     if let Some(me) = me.upgrade() {
                         me.hide();
+                        let all = me.put_away.borrow().clone();
+                        all.iter().for_each(|told| told());
                     }
                 });
                 return Some(LRESULT(0));
@@ -485,5 +489,8 @@ impl Surface for ScreenSurface {
     }
     fn on_deactivated(&self, listener: Rc<dyn Fn()>) {
         self.deactivated.borrow_mut().push(listener);
+    }
+    fn on_put_away(&self, listener: Rc<dyn Fn()>) {
+        self.put_away.borrow_mut().push(listener);
     }
 }

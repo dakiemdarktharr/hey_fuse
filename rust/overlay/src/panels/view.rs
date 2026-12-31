@@ -58,6 +58,16 @@ struct Escape {
     before: RefCell<Option<Act>>,
 }
 
+impl Escape {
+    fn act(&self, close: &Act) {
+        let (before, instead) = (self.before.borrow().clone(), self.instead.borrow().clone());
+        if let Some(before) = before {
+            before();
+        }
+        instead.as_ref().unwrap_or(close)();
+    }
+}
+
 /// The usual room around the content: Tia's column on the left, the close button's on the right.
 pub fn padding(shows_close: bool) -> Edges {
     edges(TIA_ROOM, 6.0, if shows_close { 42.0 } else { 16.0 }, 6.0)
@@ -95,11 +105,7 @@ impl PanelView {
         let (close, asked) = (closed.clone(), escape.clone());
         let el = el.on_first(move |_, event| {
             let (Event::KeyDown { key: Key::ESCAPE, .. }, Some(close)) = (event, &close) else { return false };
-            let (before, instead) = (asked.before.borrow().clone(), asked.instead.borrow().clone());
-            if let Some(before) = before {
-                before();
-            }
-            instead.as_ref().unwrap_or(close)();
+            asked.act(close);
             true
         });
         Self {
@@ -149,6 +155,12 @@ impl PanelView {
     pub fn close(&self) {
         if let Some(closed) = &self.closed {
             closed();
+        }
+    }
+    /// What Esc does on it.
+    pub fn escape(&self) {
+        if let Some(close) = &self.closed {
+            self.escape.act(close);
         }
     }
 
