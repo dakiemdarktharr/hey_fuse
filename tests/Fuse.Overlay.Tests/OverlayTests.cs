@@ -79,7 +79,7 @@ public partial class OverlayTests
         }
     }
 
-    private sealed class NoSource : PresentationSource
+    internal sealed class NoSource : PresentationSource
     {
         protected override CompositionTarget GetCompositionTargetCore() => null!;
         public override Visual RootVisual { get; set; } = null!;
@@ -576,7 +576,7 @@ public partial class OverlayTests
             // Changed, the line no longer speaks of it.
             Box(desk).Text = "xyz" + byEnter;
             await Ui.Settle();
-            Assert.DoesNotContain("Hiện không có lệnh", desk.Words);
+            Assert.DoesNotContain("There is no command", desk.Words);
         }
         Type(desk, "xyz", Key.Enter);
         Assert.Equal("xyz", (await answer)!.Text);
@@ -752,6 +752,31 @@ public partial class OverlayTests
     });
 
     // ---- Diagnostics
+
+    [Fact]
+    public Task Alt_F4_on_a_panel_closes_it_and_the_island_rests() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowDiagnostics(SomeChecks);
+        await Ui.Settle();
+        Assert.NotNull(desk.Panel);
+        desk.Stage.Visible(SurfaceLayer.Panel)!.PressAltF4();
+        await Ui.Settle();
+        Assert.Null(desk.Panel);
+        Assert.Equal(IslandState.Idle, desk.Overlay.Layer.Island.State);
+        // A question put away like that has been answered.
+        var answer = desk.Overlay.ConfirmPlanAsync(Samples.Plan);
+        await Ui.Settle();
+        desk.Stage.Visible(SurfaceLayer.Panel)!.PressAltF4();
+        Assert.False(await answer.WaitAsync(TimeSpan.FromSeconds(5)));
+    });
+
+    [Fact]
+    public Task A_hello_is_never_lower_than_the_island_at_rest() => OnUi(async desk =>
+    {
+        desk.Overlay.ShowHello("Open a page, then click here.", TimeSpan.FromSeconds(30));
+        await Ui.Settle();
+        Assert.True(desk.Panel!.RenderSize.Height >= 44, desk.Panel.RenderSize.ToString());
+    });
 
     private static readonly DiagnosticRow[] SomeChecks =
     [
@@ -2291,7 +2316,7 @@ public partial class OverlayTests
         await Ui.Settle();
         Assert.Equal(2, deletes);
         Assert.Contains(Texts(Content()), t => t == "Deleted");
-        Assert.DoesNotContain(Texts(Content()), t => t.StartsWith("Không xóa được"));
+        Assert.DoesNotContain(Texts(Content()), t => t.StartsWith("Could not delete it"));
         // Deleting the log does not change whether one is kept.
         Assert.True(settings.Current.KeepSkillLog);
         window.Close();

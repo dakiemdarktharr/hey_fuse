@@ -74,10 +74,20 @@ internal sealed class PanelView : Grid
         {
             if (e.Key != Key.Escape || closed is null) return;
             e.Handled = true;
-            BeforeEscape?.Invoke();
-            (Escaped ?? closed)();
+            Escape();
         };
     }
+
+    /// <summary>What Esc does on it.</summary>
+    public void Escape()
+    {
+        if (Closed is null) return;
+        BeforeEscape?.Invoke();
+        (Escaped ?? Closed)();
+    }
+
+    /// <summary>Never lower than this, however little is on it.</summary>
+    public double LeastHeight { get; init; }
 
     public PanelKind Kind { get; }
     public Action? Closed { get; }

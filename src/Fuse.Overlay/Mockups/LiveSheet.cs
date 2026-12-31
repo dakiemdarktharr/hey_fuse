@@ -133,7 +133,9 @@ internal sealed class LiveSheet(BitmapSource source, Mockup original)
         var r = new Rect(e.Bounds.X, e.Bounds.Y, e.Bounds.Width, e.Bounds.Height);
         var retyped = wordless || e.Text != was.Text && e.Kind != MockupKind.Image;
         var ground = NewGround(e, all);
-        dc.PushTransform(e.Angle == 0 ? Transform.Identity : new RotateTransform(e.Angle, r.X + r.Width / 2, r.Y + r.Height / 2));
+        // What lies on something turned is turned with it, also when it has to be drawn on its own.
+        var turned = e.Angle != 0 ? e : Tree.Around(e.Id).Select(id => all.GetValueOrDefault(id)).FirstOrDefault(p => p is { Angle: not 0 } && LiveTree.Holds(p.Bounds, e.Bounds));
+        dc.PushTransform(turned is null ? Transform.Identity : new RotateTransform(turned.Angle, turned.Bounds.X + turned.Bounds.Width / 2.0, turned.Bounds.Y + turned.Bounds.Height / 2.0));
         dc.DrawImage(Part(e, was, [.. gone.Values.Where(g => Tree.Around(g.Id).Contains(e.Id))], ground, retyped), r);
         if (retyped && !wordless && e.Text is { Length: > 0 } text)
         {

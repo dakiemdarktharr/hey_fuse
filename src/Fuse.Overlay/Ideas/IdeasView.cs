@@ -34,6 +34,8 @@ internal sealed class IdeasView : Grid
     private readonly ScrollViewer _scroll;
     private readonly List<IdeaCard> _cards = [];
     private bool _hasPicked, _isDrawing;
+    /// <summary>Why no layouts came.</summary>
+    private string? _problem;
 
     /// <param name="web">Shown under the tabs of the sites.</param>
     public IdeasView(UIElement web, Action close)
@@ -101,7 +103,7 @@ internal sealed class IdeasView : Grid
         Look.Clear();
         _layouts.Children.Clear();
         _layouts.RowDefinitions.Clear();
-        (Query, _hasPicked, _isDrawing) = ("", false, true);
+        (Query, _hasPicked, _isDrawing, _problem) = ("", false, true, null);
         for (var i = 1; i < _tabs.Length; i++) _tabs[i].Visibility = Visibility.Collapsed;
         _tabs[0].Text = Words.Get("IdeasLayouts");
         Show(0);
@@ -133,7 +135,7 @@ internal sealed class IdeasView : Grid
 
     public void EndLayouts(string? problem)
     {
-        _isDrawing = false;
+        (_isDrawing, _problem) = (false, problem);
         Say(problem ?? Words.Get("IdeasHint"));
     }
 
@@ -158,7 +160,7 @@ internal sealed class IdeasView : Grid
         _scroll.Visibility = tab == 0 ? Visibility.Visible : Visibility.Collapsed;
         // Hidden, not collapsed: the browser keeps its size and does not lay the page out again.
         Web.Visibility = tab == 0 ? Visibility.Hidden : Visibility.Visible;
-        Say(tab == 0 && _isDrawing ? Words.Get("IdeasDrawing") : Words.Get("IdeasHint"));
+        Say(tab > 0 ? Words.Get("IdeasHint") : _isDrawing ? Words.Get("IdeasDrawing") : _problem ?? Words.Get("IdeasHint"));
         UpdateUse();
         if (tab > 0) SiteWanted?.Invoke(DesignSite.All[tab - 1]);
     }

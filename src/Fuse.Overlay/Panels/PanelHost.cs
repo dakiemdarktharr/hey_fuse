@@ -37,6 +37,14 @@ internal sealed class PanelHost : IDisposable
             // Files are dragged in from Explorer, so going there must not close the box they are meant for.
             if (Current is { ClosesOnOutsideClick: true } panel && !_surface.IsActive && !(panel.AllowDrop && _stage.IsExplorerInFront)) panel.Closed?.Invoke();
         });
+        // With Alt+F4 the window is gone already; the panel in it ends as with Esc, or the island would go on holding its shape.
+        _surface.PutAway += () =>
+        {
+            if (Current is not { } panel) return;
+            panel.Escape();
+            // One that Esc does not close, such as an installation under way, comes back.
+            if (Current == panel) Place();
+        };
         layer.TiaMoved += Follow;
         stage.DisplayChanged += Place;
     }
@@ -167,7 +175,7 @@ internal sealed class PanelHost : IDisposable
         if (Current is not { } panel) return;
         var monitor = _layer.Monitor;
         panel.MaxHeight = double.PositiveInfinity;
-        panel.MinHeight = 0;
+        panel.MinHeight = panel.LeastHeight;
         panel.Margin = default;
         panel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         var size = new Size(panel.DesiredSize.Width, Math.Max(panel.DesiredSize.Height, panel.ExpectedHeight));

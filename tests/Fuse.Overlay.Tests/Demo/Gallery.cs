@@ -515,7 +515,7 @@ internal static class Gallery
         Sheet(path,
         [
             [Show(parts[0]), Show(parts[1]), Show(parts[2]), Show(parts[^1])],
-            [o => { Show(parts[2])(o); Settle(); Press(o, "Bố cục"); }, Show(parts[3]), Show(parts[4]), Show(parts[5])],
+            [o => { Show(parts[2])(o); Settle(); Press(o, Words.Get("TabLayouts")); }, Show(parts[3]), Show(parts[4]), Show(parts[5])],
             [Show(parts[0] with { Flaws = [] }), Show(parts[^1] with { Flaws = [] }), o => { o.BeginReply(); Show(parts[1] with { Flaws = [] })(o); }, Show(parts[^1] with { Flaws = [] })],
             [Show(parts[0]), o => o.ShowError("Claude ngắt giữa chừng nên phần còn lại không tới. Hãy hỏi lại.")],
         ], width: 1000);
@@ -558,7 +558,7 @@ internal static class Gallery
         static Action<FuseOverlay> Say(string text) => o =>
         {
             Find<Fuse.Overlay.Panels.ObjectionBox>(o.Host.Current!).Single().Input.Text = text;
-            Press(o, "Gửi");
+            Press(o, Words.Get("Send"));
         };
         // One overlay per row: each picture goes on from the one before.
         Sheet(path,
@@ -566,7 +566,7 @@ internal static class Gallery
             o => { Show(Samples.Critique)(o); Settle(); Say("Lỗi 2 là cố ý, đó là màu thương hiệu")(o); },
             o => o.ShowObjectionReply(new("Được, giữ lỗi 2. Fuse sẽ không nhắc lại.", [2])),
             o => { Say("Giữ cả lỗi 3")(o); o.ShowObjectionReply(new("Chữ này chỉ đạt 2,1:1, in ra khó đọc. Vẫn giữ?", [], 3)); },
-            o => Press(o, "Giữ"),
+            o => Press(o, Words.Get("ChipKeep")),
         ]], width: 1000, height: 1400);
     }
 
@@ -587,7 +587,7 @@ internal static class Gallery
             o.OfferComparison(Samples.Slide(false), Samples.Slide(true));
             o.SetUndoAvailable(true);
         },
-        o => Press(o, "So sánh"),
+        o => Press(o, Words.Get("Compare")),
         o => Find<FlipPicture>(o.Host.Current!).Single().RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice, 0, System.Windows.Input.MouseButton.Left) { RoutedEvent = UIElement.MouseLeftButtonDownEvent }),
         o =>
         {
