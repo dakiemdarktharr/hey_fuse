@@ -161,7 +161,7 @@ pub fn bring_forward(window: WindowHandle) -> bool {
 /// although a click goes through it, unless that window says that it lets the mouse through. So it says so until this is dropped.
 pub struct OwnWindowsSeenThrough {
     looked: Sender<()>,
-    restored: Option<JoinHandle<()>>,
+    restored: Option<JoinHandle<bool>>,
 }
 
 impl OwnWindowsSeenThrough {
@@ -171,19 +171,27 @@ impl OwnWindowsSeenThrough {
         over.iter().for_each(|window| let_through(*window, true));
         // An app that does not answer must not leave Fuse's buttons dead, so this does not wait for the answer for ever.
         let restored = thread::spawn(move || {
-            let _ = has_looked.recv_timeout(Duration::from_millis(300));
+            let in_time = has_looked.recv_timeout(Duration::from_millis(300)).is_ok();
             over.iter().for_each(|window| let_through(*window, false));
+            in_time || over.is_empty()
         });
         Self { looked, restored: Some(restored) }
+    }
+
+    /// False when the look took so long that the windows had stopped letting the mouse through: it may have found one of them.
+    pub fn end(mut self) -> bool {
+        self.restore()
+    }
+
+    fn restore(&mut self) -> bool {
+        let _ = self.looked.send(());
+        self.restored.take().is_some_and(|restored| restored.join().unwrap_or(false))
     }
 }
 
 impl Drop for OwnWindowsSeenThrough {
     fn drop(&mut self) {
-        let _ = self.looked.send(());
-        if let Some(restored) = self.restored.take() {
-            let _ = restored.join();
-        }
+        self.restore();
     }
 }
 
@@ -378,16 +386,18 @@ mod tests {
         let sample = sample_windows::Covered::open();
         let looking = OwnWindowsSeenThrough::over(sample.at);
         assert!(is_seen_through(sample.over));
-        drop(looking);
+        assert!(looking.end());
         assert!(!is_seen_through(sample.over));
 
         // Also when the look never ends, because the app does not answer.
-        let _stuck = OwnWindowsSeenThrough::over(sample.at);
+        let stuck = OwnWindowsSeenThrough::over(sample.at);
         let started = Instant::now();
         while is_seen_through(sample.over) {
             assert!(started.elapsed() < Duration::from_secs(5));
             thread::sleep(Duration::from_millis(10));
         }
+        // What was found after that may be the clear window itself, so it does not count.
+        assert!(!stuck.end());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 //! user does not see it.
 
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 
 use fuse_contracts::WindowHandle;
@@ -23,10 +24,14 @@ pub struct SampleWindow {
     thread_id: u32,
     freezes: Sender<(Sender<()>, Receiver<()>)>,
     thread: Option<JoinHandle<()>>,
+    _alone: MutexGuard<'static, ()>,
 }
 
 impl SampleWindow {
     pub fn open() -> Self {
+        // One at a time: a frozen window of this process holds up the reading of its others.
+        static ONE: Mutex<()> = Mutex::new(());
+        let alone = ONE.lock().unwrap_or_else(PoisonError::into_inner);
         let (opened, is_open) = mpsc::channel();
         let (freezes, to_freeze) = mpsc::channel::<(Sender<()>, Receiver<()>)>();
         let thread = thread::spawn(move || {
@@ -50,7 +55,7 @@ impl SampleWindow {
         });
         let (handle, thread_id) = is_open.recv().unwrap();
         let _physical = PhysicalPixels::enter().unwrap();
-        Self { described: describe(handle).unwrap(), thread_id, freezes, thread: Some(thread) }
+        Self { described: describe(handle).unwrap(), thread_id, freezes, thread: Some(thread), _alone: alone }
     }
 
     /// Stops the window from answering until the result is dropped.

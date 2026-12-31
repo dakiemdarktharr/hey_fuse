@@ -84,7 +84,8 @@ public class HookKeeperTests
         request = new(() =>
         {
             if (mode == "silent") return;
-            Task.Run(() => request.Answer(() => { if (mode == "refused") throw new InvalidOperationException("Access is denied."); }));
+            // Answered at once: how soon a busy PC runs another thread is not what this is about.
+            request.Answer(() => { if (mode == "refused") throw new InvalidOperationException("Access is denied."); });
         }, TimeSpan.FromMilliseconds(300));
         Assert.Throws<TimeoutException>(request.Ask);
         mode = "refused";

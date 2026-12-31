@@ -94,11 +94,12 @@ impl Eyes for WindowsEyes {
 
     fn control_at(&self, at: PixelPoint, cancel: &Cancel) -> Outcome<Option<Control>> {
         ask_windows(PATIENCE, cancel, move |uia| {
-            let element = {
-                let _seen_through = win::OwnWindowsSeenThrough::over(at);
-                uia.at(at)?
-            };
-            Ok(describe(upwards(uia, element)?, true))
+            let looking = win::OwnWindowsSeenThrough::over(at);
+            let element = uia.at(at);
+            if !looking.end() {
+                return Ok(None);
+            }
+            Ok(describe(upwards(uia, element?)?, true))
         })
     }
 
