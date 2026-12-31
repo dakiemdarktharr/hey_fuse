@@ -279,22 +279,22 @@ internal static class PixelMeasure
             // Capitals and digits also raise the band most letters fill. A line of another size stands higher or lower as a whole.
             var rises = chain.Select(l => l.Baseline - l.Bounds.Y).ToList();
             var usualRise = Median(rises);
-            var isOtherSize = letters.Zip(rises).Any(l => Math.Abs(l.First - usual) >= 2 && Math.Abs(l.Second - usualRise) >= 2 && l.First > usual == l.Second > usualRise);
-            if (letters.Count(h => Math.Abs(h - usual) <= 1) >= 2 && isOtherSize)
-                Compare(Series.LetterHeight, chain, letters, l => l.Bounds, 0);
+            bool IsOtherSize(int i) => Math.Abs(letters[i] - usual) >= 2 && Math.Abs(rises[i] - usualRise) >= 2 && letters[i] > usual == rises[i] > usualRise;
+            if (letters.Count(h => Math.Abs(h - usual) <= 1) >= 2 && Enumerable.Range(0, chain.Count).Any(IsOtherSize))
+                Compare(Series.LetterHeight, chain, letters, l => l.Bounds, 0, IsOtherSize);
             else
                 Compare(Series.LinePitch, chain, chain.Zip(chain.Skip(1), (a, b) => b.Baseline - a.Baseline).ToList(), l => l.Bounds, 1);
         }
         return found.DistinctBy(u => (u.Kind, string.Join(' ', u.Values))).ToList();
 
         // values[i] belongs to blocks[i + after]: a gap or pitch to the block that follows it.
-        void Compare<T>(Series kind, List<T> blocks, List<int> values, Func<T, PixelRect> box, int after)
+        void Compare<T>(Series kind, List<T> blocks, List<int> values, Func<T, PixelRect> box, int after, Func<int, bool>? canBeOdd = null)
         {
             if (values.Count < 2) return;
             var usual = Median(values);
             var near = kind == Series.LetterHeight ? values : values.Where(v => Math.Abs(v - usual) <= usual / 4.0).ToList();
             if (kind != Series.LetterHeight && (near.Count < 2 || near.Max() - near.Min() < 3)) return;
-            var odd = Enumerable.Range(0, values.Count).Where(i => near.Contains(values[i])).MaxBy(i => Math.Abs(values[i] - usual));
+            var odd = Enumerable.Range(0, values.Count).Where(i => near.Contains(values[i]) && canBeOdd?.Invoke(i) != false).MaxBy(i => Math.Abs(values[i] - usual));
             found.Add(new Uneven(kind, values, usual, Around(blocks.Select(box)), box(blocks[odd + after])));
         }
     }

@@ -145,6 +145,8 @@ internal static partial class Lines
         }
 
         var (button, count, shift) = (written is "rightclick" or "right_click" ? MouseButton.Right : MouseButton.Left, verb == "double" ? 2 : 1, false);
+        // "click #12 Save": the name of the control repeated after its number, also when it is called Right or Middle. Options are small.
+        if (at.Element is not null && i < parts.Length && parts[i] is [var first, var second, ..] && char.IsUpper(first) && char.IsLower(second)) return new Act.Click(at, button, count, shift, s);
         for (; i < parts.Length; i++)
         {
             switch (parts[i].ToLowerInvariant())
@@ -156,7 +158,7 @@ internal static partial class Lines
                 case "x1": count = 1; break;
                 case "x2": count = 2; break;
                 case "x3": count = 3; break;
-                // "click #12 Save": the name of the control repeated after its number.
+                // A name in small letters.
                 default: return at.Element is not null && i == 1 ? new Act.Click(at, button, count, shift, s) : Bad($"unknown click option \"{Short(parts[i])}\"");
             }
         }

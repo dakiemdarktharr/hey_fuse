@@ -470,13 +470,13 @@ fn consistency(shapes: &[PixelRect], lines: &[TextLine]) -> Vec<Uneven> {
     for column in chains(&down, |a, b| alike(*a, *b) && (a.x - b.x).abs() <= 4 && b.y >= a.bottom()) {
         // A box's last edge row belongs to it, so the gap is one more than between the boxes found.
         let gaps = column.windows(2).map(|p| p[1].y - p[0].bottom() + 1).collect();
-        compare(&mut found, Series::Gaps, &column, gaps, |s| *s, 1);
+        compare(&mut found, Series::Gaps, &column, gaps, |s| *s, 1, |_| true);
     }
     let mut across = shapes.to_vec();
     across.sort_by_key(|s| s.x);
     for row in chains(&across, |a, b| alike(*a, *b) && (a.y - b.y).abs() <= 4 && b.x >= a.right()) {
         let gaps = row.windows(2).map(|p| p[1].x - p[0].right() + 1).collect();
-        compare(&mut found, Series::Gaps, &row, gaps, |s| *s, 1);
+        compare(&mut found, Series::Gaps, &row, gaps, |s| *s, 1, |_| true);
     }
 
     let mut ordered: Vec<&TextLine> = lines.iter().collect();
@@ -495,15 +495,17 @@ fn consistency(shapes: &[PixelRect], lines: &[TextLine]) -> Vec<Uneven> {
         // Capitals and digits also raise the band most letters fill. A line of another size stands higher or lower as a whole.
         let rises: Vec<i32> = chain.iter().map(|l| l.baseline - l.bounds.y).collect();
         let usual_rise = median(&rises);
-        let is_other_size = letters
+        let other_sizes: Vec<bool> = letters
             .iter()
             .zip(&rises)
-            .any(|(h, rise)| (h - usual).abs() >= 2 && (rise - usual_rise).abs() >= 2 && (*h > usual) == (*rise > usual_rise));
-        if letters.iter().filter(|h| (*h - usual).abs() <= 1).count() >= 2 && is_other_size {
-            compare(&mut found, Series::LetterHeight, chain, letters, |l| l.bounds, 0);
+            .map(|(h, rise)| (h - usual).abs() >= 2 && (rise - usual_rise).abs() >= 2 && (*h > usual) == (*rise > usual_rise))
+            .collect();
+        if letters.iter().filter(|h| (*h - usual).abs() <= 1).count() >= 2 && other_sizes.contains(&true) {
+            let odd = |i: usize| other_sizes[i];
+            compare(&mut found, Series::LetterHeight, chain, letters, |l| l.bounds, 0, odd);
         } else {
             let pitches = chain.windows(2).map(|p| p[1].baseline - p[0].baseline).collect();
-            compare(&mut found, Series::LinePitch, chain, pitches, |l| l.bounds, 1);
+            compare(&mut found, Series::LinePitch, chain, pitches, |l| l.bounds, 1, |_| true);
         }
     }
     let mut seen = HashSet::new();
@@ -512,7 +514,15 @@ fn consistency(shapes: &[PixelRect], lines: &[TextLine]) -> Vec<Uneven> {
 }
 
 /// `values[i]` belongs to `blocks[i + after]`: a gap or pitch to the block that follows it.
-fn compare<T>(found: &mut Vec<Uneven>, kind: Series, blocks: &[T], values: Vec<i32>, area: impl Fn(&T) -> PixelRect, after: usize) {
+fn compare<T>(
+    found: &mut Vec<Uneven>,
+    kind: Series,
+    blocks: &[T],
+    values: Vec<i32>,
+    area: impl Fn(&T) -> PixelRect,
+    after: usize,
+    can_be_odd: impl Fn(usize) -> bool,
+) {
     if values.len() < 2 {
         return;
     }
@@ -528,7 +538,7 @@ fn compare<T>(found: &mut Vec<Uneven>, kind: Series, blocks: &[T], values: Vec<i
     }
     // The first of the values that differ most.
     let mut odd = None;
-    for (i, value) in values.iter().enumerate().filter(|(_, v)| near.contains(v)) {
+    for (i, value) in values.iter().enumerate().filter(|(i, v)| near.contains(v) && can_be_odd(*i)) {
         let off = (value - usual).abs();
         if odd.is_none_or(|(_, most)| off > most) {
             odd = Some((i, off));

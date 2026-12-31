@@ -114,6 +114,16 @@ public class MeasureTests(ITestOutputHelper output)
     }
 
     [Fact]
+    public void PointsAtTheLineOfAnotherSizeAndNotAtTheOneWithCapitals()
+    {
+        var facts = Facts(Lines(["Audit log here", "Custom domains", "Export PDF or PNG now", "Email support"], [28, 28, 28, 32], [40, 40, 40]));
+        var other = System.Text.RegularExpressions.Regex.Match(facts, "the line at ([0-9]+),([0-9]+)");
+        Assert.True(other.Success, facts);
+        // The fourth line stands on 60 + 3 * 40.
+        Assert.InRange(int.Parse(other.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture), 150, 180);
+    }
+
+    [Fact]
     public void SaysNothingAboutEqualLinesWithCapitalsOrDigits()
     {
         Assert.DoesNotContain("almost", Facts(Lines(["Dành cho một người mới bắt đầu.", "Lưu tối đa 20 dự án.", "Xuất PNG và PDF không giới hạn."], [18, 18, 18], [34, 34])));

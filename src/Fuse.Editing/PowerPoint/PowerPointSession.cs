@@ -19,8 +19,10 @@ internal sealed class PowerPointSession
     private readonly dynamic _presentation;
     private readonly PictureShelf _pictures;
     private dynamic _slide;
+    /// <summary>What the plan added and named, by slide. Another shape there may have had that name before.</summary>
+    private readonly Dictionary<(int Slide, string Name), int> _named = [];
 
-    private PowerPointSession(object app, object window, PictureShelf pictures, int? slideId)
+    internal PowerPointSession(object app, object window, PictureShelf pictures, int? slideId)
     {
         (_app, _window, _pictures) = (app, window, pictures);
         _presentation = _window.Presentation;
@@ -365,9 +367,13 @@ internal sealed class PowerPointSession
         if (step.NumberOrNull("y") is { } y) shape.Top = (float)y;
     }
 
-    private static void SetName(dynamic shape, CheckedStep step)
+    private void SetName(dynamic shape, CheckedStep step)
     {
-        if (step.TextOrNull("name") is { } name) shape.Name = name;
+        if (step.TextOrNull("name") is not { } name) return;
+        _named[(SlideId, name.ToUpperInvariant())] = (int)shape.Id;
+        List<object> shapes = Shapes(_slide);
+        // Two of one name could not be told apart in a later request.
+        if (!shapes.Any(s => string.Equals((string)((dynamic)s).Name, name, StringComparison.OrdinalIgnoreCase))) shape.Name = name;
     }
 
     // Finding
@@ -407,7 +413,7 @@ internal sealed class PowerPointSession
     {
         List<object> shapes = Shapes(_slide);
         List<object> found;
-        if (wanted.StartsWith('#') && int.TryParse(wanted.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var id))
+        if (_named.TryGetValue((SlideId, wanted.ToUpperInvariant()), out var id) || wanted.StartsWith('#') && int.TryParse(wanted.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out id))
             found = shapes.Where(s => (int)((dynamic)s).Id == id).ToList();
         else
         {

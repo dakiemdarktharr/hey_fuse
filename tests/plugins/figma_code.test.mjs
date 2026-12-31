@@ -82,6 +82,21 @@ test("a plan stops when another page is opened, and what it did can be undone", 
   assert.equal(figma.run("page.children.length"), layers);
 });
 
+test("a look at another page does not stop the undo, and a change there does", async () => {
+  for (const isChanged of [false, true]) {
+    const figma = open();
+    const step = { action: "add_shape", arguments: { kind: "rectangle", x: 1, y: 0, width: 10, height: 10 } };
+    assert.equal((await figma.ask("start", { steps: [step] })).ok, true);
+    assert.equal((await figma.ask("step", { step })).ok, true);
+    assert.equal((await figma.ask("finish")).ok, true);
+    figma.run("figma.currentPage = other; listeners.currentpagechange.forEach(f => f())");
+    if (isChanged) figma.run("listeners.nodechange.forEach(f => f({ nodeChanges: [{ origin: 'LOCAL' }] }))");
+    figma.run("figma.currentPage = page; listeners.currentpagechange.forEach(f => f())");
+    const reply = await figma.ask("undo");
+    assert.deepEqual([reply.ok, reply.code], isChanged ? [false, "changed"] : [true, undefined]);
+  }
+});
+
 test("no text is cut through the middle of an emoji", async () => {
   const figma = open();
   figma.run("box.name = 'a'.repeat(79) + '🚀 launch'; title.name = 'b'.repeat(80) + '🚀'");

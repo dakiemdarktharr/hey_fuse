@@ -102,6 +102,16 @@ public class PageDesignTests
         Assert.Equal(new("<svg viewBox=\"0 0 1440 3400\"><g><text x=\"1\">HOW</text></g><rect width=\"9\" height=\"9\"/><circle r=\"4\"/></svg>", 1440, 3400, "Taller."), changed);
     }
 
+    [Fact]
+    public async Task What_is_added_before_a_changed_line_may_be_written_after_it()
+    {
+        await using var designer = Designer(s => s.ReplaceLineEndings(""));
+        var page = new[] { "EDIT 5-5\n<rect width=\"8\"/>\nEND", "EDIT 5-4\n<circle r=\"4\"/>\nEND" };
+        var changed = await Revise(designer, string.Join('\n', page));
+        Assert.Contains("<circle r=\"4\"/><rect width=\"8\"/>", changed.Svg);
+        Assert.Equal(changed, await Revise(designer, string.Join('\n', page.Reverse())));
+    }
+
     [Theory]
     [InlineData("EDIT 5-99\nEND")]
     [InlineData("EDIT 3-4\nEND\nEDIT 4-5\nEND")]

@@ -381,7 +381,8 @@ pub fn edited(reply: &str, lines: &[String]) -> Outcome<String> {
     let number = |digits: &str| digits.parse::<usize>().unwrap_or(0);
     let mut edits: Vec<_> =
         EDIT.captures_iter(reply).map(|c| c.extract()).map(|(_, [from, to, with])| (number(from), number(to), with)).collect();
-    edits.sort_by_key(|(from, ..)| *from);
+    // What is added before a line comes before the change of that line.
+    edits.sort_by_key(|(from, to, _)| (*from, *to));
     if edits.is_empty() {
         // Edits first: one that opens the page and one that closes it look like a whole page together.
         if DRAWING.is_match(reply) {

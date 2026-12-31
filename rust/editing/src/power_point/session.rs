@@ -1,6 +1,6 @@
 //! One open presentation window. Everything here must run inside a [`com::Apartment`](crate::win::com::Apartment).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use fuse_contracts::Fail;
 use windows::Win32::Foundation::RPC_E_DISCONNECTED;
@@ -89,6 +89,8 @@ pub struct Session<'a> {
     window: Com,
     presentation: Com,
     slide: Com,
+    /// What the plan added and named, by slide. Another shape there may have had that name before.
+    named: HashMap<(i32, String), i32>,
     /// The full path, or a name like "Presentation1" before the first save. Changes when the user saves elsewhere.
     pub file: String,
 }
@@ -136,7 +138,7 @@ impl<'a> Session<'a> {
                 .object("View.Slide")
                 .map_err(|e| Fail::new("Fuse can't tell which slide to change. Open it in Normal view, then try again.", e.to_string()))?,
         };
-        Ok(Self { host, pictures, app, window, presentation, slide, file })
+        Ok(Self { host, pictures, app, window, presentation, slide, named: HashMap::new(), file })
     }
 
     pub fn slide_id(&self) -> Done<i32> {
@@ -309,7 +311,7 @@ impl<'a> Session<'a> {
                 made.set("TextFrame.WordWrap", TRUE)?;
                 made.set("TextFrame.TextRange.Text", &*paragraphs(text(step, "text")))?;
                 style(&made.object("TextFrame.TextRange")?, step)?;
-                set_name(&made, step)
+                self.set_name(&made, step)
             }
             "add_shape" => {
                 let kind = match text(step, "kind") {
@@ -327,7 +329,7 @@ impl<'a> Session<'a> {
                         made.set("Line.Visible", FALSE)?;
                     }
                 }
-                set_name(&made, step)
+                self.set_name(&made, step)
             }
             "add_image" => {
                 let file = self.pictures.find(text(step, "picture"))?;
@@ -337,7 +339,7 @@ impl<'a> Session<'a> {
                 let arguments = [(&*file).into(), FALSE.into(), TRUE.into(), x.into(), y.into(), (-1f32).into(), (-1f32).into()];
                 let made = self.slide.call("Shapes.AddPicture", arguments)?.object()?;
                 place(&made, step)?;
-                set_name(&made, step)
+                self.set_name(&made, step)
             }
             "set_background" => {
                 self.slide.set("FollowMasterBackground", FALSE)?;
@@ -374,11 +376,22 @@ impl<'a> Session<'a> {
         Ok(self.slide.call(&format!("Shapes.{method}"), arguments)?.object()?)
     }
 
+    fn set_name(&mut self, shape: &Com, step: &CheckedStep) -> Done {
+        let Some(name) = step.text("name") else { return Ok(()) };
+        self.named.insert((self.slide_id()?, name.to_lowercase()), shape.int("Id")?);
+        // Two of one name could not be told apart in a later request.
+        if filter(shapes(&self.slide)?, |s| Ok(is_same_text(&s.text("Name")?, name)))?.is_empty() {
+            shape.set("Name", name)?;
+        }
+        Ok(())
+    }
+
     // Finding
 
     fn find_shape(&self, wanted: &str) -> Done<Com> {
         let mut found = shapes(&self.slide)?;
-        if let Some(id) = id_of(wanted) {
+        let added = self.named.get(&(self.slide_id()?, wanted.to_lowercase())).copied();
+        if let Some(id) = added.or_else(|| id_of(wanted)) {
             found = filter(found, |s| Ok(s.int("Id")? == id))?;
         } else {
             let named = filter(found.clone(), |s| Ok(is_same_text(&s.text("Name")?, wanted)))?;
@@ -738,13 +751,6 @@ fn place(shape: &Com, step: &CheckedStep) -> Done {
         if let Some(at) = side(name) {
             shape.set(property, at)?;
         }
-    }
-    Ok(())
-}
-
-fn set_name(shape: &Com, step: &CheckedStep) -> Done {
-    if let Some(name) = step.text("name") {
-        shape.set("Name", name)?;
     }
     Ok(())
 }

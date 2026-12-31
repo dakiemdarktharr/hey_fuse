@@ -154,6 +154,19 @@ fn reports_a_line_sized_almost_like_its_neighbours() {
 }
 
 #[test]
+fn points_at_the_line_of_another_size_and_not_at_the_one_with_capitals() {
+    let line = |i: i32, letters: i32, rise: i32| {
+        let baseline = 60 + i * 34;
+        let bounds = PixelRect::new(40, baseline - rise, 200, rise + 4);
+        TextLine { bounds, text: Rgb::new(0, 0, 0), background: Rgb::new(255, 255, 255), letters, baseline }
+    };
+    // Capitals make the third line's band higher, though it stands no higher than the others.
+    let found = consistency(&[], &[line(0, 12, 19), line(1, 12, 19), line(2, 14, 19), line(3, 14, 22)]);
+    let [only] = found.as_slice() else { panic!("{} series", found.len()) };
+    assert_eq!(only.odd.y, 60 + 3 * 34 - 22);
+}
+
+#[test]
 fn says_nothing_about_equal_lines_with_capitals_or_digits() {
     for language in ["vi", "en"] {
         let facts = facts(&file("drawn", &format!("lines-{language}-capitals.png")));

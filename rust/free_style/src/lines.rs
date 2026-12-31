@@ -216,6 +216,10 @@ fn pointed(verb: &str, written: &str, rest: &str, width: i32, height: i32) -> Re
 
 fn click(at: Spot, mut button: MouseButton, mut count: usize, options: &[&str]) -> Result<Act, String> {
     let mut shift = false;
+    // "click #12 Save": the name of the control repeated after its number, also when it is called Right or Middle. Options are small.
+    if matches!(at, Spot::Element(_)) && options.first().is_some_and(|name| starts_like_a_name(name)) {
+        return Ok(Act::Click { at, button, count, shift });
+    }
     for (i, option) in options.iter().enumerate() {
         match option.to_lowercase().as_str() {
             "left" => button = MouseButton::Left,
@@ -225,12 +229,17 @@ fn click(at: Spot, mut button: MouseButton, mut count: usize, options: &[&str]) 
             "x1" => count = 1,
             "x2" => count = 2,
             "x3" => count = 3,
-            // "click #12 Save": the name of the control repeated after its number.
+            // A name in small letters.
             _ if i == 0 && matches!(at, Spot::Element(_)) => break,
             _ => return Err(format!("unknown click option \"{}\"", short(option))),
         }
     }
     Ok(Act::Click { at, button, count, shift })
+}
+
+fn starts_like_a_name(word: &str) -> bool {
+    let mut letters = word.chars();
+    letters.next().is_some_and(char::is_uppercase) && letters.next().is_some_and(char::is_lowercase)
 }
 
 /// Takes a place from the front of `left`.
@@ -343,6 +352,11 @@ mod tests {
             ("3. double 10,20", click(at(10, 20), Left, 2, false)),
             ("rightclick 10 20", click(at(10, 20), Right, 1, false)),
             ("click #7 Save", click(Spot::Element(7), Left, 1, false)),
+            ("click #7 Right", click(Spot::Element(7), Left, 1, false)),
+            ("click #7 Right align", click(Spot::Element(7), Left, 1, false)),
+            ("click #7 right", click(Spot::Element(7), Right, 1, false)),
+            ("click #7 X2", click(Spot::Element(7), Left, 2, false)),
+            ("click 10 20 Right", click(at(10, 20), Right, 1, false)),
             ("click 10 20 shift x3", click(at(10, 20), Left, 3, true)),
             ("`press Ctrl+Shift+V`", Act::Press(vec![keys::CTRL, keys::SHIFT, keys::V])),
             ("sleep 300", Act::Wait(Duration::from_millis(300))),

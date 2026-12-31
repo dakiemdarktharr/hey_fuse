@@ -69,11 +69,12 @@ fn cancelling_ends_a_read_before_and_while_it_waits() {
     });
     let started = Instant::now();
     let stack = WindowStack::new(vec![window.clone()], |_| 0);
-    let end = reader.read_window(stack, &window, ANYWHERE, PixelPoint::new(0, 0), Duration::from_secs(20), &cancel);
+    // Windows goes on with a read nobody waits for until its time is up, and other tests in this process would wait for that.
+    let end = reader.read_window(stack, &window, ANYWHERE, PixelPoint::new(0, 0), Duration::from_secs(3), &cancel);
     drop(thaw);
     canceller.join().unwrap();
     assert_eq!(end, Err(Fail::Cancelled));
-    assert!(started.elapsed() < Duration::from_secs(5));
+    assert!(started.elapsed() < Duration::from_secs(2));
 }
 
 #[test]

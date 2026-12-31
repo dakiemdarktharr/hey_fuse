@@ -162,6 +162,23 @@ fn a_shape_two_share_a_name_with_is_not_guessed() {
 }
 
 #[test]
+fn a_plan_means_its_own_shape_when_the_slide_already_has_one_of_that_name() {
+    let (editor, app) = editor();
+    let card = |x: &str| {
+        let place = [("kind", "rectangle"), ("x", x), ("y", "20"), ("width", "30"), ("height", "40"), ("name", "card")];
+        [step("add_shape", &place), step("set_order", &[("shape", "Card"), ("to", "back")])]
+    };
+    apply(&editor, &card("10")).unwrap();
+    apply(&editor, &card("50")).unwrap();
+    app.model(|m| {
+        let shapes = &m.slides[0].shapes;
+        assert_eq!((shapes[0].place[0], shapes[1].place[0]), (50.0, 10.0));
+        // The first one can still be asked for by its name.
+        assert_eq!(shapes.iter().filter(|s| s.name.eq_ignore_ascii_case("card")).count(), 1);
+    });
+}
+
+#[test]
 fn a_plan_runs_on_the_described_slide_after_the_user_moves_on() {
     let (editor, app) = editor();
     describe(&editor);

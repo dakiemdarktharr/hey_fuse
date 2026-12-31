@@ -295,13 +295,14 @@ async function look(ids) {
 let plan = null; // running
 let done = null; // finished, can be undone
 let userChanged = false;
-let watchedPage = null;
+const watchedPages = new Set();
 
-figma.on("currentpagechange", () => { userChanged = true; });
+// A look at another page changes nothing; what is changed there does.
+figma.on("currentpagechange", () => watch(figma.currentPage));
 
 function watch(page) {
-  if (watchedPage === page.id) return;
-  watchedPage = page.id;
+  if (watchedPages.has(page.id)) return;
+  watchedPages.add(page.id);
   page.on("nodechange", event => {
     // Other people's changes are not in this user's undo list.
     if (event.nodeChanges.some(change => change.origin === "LOCAL")) userChanged = true;

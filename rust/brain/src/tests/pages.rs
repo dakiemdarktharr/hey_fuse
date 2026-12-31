@@ -151,6 +151,10 @@ fn edits_that_do_not_fit_the_page_are_refused() {
     let lines = numbered(DRAWN).0;
     assert!(edited("EDIT 0-99999999999999999999\nEND", &lines).is_err());
     assert!(edited("EDIT 2-0\nEND", &lines).is_err());
+    // What is added before a changed line may be written after it.
+    let (changed, added) = ("EDIT 2-2\n<rect width=\"8\"/>\nEND", "EDIT 2-1\n<circle r=\"4\"/>\nEND");
+    let page = edited(&format!("{changed}\n{added}"), &lines).unwrap();
+    assert_eq!(page, edited(&format!("{added}\n{changed}"), &lines).unwrap());
 }
 
 #[test]

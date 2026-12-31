@@ -252,8 +252,9 @@ public sealed partial class ClaudePageDesigner(Func<string, string> clean, Brain
     /// <summary>The answer with its edits made to the page. An answer that holds a whole page is given back as it is.</summary>
     internal static string Edited(string reply, string[] lines)
     {
+        // What is added before a line comes before the change of that line.
         // Edits first: one that opens the page and one that closes it look like a whole page together.
-        var edits = Edit().Matches(reply).Select(m => (From: int.Parse(m.Groups[1].Value), To: int.Parse(m.Groups[2].Value), With: m.Groups[3].Value)).OrderBy(e => e.From).ToList();
+        var edits = Edit().Matches(reply).Select(m => (From: int.Parse(m.Groups[1].Value), To: int.Parse(m.Groups[2].Value), With: m.Groups[3].Value)).OrderBy(e => e.From).ThenBy(e => e.To).ToList();
         if (edits.Count == 0 && Drawing().IsMatch(reply)) return reply;
         if (edits.Count == 0) throw new PageDesignException("The change Claude sent back can't be used. Try again.", "Neither edits nor a page in the answer");
         var page = new StringBuilder();
