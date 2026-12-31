@@ -69,4 +69,5 @@ jobs:
       - name: Test
         run: cargo test --workspace --locked --no-fail-fast
       - name: Clippy
+        if: always()
         run: cargo clippy --workspace --all-targets --locked -- -D warnings

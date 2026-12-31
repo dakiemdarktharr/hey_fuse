@@ -22,6 +22,9 @@ internal sealed class Pasting(Func<Pasted?> read, string folder)
 
     public string Folder => folder;
 
+    /// <summary>Not every Windows reads WebP. The others it always does.</summary>
+    private static bool MayBeUnknown(string path) => Path.GetExtension(path).Equals(".webp", StringComparison.OrdinalIgnoreCase);
+
     public static bool IsPicture(string path) => PictureEndings.Contains(Path.GetExtension(path).ToLowerInvariant());
 
     /// <summary>Ctrl+V in <paramref name="box"/> adds pictures and files through <paramref name="add"/>, or says what failed through <paramref name="failed"/>; null clears what it said of the paste before.</summary>
@@ -109,7 +112,8 @@ internal sealed class Pasting(Func<Pasted?> read, string folder)
             picture.Freeze();
             return new Image { Source = picture, Height = height, MaxWidth = height * 2, Stretch = System.Windows.Media.Stretch.Uniform, Margin = new(0, 0, 8, 0) };
         }
-        catch (Exception e) when (e is FileFormatException or OverflowException)
+        // An empty file and one cut off early hold nothing Windows would know them by, so it calls them a kind it does not support.
+        catch (Exception e) when (e is FileFormatException or OverflowException || e is NotSupportedException && !MayBeUnknown(path))
         {
             isDamaged = true;
             return null;

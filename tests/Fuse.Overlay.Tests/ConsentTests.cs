@@ -66,26 +66,28 @@ public partial class OverlayTests
 
     // ---- Damaged pictures
 
-    /// <summary>Files that Windows' decoders fail on in the ways the audit met: a PNG and a TIFF cut off.</summary>
+    /// <summary>Files that Windows' decoders fail on in the ways the audit met: a PNG and a TIFF cut off, and a PNG with nothing in it yet.</summary>
     private static string[] Damaged(string folder)
     {
         Directory.CreateDirectory(folder);
         var png = Shot.Png;
-        string cutPng = Path.Combine(folder, "cut.png"), cutTiff = Path.Combine(folder, "cut.tiff");
+        string cutPng = Path.Combine(folder, "cut.png"), cutTiff = Path.Combine(folder, "cut.tiff"), empty = Path.Combine(folder, "empty.png");
         File.WriteAllBytes(cutPng, png[..40]);
         var encoder = new TiffBitmapEncoder { Compression = TiffCompressOption.None };
         encoder.Frames.Add(BitmapFrame.Create(PanelFactory.ReadImage(png)));
         using var whole = new MemoryStream();
         encoder.Save(whole);
         File.WriteAllBytes(cutTiff, whole.ToArray()[..60]);
-        return [cutPng, cutTiff];
+        File.WriteAllBytes(empty, []);
+        return [cutPng, empty, cutTiff];
     }
 
     [Fact]
     public Task A_damaged_picture_is_left_out_with_the_reason_and_the_box_still_opens() => OnUi(async desk =>
     {
         var files = Damaged(desk.PasteFolder);
-        foreach (var file in files) Assert.Throws<FileFormatException>(() => PanelFactory.ReadImage(File.ReadAllBytes(file)));
+        // Which of the two depends on the version of Windows.
+        foreach (var file in files) Assert.True(Record.Exception(() => PanelFactory.ReadImage(File.ReadAllBytes(file))) is FileFormatException or NotSupportedException);
         var good = Path.Combine(desk.PasteFolder, "good.png");
         File.WriteAllBytes(good, Shot.Png);
         _ = desk.Overlay.AskForTextAsync(new(400, 400));
@@ -102,6 +104,7 @@ public partial class OverlayTests
         var answer = desk.Overlay.AskForTextAsync(new(400, 400));
         await Ui.Settle();
         Assert.DoesNotContain("cut", desk.Words);
+        Assert.DoesNotContain("empty.png", desk.Words);
         Type(desk, "dùng ảnh này", Key.Enter);
         Assert.Equal([good], (await answer)!.Files);
     });
