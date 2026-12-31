@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Panels;
 using Fuse.Overlay.Windows;
@@ -80,6 +81,10 @@ internal sealed class NoteBox : Border
     public TextBox Box => _box;
     public string Note => _box.Text.Trim();
     public List<string> References { get; } = [];
+    /// <summary>What it is about, which stays when the user clicks or circles something else meanwhile. Empty for the whole page.</summary>
+    public IReadOnlyList<PixelPoint> Loop { get; private set; } = [];
+    public PixelRect? Area { get; private set; }
+    public void IsAbout(MockupEditor editor) => (Loop, Area) = ([.. editor.Loop ?? []], editor.Focus);
     public bool IsWaiting { get; private set; }
     public FuseCord? Cord { get; private set; }
 

@@ -89,7 +89,7 @@ internal static class AiBrief
             text.AppendLine(Words.Get("LiveNotes"));
             foreach (var (index, note) in now.Notes.Index())
             {
-                text.Append(CultureInfo.InvariantCulture, $"{index + 1}. ").Append(Quote(note.Text, MostOwnChars)).Append(note.Area is { } area ? " " + Words.Get("LiveNoteAt", Box(area)) : " " + Words.Get("LiveNotePage"));
+                text.Append(CultureInfo.InvariantCulture, $"{flaws.Count + index + 1}. ").Append(Quote(note.Text, MostOwnChars)).Append(note.Area is { } area ? " " + Words.Get("LiveNoteAt", Box(area)) : " " + Words.Get("LiveNotePage"));
                 foreach (var picture in note.Pictures) text.Append(' ').Append(Words.Get("LiveNotePicture", Quote(picture, 400)));
                 text.AppendLine();
             }

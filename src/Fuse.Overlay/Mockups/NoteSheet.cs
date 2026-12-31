@@ -18,7 +18,8 @@ internal static class NoteSheet
     internal const int MostChanges = 30;
 
     /// <summary>The page alone when there is nothing to say about it.</summary>
-    public static BitmapSource Draw(BitmapSource page, IReadOnlyList<MockupNote> notes, IReadOnlyList<string> changes)
+    /// <param name="first">The number of the first note, as on its pin and in the brief.</param>
+    public static BitmapSource Draw(BitmapSource page, IReadOnlyList<MockupNote> notes, IReadOnlyList<string> changes, int first = 1)
     {
         if (notes.Count + changes.Count == 0) return page;
         int column = Math.Clamp(page.PixelWidth * 3 / 10, 300, 620), width = page.PixelWidth + column;
@@ -41,7 +42,7 @@ internal static class NoteSheet
         foreach (var (index, note) in notes.Index())
         {
             var said = note.Text.Length > 0 ? note.Text : string.Join(", ", note.Pictures.Select(System.IO.Path.GetFileName));
-            Say(said, size * 2.2, number: index + 1);
+            Say(said, size * 2.2, number: first + index);
         }
         if (changes.Count > 0)
         {
@@ -61,7 +62,7 @@ internal static class NoteSheet
             {
                 if (note.Area is not { } a) continue;
                 Around(dc, note, a, size);
-                Number(dc, index + 1, new(Math.Clamp(a.X, size, Math.Max(size, page.PixelWidth - size)), Math.Clamp(a.Y, size, Math.Max(size, page.PixelHeight - size))), size);
+                Number(dc, first + index, new(Math.Clamp(a.X, size, Math.Max(size, page.PixelWidth - size)), Math.Clamp(a.Y, size, Math.Max(size, page.PixelHeight - size))), size);
             }
             foreach (var (text, at) in words) dc.DrawText(text, at);
             foreach (var (number, at) in marks) Number(dc, number, at, size);

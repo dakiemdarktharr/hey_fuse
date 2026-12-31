@@ -41,7 +41,7 @@ internal sealed class MockupWindow : IDisposable
         Editor = new MockupEditor(mockup);
         _monitor = Placement.MonitorAt(stage.Monitors, mockup.Source.ScreenBounds.Center);
         View = new MockupView(Editor, Art, _monitor, Copy, close);
-        Editor.Circled += () => OpenNote();
+        Editor.Circled += OpenNote;
         View.NoteWanted += () =>
         {
             if (View.Note is null) OpenNote();
@@ -82,7 +82,7 @@ internal sealed class MockupWindow : IDisposable
     /// chats keep only the picture of a copy and drop the words that came with it.
     /// </summary>
     public BitmapSource CopiedPicture()
-        => Editor.State.IsLive ? NoteSheet.Draw(Picture(), Editor.State.Notes, [.. Left.Where(f => !f.IsDone).Select(f => AiBrief.Left(f.Flaw)), .. AiBrief.LiveChanges(_rebuild, Editor.State)]) : Picture();
+        => Editor.State.IsLive ? NoteSheet.Draw(Picture(), Editor.State.Notes, [.. Left.Where(f => !f.IsDone).Select(f => AiBrief.Left(f.Flaw)), .. AiBrief.LiveChanges(_rebuild, Editor.State)], Left.Length + 1) : Picture();
 
     /// <summary>The review's flaws, or what an earlier check found still not right, without the user's own notes.</summary>
     private PinState[] Left => [.. View.Pins.Where(p => p.Note is null).Select(p => new PinState(p.Number, p.Flaw, p.IsDone))];
@@ -135,15 +135,36 @@ internal sealed class MockupWindow : IDisposable
 
     // ---- Telling Fuse
 
-    private NoteBox OpenNote()
+    private void OpenNote()
     {
         View.FinishRetyping();
+        if (View.Note is { IsWaiting: true } waiting)
+        {
+            // Fuse's answer still has to land here.
+            Editor.Circle(waiting.Loop);
+            return;
+        }
+        // What was written about the circle before stays there. Fuse can do only one at a time, so elsewhere the words go along to the new one.
+        if (View.Note is { IsReady: true } written)
+        {
+            if (Editor.State.IsLive) Keep(written);
+            else
+            {
+                Open(written);
+                return;
+            }
+        }
         var note = new NoteBox(_pasting, _stage.MotionEnabled, Editor.State.IsLive ? Words.Get("LiveNote") : null);
         note.Sent += () => Send(note);
         note.Closed += CloseNote;
+        Open(note);
+    }
+
+    private void Open(NoteBox note)
+    {
+        note.IsAbout(Editor);
         View.OpenNote(note);
         note.Box.Focus();
-        return note;
     }
 
     private void CloseNote()
@@ -160,17 +181,22 @@ internal sealed class MockupWindow : IDisposable
         View.FinishRetyping();
         if (Editor.State.IsLive)
         {
-            // Nothing to wait for: the note goes with the copy.
-            _notes++;
-            Editor.AddNote(new(note.Note, Editor.Focus, [.. note.References]) { Loop = [.. Editor.Loop ?? []] });
+            Keep(note);
             CloseNote();
             return;
         }
-        var revision = new MockupRevision(Editor.State, MockupArt.Encode(Picture()), note.Note, Editor.Focus, Editor.FocusIds(), [.. note.References]);
+        var revision = new MockupRevision(Editor.State, MockupArt.Encode(Picture()), note.Note, note.Area, Editor.FocusIds(note.Loop), [.. note.References]);
         note.Wait();
         _notes++;
         View.Tell(null);
         _revise(revision);
+    }
+
+    /// <summary>On a live page there is nothing to wait for: the note goes with the copy.</summary>
+    private void Keep(NoteBox note)
+    {
+        _notes++;
+        Editor.AddNote(new(note.Note, note.Area, [.. note.References]) { Loop = note.Loop });
     }
 
     /// <summary>Fuse's version, as one step the user can undo, with a line saying what it did.</summary>

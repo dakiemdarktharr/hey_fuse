@@ -362,7 +362,7 @@ public class BoardTests
         // Used boards are done with.
         _ = await desk.OpenAsync();
         Assert.Same(BoardState.Empty, desk.Editor.State);
-        Assert.DoesNotContain("Bảng lần trước", Said());
+        Assert.DoesNotContain("Here is the board from last time", Said());
         Drag(desk.Editor, new(250, 200), new(290, 200));
         desk.Press("Close");
         await Ui.Settle();

@@ -676,7 +676,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
             }
             var monitor = Placement.Primary(_stage.Monitors);
             var line = new System.Windows.Controls.TextBlock { Text = text.Trim(), FontSize = 13.5, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, MaxWidth = 300 }.Id("Hello");
-            var shown = _hello = new PanelView(PanelKind.Island, text.Trim(), line, CloseHello, showClose: false) { MinHeight = 44 };
+            var shown = _hello = new PanelView(PanelKind.Island, text.Trim(), line, CloseHello, showClose: false) { LeastHeight = 44 };
             if (_adjustOnly)
             {
                 // The line lies over the island and says to click it, so a click on the line is that click.

@@ -6,6 +6,7 @@ using System.Windows.Media.Imaging;
 using Fuse.Contracts;
 using Fuse.Overlay.Drawing;
 using Fuse.Overlay.Ideas;
+using Fuse.Overlay.Panels;
 
 namespace Fuse.Overlay.Tests;
 
@@ -72,6 +73,48 @@ public class IdeasTests
         view.Add(new("One", "why", Svg));
         Assert.Equal(1, view.Tab);
         Assert.Equal(Visibility.Visible, web.Visibility);
+    });
+
+    [Fact]
+    public void Another_search_opens_its_own_page_also_in_the_tab_in_front()
+    {
+        var (first, second) = (DesignSite.All[0], DesignSite.All[1]);
+        var pages = new SitePages();
+        Assert.Contains("bakery", pages.Open(first, null, "bakery").AbsoluteUri);
+        // Back in a tab, the user is where they left it.
+        Uri left = new("https://example.com/shot/1");
+        pages.Open(second, left, "bakery");
+        Assert.Equal(left, pages.Open(first, new("https://example.com/2"), "bakery"));
+        pages.Forget();
+        Assert.Contains("bank", pages.Open(first, left, "bank").AbsoluteUri);
+        Assert.Contains("bank", pages.Open(second, null, "bank").AbsoluteUri);
+    }
+
+    [Fact]
+    public void Why_no_layouts_came_is_still_said_after_looking_at_a_site() => Ui.Run(() =>
+    {
+        var view = View(out _);
+        view.Search("bakery");
+        view.EndLayouts("No layouts came.");
+        void Pick(int tab) => OverlayTests.All<PaperButton>(view).First(b => b.Text == (tab == 0 ? Words.Get("IdeasLayouts") : DesignSite.All[tab - 1].Name)).RaiseEvent(new(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        Pick(2);
+        Assert.Equal(Words.Get("IdeasHint"), view.Note);
+        Pick(0);
+        Assert.Equal("No layouts came.", view.Note);
+        view.Clear();
+        Assert.Equal(Words.Get("IdeasDrawing"), view.Note);
+    });
+
+    [Fact]
+    public void A_picture_without_colours_is_not_a_choice_and_a_smooth_blend_has_some() => Ui.Run(() =>
+    {
+        var view = View(out _);
+        Assert.False(view.Look.TakeColours(BitmapSource.Create(64, 64, 96, 96, PixelFormats.Bgra32, null, new byte[64 * 64 * 4], 64 * 4)));
+        Assert.Empty(view.Look.Wishes);
+        var blend = new byte[256 * 256 * 4];
+        for (var i = 0; i < 256 * 256; i++) (blend[i * 4 + 1], blend[i * 4 + 2], blend[i * 4 + 3]) = ((byte)(i / 256), (byte)(i % 256), 255);
+        Assert.True(view.Look.TakeColours(BitmapSource.Create(256, 256, 96, 96, PixelFormats.Bgra32, null, blend, 256 * 4)));
+        Assert.Contains("#", Assert.Single(view.Look.Wishes));
     });
 
     [Fact]

@@ -26,11 +26,11 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
     private readonly Dispatcher _ui = Dispatcher.CurrentDispatcher;
     private readonly string _dataFolder;
     private readonly Action<Uri> _openElsewhere;
-    private readonly Dictionary<DesignSite, string> _lastPages = [];
+    private readonly SitePages _pages = new();
     private Window? _window;
     private IdeasView? _view;
     private WebView2? _web;
-    private DesignSite? _site;
+    private Task? _starting;
     private bool _isBroken;
     private volatile Box? _bounds;
     private sealed record Box(PixelRect Rect);
@@ -57,7 +57,7 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
     });
 
     public void AddLayout(LayoutIdea idea) => Post(() => _view?.Add(idea));
-    public void Search(string query) => Post(() => { _lastPages.Clear(); _view?.Search(query); });
+    public void Search(string query) => Post(() => { _pages.Forget(); _view?.Search(query); });
     public void EndLayouts(string? problem) => Post(() => _view?.EndLayouts(problem));
     public void Close() => Post(Shut);
     public void Pick(PixelRect region) => Post(() => _ = PickAsync(region));
@@ -132,16 +132,21 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
         {
             if (PastedPicture() is { } copied)
             {
-                view.Look.TakeColours(BitmapFrame.Create(new MemoryStream(copied), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
+                Take(BitmapFrame.Create(new MemoryStream(copied), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
                 return;
             }
             var files = new Microsoft.Win32.OpenFileDialog { Filter = Words.Get("LookPictureFiles") + "|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.webp" };
-            if (files.ShowDialog(window) == true && _view == view) view.Look.TakeColours(BitmapFrame.Create(new Uri(files.FileName), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
+            if (files.ShowDialog(window) == true && _view == view) Take(BitmapFrame.Create(new Uri(files.FileName), BitmapCreateOptions.None, BitmapCacheOption.OnLoad));
         }
         catch (Exception e) when (e is IOException or NotSupportedException or UnauthorizedAccessException or FileFormatException or COMException or ArgumentException or OverflowException)
         {
             Noted?.Invoke($"The colours of a picture could not be read: {e.GetType().Name}");
             view.Say(Words.Get("LookPictureBad"));
+        }
+
+        void Take(BitmapSource picture)
+        {
+            if (!view.Look.TakeColours(picture)) view.Say(Words.Get("LookPictureBad"));
         }
     }
 
@@ -174,21 +179,20 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
     private async Task ShowSiteAsync(DesignSite site)
     {
         if (_view is not { } view || _web is not { } web) return;
-        if (_site is { } before && web.Source is { } page && page.Scheme is "https") _lastPages[before] = page.AbsoluteUri;
-        _site = site;
-        var address = _lastPages.TryGetValue(site, out var last) ? new Uri(last) : site.For(view.Query);
+        var address = _pages.Open(site, web.Source, view.Query);
         if (!_isBroken)
         {
             try
             {
-                if (web.CoreWebView2 is null) await StartAsync(web);
-                if (_web == web && _site == site) web.CoreWebView2!.Navigate(address.AbsoluteUri);
+                // Another site picked while it starts waits for the same start: the browser refuses a second one.
+                if (web.CoreWebView2 is null) await (_starting ??= StartAsync(web));
+                if (_web == web && _pages.Current == site) web.CoreWebView2!.Navigate(address.AbsoluteUri);
                 return;
             }
             catch (Exception e) when (e is WebView2RuntimeNotFoundException or COMException or UnauthorizedAccessException or IOException or InvalidOperationException)
             {
                 // Closed while it was starting.
-                if (_web != web) return;
+                if (_web != web || _isBroken && _pages.Current != site) return;
                 _isBroken = true;
                 Noted?.Invoke($"The browser of the ideas window did not start: {e}");
             }
@@ -258,7 +262,7 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
         catch (Exception e) when (e is COMException or InvalidOperationException)
         {
             Noted?.Invoke($"No picture of the page: {e.Message}");
-            _view?.Say(Words.Get("IdeasNoPicture", _site?.Name ?? ""));
+            _view?.Say(Words.Get("IdeasNoPicture", _pages.Current?.Name ?? ""));
             return null;
         }
     }
@@ -314,7 +318,8 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
 
     private void Forget()
     {
-        (_window, _view, _site, _bounds) = (null, null, null, null);
+        (_window, _view, _starting, _bounds) = (null, null, null, null);
+        _pages.Leave();
         _web?.Dispose(); // ends the browser's processes and frees their memory
         _web = null;
     }
@@ -322,4 +327,30 @@ public sealed class IdeasWindow : IIdeasWindow, IDisposable
     public void Dispose() => Shut();
 
     [DllImport("dwmapi")] private static extern int DwmSetWindowAttribute(nint hwnd, int attribute, ref int value, int size);
+}
+
+/// <summary>Which page each site's tab opens: the one the user left there, or else the site's own search.</summary>
+internal sealed class SitePages
+{
+    private readonly Dictionary<DesignSite, Uri> _last = [];
+
+    public DesignSite? Current { get; private set; }
+
+    /// <param name="shown">What the browser shows now, which belongs to the site before.</param>
+    public Uri Open(DesignSite site, Uri? shown, string query)
+    {
+        if (Current is { } before && shown?.Scheme is "https") _last[before] = shown;
+        Current = site;
+        return _last.GetValueOrDefault(site) ?? site.For(query);
+    }
+
+    /// <summary>The browser is gone.</summary>
+    public void Leave() => Current = null;
+
+    /// <summary>Something else is looked for, also in the tab in front.</summary>
+    public void Forget()
+    {
+        _last.Clear();
+        Leave();
+    }
 }

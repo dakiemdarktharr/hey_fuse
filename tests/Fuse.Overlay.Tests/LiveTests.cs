@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Fuse.Contracts;
@@ -267,6 +268,107 @@ public class LiveTests
         {
             if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
         }
+    });
+
+    /// <summary>The editor on the sample page, with what it copies.</summary>
+    private static void InWindow(Action<MockupWindow, Func<string>> act, IReadOnlyList<DesignFlaw>? flaws = null) => Ui.Run(() =>
+    {
+        string? brief = null;
+        var folder = Path.Combine(Path.GetTempPath(), "fuse-test-" + Guid.NewGuid().ToString("N"));
+        using var window = new MockupWindow(new OffscreenStage(), Build(), new Panels.Pasting(() => null, folder), _ => { }, (_, b) => brief = b, folder, () => { }, flaws);
+        try
+        {
+            window.Show();
+            act(window, () =>
+            {
+                Button(window, "CopyForAi").RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+                return brief!;
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
+    });
+
+    private static Panels.PaperButton Button(MockupWindow window, string id) => OverlayTests.All<Panels.PaperButton>(window.View).Single(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b) == id);
+
+    private static void Circle(MockupEditor editor, int x, int y)
+    {
+        editor.Press(new(x, y), loop: true);
+        foreach (var at in new PixelPoint[] { new(x + 200, y), new(x + 200, y + 160), new(x, y + 160), new(x + 2, y + 4) }) editor.Drag(at);
+        editor.Release();
+    }
+
+    [Fact]
+    public void A_second_circle_keeps_the_note_written_for_the_first() => InWindow((window, copy) =>
+    {
+        Circle(window.Editor, 100, 100);
+        window.View.Note!.Box.Text = "Warmer photo";
+        Circle(window.Editor, 500, 450);
+        var kept = Assert.Single(window.Editor.State.Notes);
+        Assert.Equal(("Warmer photo", new PixelRect(100, 100, 200, 160)), (kept.Text, kept.Area!.Value));
+        Assert.Equal("", window.View.Note!.Box.Text);
+        // The new one is about the new circle.
+        window.View.Note.Box.Text = "Larger";
+        Assert.Contains("2. \"Larger\" (at 500, 450,", copy());
+    });
+
+    [Fact]
+    public void A_click_beside_an_open_note_leaves_it_its_circle() => InWindow((window, copy) =>
+    {
+        Circle(window.Editor, 100, 100);
+        window.View.Note!.Box.Text = "Warmer photo";
+        window.Editor.Press(new(5, 5));
+        window.Editor.Release();
+        Assert.NotNull(window.Editor.Loop);
+        Assert.Contains("1. \"Warmer photo\" (at 100, 100,", copy());
+        Assert.Null(window.Editor.Loop);
+    });
+
+    [Fact]
+    public void A_note_has_the_number_of_its_pin_in_the_copy_too() => InWindow((window, copy) =>
+    {
+        window.Editor.AddNote(new("Calmer", new(60, 60, 460, 56), []));
+        Assert.Equal(3, window.View.Pins.Single(p => p.Note is not null).Number);
+        Assert.Contains("3. \"Calmer\"", copy());
+        var page = Panels.PanelFactory.ReadImage(window.Editor.State.Source.Png);
+        Assert.NotEqual(Ui.Pixels(NoteSheet.Draw(page, window.Editor.State.Notes, [])), Ui.Pixels(NoteSheet.Draw(page, window.Editor.State.Notes, [], 3)));
+    }, [new("One", "Fix one", FlawSeverity.Major, new(10, 10, 40, 40)), new("Two", "Fix two", FlawSeverity.Major, new(90, 10, 40, 40))]);
+
+    [Fact]
+    public void Enter_on_a_button_presses_it_and_opens_no_note() => InWindow((window, _) =>
+    {
+        KeyEventArgs Enter() => new(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window.View) ?? new OverlayTests.NoSource(), 0, Key.Enter) { RoutedEvent = Keyboard.PreviewKeyDownEvent };
+        var on = Enter();
+        Button(window, "Close").RaiseEvent(on);
+        Assert.False(on.Handled);
+        Assert.Null(window.View.Note);
+        window.View.RaiseEvent(Enter());
+        Assert.NotNull(window.View.Note);
+    });
+
+    [Fact]
+    public void Words_on_a_turned_card_stay_turned_when_it_gets_another_colour() => Ui.Run(() =>
+    {
+        var page = Build();
+        var source = Panels.PanelFactory.ReadImage(page.Source.Png);
+        var editor = new MockupEditor(page);
+        editor.Select(Panel(page, "Kettles").Id);
+        var card = editor.Find(editor.Selected)!;
+        // By the knob, half round: what was at the top is at the bottom.
+        editor.Press(editor.Knob(card));
+        editor.Drag(new(card.Bounds.Center.X, card.Bounds.Y + card.Bounds.Height + 60));
+        editor.Release();
+        Assert.Equal(180, Math.Abs(editor.Find(card.Id)!.Angle));
+        var photo = page.Elements.First(e => e.Text == "Kettles photo").Bounds.Center;
+        PixelPoint across = new(2 * card.Bounds.Center.X - photo.X, 2 * card.Bounds.Center.Y - photo.Y);
+        editor.Select(card.Id);
+        editor.Recolour("#FFD23F");
+        var art = new MockupArt(source, new LiveSheet(source, page));
+        var pixels = Pixels.From(art.Picture(editor.State, editor.InDrawingOrder, editor.Homes));
+        Assert.Equal(Colors.OrangeRed, pixels.At(across.X, across.Y + 20));
+        Assert.NotEqual(Colors.OrangeRed, pixels.At(photo.X, photo.Y - 20));
     });
 
     [Fact]

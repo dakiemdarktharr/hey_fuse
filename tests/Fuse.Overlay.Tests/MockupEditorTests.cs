@@ -49,6 +49,21 @@ public class MockupEditorTests
     }
 
     [Fact]
+    public void What_was_selected_beside_something_gone_does_not_come_back()
+    {
+        var editor = Editor();
+        editor.Select("button");
+        editor.Remove();
+        editor.Undo();
+        editor.Select("button");
+        editor.Toggle("title");
+        editor.Redo();
+        Assert.Empty(editor.Selection);
+        editor.Toggle("photo");
+        Assert.Equal(["photo"], editor.Selection);
+    }
+
+    [Fact]
     public void A_short_wobble_is_a_click_not_a_move()
     {
         var editor = Editor();
@@ -362,6 +377,31 @@ public partial class OverlayTests
         window.Editor.Undo();
         Assert.Equal(new PixelRect(74, 330, 160, 48), window.Editor.Find("button")!.Bounds);
     });
+
+    [Fact]
+    public Task A_circle_drawn_while_Fuse_works_leaves_the_note_it_will_answer() => OnUi(async desk =>
+    {
+        var window = await OpenMockup(desk);
+        LoopIn(window.Editor, new(60, 325), new(240, 325), new(240, 382), new(60, 382));
+        var note = window.View.Note!;
+        note.Box.Text = "Bigger";
+        // Not sent yet, its words go along to the next circle.
+        LoopIn(window.Editor, new(300, 100), new(420, 100), new(420, 200), new(300, 200));
+        Assert.Same(note, window.View.Note);
+        Enter(note.Box);
+        Assert.Equal(new PixelRect(300, 100, 120, 100), Assert.Single(desk.Revisions).Focus);
+        LoopIn(window.Editor, new(60, 325), new(240, 325), new(240, 382), new(60, 382));
+        Assert.Same(note, window.View.Note);
+        Assert.True(window.IsWaiting);
+        Assert.Equal(new PixelRect(300, 100, 120, 100), window.Editor.Focus);
+    });
+
+    private static void LoopIn(MockupEditor editor, params PixelPoint[] points)
+    {
+        editor.Press(points[0], loop: true);
+        foreach (var p in points.Skip(1)) editor.Drag(p);
+        editor.Release();
+    }
 
     [Fact]
     public Task A_failed_revision_keeps_the_words_and_says_why() => OnUi(async desk =>

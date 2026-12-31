@@ -28,6 +28,8 @@ internal sealed class MockupEditor
     private MockupElement? _held;
     private Edges _edges;
     private List<PixelPoint>? _loop;
+    /// <summary>The loop there was before the one being drawn.</summary>
+    private List<PixelPoint>? _earlier;
 
     private enum Gesture { None, Move, Resize, Loop, Turn }
 
@@ -111,8 +113,15 @@ internal sealed class MockupEditor
         Remember(mockup);
         Commit(mockup);
         _mergeKey = null;
-        if (Find(Selected) is null) Selected = null;
+        DropGone();
         Changed?.Invoke();
+    }
+
+    /// <summary>What is no longer on the page is no longer selected; without its first, nothing is, or the rest would come back with the next click.</summary>
+    private void DropGone()
+    {
+        if (Find(Selected) is null) Selected = null;
+        _also.RemoveAll(id => Selected is null || Find(id) is null);
     }
 
     public void Undo() => Go(-1);
@@ -124,7 +133,7 @@ internal sealed class MockupEditor
         if (_now + step < 0 || _now + step >= _history.Count) return;
         _now += step;
         _mergeKey = null;
-        if (Find(Selected) is null) Selected = null;
+        DropGone();
         Changed?.Invoke();
     }
 
@@ -244,7 +253,7 @@ internal sealed class MockupEditor
             Selected = null;
             _also.Clear();
             _gesture = Gesture.Loop;
-            _loop = [Clamp(at)];
+            (_earlier, _loop) = (_loop, [Clamp(at)]);
         }
         Changed?.Invoke();
     }
@@ -285,9 +294,9 @@ internal sealed class MockupEditor
         var closed = false;
         if (_gesture == Gesture.Loop)
         {
-            // A click on empty paper only puts the selection down.
+            // A click on empty paper only puts the selection down. A note still open keeps its circle.
             if (_loop is { } loop && IsLoop(loop)) closed = true;
-            else _loop = null;
+            else _loop = _earlier;
         }
         else if (_draft is { } draft && Commit(draft))
         {
@@ -303,8 +312,15 @@ internal sealed class MockupEditor
     /// <summary>Drops a gesture that has not ended. A loop already closed stays.</summary>
     public void Cancel()
     {
-        if (_gesture == Gesture.Loop) _loop = null;
+        if (_gesture == Gesture.Loop) _loop = _earlier;
         (_press, _draft, _held, _gesture, Guides) = (null, null, null, Gesture.None, []);
+    }
+
+    /// <summary>Back to the circle of a note that stays open.</summary>
+    public void Circle(IReadOnlyList<PixelPoint> loop)
+    {
+        _loop = loop.Count > 0 ? [.. loop] : null;
+        Changed?.Invoke();
     }
 
     /// <summary>The note it belonged to was closed or sent.</summary>
@@ -606,9 +622,11 @@ internal sealed class MockupEditor
     /// Elements inside or touching the loop: one with a corner or its middle inside it, or one the line passes over.
     /// An element much larger than the loop holds it rather than being circled, so it is left out.
     /// </summary>
-    public IReadOnlyList<string> FocusIds()
+    public IReadOnlyList<string> FocusIds() => FocusIds(_loop ?? []);
+
+    public IReadOnlyList<string> FocusIds(IReadOnlyList<PixelPoint> loop)
     {
-        if (_loop is not { Count: >= 3 } loop) return [];
+        if (loop.Count < 3) return [];
         var area = BoundsOf(loop);
         var most = 4.0 * Math.Max(1, area.Width) * Math.Max(1, area.Height);
         return [.. InDrawingOrder.Where(e => (double)e.Bounds.Width * e.Bounds.Height <= most && Touches(e.Bounds, loop)).Select(e => e.Id)];

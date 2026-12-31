@@ -93,10 +93,13 @@ internal sealed class LookStrip : WrapPanel
         Font.Text = "";
     }
 
-    public void TakeColours(BitmapSource picture)
+    /// <returns>False for a picture without any, such as one that is all see-through.</returns>
+    public bool TakeColours(BitmapSource picture)
     {
-        _picture.Colours = ColoursOf(picture);
+        if (ColoursOf(picture) is not { Count: > 0 } colours) return false;
+        _picture.Colours = colours;
         Choose(_colours, _picture);
+        return true;
     }
 
     /// <summary>The colours that make a picture what it is: the most used ones, no two alike, with a strong colour counting more than a grey.</summary>
@@ -119,7 +122,9 @@ internal sealed class LookStrip : WrapPanel
                 all++;
             }
         var colours = new List<Color>();
-        foreach (var (c, _) in seen.Values.Where(s => s.Count >= all * .004)
+        // In a smooth blend no colour is used often.
+        var often = seen.Values.Where(s => s.Count >= all * .004).ToArray();
+        foreach (var (c, _) in (often.Length > 0 ? often : [.. seen.Values])
             .Select(s => (Colour: Color.FromRgb((byte)(s.R / s.Count), (byte)(s.G / s.Count), (byte)(s.B / s.Count)), s.Count))
             .OrderByDescending(s => s.Count * (1 + 4.0 * (Math.Max(s.Colour.R, Math.Max(s.Colour.G, s.Colour.B)) - Math.Min(s.Colour.R, Math.Min(s.Colour.G, s.Colour.B))) / 255)))
             if (colours.Count < most && colours.All(o => Pixels.Distance(o, c) > 40)) colours.Add(c);

@@ -588,6 +588,8 @@ internal sealed class MockupView : Canvas
         base.OnPreviewKeyDown(e);
         // Typing in the note or over an element is not a key on the page.
         if (e.Handled || _retyping is not null || e.OriginalSource is TextBox) return;
+        // A button that has the keyboard is pressed with these.
+        if (e.Key is Key.Enter or Key.Space && e.OriginalSource is System.Windows.Controls.Primitives.ButtonBase) return;
         e.Handled = OnKey(e.Key, HeldKeys.Now);
     }
 

@@ -59,7 +59,7 @@ internal static class SetupPanel
         if (cord is not null) content.Margin = new(0, 0, 0, 14);
         // Esc is "Later" only where Later is offered. While Fuse checks or installs it does nothing, so a stray key cannot stop the work; once connected it puts the panel away.
         Action escape = later ? () => choose(ClaudeSetupAction.Later) : setup.Stage == ClaudeSetupStage.Ready ? dismiss : () => { };
-        var panel = new PanelView(PanelKind.Island, text, content, escape, showClose: false) { Cord = cord, FirstFocus = first, MinWidth = 300, MinHeight = 46 };
+        var panel = new PanelView(PanelKind.Island, text, content, escape, showClose: false) { Cord = cord, FirstFocus = first, MinWidth = 300, LeastHeight = 46 };
         if (cord is not null) panel.Children.Add(new EdgeFuse(cord, cord.Moves));
         return panel;
     }
