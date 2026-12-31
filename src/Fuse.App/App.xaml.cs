@@ -44,7 +44,7 @@ public partial class App : Application
     private Updater? _updater;
     private CommandBoard _commands = null!;
     private bool _keysFailed;
-    private long _resetAskedAt = long.MinValue;
+    private readonly AskTwice _reset = new();
     private Func<string?> _figmaCode = () => null;
     private ActivationSource? _activation;
     private PowerPointEditor? _powerPoint;
@@ -536,20 +536,26 @@ public partial class App : Application
     /// <summary>Asks once by saying what it does; the same command again within 30 seconds does it.</summary>
     private void ResetFirstLaunch()
     {
-        var now = Environment.TickCount64;
-        if (now - _resetAskedAt > 30_000)
+        if (!_reset.IsAgain())
         {
-            _resetAskedAt = now;
             _overlay!.BeginReply();
             _overlay.AppendReply("Next time Fuse starts it asks for the language and shows how to call it again. Type \"reset first launch\" again to do it.");
             return;
         }
-        _resetAskedAt = long.MinValue;
         _ = ResetAsync();
 
         async Task ResetAsync()
         {
-            await _settings.SaveAsync(_settings.Current with { Language = null, TutorialDone = false });
+            try
+            {
+                await _settings.SaveAsync(_settings.Current with { Language = null, TutorialDone = false });
+            }
+            catch (Exception x) when (x is IOException or UnauthorizedAccessException or InvalidOperationException)
+            {
+                _log.Write(x.ToString());
+                _overlay!.ShowError($"Settings could not be saved: {x.Message}");
+                return;
+            }
             _overlay!.BeginReply();
             _overlay.AppendReply("Reset done. Quit and open Fuse again.");
         }
