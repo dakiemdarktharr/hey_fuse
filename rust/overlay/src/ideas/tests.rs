@@ -88,6 +88,48 @@ fn a_site_opens_while_the_layouts_are_drawn_and_nobody_is_pulled_away_later() {
 }
 
 #[test]
+fn another_search_opens_its_own_page_also_in_the_tab_in_front() {
+    let pages = SitePages::default();
+    let open = |site: usize, shown: Option<&str>, query: &str| {
+        pages.open(site, shown.map(str::to_owned));
+        pages.address(query).unwrap().1
+    };
+    assert!(open(0, None, "bakery").contains("bakery"));
+    // Back in a tab, the user is where they left it.
+    let left = "https://example.com/shot/1";
+    open(1, Some(left), "bakery");
+    assert_eq!(open(0, Some("https://example.com/2"), "bakery"), left);
+    pages.forget();
+    assert_eq!(open(0, Some(left), "bank"), SITES[0].address("bank"));
+    assert_eq!(open(1, None, "bank"), SITES[1].address("bank"));
+}
+
+#[test]
+fn why_no_layouts_came_is_still_said_after_looking_at_a_site() {
+    let Shown { view, host, .. } = view();
+    view.search("bakery");
+    view.end_layouts(Some("No layouts came."));
+    let pick = |tab: &str| host.root().find(tab).unwrap().press();
+    pick("IdeasTab2");
+    assert_eq!(view.note(), words::get("IdeasHint"));
+    pick("IdeasTab0");
+    assert_eq!(view.note(), "No layouts came.");
+    view.clear();
+    assert_eq!(view.note(), words::get("IdeasDrawing"));
+}
+
+#[test]
+fn a_picture_without_colours_is_not_a_choice_and_a_smooth_blend_has_some() {
+    let Shown { view, .. } = view();
+    assert!(!view.look.take_colours(&Image::new(64, 64, vec![0; 64 * 64 * 4])));
+    assert!(view.look.wishes().is_empty());
+    let blend: Vec<u8> = (0..=255).flat_map(|y| (0..=255).flat_map(move |x| [x, y, 0, 255])).collect();
+    assert!(view.look.take_colours(&Image::new(256, 256, blend)));
+    let wishes = view.look.wishes();
+    assert!(wishes.len() == 1 && wishes[0].contains('#'), "{wishes:?}");
+}
+
+#[test]
 fn colours_and_a_font_can_be_picked_and_what_is_left_alone_is_not_said() {
     let Shown { view, host, .. } = view();
     view.add(idea("One"));

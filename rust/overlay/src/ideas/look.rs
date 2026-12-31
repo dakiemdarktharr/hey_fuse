@@ -147,9 +147,15 @@ impl LookStrip {
         self.picture().set_colours(vec![]);
         self.font.set_text("");
     }
-    pub fn take_colours(&self, picture: &Image) {
-        self.picture().set_colours(colours_of(picture));
+    /// False for a picture without any, such as one that is all see-through.
+    pub fn take_colours(&self, picture: &Image) -> bool {
+        let colours = colours_of(picture);
+        if colours.is_empty() {
+            return false;
+        }
+        self.picture().set_colours(colours);
         choose(&self.colours, Some(self.picture()));
+        true
     }
 }
 
@@ -182,9 +188,12 @@ pub fn colours_of(picture: &Image) -> Vec<String> {
             all += 1;
         }
     }
+    let is_often = |s: &Seen| s.count as f64 >= all as f64 * 0.004;
+    // In a smooth blend no colour is used often.
+    let is_blend = !seen.iter().any(is_often);
     let mut found: Vec<(Color, f64)> = seen
         .iter()
-        .filter(|s| s.count as f64 >= all as f64 * 0.004)
+        .filter(|s| is_blend || is_often(s))
         .map(|s| {
             let [r, g, b] = s.sum.map(|v| (v / s.count) as u8);
             let strength = (r.max(g).max(b) - r.min(g).min(b)) as f64 / 255.0;

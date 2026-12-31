@@ -63,6 +63,8 @@ pub struct IdeasView {
     tab: Cell<usize>,
     has_picked: Cell<bool>,
     is_drawing: Cell<bool>,
+    /// Why no layouts came.
+    problem: RefCell<Option<String>>,
     used: Rc<dyn Fn()>,
     site_wanted: Box<dyn Fn(usize)>,
 }
@@ -121,6 +123,7 @@ impl IdeasView {
                 tab: Cell::default(),
                 has_picked: Cell::default(),
                 is_drawing: Cell::default(),
+                problem: RefCell::default(),
                 used: asks.used,
                 site_wanted: asks.site_wanted,
             }
@@ -160,6 +163,7 @@ impl IdeasView {
         self.query.borrow_mut().clear();
         self.has_picked.set(false);
         self.is_drawing.set(true);
+        self.problem.take();
         self.tabs()[1..].iter().for_each(|t| t.el.show(false));
         self.tabs()[0].set_text(words::get("IdeasLayouts"));
         self.show(0);
@@ -205,6 +209,7 @@ impl IdeasView {
 
     pub fn end_layouts(&self, problem: Option<&str>) {
         self.is_drawing.set(false);
+        self.problem.replace(problem.map(str::to_owned));
         self.say(problem.unwrap_or(words::get("IdeasHint")));
     }
     pub fn say(&self, words: &str) {
@@ -221,7 +226,9 @@ impl IdeasView {
         self.scroll.show(tab == 0);
         // Hidden, not collapsed: the browser keeps its size and does not lay the page out again.
         self.web.set_visibility(if tab == 0 { Visibility::Hidden } else { Visibility::Visible });
-        self.say(words::get(if tab == 0 && self.is_drawing.get() { "IdeasDrawing" } else { "IdeasHint" }));
+        let problem = self.problem.borrow().clone().filter(|_| tab == 0);
+        let is_drawing = tab == 0 && self.is_drawing.get();
+        self.say(problem.as_deref().unwrap_or(words::get(if is_drawing { "IdeasDrawing" } else { "IdeasHint" })));
         self.update_use();
         if tab > 0 {
             (self.site_wanted)(tab - 1);

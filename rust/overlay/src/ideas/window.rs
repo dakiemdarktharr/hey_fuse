@@ -58,7 +58,7 @@ impl IdeasWindow for Ideas {
     fn search(&self, query: &str) {
         let query = query.to_owned();
         self.home.ask(move |desk| {
-            desk.last_pages.borrow_mut().clear();
+            desk.pages.forget();
             desk.with(|o| o.view.search(&query));
         });
     }
@@ -82,9 +82,41 @@ pub(super) struct Opened {
     pub window: Rc<Ordinary>,
     pub view: Rc<IdeasView>,
     web: Rc<Web>,
-    /// The one of [`SITES`] shown last.
-    site: Cell<Option<usize>>,
     is_starting: Cell<bool>,
+}
+
+/// Which page the tab of each of [`SITES`] opens: the one the user left there, or else the site's own search.
+#[derive(Default)]
+pub(super) struct SitePages {
+    last: RefCell<HashMap<usize, String>>,
+    /// The site shown last.
+    current: Cell<Option<usize>>,
+}
+
+impl SitePages {
+    /// `shown`: what the browser shows now, which belongs to the site before.
+    pub fn open(&self, site: usize, shown: Option<String>) {
+        if let (Some(before), Some(page)) = (self.current.replace(Some(site)), shown)
+            && page.starts_with("https:")
+        {
+            self.last.borrow_mut().insert(before, page);
+        }
+    }
+    /// The site in front, and what it is to show.
+    pub fn address(&self, query: &str) -> Option<(usize, String)> {
+        let site = self.current.get()?;
+        let last = self.last.borrow().get(&site).cloned();
+        Some((site, last.unwrap_or_else(|| SITES[site].address(query))))
+    }
+    /// The browser is gone.
+    fn leave(&self) {
+        self.current.set(None);
+    }
+    /// Something else is looked for, also in the tab in front.
+    pub fn forget(&self) {
+        self.last.borrow_mut().clear();
+        self.leave();
+    }
 }
 
 /// The window on its own thread.
@@ -92,8 +124,7 @@ pub(super) struct Desk {
     folder: PathBuf,
     outside: Outside,
     bounds: Arc<Mutex<Option<PixelRect>>>,
-    /// Where the user was on each site, to come back to.
-    last_pages: RefCell<HashMap<usize, String>>,
+    pages: SitePages,
     /// The browser did not start, and is not tried again.
     is_broken: Cell<bool>,
     open: RefCell<Option<Rc<Opened>>>,
@@ -107,7 +138,7 @@ impl Desk {
             folder,
             outside,
             bounds,
-            last_pages: RefCell::default(),
+            pages: SitePages::default(),
             is_broken: Cell::default(),
             open: RefCell::default(),
             #[cfg(test)]
@@ -183,7 +214,7 @@ impl Desk {
         #[cfg(not(test))]
         let window = windows::large(&monitors, near, "Fuse", LEAST, root)?;
 
-        let opened = Rc::new(Opened { window, view, web, site: Cell::default(), is_starting: Cell::default() });
+        let opened = Rc::new(Opened { window, view, web, is_starting: Cell::default() });
         let (me, this) = (Rc::downgrade(self), Rc::downgrade(&opened));
         opened.window.on_closed(move || {
             // From the taskbar or with Alt+F4: nothing was chosen.
@@ -252,7 +283,11 @@ impl Desk {
             return;
         }
         match picture {
-            Ok(Some(picture)) => opened.view.look.take_colours(&picture),
+            Ok(Some(picture)) => {
+                if !opened.view.look.take_colours(&picture) {
+                    opened.view.say(words::get("LookPictureBad"));
+                }
+            }
             Ok(None) => {}
             Err(e) => {
                 // Not the message, which may name the file.
@@ -267,11 +302,7 @@ impl Desk {
     fn show_site(self: &Rc<Self>, site: usize) {
         let Some(opened) = self.opened() else { return };
         let browser = opened.web.browser();
-        if let (Some(before), Some(page)) = (opened.site.replace(Some(site)), browser.as_ref().and_then(|b| b.address()))
-            && page.starts_with("https:")
-        {
-            self.last_pages.borrow_mut().insert(before, page);
-        }
+        self.pages.open(site, browser.as_ref().and_then(|b| b.address()));
         opened.web.settle();
         if let Some(browser) = browser {
             self.go(&opened, &browser);
@@ -295,13 +326,8 @@ impl Desk {
             });
         }
     }
-    fn address(&self, opened: &Opened) -> Option<(usize, String)> {
-        let site = opened.site.get()?;
-        let last = self.last_pages.borrow().get(&site).cloned();
-        Some((site, last.unwrap_or_else(|| SITES[site].address(&opened.view.query()))))
-    }
     fn go(&self, opened: &Opened, browser: &Browser) {
-        if let Some((_, address)) = self.address(opened)
+        if let Some((_, address)) = self.pages.address(&opened.view.query())
             && let Err(e) = browser.go_to(&address)
         {
             self.give_up(opened, &e);
@@ -313,7 +339,7 @@ impl Desk {
         self.show_elsewhere(opened);
     }
     fn show_elsewhere(&self, opened: &Opened) {
-        if let Some((site, address)) = self.address(opened) {
+        if let Some((site, address)) = self.pages.address(&opened.view.query()) {
             if let Err(why) = (self.outside.open_elsewhere)(&address) {
                 (self.outside.noted)(format!("The site did not open in the browser either: {why}"));
             }
@@ -352,7 +378,7 @@ impl Desk {
     }
     fn no_picture(&self, opened: &Opened, why: &str) {
         (self.outside.noted)(format!("No picture of the page: {why}"));
-        let site = opened.site.get().map_or("", |s| SITES[s].name);
+        let site = self.pages.current.get().map_or("", |s| SITES[s].name);
         opened.view.say(&words::fill("IdeasNoPicture", &[&site]));
     }
 
@@ -399,6 +425,7 @@ impl Desk {
     }
     fn forget(&self) {
         let opened = self.open.borrow_mut().take();
+        self.pages.leave();
         if let Some(opened) = opened {
             opened.web.close();
         }
