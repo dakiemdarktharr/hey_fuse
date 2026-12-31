@@ -18,6 +18,8 @@
     <!-- The terminology page: the terms, and the clips drawn by code. -->
     <EmbeddedResource Include="Terms\page\*" LogicalName="terms.%(Filename)%(Extension)" />
     <InternalsVisibleTo Include="Fuse.Overlay.Tests" />
+    <!-- Its tests open the real editor on a pretend desktop. -->
+    <InternalsVisibleTo Include="Fuse.App.Tests" />
     <InternalsVisibleTo Include="Fuse.Overlay.Demo" />
   </ItemGroup>
 </Project>

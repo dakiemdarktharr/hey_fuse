@@ -43,6 +43,7 @@ public class StackingTests
             public bool IsActive => real.IsActive;
             public bool KeepsAppInFront { get => real.KeepsAppInFront; set => real.KeepsAppInFront = value; }
             public event Action? Deactivated { add => real.Deactivated += value; remove => real.Deactivated -= value; }
+            public event Action? PutAway { add => real.PutAway += value; remove => real.PutAway -= value; }
             public void Show(PixelRect bounds) => real.Show(bounds);
             public void Hide() => real.Hide();
             public void ReleaseFocus() => real.ReleaseFocus();
@@ -269,6 +270,25 @@ public class StackingTests
         ActivateEach((FrameworkElement)overlay.Host.Root, overlay.Layer.Island, overlay.Mockup!.View);
     });
 
+    [Fact]
+    public void A_real_editor_window_is_there_when_it_is_said_to_be_and_Alt_F4_ends_it() => OnScreen(overlay =>
+    {
+        const int close = 0x10;
+        var closed = new List<MockupSession>();
+        overlay.MockupClosed += closed.Add;
+        var opening = overlay.ShowMockupAsync(Samples.Pricing(), [], null);
+        Draw();
+        Assert.True(opening.Wait(TimeSpan.FromSeconds(5)) && opening.Result);
+        var window = WindowTests.Handle(overlay.Mockup!.View);
+        Assert.True(IsWindowVisible(window));
+        // What Alt+F4 ends in.
+        SendMessage(window, close, 0, 0);
+        Draw();
+        Assert.False(IsWindowVisible(window));
+        Assert.False(overlay.IsEditing);
+        Assert.Single(closed);
+    });
+
     /// <summary>Two windows of one layer, of which the hindmost counts, and every layer there is.</summary>
     [Fact]
     public void Every_layer_stays_in_its_place_whichever_is_activated() => WindowTests.OnOwnThread(stage =>
@@ -297,6 +317,7 @@ public class StackingTests
 
     [DllImport("user32")] private static extern nint SetActiveWindow(nint hwnd);
     [DllImport("user32")] private static extern nint GetActiveWindow();
+    [DllImport("user32")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool IsWindowVisible(nint hwnd);
 
     private const uint NoSize = 1, NoMove = 2, NoSendChanging = 0x400;
 

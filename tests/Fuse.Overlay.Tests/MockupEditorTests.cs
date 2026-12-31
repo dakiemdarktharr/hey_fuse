@@ -505,6 +505,27 @@ public partial class OverlayTests
     });
 
     [Fact]
+    public Task Whoever_opens_the_editor_hears_when_it_is_there_or_was_called_off_in_time() => OnUi(async desk =>
+    {
+        var closed = 0;
+        desk.Overlay.MockupClosed += _ => closed++;
+        using var stop = new CancellationTokenSource();
+        // This thread is busy with the test, so the editor cannot be open yet.
+        var opening = desk.Overlay.ShowMockupAsync(Samples.Pricing(), [], null, stop.Token);
+        Assert.False(opening.IsCompleted);
+        stop.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => opening);
+        await Ui.Settle();
+        Assert.False(desk.Overlay.IsEditing);
+
+        Assert.True(await desk.Overlay.ShowMockupAsync(Samples.Pricing(), Samples.PricingFlaws, "2 of 3"));
+        Assert.True(desk.Stage.Visible(SurfaceLayer.Board)!.IsActive);
+        Assert.Equal("2 of 3", Editor(desk).View.Told);
+        Assert.Equal(Samples.PricingFlaws.Length, Editor(desk).View.Pins.Count);
+        Assert.Equal(0, closed);
+    });
+
+    [Fact]
     public Task Pins_are_never_in_the_copied_picture() => OnUi(async desk =>
     {
         desk.Overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);
@@ -552,6 +573,8 @@ public partial class OverlayTests
         Assert.Null(desk.Overlay.Mockup);
         Assert.Null(desk.Stage.Visible(SurfaceLayer.Board));
         Assert.Contains("cannot draw", desk.Words);
+        // Whoever asked is told as well.
+        Assert.False(await desk.Overlay.ShowMockupAsync(wrongSize, [], null));
         // An answer after the editor was closed is dropped.
         desk.Overlay.UpdateMockup(new(Samples.Pricing(), "Done"));
         await Ui.Settle();

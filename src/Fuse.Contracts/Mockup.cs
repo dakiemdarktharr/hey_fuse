@@ -51,6 +51,11 @@ public sealed record Mockup(Screenshot Source, string BackgroundHex, IReadOnlyLi
     /// <see cref="MockupElement.FillHex"/> and <see cref="MockupElement.TextHex"/> are the colours measured there.
     /// </summary>
     public bool IsLive { get; init; }
+    /// <summary>
+    /// The title of the window a live page was in, to tell it from another document that looks alike. Kept in memory with the page's own
+    /// picture for as long as that is; never in a brief, the log or the usage stats.
+    /// </summary>
+    public string? WindowTitle { get; init; }
     public IReadOnlyList<MockupArrangement> Arranged { get; init; } = [];
     public IReadOnlyList<MockupNote> Notes { get; init; } = [];
 }
@@ -91,4 +96,5 @@ public sealed class MockupException(string userMessage, string detail, Exception
 /// <summary>
 /// For usage stats only: how one editor was used, as counts, raised once when it closes. Never what it showed or said.
 /// </summary>
+/// <param name="Copies">How often it was put on the clipboard. Not whether it was pasted, nor whether anything was changed after it.</param>
 public sealed record MockupSession(int Moves, int Resizes, int Retypes, int MotionsSet, int Notes, int PinsDone, int Copies, TimeSpan Open);

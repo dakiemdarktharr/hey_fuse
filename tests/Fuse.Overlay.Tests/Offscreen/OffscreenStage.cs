@@ -46,8 +46,13 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
         DisplayChanged?.Invoke();
     }
 
+    /// <summary>Windows will not make a window for this layer, or will not bring it up.</summary>
+    public Func<SurfaceLayer, Exception?>? CreateFails { get; set; }
+    public Func<SurfaceLayer, Exception?>? ActivateFails { get; set; }
+
     public ISurface Create(FrameworkElement content, SurfaceLayer layer)
     {
+        if (CreateFails?.Invoke(layer) is { } failure) throw failure;
         var surface = new Surface(this, content, layer);
         Surfaces.Add(surface);
         return surface;
@@ -165,7 +170,16 @@ internal sealed class OffscreenStage(params MonitorArea[] monitors) : IStage
             Deactivate();
         }
 
-        public bool Activate() => !stage.RefuseFocus && (IsActive = true);
+        public bool Activate() => stage.ActivateFails?.Invoke(layer) is { } failure ? throw failure : !stage.RefuseFocus && (IsActive = true);
+
+        public event Action? PutAway;
+
+        /// <summary>The user pressed Alt+F4 on it: the real one hides itself and says so.</summary>
+        public void PressAltF4()
+        {
+            Hide();
+            PutAway?.Invoke();
+        }
 
         /// <summary>The user clicked somewhere else.</summary>
         public void Deactivate()

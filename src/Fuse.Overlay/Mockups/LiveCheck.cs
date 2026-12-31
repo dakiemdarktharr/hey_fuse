@@ -10,6 +10,13 @@ namespace Fuse.Overlay.Mockups;
 public static class LiveCheck
 {
     private const int MostFlaws = 12;
+    /// <summary>How much of what has a name must be there again for it to be the same page: little, for it may be scrolled.</summary>
+    private const double SamePage = .4;
+    /// <summary>
+    /// The same under another title. Two documents of one app share its bars and often their layout, so nearly everything the user left
+    /// alone must be there; what a title counts, or a new one, still does not hide the page.
+    /// </summary>
+    private const double SamePageRenamed = .9;
 
     /// <param name="Landed">How many of the changes are there.</param>
     /// <param name="Wanted">How many there were.</param>
@@ -35,9 +42,16 @@ public static class LiveCheck
                 free[Key(e)!].Remove(match);
                 seen[e.Id] = match;
             }
-        if (named.Length == 0 || seen.Count < Math.Max(1, named.Length * .4)) return null;
+        if (named.Length == 0 || seen.Count < Math.Max(1, named.Length * SamePage)) return null;
         MockupElement[] still = [.. named.Where(e => seen.ContainsKey(e.Id) && all.TryGetValue(e.Id, out var w) && w.Bounds == e.Bounds)];
         int dx = Middle(still.Select(e => seen[e.Id].Bounds.X - e.Bounds.X)), dy = Middle(still.Select(e => seen[e.Id].Bounds.Y - e.Bounds.Y));
+        if (before.WindowTitle != now.WindowTitle)
+        {
+            // Not a panel, which is named after what is on it, nor what has scrolled out of the window.
+            MockupElement[] alone = [.. named.Where(e => e.Kind != MockupKind.Box && all.TryGetValue(e.Id, out var w) && w.Text == e.Text
+                && LivePage.Meet(Moved(e.Bounds, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) is not null)];
+            if (alone.Length == 0 || alone.Count(e => seen.ContainsKey(e.Id)) < alone.Length * SamePageRenamed) return null;
+        }
 
         int landed = 0, asked = 0;
         var left = new List<DesignFlaw>();

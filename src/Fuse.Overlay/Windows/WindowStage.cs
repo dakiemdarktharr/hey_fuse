@@ -258,7 +258,12 @@ internal sealed class WindowStage : IStage, IDisposable
             {
                 if (_disposed) return;
                 e.Cancel = true;
-                _window.Dispatcher.BeginInvoke(Hide);
+                _window.Dispatcher.BeginInvoke(() =>
+                {
+                    if (_disposed) return;
+                    Hide();
+                    PutAway?.Invoke();
+                });
             };
         }
 
@@ -269,6 +274,7 @@ internal sealed class WindowStage : IStage, IDisposable
         public bool IsActive { get; private set; }
         public PixelRect Bounds { get; private set; }
         public event Action? Deactivated;
+        public event Action? PutAway;
 
         private nint OnMessage(nint hwnd, int message, nint wParam, nint lParam, ref bool handled)
         {

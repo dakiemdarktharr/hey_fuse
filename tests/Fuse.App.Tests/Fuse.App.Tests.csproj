@@ -10,6 +10,11 @@
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The overlay tests' pretend desktop and page, so that adjusting can be followed through the real editor without showing a window. -->
+    <Compile Include="..\Fuse.Overlay.Tests\Offscreen\OffscreenStage.cs" Link="Offscreen\OffscreenStage.cs" />
+    <Compile Include="..\Fuse.Overlay.Tests\Offscreen\LiveSamples.cs" Link="Offscreen\LiveSamples.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\..\src\Fuse.App\Fuse.App.csproj" />
   </ItemGroup>
 </Project>

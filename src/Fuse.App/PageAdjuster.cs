@@ -3,6 +3,19 @@ using Fuse.Overlay.Mockups;
 
 namespace Fuse.App;
 
+/// <summary>What one attempt to adjust came to. For usage stats, which send the word in snake case, such as "no_window".</summary>
+internal enum AdjustOutcome
+{
+    /// <summary>First, so that anything not said otherwise is one.</summary>
+    Error,
+    NoWindow,
+    Covered,
+    NoParts,
+    Cancelled,
+    /// <summary>The editor is on the screen. Says nothing about what the user then did in it.</summary>
+    Success,
+}
+
 /// <summary>
 /// The page in front, at once as parts to drag, without any AI. When the user copied changes of this same page before, it also says which
 /// of them their AI has made, with what is left pinned on the page.
@@ -45,35 +58,45 @@ internal sealed class PageAdjuster : IDisposable
         }
     }
 
+    /// <summary>
+    /// Which way of counting an "adjust" event follows. Events without it come from 1.0.0 and before: their "ok" also covers failures, and
+    /// an attempt without a window is missing. The app version can't tell them apart, since a build made without -p:Version says 1.0.0 too,
+    /// and neither can the day of arrival, since unsent events wait on the PC. Raise it when an outcome or what counts as an attempt changes.
+    /// </summary>
+    internal const int Counting = 2;
+
+    /// <summary>One attempt. However it ends, it is counted once, also when it was called off before it began.</summary>
     public async Task AdjustAsync(CancellationToken ct)
     {
-        var handle = _window();
-        if (_bounds() is not { } window)
-        {
-            _overlay.ShowError("No window is open to adjust. Open your page, then try again.");
-            return;
-        }
         var started = Environment.TickCount64;
-        var outcome = "ok";
+        var outcome = AdjustOutcome.Error;
         var parts = 0;
         try
         {
+            ct.ThrowIfCancellationRequested();
+            var handle = _window();
+            if (_bounds() is not { } window)
+            {
+                _overlay.ShowError("No window is open to adjust. Open your page, then try again.");
+                outcome = AdjustOutcome.NoWindow;
+                return;
+            }
             var shooting = _capture(handle, window, ct);
             var reading = _reader.ReadAsync(window.Center, PageBudget, ct);
             await Task.WhenAll(shooting, reading);
             var (app, elements) = await reading;
             if (handle != 0 && app.WindowHandle != handle)
             {
-                outcome = "covered";
                 _overlay.ShowError("Another window lies over your page. Move it away, then try again.");
+                outcome = AdjustOutcome.Covered;
                 return;
             }
             var shot = await shooting;
             var page = await Task.Run(() => LivePage.Build(shot, app, elements), ct);
             if (page is null)
             {
-                outcome = "no_parts";
                 _overlay.ShowError(NoParts);
+                outcome = AdjustOutcome.NoParts;
                 return;
             }
             parts = page.Elements.Count;
@@ -82,20 +105,27 @@ internal sealed class PageAdjuster : IDisposable
             var checks = await Task.Run(() => copied.Select(c => (Copy: c, Result: LiveCheck.Compare(c.Before, c.Wanted, page))).Where(c => c.Result is not null).ToArray(), ct);
             int landed = checks.Sum(c => c.Result!.Landed), wanted = checks.Sum(c => c.Result!.Wanted);
             DesignFlaw[] left = [.. checks.SelectMany(c => c.Result!.Left)];
-            // Notes are judged by the user, once; what is measured stays until it is there.
+            var say = checks.Length == 0 ? null : landed == wanted && left.Length == 0 ? "Every change is there." : $"{landed} of {wanted} changes are there.";
+            if (!await _overlay.ShowMockupAsync(page, left, say, ct))
+            {
+                _log($"Page taken apart into {parts} parts, but its editor could not be opened.");
+                return;
+            }
+            outcome = AdjustOutcome.Success;
+            // Notes are judged by the user, once; what is measured stays until it is there. Only now that it was seen.
             lock (_copied)
                 foreach (var done in checks.Where(c => c.Result!.Landed == c.Result.Wanted && c.Result.Left.All(l => l.Severity != FlawSeverity.Critical))) _copied.Remove(done.Copy);
-            _overlay.ShowMockup(page, left, checks.Length == 0 ? null : landed == wanted && left.Length == 0 ? "Every change is there." : $"{landed} of {wanted} changes are there.");
             _log($"Page taken apart: {parts} parts in {Environment.TickCount64 - started} ms{(checks.Length > 0 ? $", {landed} of {wanted} changes landed" : "")}.");
         }
-        catch (OperationCanceledException)
+        // One nobody asked for is a part of Fuse that gave up: an error, as the user is told.
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            outcome = "cancelled";
+            outcome = AdjustOutcome.Cancelled;
             throw;
         }
         finally
         {
-            _track("adjust", new Dictionary<string, object?> { ["parts"] = parts, ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome });
+            _track("adjust", new Dictionary<string, object?> { ["parts"] = parts, ["ms"] = Environment.TickCount64 - started, ["outcome"] = outcome, ["counting"] = Counting });
         }
     }
 

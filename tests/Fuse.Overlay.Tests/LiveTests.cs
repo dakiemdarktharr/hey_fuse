@@ -11,9 +11,9 @@ namespace Fuse.Overlay.Tests;
 /// <summary>A web page taken apart, changed by hand, written down for another AI and looked at again. Points are image pixels of the page.</summary>
 public class LiveTests
 {
-    private static Mockup Build(IEnumerable<LiveSamples.Part>? parts = null)
+    private static Mockup Build(IEnumerable<LiveSamples.Part>? parts = null, string title = "Repair café")
     {
-        var (shot, app, elements) = LiveSamples.Window(parts);
+        var (shot, app, elements) = LiveSamples.Window(parts, title);
         return LivePage.Build(shot, app, elements)!;
     }
 
@@ -354,6 +354,33 @@ public class LiveTests
         editor.Toggle(Panel(page, "Bikes").Id);
         editor.Arrange();
         Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build())));
+    });
+
+    [Fact]
+    public void Under_another_title_only_nearly_the_same_page_is_compared() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Select(Part(page, "See the dates").Id);
+        editor.Nudge(0, 110);
+        // Its title counts messages now, and it is scrolled.
+        var scrolled = Change(p => p with { Place = Rect.Offset(p.Place, 0, -130) }).Where(p => p.Place.Y > 0);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build(scrolled, "(3) Repair café"))));
+        // Another of the same kind: every card, place and button, but other words in some.
+        var other = Change(p => p.Name switch { "Fix things together" => p with { Name = "Sew things together" }, "Lamps" => p with { Name = "Coats" }, "Lamps photo" => p with { Name = "Coats photo" }, _ => p });
+        Assert.Null(LiveCheck.Compare(page, editor.State, Build(other, "Sewing café")));
+        // Under its own title the page may have changed as much as that.
+        Assert.NotNull(LiveCheck.Compare(page, editor.State, Build(other)));
+    });
+
+    [Fact]
+    public void The_window_title_stays_out_of_the_brief() => Ui.Run(() =>
+    {
+        var page = Build(title: "Private tab");
+        Assert.Equal("Private tab", page.WindowTitle);
+        var editor = new MockupEditor(page);
+        editor.Retype(Part(page, "Book a seat").Id, "Book a bench");
+        Assert.DoesNotContain("Private tab", Brief(page, editor.State));
     });
 
     [Fact]

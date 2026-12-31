@@ -49,7 +49,7 @@ public static class LivePage
 
         double sx = (double)shot.ScreenBounds.Width / shot.Width, sy = (double)shot.ScreenBounds.Height / shot.Height;
         var screen = new PixelRect(shot.ScreenBounds.X + (int)Math.Round(place.X * sx), shot.ScreenBounds.Y + (int)Math.Round(place.Y * sy), (int)Math.Round(place.Width * sx), (int)Math.Round(place.Height * sy));
-        return new(new(MockupArt.Encode(pixels.Freeze()), pixels.Width, pixels.Height, screen), Pixels.Hex(pixels.Look(all).Ground), ordered, []) { IsLive = true };
+        return new(new(MockupArt.Encode(pixels.Freeze()), pixels.Width, pixels.Height, screen), Pixels.Hex(pixels.Look(all).Ground), ordered, []) { IsLive = true, WindowTitle = app.WindowTitle };
 
         void Add(PixelRect at, MockupKind kind, string? text, string? control)
         {

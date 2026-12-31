@@ -85,6 +85,12 @@ public interface IOverlay
     void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws) => ShowMockup(mockup);
     /// <param name="say">One line in the editor's strip, such as how many changes landed; null for none.</param>
     void ShowMockup(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say) => ShowMockup(mockup, flaws);
+    /// <summary>As <see cref="ShowMockup(Mockup, IReadOnlyList{DesignFlaw}, string?)"/>, and says whether it worked.</summary>
+    /// <returns>
+    /// True once the editor is on the screen; false when it could not be drawn, which the user has then been told. Any other failure is
+    /// thrown, and so is a cancellation that came before the editor was opened, which then stays shut.
+    /// </returns>
+    Task<bool> ShowMockupAsync(Mockup mockup, IReadOnlyList<DesignFlaw> flaws, string? say, CancellationToken ct = default);
     /// <summary>Replaces the editor's mockup with the changed one and shows the summary; the user's earlier version stays one undo away.</summary>
     void UpdateMockup(MockupChange change);
     /// <summary>Ends the wait in the editor with a message; the mockup stays as it was.</summary>

@@ -53,4 +53,6 @@ internal interface ISurface : IDisposable
     /// <summary>Clicks reach the content while the user's own app stays in front.</summary>
     bool KeepsAppInFront { get; set; }
     event Action? Deactivated;
+    /// <summary>The user closed it from outside its content, as with Alt+F4. It is hidden already.</summary>
+    event Action? PutAway;
 }
