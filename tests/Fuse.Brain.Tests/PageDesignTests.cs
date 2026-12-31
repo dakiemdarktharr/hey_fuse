@@ -94,6 +94,14 @@ public class PageDesignTests
         Assert.Equal(Page, (await Revise(designer, Page)).Svg);
     }
 
+    [Fact]
+    public async Task Edits_to_the_first_and_last_line_keep_all_between_them()
+    {
+        await using var designer = Designer(s => s.ReplaceLineEndings(""));
+        var changed = await Revise(designer, "SUMMARY: Taller.\nEDIT 1-1\n<svg viewBox=\"0 0 1440 3400\">\nEND\nEDIT 6-6\n<circle r=\"4\"/>\n</svg>\nEND");
+        Assert.Equal(new("<svg viewBox=\"0 0 1440 3400\"><g><text x=\"1\">HOW</text></g><rect width=\"9\" height=\"9\"/><circle r=\"4\"/></svg>", 1440, 3400, "Taller."), changed);
+    }
+
     [Theory]
     [InlineData("EDIT 5-99\nEND")]
     [InlineData("EDIT 3-4\nEND\nEDIT 4-5\nEND")]

@@ -14,6 +14,11 @@ if (args is ["fake-install", var home, var mode])
         Console.Error.WriteLine("Failed to get a valid version from downloads.claude.ai (got unexpected content). See https://www.anthropic.com/supported-countries");
         return 1;
     }
+    if (mode == "hang")
+    {
+        File.WriteAllText(Path.Combine(home, "pid.tmp"), Environment.ProcessId.ToString());
+        File.Move(Path.Combine(home, "pid.tmp"), Path.Combine(home, "installer-pid.txt"), overwrite: true); // whole, so a test never reads half of it
+    }
     using (var file = File.Create(download))
         for (var i = 0; i < 10; i++) { file.Write(new byte[100_000]); file.Flush(); Thread.Sleep(mode == "hang" ? 1000 : 150); }
     if (mode == "hang") Thread.Sleep(Timeout.Infinite);

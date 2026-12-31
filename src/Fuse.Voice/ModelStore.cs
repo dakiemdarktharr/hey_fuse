@@ -82,7 +82,16 @@ internal sealed class ModelStore(string folder, IReadOnlyList<ModelFile> files, 
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(target)!);
 
         var have = File.Exists(part) ? new FileInfo(part).Length : 0;
-        if (have >= file.Size) have = 0;
+        if (have >= file.Size)
+        {
+            // Finished, but never given its name, for example because a virus scanner was holding it.
+            if (await MatchesAsync(part, file, ct))
+            {
+                File.Move(part, target, overwrite: true);
+                return;
+            }
+            have = 0;
+        }
         // Cancelled when the network says nothing for too long; re-armed after every piece that arrives.
         using var quiet = CancellationTokenSource.CreateLinkedTokenSource(ct);
         try

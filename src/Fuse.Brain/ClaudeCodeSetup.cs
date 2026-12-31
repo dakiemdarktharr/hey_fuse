@@ -73,7 +73,7 @@ public sealed partial class ClaudeCodeSetup
         using var watching = CancellationTokenSource.CreateLinkedTokenSource(ct);
         var watch = WatchDownloadAsync(downloads, before, progress, watching.Token);
         var lines = new List<string>();
-        int? code;
+        int? code = null;
         try
         {
             code = await RunAsync(_installer.Program, _installer.Arguments, line =>
@@ -87,7 +87,7 @@ public sealed partial class ClaudeCodeSetup
         {
             await watching.CancelAsync();
             await watch;
-            if (ct.IsCancellationRequested) RemoveLeftovers(downloads, before);
+            if (code is null) RemoveLeftovers(downloads, before);
         }
 
         var said = string.Join('\n', lines.TakeLast(20));
@@ -218,6 +218,8 @@ public sealed partial class ClaudeCodeSetup
         // Input stays open and empty: a program waiting for typing waits, rather than reading the end of the input as an answer.
         using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
         limit.CancelAfter(timeout);
+        // At once, inside the cancelling call: when Fuse quits, nothing after an await runs any more.
+        using var stop = limit.Token.Register(() => Kill(process));
         try
         {
             await process.WaitForExitAsync(limit.Token);
@@ -226,11 +228,17 @@ public sealed partial class ClaudeCodeSetup
         }
         catch (OperationCanceledException)
         {
-            try { process.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+            Kill(process);
             process.WaitForExit(5000); // so that its files can be removed
             if (ct.IsCancellationRequested) throw;
             return null;
         }
+    }
+
+    private static void Kill(Process process)
+    {
+        try { process.Kill(entireProcessTree: true); }
+        catch (InvalidOperationException) { } // already gone
     }
 
     [GeneratedRegex(@"https://\S+")]

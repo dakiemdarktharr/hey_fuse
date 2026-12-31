@@ -86,12 +86,55 @@ public sealed class SetupTests : IDisposable
     [Fact]
     public async Task A_stopped_install_leaves_no_download_behind()
     {
-        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Setup("hang").InstallAsync(null, cancel.Token));
-        Assert.Empty(Directory.GetFiles(Path.Combine(_home, ".claude", "downloads")));
+        var downloads = Path.Combine(_home, ".claude", "downloads");
+        using var cancel = new CancellationTokenSource();
+        var install = Setup("hang").InstallAsync(null, cancel.Token);
+        await UntilAsync(() => Directory.Exists(downloads) && Directory.GetFiles(downloads).Length > 0);
+        cancel.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => install);
+        Assert.Empty(Directory.GetFiles(downloads));
 
         var slow = await Assert.ThrowsAsync<BrainException>(() => Setup("hang", install: TimeSpan.FromSeconds(3)).InstallAsync(null));
         Assert.Contains("too long", slow.UserMessage);
+        Assert.Empty(Directory.GetFiles(downloads));
+    }
+
+    /// <summary>On a busy PC a program can take seconds to start.</summary>
+    private static async Task UntilAsync(Func<bool> done)
+    {
+        for (var i = 0; i < 600 && !done(); i++) await Task.Delay(50);
+        Assert.True(done());
+    }
+
+    /// <summary>The thread of an app that quits: from then on nothing handed to it runs.</summary>
+    private sealed class AppThread : SynchronizationContext
+    {
+        public volatile bool HasQuit;
+        public override void Post(SendOrPostCallback d, object? state) { if (!HasQuit) base.Post(d, state); }
+    }
+
+    [Fact]
+    public async Task Quitting_during_an_install_stops_the_installer()
+    {
+        var app = new AppThread();
+        using var cancel = new CancellationTokenSource();
+        var before = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(app);
+        try { _ = Setup("hang").InstallAsync(null, cancel.Token); }
+        finally { SynchronizationContext.SetSynchronizationContext(before); }
+        var pid = Path.Combine(_home, "installer-pid.txt");
+        await UntilAsync(() => File.Exists(pid));
+        using var installer = Process.GetProcessById(int.Parse(File.ReadAllText(pid)));
+        try
+        {
+            app.HasQuit = true;
+            cancel.Cancel();
+            Assert.True(installer.WaitForExit(5000));
+        }
+        finally
+        {
+            if (!installer.HasExited) installer.Kill();
+        }
     }
 
     private void Answers(string probe, string login)

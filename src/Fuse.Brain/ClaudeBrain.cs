@@ -27,6 +27,8 @@ public sealed class ClaudeBrain : IBrain
     private (string Text, string? Findings) _asked;
     private ClaudeProcess? _process;
     private int _contextTokens;
+    /// <summary>Whether the running process has been told what was said before it. An objection does not tell it.</summary>
+    private bool _isRecapped;
     // Cleared only by ResetAsync: a recap still carries what was said about the files.
     private bool _hasUserFiles, _textOnly;
 
@@ -182,10 +184,9 @@ public sealed class ClaudeBrain : IBrain
         var isStep = isByHand || request.Kind == RequestKind.LiveGuidance;
 
         await EnsureProcessAsync();
-        var knowsNothing = _contextTokens == 0;
         content.Add(Attachments.TextBlock(Prompts.Message(new Prompts.Context(
             request, image, controls, visible.Count - controls.Count, fence, measured, actionGuide,
-            _guidanceSteps, _guidanceGoal, knowsNothing ? _history : []))));
+            _guidanceSteps, _guidanceGoal, _isRecapped ? [] : _history))));
         if (image is not null)
         {
             var (mediaType, bytes) = RegionImage.ForModel(image.Png);
@@ -212,6 +213,7 @@ public sealed class ClaudeBrain : IBrain
         try
         {
             await process.SendAsync(new { type = "user", message = new { role = "user", content } }, _options.SilenceTimeout, ct);
+            _isRecapped = true;
             await ReadAnswerAsync(process, text => Emit(reader.Push(text)), e => events.TryWrite(e), ct);
             Emit(reader.Finish());
             if (isStep && Problem() is { } problem)
@@ -310,6 +312,7 @@ public sealed class ClaudeBrain : IBrain
         catch (Exception e)
         {
             await StopProcessAsync(kill: true);
+            if (e is BrainException) throw;
             throw new BrainException(
                 e is TimeoutException
                     ? "Claude isn't responding. Check your connection, then try again."
@@ -441,6 +444,7 @@ public sealed class ClaudeBrain : IBrain
         if (_process is not { } process) return;
         _process = null;
         _contextTokens = 0;
+        _isRecapped = false;
         if (kill) process.Kill();
         await process.DisposeAsync();
     }

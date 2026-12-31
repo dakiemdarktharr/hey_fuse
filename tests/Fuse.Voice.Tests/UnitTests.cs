@@ -258,6 +258,26 @@ public sealed class ModelStoreTests : IDisposable
         Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
     }
 
+    [Fact]
+    public async Task AFinishedDownloadThatOnlyMissedItsNameIsNotDownloadedAgain()
+    {
+        var server = Serving();
+        var store = new ModelStore(_folder, [File()], server);
+        var part = store.PathOf("m/model.bin") + ".part";
+        Directory.CreateDirectory(Path.Combine(_folder, "m"));
+        System.IO.File.WriteAllBytes(part, _content);
+        await store.EnsureAsync(null, default);
+        Assert.Equal(0, server.Requests);
+        Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
+
+        // As long as the right one, but damaged.
+        System.IO.File.Delete(store.PathOf("m/model.bin"));
+        System.IO.File.WriteAllBytes(part, new byte[_content.Length]);
+        await store.EnsureAsync(null, default);
+        Assert.Equal(1, server.Requests);
+        Assert.Equal(_content, System.IO.File.ReadAllBytes(store.PathOf("m/model.bin")));
+    }
+
     private sealed class Stalls(byte[] first) : Stream
     {
         private int _sent;
