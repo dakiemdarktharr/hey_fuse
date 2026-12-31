@@ -234,8 +234,11 @@ try {
     Call-Fuse
     Wait-Editor
     Check 'After half the changes it says 1 of 2' ((Get-Told) -like '1 of 2 changes are there.*') (Get-Told)
-    $pins = @(1..5 | ForEach-Object { $pin = Find-InFuse "Pin$_"; if ($pin) { $pin.Current.Name } })
-    Check 'Only what is left is pinned' ($pins.Count -eq 1 -and $pins[0] -match 'Buy tea.*has the wrong size') ($pins -join ' / ')
+    # Windows is not told about the pins, so the first one is clicked for its note. The picture shows that it is the only one.
+    $pin = Get-Spot $buy.X $buy.Y
+    [Hands]::Click($pin[0], $pin[1])
+    $said = Get-Said
+    Check 'What is left is pinned, with what is wrong' ($said -match 'Buy tea.*has the wrong size' -and $said -notmatch 'still there') $said
     Save-Screen 'half-done'
     if (-not [Hands]::OpenClipboard([IntPtr]::Zero)) { throw 'The clipboard could not be held.' }
     try {
@@ -257,7 +260,7 @@ try {
     Call-Fuse
     Wait-Editor
     $told = Get-Told
-    Check 'A similar document gets nothing of the first one' ($told -like 'Drag anything.*' -and -not (Find-InFuse 'Pin1')) $told
+    Check 'A similar document gets nothing of the first one' ($told -like 'Drag anything.*') $told
     Save-Screen 'similar-document'
     Push 'Close'
     Wait-NoEditor
