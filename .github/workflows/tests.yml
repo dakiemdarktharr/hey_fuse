@@ -85,3 +85,10 @@ jobs:
       - name: Clippy
         if: always()
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      # The public edition is another program: only the island and the page editor.
+      - name: Public edition
+        if: always()
+        run: |
+          cargo test -p fuse-app --features launch --locked --no-fail-fast
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo clippy -p fuse-app --all-targets --features launch --locked -- -D warnings
