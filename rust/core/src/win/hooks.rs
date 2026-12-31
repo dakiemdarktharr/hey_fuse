@@ -15,14 +15,14 @@ use windows::Win32::System::Threading::{GetCurrentThread, GetCurrentThreadId, Se
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetAsyncKeyState, GetLastInputInfo, INPUT, INPUT_0, INPUT_KEYBOARD, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY,
-    KEYEVENTF_KEYUP, LASTINPUTINFO, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_RIGHTDOWN,
-    MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEINPUT, SendInput, VIRTUAL_KEY,
+    KEYEVENTF_KEYUP, LASTINPUTINFO, MOUSE_EVENT_FLAGS, MOUSEEVENTF_HWHEEL, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_MIDDLEDOWN,
+    MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_WHEEL, MOUSEEVENTF_XDOWN, MOUSEINPUT, SendInput, VIRTUAL_KEY,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_DESKTOPSWITCH, GetCursorPos, GetMessageW, HHOOK, KBDLLHOOKSTRUCT, KillTimer,
-    LLKHF_EXTENDED, LLKHF_UP, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW, SetTimer, SetWindowsHookExW,
-    WH_KEYBOARD_LL, WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE,
-    WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_TIMER, WM_XBUTTONDOWN,
+    CallNextHookEx, DispatchMessageW, EVENT_SYSTEM_DESKTOPSWITCH, GetCursorPos, GetMessageW, GetSystemMetrics, HHOOK,
+    KBDLLHOOKSTRUCT, KillTimer, LLKHF_EXTENDED, LLKHF_UP, MSG, MSLLHOOKSTRUCT, PM_NOREMOVE, PeekMessageW, PostThreadMessageW,
+    SM_SWAPBUTTON, SetTimer, SetWindowsHookExW, WH_KEYBOARD_LL, WH_MOUSE_LL, WINEVENT_OUTOFCONTEXT, WM_APP, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MBUTTONDOWN, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_QUIT, WM_RBUTTONDOWN, WM_TIMER, WM_XBUTTONDOWN,
 };
 use windows::core::{Error, Owned};
 
@@ -280,21 +280,47 @@ fn key_input(key: KeyStroke) -> INPUT {
 
 /// Sends a button press or a wheel turn again, marked as Fuse's own. Other events are not sent.
 pub fn send_mouse(event: MouseEvent) -> Result<(), Error> {
-    let (flags, amount) = match event.kind {
-        MouseKind::LeftDown => (MOUSEEVENTF_LEFTDOWN, 0),
-        MouseKind::RightDown => (MOUSEEVENTF_RIGHTDOWN, 0),
+    // SAFETY: takes no pointers.
+    let is_swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
+    let Some((flags, amount)) = replay_of(event, is_swapped) else { return Ok(()) };
+    let mi = MOUSEINPUT { mouseData: amount.cast_unsigned(), dwFlags: flags, dwExtraInfo: OWN_INPUT_MARKER, ..Default::default() };
+    send(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } }])
+}
+
+/// Messages name the button after the user's swap, `SendInput` the one before it, so with swapped buttons left and right change places.
+fn replay_of(event: MouseEvent, is_swapped: bool) -> Option<(MOUSE_EVENT_FLAGS, i32)> {
+    Some(match event.kind {
+        MouseKind::LeftDown => (if is_swapped { MOUSEEVENTF_RIGHTDOWN } else { MOUSEEVENTF_LEFTDOWN }, 0),
+        MouseKind::RightDown => (if is_swapped { MOUSEEVENTF_LEFTDOWN } else { MOUSEEVENTF_RIGHTDOWN }, 0),
         MouseKind::MiddleDown => (MOUSEEVENTF_MIDDLEDOWN, 0),
         MouseKind::SideDown => (MOUSEEVENTF_XDOWN, event.amount),
         MouseKind::Wheel => (MOUSEEVENTF_WHEEL, event.amount),
         MouseKind::SidewaysWheel => (MOUSEEVENTF_HWHEEL, event.amount),
-        MouseKind::Move | MouseKind::LeftUp | MouseKind::Other => return Ok(()),
-    };
-    let mi = MOUSEINPUT { mouseData: amount.cast_unsigned(), dwFlags: flags, dwExtraInfo: OWN_INPUT_MARKER, ..Default::default() };
-    send(&[INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi } }])
+        MouseKind::Move | MouseKind::LeftUp | MouseKind::Other => return None,
+    })
 }
 
 fn send(inputs: &[INPUT]) -> Result<(), Error> {
     // SAFETY: each input is of the type its union says.
     let sent = unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
     if sent as usize == inputs.len() { Ok(()) } else { Err(Error::from_thread()) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_replayed_press_is_the_button_the_user_pressed() {
+        for (kind, is_swapped, flags) in [
+            (MouseKind::LeftDown, false, MOUSEEVENTF_LEFTDOWN),
+            (MouseKind::RightDown, false, MOUSEEVENTF_RIGHTDOWN),
+            (MouseKind::LeftDown, true, MOUSEEVENTF_RIGHTDOWN),
+            (MouseKind::RightDown, true, MOUSEEVENTF_LEFTDOWN),
+            (MouseKind::MiddleDown, true, MOUSEEVENTF_MIDDLEDOWN),
+        ] {
+            let event = MouseEvent { kind, at: PixelPoint::default(), amount: 0 };
+            assert_eq!(replay_of(event, is_swapped), Some((flags, 0)), "{kind:?}, swapped: {is_swapped}");
+        }
+    }
 }

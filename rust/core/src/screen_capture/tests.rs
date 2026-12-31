@@ -116,7 +116,8 @@ fn a_copy_that_cannot_be_saved_is_reported_once_and_fails_nothing() {
         let reports = reports.lock().unwrap();
         let [(message, detail)] = &reports[..] else { panic!("{reports:?}") };
         let start = format!("Could not save the screenshot to {}: ", folder.file("settings.json").display());
-        assert!(message.starts_with(&start) && message.ends_with(". Your question was still sent."), "{message}");
+        // True in both editions: the launch edition has no question and sends nothing.
+        assert!(message.starts_with(&start) && message.ends_with(". Fuse goes on without the copy."), "{message}");
         assert!(!message.contains("os error") && detail.contains("os error"), "{message} / {detail}");
     }
 

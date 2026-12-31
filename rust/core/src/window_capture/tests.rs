@@ -221,7 +221,7 @@ fn a_failed_capture_says_what_is_really_in_the_way() {
     // All but the first draw only black, which counts as a failed capture.
     assert!(message(take(off_screen)).contains("outside every screen"));
     assert!(message(take(hidden)).contains("hidden or on another virtual desktop"));
-    assert!(message(take(blank)).contains("Circle the part"));
+    assert!(message(take(blank)).contains("open what it shows in another window"));
     assert!(message(take(covered)).contains("Another window is over"));
 }
 
