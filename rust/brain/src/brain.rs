@@ -211,7 +211,6 @@ impl ClaudeBrain {
         let is_step = is_by_hand || request.kind == RequestKind::LiveGuidance;
 
         self.open(&mut talk.conversation)?;
-        let knows_nothing = talk.conversation.context_tokens == 0;
         content.push(attachments::text_block(&prompts::message(&prompts::Context {
             request: &request,
             image,
@@ -222,7 +221,7 @@ impl ClaudeBrain {
             action_guide,
             guidance_steps: &talk.guidance_steps,
             guidance_goal: talk.guidance_goal.as_deref(),
-            recap: if knows_nothing { &talk.history } else { &[] },
+            recap: if talk.conversation.is_recapped { &[] } else { &talk.history },
         })));
         if let Some(image) = image {
             let (media_type, bytes) = region_image::for_model(&image.png, MAX_IMAGE_BYTES)?;
@@ -233,6 +232,8 @@ impl ClaudeBrain {
         let has_user_files = talk.has_user_files;
         let mut answer = Answer { said: String::new(), held: is_step.then(Vec::new), on };
         let mut again = None;
+        // A process that does not get the message is closed, and the next one is told again.
+        talk.conversation.is_recapped = true;
         loop {
             let is_retry = again.is_some();
             let mut reader = ReplyReader::new(&request, image, crop.is_some(), &controls, &*self.advisor, &report);

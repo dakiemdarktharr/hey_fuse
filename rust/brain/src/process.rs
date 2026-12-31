@@ -214,6 +214,11 @@ impl Program {
         cancel: &Cancel,
         on: &mut dyn FnMut(Event) -> Result<(), E>,
     ) -> Result<i32, Ended<E>> {
+        // At once, inside the cancelling call: when Fuse quits, this thread may not get to run any more.
+        let _stop = self.child.as_handle().try_clone_to_owned().ok().map(|process| {
+            let id = self.child.id();
+            cancel.on_cancel(move || win::end_tree(process.as_handle(), id))
+        });
         let mut open = 2;
         while open > 0 {
             let next_look = look.map_or(until, |look| until.min(Instant::now() + look));
@@ -242,6 +247,10 @@ impl Program {
             if Instant::now() >= until {
                 return Err(Ended::Stopped(Stopped::TooLate));
             }
+        }
+        // It may have been ended just now, and then its exit code says nothing.
+        if cancel.is_cancelled() {
+            return Err(Ended::Stopped(Stopped::Cancelled));
         }
         Ok(self.child.wait().ok().and_then(|status| status.code()).unwrap_or(-1))
     }
@@ -359,6 +368,26 @@ mod tests {
             .run(soon(), Some(Duration::from_millis(100)), &Cancel::new(), &mut |_| Ok::<(), ()>(()));
         assert_eq!(code.unwrap(), 3);
         assert!(started.elapsed() < Duration::from_secs(4), "{:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_program_called_off_has_ended_when_the_call_returns() {
+        let program = cmd("ping -n 60 127.0.0.1");
+        let process = program.child.as_handle().try_clone_to_owned().unwrap();
+        let cancel = Cancel::new();
+        let token = cancel.clone();
+        let (heard, begun) = channel();
+        let running = thread::spawn(move || {
+            program.run(soon(), None, &token, &mut |_| {
+                let _ = heard.send(());
+                Ok::<(), ()>(())
+            })
+        });
+        begun.recv().unwrap();
+        cancel.cancel();
+        // Fuse may be gone a moment later, and with it the thread that ran the program.
+        assert!(win::wait(process.as_handle(), Duration::ZERO));
+        assert!(matches!(running.join().unwrap(), Err(Ended::Stopped(Stopped::Cancelled))));
     }
 
     #[test]

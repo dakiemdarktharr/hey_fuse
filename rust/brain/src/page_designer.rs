@@ -378,14 +378,15 @@ pub fn edited(reply: &str, lines: &[String]) -> Outcome<String> {
         LazyLock::new(|| Regex::new(r"(?ms)^EDIT ([0-9]{1,4})\s?-\s?([0-9]{1,4})[ \t]*\r?\n(.*?)^END\b").unwrap());
     static LINE_NUMBER: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?m)^[0-9]{1,4}\| ?").unwrap());
     let unusable = |detail: String| Fail::new("The change Claude sent back can't be used. Try again.", detail);
-    if DRAWING.is_match(reply) {
-        return Ok(reply.into());
-    }
     let number = |digits: &str| digits.parse::<usize>().unwrap_or(0);
     let mut edits: Vec<_> =
         EDIT.captures_iter(reply).map(|c| c.extract()).map(|(_, [from, to, with])| (number(from), number(to), with)).collect();
     edits.sort_by_key(|(from, ..)| *from);
     if edits.is_empty() {
+        // Edits first: one that opens the page and one that closes it look like a whole page together.
+        if DRAWING.is_match(reply) {
+            return Ok(reply.into());
+        }
         return Err(unusable("Neither edits nor a page in the answer".into()));
     }
     let mut page = String::new();

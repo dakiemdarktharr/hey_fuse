@@ -294,9 +294,15 @@ pub fn resized(png: &[u8], width: u32, height: u32) -> Result<Option<Png>> {
     encode(&factory, &scaled, None).map(Some)
 }
 
-pub fn to_jpeg(png: &[u8], quality: f32) -> Result<Png> {
+pub fn to_jpeg(picture: &[u8], quality: f32) -> Result<Png> {
     let factory = imaging()?;
-    encode(&factory, &decode(&factory, png)?, Some(quality))
+    encode(&factory, &decode(&factory, picture)?, Some(quality))
+}
+
+/// A picture of any type Windows can read.
+pub fn to_png(picture: &[u8]) -> Result<Png> {
+    let factory = imaging()?;
+    encode(&factory, &decode(&factory, picture)?, None)
 }
 
 /// For tests: a PNG of pixels in the order blue, green, red, alpha; and back.

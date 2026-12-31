@@ -187,6 +187,7 @@ fn a_stopped_install_leaves_no_download_behind() {
 
     let slow = stage("hang", false, |installer| installer.install_timeout = Duration::from_secs(3));
     assert!(message(slow.install()).contains("too long"));
+    assert_eq!(fs::read_dir(slow.home.join(".claude").join("downloads")).unwrap().count(), 0);
 }
 
 #[test]

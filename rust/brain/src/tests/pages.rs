@@ -135,6 +135,14 @@ fn a_change_is_written_as_edits_to_the_lines_it_touches() {
 }
 
 #[test]
+fn edits_to_the_first_and_last_line_keep_all_between_them() {
+    let studio = studio_with(Arc::new(|svg| Ok(svg.replace(['\r', '\n'], ""))), None);
+    let reply = "SUMMARY: Taller.\nEDIT 1-1\n<svg viewBox=\"0 0 1440 3400\">\nEND\nEDIT 6-6\n<circle r=\"4\"/>\n</svg>\nEND";
+    let expected = "<svg viewBox=\"0 0 1440 3400\"><g><text x=\"1\">HOW</text></g><rect width=\"9\" height=\"9\"/><circle r=\"4\"/></svg>";
+    assert_eq!(studio.revise(reply).unwrap(), PageDesign { height: 3400, summary: "Taller.".into(), ..drawn(expected) });
+}
+
+#[test]
 fn edits_that_do_not_fit_the_page_are_refused() {
     let studio = studio();
     for reply in ["EDIT 5-99\nEND", "EDIT 3-4\nEND\nEDIT 4-5\nEND", "nothing"] {

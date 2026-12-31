@@ -44,6 +44,23 @@ fn word_transcripts_are_read_paragraph_by_paragraph_without_repeating_text_boxes
 }
 
 #[test]
+fn word_text_written_twice_for_older_programs_is_read_once() {
+    let folder = Folder::new();
+    // Word writes a text box in a new and an old form, but an emoji as a letter only in the old one.
+    let document = format!(
+        "<w:document {W} xmlns:mc=\"http://schemas.openxmlformats.org/markup-compatibility/2006\"><w:body><w:p><w:r><mc:AlternateContent>\n\
+         <mc:Choice Requires=\"wps\"><w:txbxContent><w:p><w:r><w:t>Trong</w:t></w:r></w:p></w:txbxContent></mc:Choice>\n\
+         <mc:Fallback><w:txbxContent><w:p><w:r><w:t>Trong</w:t></w:r></w:p></w:txbxContent></mc:Fallback>\n\
+         </mc:AlternateContent></w:r></w:p><w:p><w:r><w:t>Sau </w:t></w:r><w:r><mc:AlternateContent>\
+         <mc:Choice Requires=\"w16se\"><symbol/></mc:Choice><mc:Fallback><w:t>☺</w:t></mc:Fallback>\
+         </mc:AlternateContent></w:r></w:p></w:body></w:document>"
+    );
+    let blocks = read_one(&word(&folder, "boxes.docx", [document.as_str()])).unwrap();
+    let text = blocks[0]["text"].as_str().unwrap();
+    assert!(text.contains(">\nTrong\nSau ☺\n"), "{text}");
+}
+
+#[test]
 fn nested_word_text_is_read_once() {
     let folder = Folder::new();
     let (open, close, x) = ("<w:t>".repeat(2000), "</w:t>".repeat(2000), "x".repeat(1000));

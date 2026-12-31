@@ -368,3 +368,29 @@ fn images_too_large_for_claude_become_jpeg_at_the_same_size() {
     let (width, height, _) = test_pictures::look(&bytes);
     assert_eq!((kind, width, height), ("image/jpeg", 400, 300));
 }
+
+#[test]
+fn a_picture_is_sent_as_the_type_it_is_or_as_png() {
+    let jpeg = win::to_jpeg(&png(20, 20), 0.9).unwrap();
+    assert_eq!(region_image::for_model(&jpeg, 10_000_000).unwrap(), ("image/jpeg", jpeg));
+    let webp = Png::from([&b"RIFF"[..], &[4, 0, 0, 0], b"WEBP"].concat());
+    assert_eq!(region_image::for_model(&webp, 10_000_000).unwrap(), ("image/webp", webp));
+
+    // A kind Claude does not take: a bitmap of 20 rows of 60 bytes after its two headers.
+    let mut bitmap = b"BM".to_vec();
+    for number in [54 + 1200, 0, 54, 40, 20, 20_u32] {
+        bitmap.extend(number.to_le_bytes());
+    }
+    bitmap.extend([1_u8, 0, 24, 0]);
+    bitmap.extend([0_u8; 24]);
+    bitmap.extend([200_u8; 1200]);
+    let (kind, bytes) = region_image::for_model(&Png::from(bitmap), 10_000_000).unwrap();
+    assert_eq!((kind, &bytes[..4]), ("image/png", &b"\x89PNG"[..]));
+    let (width, height, first) = test_pictures::look(&bytes);
+    assert_eq!((width, height, first), (20, 20, [200, 200, 200, 255]));
+}
+
+#[test]
+fn a_file_that_is_no_picture_says_what_to_do() {
+    assert!(message(region_image::for_model(&Png::from([1, 2, 3]), 10_000_000)).contains("PNG or JPEG"));
+}
