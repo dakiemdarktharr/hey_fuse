@@ -70,6 +70,7 @@ pub fn pricing() -> Mockup {
         ],
         brand: ["#FF5C00", "#252421", "#F4F0E6"].map(Into::into).to_vec(),
         is_live: false,
+        window_title: None,
         arranged: vec![],
         notes: vec![],
     }
@@ -98,7 +99,8 @@ pub fn pricing_flaws() -> Vec<DesignFlaw> {
     ]
 }
 
-/// A part of the live page. `kind`: as Windows names it; "" for a panel it does not list.
+/// A part of the live page. `kind`: as Windows names it; "" for a panel it does not list, "Picture" for one the browser tells of but
+/// nobody named.
 #[derive(Clone, Debug)]
 pub struct Part {
     pub kind: &'static str,
@@ -148,11 +150,12 @@ pub fn window(page: &[Part]) -> (Screenshot, ForegroundApp, Vec<UiElement>) {
     });
     let on_screen = |r: Rect| PixelRect::new(100 + r.x as i32, 50 + BAR as i32 + r.y as i32, r.w as i32, r.h as i32);
     let mut elements = vec![UiElement { id: 1, kind: "Button".into(), name: "Reload".into(), bounds: PixelRect::new(110, 60, 30, 30) }];
-    for (i, p) in page.iter().filter(|p| !p.kind.is_empty()).enumerate() {
+    for (i, p) in page.iter().filter(|p| !["", "Picture"].contains(&p.kind)).enumerate() {
         elements.push(UiElement { id: i as i32 + 2, kind: p.kind.into(), name: p.name.clone(), bounds: on_screen(p.place) });
     }
+    let pictures = page.iter().filter(|p| p.kind == "Picture").map(|p| on_screen(p.place)).collect();
     let app = ForegroundApp {
-        page: Some(WebPage { bounds: PixelRect::new(100, 50 + BAR as i32, WIDTH, HEIGHT), pictures: vec![] }),
+        page: Some(WebPage { bounds: PixelRect::new(100, 50 + BAR as i32, WIDTH, HEIGHT), pictures }),
         ..Default::default()
     };
     let png = drawn.unwrap().to_image().encode_png().unwrap();

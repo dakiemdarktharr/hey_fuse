@@ -61,6 +61,7 @@ pub fn build(shot: &Screenshot, app: &ForegroundApp, elements: &[UiElement]) -> 
         elements: parts,
         brand: vec![],
         is_live: true,
+        window_title: Some(app.window_title.clone()),
         arranged: vec![],
         notes: vec![],
     }))

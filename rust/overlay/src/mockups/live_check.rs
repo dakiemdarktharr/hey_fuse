@@ -4,38 +4,167 @@
 use std::collections::{HashMap, HashSet};
 use std::fmt::Display;
 
-use fuse_contracts::{DesignFlaw, FlawSeverity, Mockup, MockupElement, MockupKind, PixelRect};
+use fuse_contracts::{DesignFlaw, FlawSeverity, Mockup, MockupArrangement, MockupElement, MockupKind, PixelRect};
 
 use super::art::parse;
-use super::brief::{clean, name};
+use super::brief::{MOST_OWN_CHARS, clean, name};
+use super::editor::union;
 use super::live_tree::{ById, LiveTree, by_id, holds, moved, smallest};
 use crate::drawing::pixels::distance;
 use crate::panels::words::{fill, get};
 
 const MOST_FLAWS: usize = 12;
+/// How much of what has a name must be there again for it to be the same page: little, for it may be scrolled.
+const SAME_PAGE: f64 = 0.4;
+/// The same under another title. Two documents of one app share its bars and often their layout, so nearly everything the user left alone
+/// must be there; what a title counts, or a new one, still does not hide the page.
+const SAME_PAGE_RENAMED: f64 = 0.9;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Checked {
-    /// How many of the changes are there, of how many.
+    /// How many of the changes are there, of how many that could be checked.
     pub landed: usize,
     pub wanted: usize,
+    /// Changes to something without a name, which nobody can tell about.
+    pub unnamed: usize,
+    /// Changes to something out of the window now. These can be told once the page is scrolled to them.
+    pub out_of_view: usize,
     /// What is not, each with where it is now and what to do; also what got lost, and the notes only the user can judge.
     pub left: Vec<DesignFlaw>,
 }
 
-/// The things of the new page not yet known to be one of the old.
-struct Free<'a>(HashMap<String, Vec<&'a MockupElement>>);
+impl Checked {
+    /// Changes nobody can tell about now.
+    pub fn unknown(&self) -> usize {
+        self.unnamed + self.out_of_view
+    }
+}
+
+/// The things of the new page not yet known to be one of the old, by what they are and say.
+struct Free<'a> {
+    things: HashMap<String, Vec<&'a MockupElement>>,
+    /// How far the page is scrolled, as far as that is known.
+    scrolled: (i32, i32),
+}
 
 impl<'a> Free<'a> {
-    fn find(&self, e: &MockupElement, near: PixelRect) -> Option<&'a MockupElement> {
-        let same = self.0.get(&key(e)?)?;
-        same.iter().copied().min_by_key(|s| (s.bounds.x - near.x).abs() + (s.bounds.y - near.y).abs())
+    fn on(page: &'a Mockup) -> Self {
+        let mut things: HashMap<String, Vec<&MockupElement>> = HashMap::new();
+        for e in &page.elements {
+            if let Some(key) = key(e) {
+                things.entry(key).or_default().push(e);
+            }
+        }
+        Self { things, scrolled: (0, 0) }
     }
-    fn take(&mut self, e: &MockupElement) -> Option<&'a MockupElement> {
-        let found = self.find(e, e.bounds)?;
-        self.0.get_mut(&key(e)?)?.retain(|s| s.id != found.id);
-        Some(found)
+    /// The one with this key that is nearest to one of these places.
+    fn take(&mut self, key: &str, near: &[PixelRect]) -> Option<&'a MockupElement> {
+        let same = self.things.get_mut(key)?;
+        let (x, y) = self.scrolled;
+        let away = |e: &MockupElement| near.iter().map(|n| (e.bounds.x - n.x - x).abs() + (e.bounds.y - n.y - y).abs()).min();
+        let nearest = (0..same.len()).min_by_key(|i| away(same[*i]))?;
+        Some(same.remove(nearest))
     }
+}
+
+/// Which part of the page now is which part of the page before.
+struct Matches<'a> {
+    /// Found under its old words.
+    seen: ById<'a>,
+    /// Found under the words the user gave it.
+    reads: ById<'a>,
+    scrolled: (i32, i32),
+}
+
+/// None when this is another page. `all`: the parts as the user wants them.
+fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'a>> {
+    let mut free = Free::on(now);
+    let named: Vec<(&MockupElement, String)> = before.elements.iter().filter_map(|e| Some((e, key(e)?))).collect();
+    if named.is_empty() {
+        return None;
+    }
+    let is_kept = |e: &MockupElement| all.get(&*e.id).is_some_and(|want| want.text == e.text);
+    let is_still = |e: &MockupElement| is_kept(e) && all.get(&*e.id).is_some_and(|want| want.bounds == e.bounds);
+
+    // What there is only one of tells first how far the page is scrolled, or the nearest of several alike may be its neighbour.
+    let is_single = |says: &String| named.iter().filter(|(_, other)| other == says).count() == 1;
+    let mut gone = vec![];
+    for (e, says) in named.iter().filter(|(e, says)| is_still(e) && is_single(says)) {
+        if let Some([one]) = free.things.get(says).map(Vec::as_slice) {
+            gone.push(moved(e.bounds, one.bounds));
+        }
+    }
+    free.scrolled = middle_of(&gone);
+
+    // Of several alike, those the user left alone have the first choice, then those they changed, and what they took away gets what is
+    // left.
+    let (mut seen, mut reads) = (ById::new(), ById::new());
+    for (e, says) in named.iter().filter(|(e, _)| is_still(e)) {
+        seen.extend(free.take(says, &[e.bounds]).map(|there| (&*e.id, there)));
+    }
+    let gone: Vec<_> = named.iter().filter_map(|(e, _)| Some(moved(e.bounds, seen.get(&*e.id)?.bounds))).collect();
+    free.scrolled = middle_of(&gone);
+    for (e, says) in named.iter().filter(|(e, _)| !is_still(e)) {
+        let Some(want) = all.get(&*e.id) else { continue };
+        let near = [want.bounds, e.bounds];
+        let reworded = key(want).filter(|new| new != says).and_then(|new| free.take(&new, &near));
+        if let Some(there) = reworded {
+            reads.insert(&*e.id, there);
+        } else if let Some(there) = free.take(says, &near) {
+            seen.insert(&*e.id, there);
+        }
+    }
+    for (e, says) in named.iter().filter(|(e, _)| !all.contains_key(&*e.id)) {
+        seen.extend(free.take(says, &[e.bounds]).map(|there| (&*e.id, there)));
+    }
+
+    let found = Matches { seen, reads, scrolled: free.scrolled };
+    let named: Vec<_> = named.into_iter().map(|(e, _)| e).collect();
+    found.is_same_page(before, &named, all, now).then_some(found)
+}
+
+impl Matches<'_> {
+    fn there(&self, id: &str) -> Option<&MockupElement> {
+        self.reads.get(id).or_else(|| self.seen.get(id)).copied()
+    }
+
+    /// `named`: the parts of the page before that have a name.
+    fn is_same_page(&self, before: &Mockup, named: &[&MockupElement], all: &ById, now: &Mockup) -> bool {
+        let is_kept = |e: &MockupElement| all.get(&*e.id).is_some_and(|want| want.text == e.text);
+        // What the user took away or gave other words is no sign of another page when it is not there.
+        let mut kept: Vec<_> = named.iter().filter(|e| is_kept(e)).collect();
+        if kept.is_empty() {
+            kept = named.iter().filter(|e| all.contains_key(&*e.id)).collect();
+        }
+        if kept.is_empty() {
+            kept = named.iter().collect();
+        }
+        let there = kept.iter().filter(|e| self.there(&e.id).is_some()).count();
+        if (there as f64) < (kept.len() as f64 * SAME_PAGE).max(1.0) {
+            return false;
+        }
+        if before.window_title == now.window_title {
+            return true;
+        }
+        // Not a panel, which is named after what is on it, nor what has scrolled out of the window.
+        let is_in_view = |e: &MockupElement| shift(e.bounds, self.scrolled).intersect(whole(now)).is_some();
+        let alone: Vec<_> = named.iter().filter(|e| e.kind != MockupKind::Box && is_kept(e) && is_in_view(e)).collect();
+        let there = alone.iter().filter(|e| self.seen.contains_key(&*e.id)).count();
+        !alone.is_empty() && there as f64 >= alone.len() as f64 * SAME_PAGE_RENAMED
+    }
+}
+
+/// The parts of an earlier copy that the user changed again in a later one of the same page, and what lies on them: there the later wish
+/// counts. Empty when it is another page.
+pub fn overtaken(before: &Mockup, wanted: &Mockup, later_before: &Mockup, later_wanted: &Mockup) -> HashSet<String> {
+    let Some(found) = find(before, &by_id(wanted), later_before) else { return HashSet::new() };
+    let later = by_id(later_wanted);
+    let (tree, later_tree) = (LiveTree::new(before), LiveTree::new(later_before));
+    let has_changed = |there: &MockupElement| later.get(&*there.id).is_none_or(|want| !later_tree.is_carried(want, &later));
+    let again = before.elements.iter().filter(|e| found.there(&e.id).is_some_and(has_changed));
+    let again: HashSet<&str> = again.map(|e| &*e.id).collect();
+    let is_along = |e: &&MockupElement| again.contains(&*e.id) || tree.around(&e.id).any(|p| again.contains(&*p.id));
+    before.elements.iter().filter(is_along).map(|e| e.id.clone()).collect()
 }
 
 struct Report {
@@ -63,42 +192,27 @@ impl Report {
     }
 }
 
-/// `before`: the page as the user found it. `wanted`: the same page as they changed it. `now`: the page taken apart again. None when
-/// this is another page.
-pub fn compare(before: &Mockup, wanted: &Mockup, now: &Mockup) -> Option<Checked> {
-    let tree = LiveTree::new(before);
+/// `before`: the page as the user found it. `wanted`: the same page as they changed it. `now`: the page taken apart again. `overtaken`:
+/// parts to say nothing about, because the user has asked for something else there since. None when this is another page.
+pub fn compare(before: &Mockup, wanted: &Mockup, now: &Mockup, overtaken: &HashSet<String>) -> Option<Checked> {
     let all = by_id(wanted);
-    let mut free = Free(HashMap::new());
-    for e in &now.elements {
-        if let Some(key) = key(e) {
-            free.0.entry(key).or_default().push(e);
-        }
+    let found = find(before, &all, now)?;
+    let tree = LiveTree::new(before);
+    let mut report = Report { page: whole(now), checked: Checked::default() };
+    let page = Pages { before, wanted, now, tree: &tree, all: &all, found: &found };
+    let asked: Vec<_> = before.elements.iter().filter(|e| !overtaken.contains(&e.id)).collect();
+    for switched in wanted.arranged.iter().filter(|a| !a.ids.iter().any(|id| overtaken.contains(id))) {
+        page.check_arranged(&mut report, switched);
     }
-
-    // Unchanged things first: they tell whether this is the page, and how far it is scrolled.
-    let named: Vec<_> = before.elements.iter().filter(|e| key(e).is_some()).collect();
-    let seen: ById = named.iter().filter_map(|e| Some((&*e.id, free.take(e)?))).collect();
-    if named.is_empty() || (seen.len() as f64) < (named.len() as f64 * 0.4).max(1.0) {
-        return None;
-    }
-    let still = named.iter().filter(|e| all.get(&*e.id).is_some_and(|w| w.bounds == e.bounds));
-    let gone: Vec<_> = still.filter_map(|e| Some(moved(e.bounds, seen.get(&*e.id)?.bounds))).collect();
-    let scrolled = (middle(gone.iter().map(|g| g.0)), middle(gone.iter().map(|g| g.1)));
-
-    let mut report =
-        Report { page: PixelRect::new(0, 0, now.source.width, now.source.height), checked: Checked { landed: 0, wanted: 0, left: vec![] } };
-    check_arranged(&mut report, wanted, &seen);
-    let arranged: HashSet<&str> = wanted.arranged.iter().flat_map(|a| a.ids.iter().map(|i| &**i)).collect();
-    let page = Pages { before, now, tree: &tree, all: &all, seen: &seen, free: &free, arranged: &arranged, scrolled };
-    for was in &before.elements {
+    for was in &asked {
         page.check(&mut report, was);
     }
 
     // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
-    for was in &before.elements {
+    for was in &asked {
         let is_kept = all.get(&*was.id).is_some_and(|kept| kept.text == was.text);
-        if let Some(control) = was.control.as_ref().filter(|_| is_kept && key(was).is_some() && !seen.contains_key(&*was.id))
-            && let Some(spot) = shift(was.bounds, scrolled).intersect(report.page)
+        if let Some(control) = was.control.as_ref().filter(|_| is_kept && key(was).is_some() && !found.seen.contains_key(&*was.id))
+            && let Some(spot) = shift(was.bounds, found.scrolled).intersect(report.page)
         {
             let lost = report.flaw(fill("CheckLost", &[&name(was)]), fill("CheckLostFix", &[control]), FlawSeverity::Critical, spot);
             report.checked.left.insert(0, lost);
@@ -106,94 +220,126 @@ pub fn compare(before: &Mockup, wanted: &Mockup, now: &Mockup) -> Option<Checked
     }
     // The user's words cannot be measured, so they judge them.
     for note in &wanted.notes {
-        let at = note.area.map_or(PixelRect::new(0, 0, 40, 40), |area| shift(area, scrolled));
+        let at = note.area.map_or(PixelRect::new(0, 0, 40, 40), |area| shift(area, found.scrolled));
         report.add(clean(&note.text, 80), get("CheckNote").into(), FlawSeverity::Minor, at);
     }
     report.checked.left.truncate(MOST_FLAWS);
     Some(report.checked)
 }
 
-fn check_arranged(report: &mut Report, wanted: &Mockup, seen: &ById) {
-    for switched in &wanted.arranged {
-        let things: Vec<_> = switched.ids.iter().filter_map(|i| seen.get(&**i).copied()).collect();
-        let [head, rest @ ..] = &things[..] else { continue };
-        if rest.is_empty() {
-            continue;
-        }
-        let first = head.bounds;
-        // A few pixels over each other do not make a column.
-        let is_under = |t: &&MockupElement| {
-            let shared = t.bounds.right().min(first.right()) - t.bounds.x.max(first.x);
-            shared as f64 > t.bounds.width.min(first.width) as f64 * 0.3
-        };
-        let is_column = rest.iter().all(is_under);
-        let (wrong, right) = if switched.is_column { ("CheckNotColumn", "CheckMakeColumn") } else { ("CheckNotRow", "CheckMakeRow") };
-        let names = things.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ");
-        report.say(is_column == switched.is_column, fill(wrong, &[&name(head)]), fill(right, &[&names]), FlawSeverity::Major, first);
-    }
-}
-
 /// The page as it was, as it should be and as it is.
 struct Pages<'a> {
     before: &'a Mockup,
+    wanted: &'a Mockup,
     now: &'a Mockup,
     tree: &'a LiveTree,
     all: &'a ById<'a>,
     /// What each thing of the old page is on the new one.
-    seen: &'a ById<'a>,
-    free: &'a Free<'a>,
-    arranged: &'a HashSet<&'a str>,
-    scrolled: (i32, i32),
+    found: &'a Matches<'a>,
 }
 
 impl Pages<'_> {
+    /// Something that was there is in the window now, or would be if it were still there.
+    fn is_in_view(&self, was: PixelRect) -> bool {
+        shift(was, self.found.scrolled).intersect(whole(self.now)).is_some()
+    }
+
+    fn check_arranged(&self, report: &mut Report, switched: &MockupArrangement) {
+        let seen = &self.found.seen;
+        let box_of = |group: &Vec<String>| {
+            let boxes: Vec<_> = group.iter().filter_map(|id| Some(seen.get(&**id)?.bounds)).collect();
+            (!boxes.is_empty()).then(|| union(&boxes))
+        };
+        let boxes: Vec<_> = switched.groups.iter().filter_map(box_of).collect();
+        let things: Vec<_> = switched.ids.iter().filter_map(|id| seen.get(&**id).copied()).collect();
+        let ([first, _, ..], [head, ..]) = (&boxes[..], &things[..]) else {
+            // Too little of it has a name to be found.
+            let is_wanted = |group: &&Vec<String>| group.iter().any(|id| self.all.contains_key(&**id));
+            report.checked.unnamed += (switched.groups.iter().filter(is_wanted).count() > 1) as usize;
+            return;
+        };
+        // A few pixels over each other do not make a column.
+        let is_under = |b: &PixelRect| {
+            let shared = b.right().min(first.right()) - b.x.max(first.x);
+            shared as f64 > b.width.min(first.width) as f64 * 0.3
+        };
+        let is_column = boxes[1..].iter().all(is_under);
+        let (wrong, right) = if switched.is_column { ("CheckNotColumn", "CheckMakeColumn") } else { ("CheckNotRow", "CheckMakeRow") };
+        let names = things.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ");
+        let is_there = is_column == switched.is_column;
+        report.say(is_there, fill(wrong, &[&name(head)]), fill(right, &[&names]), FlawSeverity::Major, head.bounds);
+    }
+
     fn check(&self, report: &mut Report, was: &MockupElement) {
         use FlawSeverity::{Major, Minor};
-        let there = self.seen.get(&*was.id).copied();
-        let on = self.tree.parent(&was.id);
+        let there = self.found.seen.get(&*was.id).copied();
         let Some(want) = self.all.get(&*was.id).copied() else {
             // Taking a panel away takes what is on it; one line for the panel says it.
-            if key(was).is_some() && on.is_none_or(|p| self.all.contains_key(&*p.id)) {
+            if self.tree.parent(&was.id).is_some_and(|p| !self.all.contains_key(&*p.id)) {
+                return;
+            }
+            if key(was).is_none() {
+                report.checked.unnamed += 1;
+            } else if there.is_none() && !self.is_in_view(was.bounds) {
+                report.checked.out_of_view += 1;
+            } else {
                 let at = there.map_or(was.bounds, |t| t.bounds);
                 report.say(there.is_none(), fill("CheckStillThere", &[&name(was)]), get("CheckTakeAway").into(), Major, at);
             }
             return;
         };
-        if self.tree.is_carried(want, self.all) || key(was).is_none() {
+        if self.tree.is_carried(want, self.all) {
             return;
         }
+        let (a, b) = (was.bounds, want.bounds);
         let is_retyped = want.text != was.text;
-        let found = if is_retyped { self.free.find(want, want.bounds) } else { there };
-        let found = found.or_else(|| self.panel_of(was));
-        let place = shift(want.bounds, self.scrolled);
+        let is_resized = (a.width, a.height) != (b.width, b.height);
+        let is_moved = self.tree.is_moved(want, self.all, &self.wanted.arranged);
+        if key(was).is_none() {
+            let is_painted = is_repainted(was, want) && !self.is_painted_along(was, want);
+            report.checked.unnamed += (is_retyped || is_resized || is_moved || want.angle != 0.0 || is_painted) as usize;
+            return;
+        }
+        let under_old_words = there.filter(|_| !is_retyped || key(want) == key(was));
+        let found = self.found.reads.get(&*was.id).copied().or(under_old_words).or_else(|| self.panel_of(was));
+        let place = shift(b, self.found.scrolled);
+        let is_out = !self.is_in_view(a) && !self.is_in_view(b);
         if is_retyped {
-            let fix = fill("CheckTextNow", &[&clean(want.text.as_deref().unwrap_or_default(), 80)]);
-            report.say(found.is_some(), fill("CheckText", &[&name(was)]), fix, Major, there.map_or(place, |t| t.bounds));
+            // Words taken away are done when the old ones are gone; other capitals or spaces need a look at the very letters.
+            let is_done = if key(want).is_none() { there.is_none() } else { found.is_some_and(|it| spaced(it) == spaced(want)) };
+            if found.is_none() && there.is_none() && is_out {
+                report.checked.out_of_view += 1;
+            } else {
+                let fix = fill("CheckTextNow", &[&clean(want.text.as_deref().unwrap_or_default(), MOST_OWN_CHARS)]);
+                report.say(is_done, fill("CheckText", &[&name(was)]), fix, Major, there.map_or(place, |t| t.bounds));
+            }
         }
         let Some(it) = found else {
-            // Something the user did not take away and that is not there is said later, if it did something.
-            if !is_retyped && was.control.is_none() {
+            if is_retyped {
+                return;
+            }
+            if is_out {
+                report.checked.out_of_view += 1;
+            } else if was.control.is_some() {
+                // Something that did something and is not there is said later.
+                report.checked.wanted += 1;
+            } else {
                 report.say(false, fill("CheckGone", &[&name(was)]), get("CheckBring").into(), Minor, place);
             }
             return;
         };
         let near = (self.before.source.width / 40).max(12);
-        let (a, b) = (was.bounds, want.bounds);
         if want.angle != 0.0 {
             // Windows gives the box around a turned thing.
             let (w, h) = around(want);
             let is_near = |has: i32, wants: f64| (has as f64 - wants).abs() <= (near as f64).max(wants * 0.12);
             let is_turned = is_near(it.bounds.width, w) && is_near(it.bounds.height, h);
             report.say(is_turned, fill("CheckTurn", &[&name(it)]), fill("CheckTurnTo", &[&want.angle]), Major, it.bounds);
-        } else if (a.width, a.height) != (b.width, b.height) {
+        } else if is_resized {
             let is_sized = is_close(it.bounds.width, b.width) && is_close(it.bounds.height, b.height);
             report.say(is_sized, fill("CheckSize", &[&name(it)]), fill("CheckSizeTo", &[&b.width, &b.height]), Major, it.bounds);
         }
-        let went = moved(a, b);
-        // Not only along with what it lies on.
-        let is_shifted = on.is_none_or(|p| self.all.get(&*p.id).is_none_or(|panel| moved(p.bounds, panel.bounds) != went));
-        let is_arranged = self.arranged.contains(&*was.id) || self.tree.around(&was.id).any(|p| self.arranged.contains(&*p.id));
-        if went != (0, 0) && is_shifted && want.angle == 0.0 && !is_arranged {
+        if is_moved && want.angle == 0.0 {
             let off = moved(it.bounds, place);
             let is_placed = off.0.abs() <= near && off.1.abs() <= near;
             report.say(is_placed, fill("CheckPlace", &[&name(it)]), fill("CheckPlaceTo", &[&toward(off)]), Major, it.bounds);
@@ -207,8 +353,15 @@ impl Pages<'_> {
             return None;
         }
         let children: Vec<_> = self.before.elements.iter().filter(|c| self.tree.parent(&c.id).is_some_and(|p| p.id == was.id)).collect();
-        let has_child = |e: &&MockupElement| children.iter().any(|c| self.seen.get(&*c.id).is_some_and(|c| holds(e.bounds, c.bounds)));
+        let seen = &self.found.seen;
+        let has_child = |e: &&MockupElement| children.iter().any(|c| seen.get(&*c.id).is_some_and(|c| holds(e.bounds, c.bounds)));
         smallest(self.now.elements.iter().filter(|e| e.kind == MockupKind::Box).filter(has_child))
+    }
+
+    /// Words that Fuse made readable on a panel's new colour belong to the change of the panel.
+    fn is_painted_along(&self, was: &MockupElement, want: &MockupElement) -> bool {
+        let is_new = |p: &MockupElement| self.all.get(&*p.id).is_some_and(|panel| panel.fill_hex != p.fill_hex);
+        was.text_hex != want.text_hex && was.fill_hex == want.fill_hex && self.tree.around(&was.id).any(is_new)
     }
 
     fn check_paint(&self, report: &mut Report, was: &MockupElement, want: &MockupElement, it: &MockupElement) {
@@ -221,18 +374,16 @@ impl Pages<'_> {
         };
         let wrong: Vec<&str> = pairs.iter().filter(|p| is_wrong(p)).filter_map(|p| p.1.as_deref()).collect();
         let (title, fix) = (fill("CheckColour", &[&name(it)]), fill("CheckColourTo", &[&wrong.join(", ")]));
-        let is_repainted = |now: &ById, p: &MockupElement| now.get(&*p.id).is_some_and(|panel| panel.fill_hex != p.fill_hex);
-        // Words that Fuse made readable on a panel's new colour belong to the change of the panel.
-        let is_along =
-            was.text_hex != want.text_hex && was.fill_hex == want.fill_hex && self.tree.around(&was.id).any(|p| is_repainted(self.all, p));
-        if is_along {
+        if self.is_painted_along(was, want) {
             // Not a change the user made, but words nobody can read must still be said.
-            let is_ground_new =
-                |p: &MockupElement| self.seen.get(&*p.id).is_some_and(|on| on.fill_hex.is_some()) && is_repainted(self.seen, p);
+            let is_ground_new = |p: &MockupElement| {
+                let on = self.found.seen.get(&*p.id);
+                on.is_some_and(|on| on.fill_hex.is_some() && on.fill_hex != p.fill_hex)
+            };
             if it.text_hex.is_some() && !wrong.is_empty() && self.tree.around(&was.id).any(is_ground_new) {
                 report.add(title, fix, FlawSeverity::Major, it.bounds);
             }
-        } else if was.fill_hex != want.fill_hex || was.text_hex != want.text_hex {
+        } else if is_repainted(was, want) {
             report.say(wrong.is_empty(), title, fix, FlawSeverity::Major, it.bounds);
         }
     }
@@ -240,14 +391,24 @@ impl Pages<'_> {
 
 /// The same thing on two looks at a page: what it does, or that it is a panel or a picture, and what it says.
 fn key(e: &MockupElement) -> Option<String> {
-    let words = e.text.as_deref()?.to_lowercase();
-    let words: Vec<_> = words.split_whitespace().collect();
+    let words = spaced(e).to_lowercase();
     let kind = match e.kind {
         MockupKind::Box => "Box",
         MockupKind::Image => "Image",
         _ => "words",
     };
-    (!words.is_empty()).then(|| format!("{} {}", e.control.as_deref().unwrap_or(kind), words.join(" ")))
+    (!words.is_empty()).then(|| format!("{} {words}", e.control.as_deref().unwrap_or(kind)))
+}
+/// What it says, with one space between the words.
+fn spaced(e: &MockupElement) -> String {
+    e.text.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_repainted(was: &MockupElement, now: &MockupElement) -> bool {
+    was.fill_hex != now.fill_hex || was.text_hex != now.text_hex
+}
+fn whole(page: &Mockup) -> PixelRect {
+    PixelRect::new(0, 0, page.source.width, page.source.height)
 }
 
 fn shift(r: PixelRect, by: (i32, i32)) -> PixelRect {
@@ -255,6 +416,9 @@ fn shift(r: PixelRect, by: (i32, i32)) -> PixelRect {
 }
 fn is_close(has: i32, wants: i32) -> bool {
     (has - wants).abs() as f64 <= (wants as f64 * 0.08).max(8.0)
+}
+fn middle_of(gone: &[(i32, i32)]) -> (i32, i32) {
+    (middle(gone.iter().map(|g| g.0)), middle(gone.iter().map(|g| g.1)))
 }
 fn middle(values: impl Iterator<Item = i32>) -> i32 {
     let mut values: Vec<_> = values.collect();

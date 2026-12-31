@@ -150,6 +150,7 @@ fn requests_that_cannot_work_are_refused_before_asking() {
             elements: vec![element],
             brand: vec!["x".into()],
             is_live: false,
+            window_title: None,
             arranged: vec![],
             notes: vec![],
         },
@@ -256,6 +257,7 @@ fn large_pictures_are_sent_at_a_size_claude_reads_unscaled_and_mapped_back() {
         elements: vec![element.clone()],
         brand: vec!["Xanh".into()],
         is_live: false,
+        window_title: None,
         arranged: vec![],
         notes: vec![],
     };

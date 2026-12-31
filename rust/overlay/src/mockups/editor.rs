@@ -7,7 +7,7 @@ use std::rc::Rc;
 use fuse_contracts::{Mockup, MockupArrangement, MockupElement, MockupKind, MockupMotion, MockupNote, PixelPoint, PixelRect};
 
 use super::art;
-use super::live_tree::{LiveTree, holds, smallest};
+use super::live_tree::{LiveTree, by_id, holds, smallest};
 use crate::drawing::ink;
 use crate::drawing::pixels::{area, hex};
 
@@ -151,7 +151,7 @@ fn with_one(page: &Mockup, element: MockupElement) -> Mockup {
     each(page, |e| if e.id == element.id { element.clone() } else { e.clone() })
 }
 
-fn union(boxes: &[PixelRect]) -> PixelRect {
+pub(super) fn union(boxes: &[PixelRect]) -> PixelRect {
     let least = |of: fn(&PixelRect) -> i32| boxes.iter().map(of).min().unwrap_or_default();
     let most = |of: fn(&PixelRect) -> i32| boxes.iter().map(of).max().unwrap_or_default();
     let (left, top) = (least(|b| b.x), least(|b| b.y));
@@ -348,8 +348,13 @@ impl Editor {
         state.is_live && e.angle == 0.0 && state.elements.iter().any(|p| p.angle != 0.0 && holds(p.bounds, e.bounds))
     }
 
+    /// The page as Fuse found it.
+    fn tree(&self) -> &LiveTree {
+        self.tree.get_or_init(|| LiveTree::new(&self.history[0]))
+    }
+
     fn on(&self, top: &MockupElement) -> Vec<&MockupElement> {
-        let tree = self.tree.get_or_init(|| LiveTree::new(&self.history[0]));
+        let tree = self.tree();
         let goes_along = |e: &&MockupElement| {
             holds(top.bounds, e.bounds)
                 && (tree.around(&e.id).any(|a| a.id == top.id) || tree.before(&e.id).is_none_or(|was| was.bounds != e.bounds))
@@ -775,16 +780,31 @@ impl Editor {
             moved.insert(panel.id.clone(), MockupElement { bounds: PixelRect { width, height, ..panel.bounds }, ..panel.clone() });
         }
         let mut page = with(self.state(), &moved);
+        let ids = |things: &[MockupElement]| things.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
         match back {
             // Switched back is as if never switched.
             Some(back) => page.arranged.retain(|a| *a != back),
-            None => page.arranged.push(MockupArrangement {
-                ids: all.iter().map(|e| e.id.clone()).collect(),
-                is_column: is_row,
-                was: all.iter().map(|e| e.bounds).collect(),
-            }),
+            None => {
+                let put = self.homes_on(&page, &all);
+                page.arranged.push(MockupArrangement {
+                    ids: ids(&all),
+                    is_column: is_row,
+                    was: all.iter().map(|e| e.bounds).collect(),
+                    groups: things.iter().map(|thing| ids(thing)).collect(),
+                    put,
+                });
+            }
         }
         self.counts.arranges += self.commit(page, None) as u32;
+    }
+    /// Where each of these stands on the page, as if what it lies on had never moved.
+    fn homes_on(&self, page: &Mockup, things: &[MockupElement]) -> Vec<PixelPoint> {
+        let (tree, now) = (self.tree(), by_id(page));
+        let home = |e: &MockupElement| {
+            let (at, along) = (now[&*e.id].bounds, tree.along(&e.id, &now));
+            PixelPoint::new(at.x - along.0, at.y - along.1)
+        };
+        things.iter().map(home).collect()
     }
 
     pub fn add_note(&mut self, note: MockupNote) {

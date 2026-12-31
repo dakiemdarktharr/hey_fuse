@@ -52,8 +52,8 @@ impl ClaudeMockupBrain {
 
 fn mockup(source: &Screenshot, answer: Answer) -> (Mockup, String) {
     let Answer { background_hex, elements, brand, summary } = answer;
-    let (arranged, notes) = Default::default();
-    (Mockup { source: source.clone(), background_hex, elements, brand, is_live: false, arranged, notes }, summary)
+    let (window_title, arranged, notes) = Default::default();
+    (Mockup { source: source.clone(), background_hex, elements, brand, is_live: false, window_title, arranged, notes }, summary)
 }
 
 impl MockupBrain for ClaudeMockupBrain {
