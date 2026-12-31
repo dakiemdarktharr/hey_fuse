@@ -49,6 +49,12 @@ fn a_second_fuse_is_told_that_the_port_is_taken() {
 }
 
 #[test]
+fn a_plan_that_stops_because_another_page_was_opened_says_so() {
+    let said = FigmaEditor::new(Arc::default()).connector.sentence("switched", "").unwrap();
+    assert_eq!(said, "Another page was opened in Figma, so Fuse stopped. Earlier steps can still be undone.");
+}
+
+#[test]
 fn a_picture_travels_as_its_bytes_and_only_with_its_step() {
     let folder = TempFolder::new();
     let (editor, player) = editor(&folder);
