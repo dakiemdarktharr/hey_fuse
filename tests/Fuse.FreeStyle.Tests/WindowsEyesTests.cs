@@ -41,6 +41,14 @@ public class WindowsEyesTests
             for (var i = 0; i < 5 && control is null; i++) control = await new WindowsEyes().ControlAtAsync(at, default);
             Assert.Equal(("Button", "Below"), (control?.Kind, control?.Name));
             Assert.Equal(0, GetWindowLongPtrW(over, -20) & 0x20);
+
+            // A look so late that the clear window is solid again may have found that window, so it does not count.
+            Assert.Equal("found", WindowsEyes.WhileSeenThrough(at, () => "found"));
+            Assert.Null(WindowsEyes.WhileSeenThrough(at, () =>
+            {
+                Assert.True(SpinWait.SpinUntil(() => (GetWindowLongPtrW(over, -20) & 0x20) == 0, TimeSpan.FromSeconds(20)));
+                return "over";
+            }));
         }
         finally
         {

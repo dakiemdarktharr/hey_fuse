@@ -151,7 +151,7 @@ internal sealed class WindowsEyes : IEyes
         return GetWindowTextW(GetForegroundWindow(), text, text.Capacity) > 0 ? text.ToString() : "";
     }
 
-    public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(ElementAt(at)), isPointed: true), ct);
+    public Task<Control?> ControlAtAsync(PixelPoint at, CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(WhileSeenThrough(at, () => AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y)))), isPointed: true), ct);
 
     public Task<Control?> FocusAsync(CancellationToken ct) => AskAsync(() => Controls.Describe(Upwards(AutomationElement.FocusedElement), isPointed: false), ct);
 
@@ -213,8 +213,9 @@ internal sealed class WindowsEyes : IEyes
     /// <summary>
     /// What a click would reach. Windows' accessibility takes the clear part of one of Fuse's own windows for the thing at the point,
     /// although a click goes through it, unless that window says that it lets the mouse through. So it says so while Windows looks.
+    /// Null when that took so long that the windows had stopped saying it: what was found may be one of them.
     /// </summary>
-    private static AutomationElement ElementAt(PixelPoint at)
+    internal static T? WhileSeenThrough<T>(PixelPoint at, Func<T> look) where T : class
     {
         var over = OwnClearWindowsOver(at);
         using var looked = new ManualResetEventSlim();
@@ -222,18 +223,21 @@ internal sealed class WindowsEyes : IEyes
         // An app that does not answer must not leave Fuse's buttons dead.
         var restored = Task.Run(() =>
         {
-            looked.Wait(300);
+            var isInTime = looked.Wait(300);
             foreach (var window in over) LetThrough(window, false);
+            return isInTime || over.Count == 0;
         });
+        T found;
         try
         {
-            return AutomationElement.FromPoint(new System.Windows.Point(at.X, at.Y));
+            found = look();
         }
         finally
         {
             looked.Set();
             restored.Wait();
         }
+        return restored.Result ? found : null;
     }
 
     private static List<nint> OwnClearWindowsOver(PixelPoint at)
