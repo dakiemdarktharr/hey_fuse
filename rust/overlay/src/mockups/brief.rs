@@ -18,6 +18,8 @@ use crate::panels::words::{fill, get};
 pub const DATA_START: &str = "<<<<< FUSE DATA";
 pub const DATA_END: &str = "FUSE DATA >>>>>";
 const MOST_CHARS: usize = 200;
+/// For words the user wrote, which the other AI is to put on the page or do whole.
+pub const MOST_OWN_CHARS: usize = 2000;
 const MOST_BRAND_CHARS: usize = 120;
 const MOST_WORKS: usize = 60;
 
@@ -138,7 +140,7 @@ pub fn write_live(original: &Mockup, now: &Mockup, flaws: &[PinState], picture_p
         for (i, note) in now.notes.iter().enumerate() {
             let place = note.area.map_or(get("LiveNotePage").into(), |area| fill("LiveNoteAt", &[&boxed(area)]));
             // As on its pin: the flaws have the numbers before, fixed or not.
-            let mut line = format!("{}. {} {place}", flaws.len() + i + 1, quote_up_to(&note.text, 2000));
+            let mut line = format!("{}. {} {place}", flaws.len() + i + 1, quote_up_to(&note.text, MOST_OWN_CHARS));
             for picture in &note.pictures {
                 line += " ";
                 line += &fill("LiveNotePicture", &[&quote_up_to(&picture.to_string_lossy(), 400)]);
@@ -170,7 +172,8 @@ fn works(now: &Mockup) -> Vec<String> {
 
 /// What is still not right, in quotes: it carries names read off the page. The picture shows the same words.
 pub fn left(flaw: &DesignFlaw) -> String {
-    if flaw.fix.is_empty() { quote(&flaw.title) } else { format!("{}: {}", quote(&flaw.title), quote(&flaw.fix)) }
+    let title = quote(&flaw.title);
+    if flaw.fix.is_empty() { title } else { format!("{title}: {}", quote_up_to(&flaw.fix, MOST_OWN_CHARS)) }
 }
 
 /// One line for each thing the user changed. What only went along with something is not repeated.
@@ -178,13 +181,11 @@ pub fn live_changes(original: &Mockup, now: &Mockup) -> Vec<String> {
     let tree = LiveTree::new(original);
     let all = by_id(now);
     let mut lines = vec![];
-    let mut arranged: HashSet<&str> = HashSet::new();
     for switched in &now.arranged {
         let things: Vec<_> = switched.ids.iter().filter_map(|i| all.get(&**i)).map(|e| name(e)).collect();
         if things.len() < 2 {
             continue;
         }
-        arranged.extend(switched.ids.iter().map(|i| &**i));
         lines.push(fill(if switched.is_column { "LiveToColumn" } else { "LiveToRow" }, &[&things.join(", ")]));
     }
     for was in &original.elements {
@@ -201,11 +202,8 @@ pub fn live_changes(original: &Mockup, now: &Mockup) -> Vec<String> {
         }
         let mut parts = vec![];
         let (a, b) = (was.bounds, e.bounds);
-        let went = moved(a, b);
-        // Said in the line about the row or column, or by the thing it lies on.
-        let is_along = on.is_some_and(|p| all.get(&*p.id).is_some_and(|panel| moved(p.bounds, panel.bounds) == went));
-        let is_arranged = arranged.contains(&*e.id) || tree.around(&e.id).any(|p| arranged.contains(&*p.id));
-        if went != (0, 0) && !is_along && !is_arranged {
+        // Else it is said in the line about the row or column, or by the thing it lies on.
+        if tree.is_moved(e, &all, &now.arranged) {
             parts.push(fill("BriefMoved", &[&point(a), &point(b)]) + with_all);
         }
         parts.extend(resized(a, b));
@@ -231,7 +229,7 @@ fn resized(a: PixelRect, b: PixelRect) -> Option<String> {
 }
 fn retyped(old: &MockupElement, new: &MockupElement) -> Option<String> {
     let (old, new) = (old.text.as_deref().unwrap_or_default(), new.text.as_deref().unwrap_or_default());
-    (old != new).then(|| fill("BriefRetyped", &[&quote(old), &quote(new)]))
+    (old != new).then(|| fill("BriefRetyped", &[&quote(old), &quote_up_to(new, MOST_OWN_CHARS)]))
 }
 
 /// One line per element the user changed, matched by id; elements Fuse did not have are new, ones gone are removed.

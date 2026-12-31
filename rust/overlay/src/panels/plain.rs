@@ -63,7 +63,8 @@ fn is_empty_shape(c: char) -> bool {
 }
 
 /// As one line that cannot pass for anything else in what a model is told: line breaks become spaces, invisible
-/// characters go, double quotes become single ones, runs of angle brackets are cut, and so is anything past `most` characters.
+/// characters go, double quotes become single ones, runs of angle brackets are cut, and so is anything past `most` characters, counted as
+/// Windows does.
 pub fn clean(text: &str, most: usize) -> String {
     let mut kept = String::new();
     let text = text.replace("\r\n", " ").replace(['\r', '\n', '\u{c}', '\u{85}', '\u{2028}', '\u{2029}'], " ");
@@ -87,18 +88,29 @@ pub fn clean(text: &str, most: usize) -> String {
         }
     }
     let line = kept.trim();
-    if line.chars().count() <= most {
+    if line.encode_utf16().count() <= most {
         return line.into();
     }
-    let start: String = line.chars().take(most - 1).collect();
+    let mut room = most - 1;
+    // An emoji takes two, and is left out whole.
+    let fits = |c: &char| {
+        let is_room = c.len_utf16() <= room;
+        room = room.saturating_sub(c.len_utf16());
+        is_room
+    };
+    let start: String = line.chars().take_while(fits).collect();
     start.trim_end().to_owned() + "…"
 }
 
-/// Neither one that draws nothing or only steers how others are shown, one of some program's own, nor one that does not exist. Nothing
-/// outside the basic plane is kept either.
+/// Neither one that draws nothing or only steers how others are shown, one of some program's own, nor one that does not exist.
 fn is_visible(c: char) -> bool {
-    if draws_nothing(c) || matches!(c as u32, 0xE000..=0xF8FF | 0x10000..) {
+    let code = c as u32;
+    if draws_nothing(c) || (0xE000..=0xF8FF).contains(&code) {
         return false;
+    }
+    if code > 0xFFFF {
+        // Windows tells nothing about these. From 0x40000 on nothing is ever drawn, nor is the end of a plane.
+        return code < 0x40000 && code & 0xFFFE != 0xFFFE;
     }
     let mut kind = 0u16;
     // SAFETY: one unit in, one answer out.
@@ -126,12 +138,22 @@ mod tests {
     #[test]
     fn a_typed_name_stays_one_plain_line() {
         assert_eq!(clean("  Archivo\r\n  Narrow ", 40), "Archivo Narrow");
-        assert_eq!(clean("a\u{200B}\u{202E}b\u{7}\u{E000}\u{1F600}\u{378}c", 40), "abc");
+        assert_eq!(clean("a\u{200B}\u{202E}b\u{7}\u{E000}\u{1F600}\u{378}c", 40), "ab\u{1F600}c");
         assert_eq!(clean("say \"hi\" <<<<< DATA >>>>>", 40), "say 'hi' << DATA >>");
         assert_eq!(clean("Chữ Việt có dấu", 40), "Chữ Việt có dấu");
         assert_eq!(clean("abcdefgh", 5), "abcd…");
         // Marks that draw nothing cannot carry words of their own past the reader.
         assert_eq!(clean("a\u{FE0F}\u{3164}\u{2800}\u{34F}b", 40), "ab");
         assert_eq!(clean("Chu\u{31B}\u{303}", 40), "Chu\u{31B}\u{303}");
+    }
+
+    #[test]
+    fn characters_of_two_halves_stay_whole() {
+        assert_eq!(clean("Buy \u{1F680}\u{FE0F} \u{20BB7}", 200), "Buy \u{1F680} \u{20BB7}");
+        // Marks nobody sees, also those outside the first plane, and one of some program's own.
+        assert_eq!(clean("a\u{E0041}\u{200B}\u{F0000}b", 200), "ab");
+        let xs = "x".repeat(198);
+        assert_eq!(clean(&format!("{xs}\u{1F680} and more"), 200), xs.clone() + "…");
+        assert_eq!(clean(&format!("{xs}\u{1F680}"), 200), xs + "\u{1F680}");
     }
 }

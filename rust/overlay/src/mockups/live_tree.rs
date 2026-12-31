@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use fuse_contracts::{Mockup, MockupElement, PixelRect};
+use fuse_contracts::{Mockup, MockupArrangement, MockupElement, PixelPoint, PixelRect};
 
 use crate::drawing::pixels::area;
 
@@ -60,6 +60,24 @@ impl LiveTree {
     pub fn around(&self, id: &str) -> impl Iterator<Item = &MockupElement> {
         let up = |i: &usize| self.parents[*i];
         std::iter::successors(self.places.get(id).and_then(up), move |i| up(i)).map(|i| &self.was[i])
+    }
+
+    /// How far what it lies in has moved, which takes it along.
+    pub fn along(&self, id: &str, all: &ById) -> (i32, i32) {
+        let went = |was: &MockupElement| Some(moved(was.bounds, all.get(&*was.id)?.bounds));
+        self.parent(id).and_then(went).unwrap_or_default()
+    }
+
+    /// The user moved it itself: it neither went along with what it lies in nor stands where a row or column put it.
+    pub fn is_moved(&self, now: &MockupElement, all: &ById, arranged: &[MockupArrangement]) -> bool {
+        let Some(was) = self.before(&now.id).map(|was| was.bounds) else { return false };
+        if moved(was, now.bounds) == (0, 0) {
+            return false;
+        }
+        let put = |a: &MockupArrangement| a.put.get(a.ids.iter().position(|id| *id == now.id)?).copied();
+        let home = arranged.iter().rev().find_map(put).unwrap_or(PixelPoint::new(was.x, was.y));
+        let along = self.along(&now.id, all);
+        (now.bounds.x, now.bounds.y) != (home.x + along.0, home.y + along.1)
     }
 
     /// It looks and lies as it did, seen from what it lies in: nothing to say or to draw about it on its own.

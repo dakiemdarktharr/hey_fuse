@@ -370,6 +370,7 @@ impl MockupBrain for FakeMockups {
                 elements: vec![button],
                 brand: vec!["Xanh #1F6FEB".into()],
                 is_live: false,
+                window_title: None,
                 arranged: vec![],
                 notes: vec![],
             };

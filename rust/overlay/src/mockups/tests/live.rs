@@ -1,5 +1,6 @@
 //! A web page taken apart, changed by hand, written down for another AI and looked at again. Points are image pixels of the page.
 
+use std::collections::HashSet;
 use std::rc::Rc;
 
 use fuse_contracts::*;
@@ -10,7 +11,7 @@ use crate::drawing::pixels::distance;
 use crate::mockups::art::MockupArt;
 use crate::mockups::brief::{self, DATA_END, DATA_START, PinState, live_changes};
 use crate::mockups::editor::{Editor, Press};
-use crate::mockups::live_check::{Checked, compare};
+use crate::mockups::live_check::{Checked, compare, overtaken};
 use crate::mockups::live_sheet::LiveSheet;
 use crate::mockups::samples::*;
 use crate::mockups::{live_page, note_sheet};
@@ -31,8 +32,16 @@ fn changed(change: impl Fn(&mut Part)) -> Mockup {
     parts.iter_mut().for_each(change);
     build(&parts)
 }
-fn count(checked: Option<Checked>) -> (usize, usize) {
-    checked.map(|c| (c.landed, c.wanted)).unwrap()
+/// The page in a window with this title.
+fn titled(parts: &[Part], title: &str) -> Mockup {
+    let (shot, app, elements) = window(parts);
+    live_page::build(&shot, &ForegroundApp { window_title: title.into(), ..app }, &elements).unwrap().unwrap()
+}
+fn check(page: &Mockup, editor: &Editor, now: &Mockup) -> Checked {
+    compare(page, editor.state(), now, &HashSet::new()).unwrap()
+}
+fn count(checked: &Checked) -> (usize, usize) {
+    (checked.landed, checked.wanted)
 }
 
 #[test]
@@ -322,7 +331,7 @@ fn words_of_the_page_never_leave_their_quotes_in_the_brief() {
     let mut editor = Editor::new(page.clone());
     editor.select(Some(&page.elements.iter().find(|e| e.control.as_deref() == Some("link")).unwrap().id));
     editor.nudge(0, 150);
-    let left = compare(&page, editor.state(), &page).unwrap().left;
+    let left = check(&page, &editor, &page).left;
     assert!(!left.is_empty());
     let brief = brief(&page, editor.state(), &left);
     let inside: Vec<_> = brief[brief.find(DATA_START).unwrap()..].lines().collect();
@@ -341,7 +350,7 @@ fn the_check_counts_what_landed_even_on_a_scrolled_page() {
     editor.nudge(0, 60);
     editor.select(Some(&named(&page, "Book a seat").id));
     editor.recolour("#FFD23F");
-    assert_eq!(count(compare(&page, editor.state(), &live())), (0, 2));
+    assert_eq!(count(&check(&page, &editor, &live())), (0, 2));
     let done = changed(|p| {
         if p.place.x >= 660.0 {
             p.place.y += 60.0;
@@ -351,8 +360,8 @@ fn the_check_counts_what_landed_even_on_a_scrolled_page() {
         }
         p.place.y -= 30.0;
     });
-    let checked = compare(&page, editor.state(), &done).unwrap();
-    assert_eq!(checked, Checked { landed: 2, wanted: 2, left: vec![] });
+    let checked = check(&page, &editor, &done);
+    assert_eq!(checked, Checked { landed: 2, wanted: 2, ..Checked::default() });
 }
 
 #[test]
@@ -362,7 +371,7 @@ fn a_card_painted_dark_is_one_change_not_one_for_every_word_on_it() {
     editor.select(Some(&panel(&page, "Bikes").id));
     editor.recolour("#0B4A3A");
     assert_ne!(named(editor.state(), "Bikes").text_hex, named(&page, "Bikes").text_hex);
-    assert_eq!(count(compare(&page, editor.state(), &live())), (0, 1));
+    assert_eq!(count(&check(&page, &editor, &live())), (0, 1));
 }
 
 #[test]
@@ -371,7 +380,7 @@ fn a_button_that_got_lost_is_the_first_thing_said_and_notes_are_left_to_the_user
     let mut editor = Editor::new(page.clone());
     editor.add_note(MockupNote { text: "Calmer".into(), area: None, pictures: vec![], ring: vec![] });
     let without: Vec<_> = crate::mockups::samples::page().into_iter().filter(|p| p.kind != "Link").collect();
-    let left = compare(&page, editor.state(), &build(&without)).unwrap().left;
+    let left = check(&page, &editor, &build(&without)).left;
     assert_eq!(left.iter().map(|l| l.severity).collect::<Vec<_>>(), [FlawSeverity::Critical, FlawSeverity::Minor]);
     assert!(left[0].title.contains("See the dates"));
     assert_eq!(left[1].title, "Calmer");
@@ -385,7 +394,7 @@ fn a_row_that_became_a_column_counts_and_one_that_did_not_is_said() {
     editor.toggle(&panel(&page, "Lamps").id);
     editor.toggle(&panel(&page, "Bikes").id);
     editor.arrange();
-    assert_eq!(count(compare(&page, editor.state(), &live())), (0, 1));
+    assert_eq!(count(&check(&page, &editor, &live())), (0, 1));
 
     // Two of them stand in one window, with what was below them moved out of their way.
     let mut editor = Editor::new(page.clone());
@@ -399,7 +408,7 @@ fn a_row_that_became_a_column_counts_and_one_that_did_not_is_said() {
             p.place = p.place.shift(pt(-300.0, 240.0));
         }
     });
-    assert_eq!(count(compare(&page, editor.state(), &done)), (1, 1));
+    assert_eq!(count(&check(&page, &editor, &done)), (1, 1));
 }
 
 #[test]
@@ -408,5 +417,227 @@ fn another_page_is_not_compared() {
         part("Text", "Something else", rect(60.0, 60.0, 400.0, 40.0), None, Some((DARK, 30.0))),
         part("Button", "Pay", rect(60.0, 200.0, 120.0, 40.0), Some(GREEN), Some((Color::WHITE, 18.0))),
     ]);
-    assert_eq!(compare(&live(), &live(), &other), None);
+    assert_eq!(compare(&live(), &live(), &other, &HashSet::new()), None);
+}
+
+#[test]
+fn under_another_title_only_nearly_the_same_page_is_compared() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&named(&page, "See the dates").id));
+    editor.nudge(0, 110);
+    // Its title counts messages now, and it is scrolled.
+    let up = |p: Part| Part { place: p.place.shift(pt(0.0, -130.0)), ..p };
+    let scrolled: Vec<_> = crate::mockups::samples::page().into_iter().map(up).filter(|p| p.place.y > 0.0).collect();
+    assert_eq!(count(&check(&page, &editor, &titled(&scrolled, "(3) Repair café"))), (0, 1));
+    // Another of the same kind: every card, place and button, but other words in some.
+    let mut other = crate::mockups::samples::page();
+    for p in &mut other {
+        p.name = p.name.replace("Fix things", "Sew things").replace("Lamps", "Coats");
+    }
+    assert_eq!(compare(&page, editor.state(), &titled(&other, "Sewing café"), &HashSet::new()), None);
+    // Under its own title the page may have changed as much as that.
+    assert!(compare(&page, editor.state(), &build(&other), &HashSet::new()).is_some());
+}
+
+#[test]
+fn the_window_title_stays_out_of_the_brief() {
+    let page = titled(&crate::mockups::samples::page(), "Private tab");
+    assert_eq!(page.window_title.as_deref(), Some("Private tab"));
+    let mut editor = Editor::new(page.clone());
+    editor.retype(&named(&page, "Book a seat").id, "Book a bench");
+    assert!(!brief(&page, editor.state(), &[]).contains("Private tab"));
+}
+
+// ---- What the check must not mix up
+
+/// A shop with an "Add" button at each of these heights.
+fn shop(tops: &[i32]) -> Vec<Part> {
+    let add = |y: &i32| part("Button", "Add", rect(700.0, *y as f64, 90.0, 36.0), Some(GREEN), Some((Color::WHITE, 16.0)));
+    let title = part("Text", "Shop", rect(60.0, 20.0, 200.0, 40.0), None, Some((DARK, 30.0)));
+    std::iter::once(title).chain(tops.iter().map(add)).collect()
+}
+/// The "Add" button of the shop at about this height.
+fn add_at(page: &Mockup, y: i32) -> &MockupElement {
+    page.elements.iter().find(|e| e.text.as_deref() == Some("Add") && (e.bounds.y - y).abs() < 9).unwrap()
+}
+fn words_at(name: &str, x: f64) -> Part {
+    part("Text", name, rect(x, 560.0, 80.0, 22.0), None, Some((DARK, 16.0)))
+}
+
+#[test]
+fn one_of_several_alike_that_was_taken_away_is_not_mistaken_for_the_others() {
+    let page = build(&shop(&[100, 200, 300, 400]));
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&add_at(&page, 100).id));
+    editor.remove();
+    for tops in [[200, 300, 400], [100, 200, 300]] {
+        let result = check(&page, &editor, &build(&shop(&tops)));
+        assert_eq!(result, Checked { landed: 1, wanted: 1, ..Checked::default() }, "{tops:?}");
+    }
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 1));
+}
+
+#[test]
+fn one_of_several_alike_that_was_moved_is_found_where_it_went() {
+    let page = build(&shop(&[100, 200, 300, 400]));
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&add_at(&page, 200).id));
+    editor.nudge(0, 150);
+    let result = check(&page, &editor, &build(&shop(&[100, 300, 350, 400])));
+    assert_eq!(result, Checked { landed: 1, wanted: 1, ..Checked::default() });
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 1));
+    // Scrolled by just the step from one to the next, each is still itself.
+    let mut scrolled = shop(&[200, 300, 400, 500]);
+    scrolled[0].place.y += 100.0;
+    assert_eq!(count(&check(&page, &editor, &build(&scrolled))), (0, 1));
+}
+
+#[test]
+fn two_things_that_should_read_the_same_are_two_changes() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    editor.retype(&named(&page, "Book a seat").id, "Buy");
+    editor.retype(&named(&page, "See the dates").id, "Buy");
+    let done = changed(|p| {
+        if ["Book a seat", "See the dates"].contains(&&*p.name) {
+            p.name = "Buy".into();
+        }
+    });
+    assert_eq!(count(&check(&page, &editor, &done)), (2, 2));
+
+    let with_words = |left: &str, right: &str| {
+        let mut parts = crate::mockups::samples::page();
+        parts.extend([words_at(left, 60.0), words_at(right, 300.0)]);
+        build(&parts)
+    };
+    let page = with_words("Red", "Blue");
+    let mut editor = Editor::new(page.clone());
+    editor.retype(&named(&page, "Red").id, "Green");
+    editor.retype(&named(&page, "Blue").id, "Green");
+    assert_eq!(count(&check(&page, &editor, &with_words("Green", "Blue"))), (1, 2));
+}
+
+#[test]
+fn new_words_with_other_capitals_or_none_at_all_are_seen_when_they_are_there() {
+    let page = live();
+    for words in ["BOOK A SEAT", ""] {
+        let mut editor = Editor::new(page.clone());
+        editor.retype(&named(&page, "Book a seat").id, words);
+        assert_eq!(count(&check(&page, &editor, &page)), (0, 1), "{words}");
+        let done = changed(|p| {
+            if p.name == "Book a seat" {
+                p.name = words.into();
+            }
+        });
+        assert_eq!(check(&page, &editor, &done), Checked { landed: 1, wanted: 1, ..Checked::default() }, "{words}");
+    }
+}
+
+#[test]
+fn a_large_change_made_exactly_does_not_make_it_another_page() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    for card in page.elements.iter().filter(|e| e.kind == MockupKind::Box) {
+        editor.select(Some(&card.id));
+        editor.remove();
+    }
+    let mut without = crate::mockups::samples::page();
+    without.retain(|p| !(170.0..420.0).contains(&p.place.y));
+    assert_eq!(count(&check(&page, &editor, &build(&without))), (3, 3));
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 3));
+}
+
+#[test]
+fn a_change_nobody_can_check_is_not_taken_for_done() {
+    let mut parts = crate::mockups::samples::page();
+    parts.push(part("Picture", "", rect(700.0, 480.0, 160.0, 90.0), Some(ORANGE_RED), None));
+    let page = build(&parts);
+    let picture = page.elements.iter().find(|e| e.kind == MockupKind::Image && e.text.is_none()).unwrap();
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&picture.id));
+    editor.remove();
+    let result = check(&page, &editor, &page);
+    assert_eq!((result.landed, result.wanted, result.unknown()), (0, 0, 1));
+    editor.undo();
+    editor.select(Some(&picture.id));
+    editor.nudge(0, 40);
+    assert_eq!(check(&page, &editor, &page).unnamed, 1);
+    // Nor is something that went only because the page is scrolled.
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&named(&page, "Fix things together").id));
+    editor.remove();
+    let up = |p: Part| Part { place: p.place.shift(pt(0.0, -150.0)), ..p };
+    let scrolled: Vec<_> = crate::mockups::samples::page().into_iter().map(up).filter(|p| p.place.y > 0.0).collect();
+    let result = check(&page, &editor, &build(&scrolled));
+    assert_eq!((result.landed, result.wanted, result.out_of_view), (0, 0, 1));
+}
+
+#[test]
+fn things_side_by_side_over_a_paragraph_are_not_a_row_with_it() {
+    let words = |name, x, y, w| part("Text", name, rect(x, y, w, 30.0), None, Some((DARK, 22.0)));
+    let page = build(&[
+        shop(&[]).remove(0),
+        part("", "Card", rect(100.0, 100.0, 500.0, 200.0), Some(CARD), None),
+        words("Acme", 130.0, 120.0, 100.0),
+        words("Sign in", 450.0, 120.0, 100.0),
+        words("A paragraph as wide as the card", 130.0, 200.0, 420.0),
+    ]);
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&page.elements.iter().find(|e| e.kind == MockupKind::Box).unwrap().id));
+    assert_eq!(editor.is_row(), Some(false));
+    editor.arrange();
+    let result = check(&page, &editor, &page);
+    assert!(result.landed == 0 && result.wanted >= 1, "{result:?}");
+    assert!(result.left.iter().any(|l| l.title.to_lowercase().contains("side by side")), "{result:?}");
+}
+
+#[test]
+fn what_is_moved_after_the_cards_became_a_column_is_said_and_checked_too() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&panel(&page, "Kettles").id));
+    editor.toggle(&panel(&page, "Lamps").id);
+    editor.toggle(&panel(&page, "Bikes").id);
+    editor.arrange();
+    let said = |editor: &Editor| live_changes(&page, editor.state()).len();
+    assert_eq!(said(&editor), 1);
+    editor.select(Some(&named(&page, "Kettles").id));
+    editor.nudge(0, 60);
+    assert_eq!(said(&editor), 2);
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 2));
+    editor.select(Some(&panel(&page, "Lamps").id));
+    editor.nudge(300, 0);
+    assert_eq!(said(&editor), 3);
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 3));
+    // As a column again, they stand where they were put, and nothing more is said.
+    editor.undo();
+    editor.undo();
+    assert_eq!(said(&editor), 1);
+}
+
+#[test]
+fn long_new_words_and_emoji_reach_the_other_ai_whole() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    let words = "a long sentence ".repeat(20) + "\u{1F680} END";
+    editor.retype(&named(&page, "Book a seat").id, &words);
+    assert!(brief(&page, editor.state(), &[]).contains(&format!("now reads \"{words}\"")));
+    let left = check(&page, &editor, &page).left;
+    assert!(brief(&page, &page, &left).contains("\u{1F680} END"));
+}
+
+#[test]
+fn what_was_changed_again_in_a_later_copy_is_asked_for_there_only() {
+    let page = live();
+    let mut first = Editor::new(page.clone());
+    first.retype(&named(&page, "Book a seat").id, "Book a bench");
+    first.select(Some(&named(&page, "See the dates").id));
+    first.nudge(0, 110);
+    let mut second = Editor::new(page.clone());
+    second.retype(&named(&page, "Book a seat").id, "Book a chair");
+    let again = overtaken(&page, first.state(), &page, second.state());
+    assert_eq!(again, HashSet::from([named(&page, "Book a seat").id.clone()]));
+    // Only the link is still asked for.
+    assert_eq!(compare(&page, first.state(), &page, &again).map(|c| (c.landed, c.wanted)), Some((0, 1)));
 }

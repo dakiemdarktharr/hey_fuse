@@ -66,6 +66,10 @@ pub struct MockupArrangement {
     pub is_column: bool,
     /// Where each of them was before, so switching back brings back the very layout it had.
     pub was: Vec<PixelRect>,
+    /// The things of the row or column, each made of one or more of `ids`, such as a picture with its words under it.
+    pub groups: Vec<Vec<String>>,
+    /// Where each of them was put, as if what it lies on had never moved. Anywhere else, the user moved it there afterwards.
+    pub put: Vec<PixelPoint>,
 }
 
 /// What the user wrote about a spot of a live page.
@@ -92,6 +96,9 @@ pub struct Mockup {
     /// The page itself, taken apart without any AI: every element shows its own source pixels over the source picture, and
     /// `fill_hex` and `text_hex` are the colours measured there.
     pub is_live: bool,
+    /// The title of the window a live page was in, to tell it from another document that looks alike. Kept in memory with the page's own
+    /// picture for as long as that is; never in a brief, the log or the usage stats.
+    pub window_title: Option<String>,
     pub arranged: Vec<MockupArrangement>,
     pub notes: Vec<MockupNote>,
 }

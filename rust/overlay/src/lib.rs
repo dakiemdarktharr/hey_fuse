@@ -25,7 +25,7 @@ pub use settings::{DeleteLog, SettingsWindow};
 
 /// A page open in a browser, taken apart into parts, and compared with how the user wanted it.
 pub mod live {
-    pub use crate::mockups::live_check::{Checked, compare};
+    pub use crate::mockups::live_check::{Checked, compare, overtaken};
     pub use crate::mockups::live_page::build;
 }
 /// Pages Claude draws, as pictures, and Fuse's own artwork for them.
