@@ -80,6 +80,9 @@ impl Connector for Blender {
         Some(match code {
             "silent" => "Blender didn't answer. Check that it is still running and the Fuse Bridge add-on is on, then try again.".into(),
             "moved" => "Another file or scene is open in Blender now, so Fuse changed nothing. Ask again on the one you have open.".into(),
+            "switched" => {
+                "Another scene was opened in Blender, so Fuse stopped. To undo the earlier steps, go back to the first scene.".into()
+            }
             "taken" => format!("The file already has \"{name}\", so Fuse didn't add another. Ask again."),
             "linked" => format!("\"{name}\" comes from another file and can't be changed here. Edit the original file."),
             "animated" => {
@@ -134,6 +137,12 @@ mod tests {
         bridge_file(&folder, "second.json", std::process::id());
         assert!(editor.is_connected() && !editor.is_available(&Cancel::new()));
         assert!(message(editor.describe(&Cancel::new())).contains("Several Blenders"));
+    }
+
+    #[test]
+    fn a_plan_that_stops_because_another_scene_was_opened_says_so() {
+        let said = BlenderEditor::new().connector.sentence("switched", "").unwrap();
+        assert_eq!(said, "Another scene was opened in Blender, so Fuse stopped. To undo the earlier steps, go back to the first scene.");
     }
 
     #[test]

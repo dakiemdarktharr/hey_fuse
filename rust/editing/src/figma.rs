@@ -143,6 +143,7 @@ impl Connector for Figma {
         Some(match code {
             "silent" => "Figma didn't answer. Check that the Fuse Bridge plugin window is still open, then try again.".into(),
             "moved" => "Another file or page is open in Figma now, so Fuse changed nothing. Ask again on the one you have open.".into(),
+            "switched" => "Another page was opened in Figma, so Fuse stopped. Earlier steps can still be undone.".into(),
             "locked" => format!("The layer \"{name}\" is locked, so Fuse left it alone. Unlock it and try again."),
             "font" => format!("Figma has no font for \"{name}\", so Fuse skipped this step. Pick another font or add it to Figma."),
             "auto_layout" => {
