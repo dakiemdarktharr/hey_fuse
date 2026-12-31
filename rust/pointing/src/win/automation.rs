@@ -8,13 +8,14 @@ use fuse_contracts::{PixelRect, WindowHandle};
 use windows::Win32::Foundation::E_FAIL;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::Accessibility::{
-    CUIAutomation8, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, IUIAutomationElementArray,
-    ToggleState_On, TreeScope_Children, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId,
-    UIA_NamePropertyId, UIA_SelectionItemIsSelectedPropertyId, UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId,
+    CUIAutomation8, IUIAutomation2, IUIAutomationCacheRequest, IUIAutomationCondition, IUIAutomationElement, ToggleState_On,
+    TreeScope_Children, UIA_BoundingRectanglePropertyId, UIA_ControlTypePropertyId, UIA_IsOffscreenPropertyId, UIA_NamePropertyId,
+    UIA_SelectionItemIsSelectedPropertyId, UIA_ToggleToggleStatePropertyId, UIA_ValueValuePropertyId,
 };
 use windows::core::{BSTR, Error, Result};
 
 use super::{hwnd, rect};
+use crate::tree_walk::{Part, Tree};
 
 /// COM on this thread, until dropped.
 struct Com(PhantomData<*const ()>);
@@ -71,15 +72,20 @@ impl Automation {
             Ok(Self { uia, cache, controls, _com: com })
         }
     }
+}
 
-    pub fn window(&self, window: WindowHandle) -> Result<Option<Element>> {
+impl Tree for Automation {
+    type Part = Element;
+
+    fn window(&self, window: WindowHandle) -> Result<Option<Element>> {
         Ok(unless_nothing(unsafe { self.uia.ElementFromHandleBuildCache(hwnd(window), &self.cache) })?.map(Element))
     }
 
-    pub fn children(&self, of: &Element) -> Result<Children> {
+    fn children(&self, of: &Element) -> Result<Vec<Result<Element>>> {
         let found = unless_nothing(unsafe { of.0.FindAllBuildCache(TreeScope_Children, &self.controls, &self.cache) })?;
-        let count = found.as_ref().map_or(Ok(0), |all| unsafe { all.Length() })?;
-        Ok(Children { found, count })
+        let Some(all) = found else { return Ok(vec![]) };
+        let count = unsafe { all.Length() }?;
+        Ok((0..count).map(|i| unsafe { all.GetElement(i) }.map(Element)).collect())
     }
 }
 
@@ -103,38 +109,23 @@ fn unless_nothing<T>(answer: Result<T>) -> Result<Option<T>> {
     }
 }
 
-pub struct Children {
-    found: Option<IUIAutomationElementArray>,
-    count: i32,
-}
-
-impl Children {
-    pub fn is_empty(&self) -> bool {
-        self.count <= 0
-    }
-    pub fn iter(&self) -> impl Iterator<Item = Result<Element>> {
-        self.found.iter().flat_map(|all| (0..self.count).map(|i| unsafe { all.GetElement(i) }.map(Element)))
-    }
-}
-
 pub struct Element(IUIAutomationElement);
 
-impl Element {
-    // As they were when the element was read.
-    pub fn control_type(&self) -> Result<i32> {
+impl Part for Element {
+    fn control_type(&self) -> Result<i32> {
         Ok(unsafe { self.0.CachedControlType() }?.0)
     }
-    pub fn bounds(&self) -> Result<PixelRect> {
+    fn bounds(&self) -> Result<PixelRect> {
         Ok(rect(unsafe { self.0.CachedBoundingRectangle() }?))
     }
-    pub fn name(&self) -> Result<String> {
+    fn name(&self) -> Result<String> {
         Ok(String::from_utf16_lossy(&unsafe { self.0.CachedName() }?))
     }
-    pub fn is_offscreen(&self) -> Result<bool> {
+    fn is_offscreen(&self) -> Result<bool> {
         Ok(unsafe { self.0.CachedIsOffscreen() }?.as_bool())
     }
-    /// Selected or pressed. Most controls can be neither, and then say so with a value of another kind.
-    pub fn is_on(&self) -> Result<bool> {
+    fn is_on(&self) -> Result<bool> {
+        // Most controls can be neither, and then say so with a value of another kind.
         let selected = unsafe { self.0.GetCachedPropertyValue(UIA_SelectionItemIsSelectedPropertyId) }?;
         if bool::try_from(&selected).unwrap_or(false) {
             return Ok(true);
@@ -142,9 +133,7 @@ impl Element {
         let toggled = unsafe { self.0.GetCachedPropertyValue(UIA_ToggleToggleStatePropertyId) }?;
         Ok(i32::try_from(&toggled).is_ok_and(|state| state == ToggleState_On.0))
     }
-
-    /// What it holds right now: for a page, its address. Never ask this of a field, which holds what the user typed.
-    pub fn value(&self) -> Result<Option<String>> {
+    fn value(&self) -> Result<Option<String>> {
         let value = unsafe { self.0.GetCurrentPropertyValue(UIA_ValueValuePropertyId) }?;
         Ok(BSTR::try_from(&value).ok().map(|text| String::from_utf16_lossy(&text)).filter(|text| !text.is_empty()))
     }
