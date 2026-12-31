@@ -30,6 +30,18 @@ public class GateTests
     [InlineData("Thanh toán")]
     public void Paying_and_signing_in_are_never_done(string name) => Assert.Equal(Ruling.Refuse, Judge("click 1 1", On(name)));
 
+    /// <summary>Some apps cut a name at a fixed length, which can go through an emoji.</summary>
+    [Theory]
+    [InlineData("click 1 1")]
+    [InlineData("press enter")]
+    [InlineData("type \"a b\"")]
+    public void A_name_with_half_an_emoji_is_judged_like_any_other(string line)
+    {
+        Control on = new("Button", "Delete \ud83d", Site: Site);
+        Assert.Equal(Ruling.Ask, Judge(line, new([on], on, Site)));
+        Assert.Equal(Ruling.Ask, Judge("press enter", Into("Add a comment \ud83d")));
+    }
+
     [Theory]
     [InlineData("Move", "Button")]
     [InlineData("Postcard frame", "Button")]

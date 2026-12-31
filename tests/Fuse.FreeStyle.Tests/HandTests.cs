@@ -1,4 +1,9 @@
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.ComTypes;
+using System.Windows;
 using Fuse.Contracts;
+using IComData = System.Runtime.InteropServices.ComTypes.IDataObject;
 
 namespace Fuse.FreeStyle.Tests;
 
@@ -43,6 +48,7 @@ public class HandTests
         public Copied? Held = held;
         public Copied? Read() => Held;
         public void Put(Copied copied) => Held = copied;
+        public void Clear() => Held = null;
     }
 
     private static Copied Unmarked(string text) => new(text, new Dictionary<string, byte[]>());
@@ -65,6 +71,82 @@ public class HandTests
         var newer = Unmarked("newer");
         await new WindowsHand(i => i.Length, (_, _) => { copies.Held = newer; return Task.CompletedTask; }, copies).PasteAsync("<svg/>", default);
         Assert.Same(newer, copies.Held);
+    }
+
+    [Fact]
+    public async Task What_fuse_pastes_does_not_stay_when_nothing_can_be_put_back()
+    {
+        var copies = new Copies(null);
+        await new WindowsHand(i => i.Length, (_, _) => Task.CompletedTask, copies).PasteAsync("<svg/>", default);
+        Assert.Null(copies.Held);
+    }
+
+    /// <summary>Goes through the memory Windows would hold it in, but not through the clipboard.</summary>
+    private static Copied? Passed(Copied copied) => Copied.From(new DataObject(new Elsewhere(copied.ToData())));
+
+    [Fact]
+    public void A_copied_picture_comes_back_as_it_was()
+    {
+        byte[] bitmap = [40, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 24, 0, .. new byte[24], 1, 2, 3, 0], png = [137, 80, 78, 71, 5];
+        var data = new DataObject();
+        data.SetData(DataFormats.Dib, new MemoryStream(bitmap), autoConvert: false);
+        data.SetData("PNG", new MemoryStream(png), autoConvert: false);
+        var back = Passed(Passed(Copied.From(new DataObject(new Elsewhere(data)))!)!)!;
+        Assert.Null(back.Text);
+        // Windows may hand out a little more memory than was asked for.
+        Assert.Equal(bitmap, ((byte[])back.Others![DataFormats.Dib])[..bitmap.Length]);
+        Assert.Equal(png, ((byte[])back.Others["PNG"])[..png.Length]);
+    }
+
+    [Fact]
+    public void Copied_files_come_back_and_stay_cut_when_they_were()
+    {
+        var data = new DataObject();
+        data.SetData(DataFormats.FileDrop, (string[])[@"C:\a\Ảnh 1.png", @"C:\b.txt"]);
+        data.SetData("Preferred DropEffect", new MemoryStream([2, 0, 0, 0]), autoConvert: false);
+        var back = Passed(Copied.From(new DataObject(new Elsewhere(data)))!)!;
+        Assert.Equal([@"C:\a\Ảnh 1.png", @"C:\b.txt"], (string[])back.Others![DataFormats.FileDrop]);
+        Assert.Equal([2, 0, 0, 0], ((byte[])back.Others["Preferred DropEffect"])[..4]);
+    }
+
+    [Fact]
+    public void Copied_text_keeps_its_formatting()
+    {
+        const string html = "Version:0.9\r\nStartHTML:00000097\r\nEndHTML:00000170\r\n<html><!--StartFragment--><b>chào 😀</b><!--EndFragment--></html>", rtf = @"{\rtf1\ansi {\b ch\'e0o}}";
+        var data = new DataObject(DataFormats.UnicodeText, "chào 😀");
+        data.SetData(DataFormats.Html, html);
+        data.SetData(DataFormats.Rtf, rtf);
+        var back = Passed(Copied.From(new DataObject(new Elsewhere(data)))!)!;
+        Assert.Equal(("chào 😀", html, rtf), (back.Text, back.Others![DataFormats.Html], back.Others[DataFormats.Rtf]));
+    }
+
+    [Fact]
+    public void A_format_its_app_cannot_deliver_costs_only_itself()
+    {
+        var data = new DataObject(DataFormats.UnicodeText, "theirs");
+        data.SetData(DataFormats.Html, "<b>theirs</b>");
+        var copied = Copied.From(new DataObject(new Elsewhere(data, broken: DataFormats.Html)))!;
+        Assert.Equal("theirs", copied.Text);
+        Assert.DoesNotContain(DataFormats.Html, copied.Others!.Keys);
+    }
+
+    /// <summary>What another program put on the clipboard: it can only be asked through Windows' own interface.</summary>
+    private sealed class Elsewhere(DataObject data, string? broken = null) : IComData
+    {
+        private readonly IComData _data = data;
+        public void GetData(ref FORMATETC format, out STGMEDIUM medium)
+        {
+            if (broken is not null && (ushort)format.cfFormat == (ushort)DataFormats.GetDataFormat(broken).Id) throw new COMException("The app is gone.", unchecked((int)0x800401D0));
+            _data.GetData(ref format, out medium);
+        }
+        public void GetDataHere(ref FORMATETC format, ref STGMEDIUM medium) => _data.GetDataHere(ref format, ref medium);
+        public int QueryGetData(ref FORMATETC format) => _data.QueryGetData(ref format);
+        public int GetCanonicalFormatEtc(ref FORMATETC from, out FORMATETC to) => _data.GetCanonicalFormatEtc(ref from, out to);
+        public void SetData(ref FORMATETC format, ref STGMEDIUM medium, bool isReleased) => _data.SetData(ref format, ref medium, isReleased);
+        public IEnumFORMATETC EnumFormatEtc(DATADIR direction) => _data.EnumFormatEtc(direction);
+        public int DAdvise(ref FORMATETC format, ADVF advice, IAdviseSink sink, out int connection) => _data.DAdvise(ref format, advice, sink, out connection);
+        public void DUnadvise(int connection) => _data.DUnadvise(connection);
+        public int EnumDAdvise(out IEnumSTATDATA? advises) => _data.EnumDAdvise(out advises);
     }
 
     [Fact]

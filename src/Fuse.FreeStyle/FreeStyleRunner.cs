@@ -150,6 +150,12 @@ public sealed partial class FreeStyleRunner(IFreeStyleBrain brain, IScreenCaptur
                         owner.Diagnostic?.Invoke($"FreeStyle {Turns}: {Shown(act)}: {text}");
                     }
                     skip = !ok;
+                    // A question belongs to its own line, so it is not put to the user about another one later.
+                    if (skip && _question is not null)
+                    {
+                        _question = null;
+                        outcome.Add("ask: the user was not asked, because the line it belongs to did not work. Ask again right before that line");
+                    }
                     acted |= act is not Act.Say;
                 }
                 ct.ThrowIfCancellationRequested();

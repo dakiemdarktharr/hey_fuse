@@ -14,18 +14,23 @@ internal interface IHand
     Task ScrollAsync(PixelPoint at, int right, int down, CancellationToken ct);
     Task TypeAsync(string text, CancellationToken ct);
     Task PressAsync(IReadOnlyList<string> keys, CancellationToken ct);
-    /// <summary>Puts text on the clipboard, presses Ctrl+V, and gives the user their own copied text back.</summary>
+    /// <summary>Puts text on the clipboard, presses Ctrl+V, and gives the user back what they had copied.</summary>
     Task PasteAsync(string text, CancellationToken ct);
     /// <summary>Lets go of everything that may still be down. Safe to call at any time.</summary>
     void LetGo();
 }
 
-/// <summary>Text as it was copied, with the marks it had.</summary>
+/// <summary>What was copied, with the marks it had.</summary>
+/// <param name="Text">Null for a picture or files.</param>
 /// <param name="Marks">What each of <see cref="MarkNames"/> holds, for those that are there.</param>
-internal sealed record Copied(string Text, IReadOnlyDictionary<string, byte[]> Marks)
+/// <param name="Others">The same for <see cref="OtherNames"/>: a string, file names, or bytes.</param>
+internal sealed record Copied(string? Text, IReadOnlyDictionary<string, byte[]> Marks, IReadOnlyDictionary<string, object>? Others = null)
 {
     /// <summary>Formats that tell clipboard managers, Windows' own history and its cloud to leave a copy alone. Password managers set them.</summary>
     public static readonly string[] MarkNames = ["ExcludeClipboardContentFromMonitorProcessing", "CanIncludeInClipboardHistory", "CanUploadToCloudClipboard"];
+
+    /// <summary>Formatting, files and whether they were cut, and pictures. Any app can read these again later, unlike an app's own formats.</summary>
+    private static readonly string[] OtherNames = [DataFormats.Html, DataFormats.Rtf, DataFormats.FileDrop, "Preferred DropEffect", "PNG", DataFormats.Dib];
 
     /// <summary>A number of 32 bits. For the last two marks it means no; the first only has to be there.</summary>
     private static byte[] No => new byte[4];
@@ -33,21 +38,40 @@ internal sealed record Copied(string Text, IReadOnlyDictionary<string, byte[]> M
     /// <summary>Text that nobody may keep.</summary>
     public static Copied InPassing(string text) => new(text, MarkNames.ToDictionary(name => name, _ => No));
 
-    /// <summary>Null when what was copied is no text.</summary>
+    /// <summary>Null when nothing was copied, or nothing Fuse can put back.</summary>
     public static Copied? From(IDataObject? data)
     {
-        if (data?.GetDataPresent(DataFormats.UnicodeText) != true || data.GetData(DataFormats.UnicodeText) is not string text) return null;
+        if (data is null) return null;
+        var text = data.GetDataPresent(DataFormats.UnicodeText) ? data.GetData(DataFormats.UnicodeText) as string : null;
+        var others = new Dictionary<string, object>();
+        foreach (var name in OtherNames)
+            if (Other(data, name) is { } held) others[name] = held;
+        if (text is null && others.Count == 0) return null;
         return new(text, MarkNames.Where(name => data.GetDataPresent(name, autoConvert: false)).ToDictionary(name => name, name =>
         {
             // A mark that holds no number still means that somebody wanted the copy left alone.
             var held = data.GetData(name, autoConvert: false) switch { MemoryStream stream => stream.ToArray(), byte[] bytes => bytes, _ => [] };
             return held.Length < No.Length ? No : held;
-        }));
+        }), others);
+    }
+
+    /// <summary>An app may be unable to deliver a format it promised. The rest is worth keeping all the same.</summary>
+    private static object? Other(IDataObject data, string name)
+    {
+        try
+        {
+            if (!data.GetDataPresent(name, autoConvert: false)) return null;
+            var held = data.GetData(name, autoConvert: false);
+            return held is MemoryStream stream ? stream.ToArray() : held is string or string[] or byte[] ? held : null;
+        }
+        catch (Exception e) when (e is ExternalException or OutOfMemoryException) { return null; }
     }
 
     public DataObject ToData()
     {
-        var data = new DataObject(DataFormats.UnicodeText, Text);
+        var data = new DataObject();
+        if (Text is not null) data.SetData(DataFormats.UnicodeText, Text);
+        foreach (var (name, held) in Others ?? new Dictionary<string, object>()) data.SetData(name, held is byte[] bytes ? new MemoryStream(bytes) : held, autoConvert: false);
         foreach (var (name, held) in Marks) data.SetData(name, new MemoryStream(held), autoConvert: false);
         return data;
     }
@@ -56,15 +80,17 @@ internal sealed record Copied(string Text, IReadOnlyDictionary<string, byte[]> M
 /// <summary>The user's clipboard. Called on a thread of the kind it wants; tests keep a clipboard of their own.</summary>
 internal interface ICopies
 {
-    /// <summary>Null when what was copied is no text.</summary>
+    /// <summary>Null when nothing was copied, or nothing Fuse can put back.</summary>
     Copied? Read();
     void Put(Copied copied);
+    void Clear();
 }
 
 internal sealed class WindowsCopies : ICopies
 {
     public Copied? Read() => Copied.From(Clipboard.GetDataObject());
     public void Put(Copied copied) => Clipboard.SetDataObject(copied.ToData(), copy: true);
+    public void Clear() => Clipboard.Clear();
 }
 
 /// <summary>Through SendInput, each event marked as Fuse's own. After freefall's clients/windows/src/win/input.rs (MIT).</summary>
@@ -76,7 +102,7 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
         Wheel = 0x0800, HWheel = 0x1000, VirtualDesk = 0x4000, Absolute = 0x8000;
     private const uint ExtendedKey = 0x0001, KeyUp = 0x0002, Unicode = 0x0004;
     private const int WheelNotch = 120;
-    /// <summary>How long an app may take to read the clipboard before the user's own text goes back on it.</summary>
+    /// <summary>How long an app may take to read the clipboard before what the user had copied goes back on it.</summary>
     private const int ClipboardReadMs = 2500;
 
     private readonly Func<Input[], int> _send = send ?? (i => (int)SendInput((uint)i.Length, i, Marshal.SizeOf<Input>()));
@@ -170,7 +196,13 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
         }
         finally
         {
-            if (before is not null) await OnClipboard(() => { if (_copies.Read()?.Text == text) _copies.Put(before); return true; });
+            await OnClipboard(() =>
+            {
+                if (_copies.Read()?.Text != text) return false; // they copied something since
+                if (before is not null) _copies.Put(before);
+                else _copies.Clear();
+                return true;
+            });
         }
     }
 
