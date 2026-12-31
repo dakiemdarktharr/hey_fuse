@@ -72,4 +72,8 @@ public class PointResolverTests
     [InlineData("...", "Save", false)]
     public void Compares_names_by_whole_words(string a, string b, bool same) =>
         Assert.Equal(same, PointResolver.IsSameName(PointResolver.Normalize(a), PointResolver.Normalize(b)));
+
+    /// <summary>Some apps cut a name at a fixed length, which can go through an emoji.</summary>
+    [Fact]
+    public void A_name_with_half_an_emoji_is_compared_like_any_other() => Assert.Equal("save", PointResolver.Normalize("Save \ud83d"));
 }
