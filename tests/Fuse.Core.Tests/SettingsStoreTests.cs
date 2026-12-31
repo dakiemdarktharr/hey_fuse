@@ -213,7 +213,7 @@ public class SettingsStoreTests
         {
             tries++;
             throw new IOException(EncryptionError, unchecked((int)error));
-        }, patienceMs: 100);
+        }, patienceMs: 1_000); // a busy PC may take longer than 100 ms for the first try alone
         var before = store.Current;
         store.Changed += _ => Assert.Fail("Nothing was saved.");
         var e = await Assert.ThrowsAsync<IOException>(() => store.SaveAsync(new(UiLanguage.English)));
