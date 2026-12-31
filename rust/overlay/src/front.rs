@@ -529,8 +529,8 @@ impl Front {
         self.mockup.borrow().clone()
     }
 
-    /// Opens the editor in a window of its own, replacing one already open.
-    pub fn show_mockup(&self, mockup: Mockup, flaws: &[DesignFlaw], say: Option<&str>) {
+    /// Opens the editor in a window of its own, replacing one already open. False when it could not be drawn, which is then said.
+    pub fn show_mockup(&self, mockup: Mockup, flaws: &[DesignFlaw], say: Option<&str>) -> bool {
         self.close_mockup();
         self.progress.take();
         // The page is open after all: what an earlier try said no longer holds.
@@ -557,12 +557,14 @@ impl Front {
                 self.mockup.replace(Some(mockup.clone()));
                 self.is_editing.store(true, Ordering::Release);
                 mockup.show();
+                true
             }
             Err(why) => {
                 // The picture Fuse made cannot be read: say so instead of showing half a page.
                 self.note(format!("A page did not open: {why}"));
                 self.set_result(Some(Rc::new(factory::error(&message(&why), None, self.act(Self::close_result)))));
                 self.refresh();
+                false
             }
         }
     }

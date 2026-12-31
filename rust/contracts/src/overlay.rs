@@ -124,6 +124,9 @@ pub trait Overlay: Send + Sync {
     /// area and opens the note box, which takes text and pasted pictures. The flaws are pinned where they are, in image pixels of the
     /// mockup's source; the pins are never part of the copied picture. `say` is one line in the editor's strip.
     fn show_mockup(&self, mockup: Mockup, flaws: Vec<DesignFlaw>, say: Option<&str>);
+    /// As `show_mockup`, and waits. True once the editor is on the screen; false when it could not be drawn, which the user has then been
+    /// told. Called off before the editor opened, it stays shut. Never called on the UI thread.
+    fn open_mockup(&self, mockup: Mockup, flaws: Vec<DesignFlaw>, say: Option<&str>, cancel: &Cancel) -> Outcome<bool>;
     /// Replaces the editor's mockup with the changed one and shows the summary; the user's earlier version stays one undo away.
     fn update_mockup(&self, change: MockupChange);
     /// Ends the wait in the editor with a message; the mockup stays as it was.

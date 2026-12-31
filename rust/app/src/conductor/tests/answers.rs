@@ -426,6 +426,10 @@ fn adjusting_takes_the_page_apart_without_asking_claude_and_later_checks_what_wa
     assert!(pinned.len() == 1 && pinned[0].title.contains("Save"));
 
     rig.screen.with(|s| s.elements[0].bounds.y = 140);
+    // An editor that did not open told the user nothing, so nothing is used up.
+    rig.overlay.with(|o| o.refuses_mockups = true);
+    rig.menu(MenuChoice::Adjust);
+    rig.overlay.with(|o| o.refuses_mockups = false);
     rig.menu(MenuChoice::Adjust);
     assert_eq!(said().unwrap(), "Every change is there.");
     // Done is done: the next time is a fresh page.

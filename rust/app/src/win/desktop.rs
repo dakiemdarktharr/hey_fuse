@@ -1,12 +1,15 @@
 //! What the user is working in.
 
+use std::ffi::c_void;
+
 use fuse_contracts::{PixelRect, WindowHandle};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GW_HWNDNEXT, GWL_EXSTYLE, GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongW, GetWindowRect, GetWindowTextW,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    GA_ROOTOWNER, GW_HWNDNEXT, GWL_EXSTYLE, GetAncestor, GetClassNameW, GetForegroundWindow, GetShellWindow, GetWindow, GetWindowLongW,
+    GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, WINDOW_EX_STYLE, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
 };
 
 use super::single;
@@ -19,6 +22,12 @@ pub fn active_window() -> Option<PixelRect> {
 /// The window the user works in, or 0 for the desktop, the taskbar and a minimized window.
 pub fn active_handle() -> WindowHandle {
     active().map_or(0, |window| window.0 as WindowHandle)
+}
+
+/// The window at the top of its owner chain: the app's main window for a dialog, and any other window itself.
+pub fn main_window(window: WindowHandle) -> WindowHandle {
+    // SAFETY: a plain question; stale handles are fine.
+    unsafe { GetAncestor(HWND(window as *mut c_void), GA_ROOTOWNER) }.0 as WindowHandle
 }
 
 /// Process name and title of the window the user works in, or None when there is none.

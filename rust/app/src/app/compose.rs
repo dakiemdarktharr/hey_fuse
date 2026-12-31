@@ -17,7 +17,7 @@ use crate::launch_conductor::{self, no_parts};
 use crate::page_adjuster::{self, PageAdjuster};
 use crate::page_studio::StudioParts;
 use crate::updater::{self, VelopackFeed};
-use crate::win::desktop::{active_handle, active_title, active_window};
+use crate::win::desktop::{active_handle, active_title, active_window, main_window};
 use crate::win::registry;
 use crate::{usage, voice_models};
 
@@ -299,6 +299,7 @@ impl Base {
             capture: self.capture(),
             window: Arc::new(active_handle),
             bounds: Arc::new(active_window),
+            main_window: Arc::new(main_window),
             log: self.say.clone(),
             track: self.track.clone(),
             no_parts: no_parts(),

@@ -22,6 +22,7 @@ use crate::page_studio::{PageStudio, StudioParts};
 use crate::sample;
 use crate::skill_log::SkillLog;
 use crate::usage::{Fact, Track};
+use crate::win::desktop::main_window;
 
 mod answer;
 mod rebuild;
@@ -171,6 +172,7 @@ impl Conductor {
                 capture: parts.capture.clone(),
                 window: parts.active_handle.clone(),
                 bounds: parts.active_window.clone(),
+                main_window: Arc::new(main_window),
                 log: parts.log.clone(),
                 track: parts.track.clone(),
                 no_parts: format!("{} Type \"rebuild\" and Claude rebuilds it from the picture.", page_adjuster::SAYS_NOTHING),
@@ -319,10 +321,20 @@ impl Conductor {
     // ---- One job at a time
 
     fn start(&self, work: impl FnOnce(&Self, &Cancel) -> Outcome<()> + Send + 'static) {
+        self.start_job(false, work);
+    }
+
+    /// `counts_itself`: it is also begun when it was called off before its turn, and only counts itself then.
+    fn start_job(&self, counts_itself: bool, work: impl FnOnce(&Self, &Cancel) -> Outcome<()> + Send + 'static) {
         let Some(me) = self.me.upgrade() else { return };
         self.turn.start(move |cancel| {
             let parts = &me.parts;
-            match attempt(cancel, SORRY, || work(&me, cancel)) {
+            let mut work = Some(work);
+            let end = attempt(cancel, SORRY, || work.take().map_or(Ok(()), |work| work(&me, cancel)));
+            if let Some(work) = work.filter(|_| counts_itself) {
+                let _ = work(&me, cancel);
+            }
+            match end {
                 End::Done if me.studio.is_working() => parts.overlay.set_mood(MascotMood::Thinking),
                 End::Done | End::CalledOff => parts.overlay.set_mood(MascotMood::Idle),
                 End::Failed { said, log } => {
@@ -555,7 +567,7 @@ impl Conductor {
                 let ask = Ask { region: Some(area), window, ..Ask::new(RequestKind::RegionSuggestions, "", area.center()) };
                 self.start(move |me, cancel| me.answer(ask, cancel));
             }
-            MenuChoice::Adjust => self.start(|me, cancel| me.adjuster.adjust(cancel)),
+            MenuChoice::Adjust => self.start_job(true, |me, cancel| me.adjuster.adjust(cancel)),
             MenuChoice::Terms => self.parts.overlay.open_terms((self.parts.cursor)()),
         }
     }

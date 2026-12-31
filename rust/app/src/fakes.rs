@@ -494,6 +494,8 @@ pub struct Front {
     pub mockup_problem: Option<String>,
 
     pub types: Option<TypedRequest>,
+    /// Windows will not show the editor.
+    pub refuses_mockups: bool,
     pub refuses_plans: bool,
     /// The user takes their time to answer about a plan.
     pub plan_waits: Option<Job>,
@@ -645,6 +647,14 @@ impl Overlay for FakeOverlay {
             (o.mockup, o.pinned, o.said) = (Some(mockup), flaws, say.map(Into::into));
             o.calls.push("mockup".into());
         });
+    }
+    fn open_mockup(&self, mockup: Mockup, flaws: Vec<DesignFlaw>, say: Option<&str>, cancel: &Cancel) -> Outcome<bool> {
+        cancel.check()?;
+        let opens = self.with(|o| !o.refuses_mockups);
+        if opens {
+            self.show_mockup(mockup, flaws, say);
+        }
+        Ok(opens)
     }
     fn update_mockup(&self, change: MockupChange) {
         self.with(|o| o.change = Some(change));

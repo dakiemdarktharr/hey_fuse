@@ -92,10 +92,16 @@ impl LaunchConductor {
         let Some(me) = self.me.upgrade() else { return };
         self.turn.start(move |cancel| {
             let Setup { overlay, adjuster, log, track, .. } = &me.with;
+            let mut has_begun = false;
             let end = attempt(cancel, "Something went wrong and Fuse couldn't take the page apart. Try again.", || {
+                has_begun = true;
                 overlay.set_mood(MascotMood::Thinking);
                 adjuster.adjust(cancel)
             });
+            if !has_begun {
+                // Called off before its turn: it only counts itself.
+                let _ = adjuster.adjust(cancel);
+            }
             let mut mood = MascotMood::Idle;
             if let End::Failed { said, log: why } = end {
                 log(&why);
@@ -113,12 +119,17 @@ mod tests {
     use super::*;
     use crate::fakes::*;
     use crate::testing::{Shared, held};
+    use crate::usage::Fact;
+
+    type Facts = Vec<(String, Fact)>;
 
     struct Rig {
         overlay: Arc<FakeOverlay>,
         screen: Arc<FakeScreen>,
         window: Arc<Shared<Option<PixelRect>>>,
         is_editing: Arc<Shared<bool>>,
+        /// The facts of every "adjust" event.
+        adjusts: Arc<Shared<Vec<Facts>>>,
         fuse: Arc<LaunchConductor>,
     }
 
@@ -128,20 +139,35 @@ mod tests {
             screen.with(|s| (s.window, s.elements) = (42, page_parts()));
             let (window, is_editing) = (Arc::new(Shared::new(Some(MONITOR))), Arc::<Shared<bool>>::default());
             let (bounds, editing) = (window.clone(), is_editing.clone());
-            let (log, track): (Say, Track) = (Arc::new(|_| {}), Arc::new(|_, _| {}));
+            let adjusts = Arc::<Shared<Vec<Facts>>>::default();
+            let counted = adjusts.clone();
+            let track: Track = Arc::new(move |name, facts| {
+                if name == "adjust" {
+                    let facts = facts.iter().map(|(key, fact)| (key.to_string(), fact.clone())).collect();
+                    counted.with(|c| c.push(facts));
+                }
+            });
+            let log: Say = Arc::new(|_| {});
             let adjuster = PageAdjuster::new(page_adjuster::Setup {
                 overlay: overlay.clone(),
                 reader: screen.clone(),
                 capture: screen.clone(),
                 window: Arc::new(|| 42),
                 bounds: Arc::new(move || bounds.with(|w| *w)),
+                main_window: Arc::new(|window| window),
                 log: log.clone(),
                 track: track.clone(),
                 no_parts: no_parts(),
             });
             let is_open = Box::new(move || editing.with(|e| *e));
             let setup = Setup { overlay: overlay.clone(), reader: screen.clone(), adjuster, is_editing: is_open, log, track };
-            Self { fuse: LaunchConductor::new(setup), overlay, screen, window, is_editing }
+            Self { fuse: LaunchConductor::new(setup), overlay, screen, window, is_editing, adjusts }
+        }
+
+        /// This fact of every "adjust" event.
+        fn counted(&self, key: &str) -> Vec<Fact> {
+            let of = |facts: &Facts| facts.iter().find(|(name, _)| name == key).unwrap().1.clone();
+            self.adjusts.with(|a| a.iter().map(of).collect())
         }
 
         fn menu(&self, choice: MenuChoice) {
@@ -216,6 +242,29 @@ mod tests {
         drop(go);
         rig.fuse.job().join();
         assert_eq!((rig.opened(), rig.overlay.error()), (1, None));
+    }
+
+    #[test]
+    fn every_attempt_is_counted_once_also_one_that_never_had_its_turn() {
+        let rig = Rig::new();
+        let (slow, go) = held();
+        rig.screen.with(|s| s.slow = Some(slow));
+        (0..3).for_each(|_| rig.menu(MenuChoice::Adjust));
+        drop(go);
+        rig.fuse.job().join();
+        assert_eq!(rig.counted("outcome"), ["cancelled", "cancelled", "success"].map(Fact::from));
+
+        let rig = Rig::new();
+        rig.window.with(|w| *w = None);
+        rig.menu(MenuChoice::Adjust);
+        rig.fuse.job().join();
+        assert_eq!((rig.counted("outcome"), rig.counted("counting")), (vec![Fact::from("no_window")], vec![Fact::Count(2)]));
+
+        // Nobody called this one off, so it is a mistake in Fuse, and the user reads so.
+        let rig = Rig::new();
+        rig.screen.with(|s| s.window_fails = Some(Fail::Cancelled));
+        assert!(rig.told().contains("Try again"));
+        assert_eq!(rig.counted("outcome"), [Fact::from("error")]);
     }
 
     #[test]

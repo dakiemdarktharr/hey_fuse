@@ -118,7 +118,7 @@ fn a_change_of_the_wrong_size_leaves_the_page_and_a_late_one_is_dropped() {
 fn a_page_that_cannot_be_drawn_is_said_and_nothing_opens() {
     let desk = Desk::new("undrawable");
     let source = Screenshot { png: vec![1, 2, 3].into(), ..pricing().source };
-    desk.front.show_mockup(Mockup { source, ..pricing() }, &[], None);
+    assert!(!desk.front.show_mockup(Mockup { source, ..pricing() }, &[], None));
     assert!(desk.front.mockup().is_none() && !is_editing(&desk) && desk.stage.visible(Layer::Board).is_none());
     assert!(!desk.is_clear() && desk.notes()[0].contains("did not open"));
 }

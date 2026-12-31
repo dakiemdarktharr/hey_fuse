@@ -330,7 +330,20 @@ impl Overlay for FuseOverlay {
     }
     fn show_mockup(&self, mockup: Mockup, flaws: Vec<DesignFlaw>, say: Option<&str>) {
         let say = say.map(str::to_owned);
-        self.post(move |front| front.show_mockup(mockup, &flaws, say.as_deref()));
+        self.post(move |front| {
+            front.show_mockup(mockup, &flaws, say.as_deref());
+        });
+    }
+    fn open_mockup(&self, mockup: Mockup, flaws: Vec<DesignFlaw>, say: Option<&str>, cancel: &Cancel) -> Outcome<bool> {
+        assert!(!self.home.is_here(), "the UI thread cannot wait for itself");
+        let (say, stop) = (say.map(str::to_owned), cancel.clone());
+        let (send, answer) = mpsc::channel();
+        self.post(move |front| {
+            let opened = stop.check().map(|()| front.show_mockup(mockup, &flaws, say.as_deref()));
+            drop(send.send(opened));
+        });
+        // Nobody answers once Fuse has quit, or when opening stopped on a mistake.
+        answer.recv().unwrap_or(Err(Fail::Cancelled))
     }
     fn update_mockup(&self, change: MockupChange) {
         self.post(move |front| front.update_mockup(change));
