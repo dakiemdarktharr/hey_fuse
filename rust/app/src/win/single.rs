@@ -4,12 +4,15 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::sync::Arc;
 
 use windows::Win32::Foundation::{ERROR_ALREADY_EXISTS, GetLastError, HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Security::SECURITY_ATTRIBUTES;
 use windows::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
-use windows::Win32::System::Threading::{CreateEventW, INFINITE, SetEvent, WaitForSingleObject};
+use windows::Win32::System::Threading::{CreateEventW, EVENT_ALL_ACCESS, INFINITE, SetEvent, WaitForSingleObject};
 use windows::core::HSTRING;
+
+use super::access::ForUser;
 
 /// The signal a second Fuse gives the first one, which then shows its settings, because a tray icon is easy to miss.
 pub struct Instance {
@@ -18,10 +21,17 @@ pub struct Instance {
 }
 
 impl Instance {
+    /// Fails when the name belongs to something this Fuse may not talk to.
     pub fn new(name: &str) -> Result<Self, String> {
-        // SAFETY: the string outlives the call; the handle is ours to close.
+        let rules = ForUser::new(EVENT_ALL_ACCESS.0).map_err(|e| e.to_string())?;
+        let security = SECURITY_ATTRIBUTES {
+            nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
+            lpSecurityDescriptor: rules.descriptor(),
+            ..Default::default()
+        };
+        // SAFETY: the string and the rules outlive the call; the handle is ours to close.
         unsafe {
-            let signal = CreateEventW(None, false, false, &HSTRING::from(name)).map_err(|e| e.message())?;
+            let signal = CreateEventW(Some(&security), false, false, &HSTRING::from(name)).map_err(|e| e.message())?;
             let is_first = GetLastError() != ERROR_ALREADY_EXISTS;
             Ok(Self { signal: Arc::new(OwnedHandle::from_raw_handle(signal.0)), is_first })
         }
@@ -89,6 +99,10 @@ mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
+    use windows::Win32::System::Threading::CreateMutexW;
+
+    use crate::win::access;
+
     #[test]
     fn a_second_start_is_heard_by_the_first() {
         let name = format!("Fuse.Tests.{}", std::process::id());
@@ -103,6 +117,22 @@ mod tests {
         assert!(first.is_first && !second.is_first);
         second.call_first();
         assert!(heard.recv_timeout(Duration::from_secs(10)).is_ok());
+    }
+
+    #[test]
+    fn the_user_may_open_it_whoever_made_it() {
+        // What an administrator makes is only for administrators unless it says otherwise, and the same user's normal Fuse is none.
+        let first = Instance::new(&format!("Fuse.Tests.{}.rights", std::process::id())).unwrap();
+        let allowed = access::allowed(HANDLE(first.signal.as_raw_handle())).unwrap();
+        assert_eq!(allowed, [(access::user_sid().unwrap(), EVENT_ALL_ACCESS.0)]);
+    }
+
+    #[test]
+    fn a_name_something_else_has_is_told() {
+        let name = format!("Fuse.Tests.{}.taken", std::process::id());
+        // SAFETY: the string outlives the call; the handle is ours to close.
+        let _theirs = unsafe { OwnedHandle::from_raw_handle(CreateMutexW(None, false, &HSTRING::from(name.as_str())).unwrap().0) };
+        assert!(Instance::new(&name).is_err());
     }
 
     #[test]

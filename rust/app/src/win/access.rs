@@ -276,7 +276,27 @@ fn apply(item: &Path, sddl: &str, is_install_folder: bool) -> io::Result<()> {
     }
 }
 
-fn user_sid() -> io::Result<String> {
+/// Rules for something other than a file: this user may do everything with it. What a Fuse that runs as administrator makes is otherwise
+/// only for administrators, and the same user's normal Fuse is none.
+pub(super) struct ForUser(Local);
+
+impl ForUser {
+    /// `rights` are all there are for that kind of thing.
+    pub(super) fn new(rights: u32) -> io::Result<Self> {
+        let mut descriptor = PSECURITY_DESCRIPTOR::default();
+        let sddl = HSTRING::from(format!("D:(A;;0x{rights:x};;;{})", user_sid()?));
+        // SAFETY: the string outlives the call and the pointer is valid for writes.
+        unsafe { ConvertStringSecurityDescriptorToSecurityDescriptorW(&sddl, SDDL_REVISION_1, &mut descriptor, None) }?;
+        Ok(Self(Local(descriptor.0)))
+    }
+
+    /// Valid for as long as this lives.
+    pub(super) fn descriptor(&self) -> *mut c_void {
+        self.0.0
+    }
+}
+
+pub(super) fn user_sid() -> io::Result<String> {
     let mut token = HANDLE::default();
     // Room for the longest there is, lined up for the structure at its start.
     let mut user = [0u64; 32];
@@ -300,6 +320,31 @@ unsafe fn text_of(sid: PSID) -> io::Result<String> {
         let _free = Local(text.0.cast());
         Ok(String::from_utf16_lossy(text.as_wide()))
     }
+}
+
+/// Who is let do what with something other than a file.
+#[cfg(test)]
+pub(super) fn allowed(handle: HANDLE) -> io::Result<Vec<(String, u32)>> {
+    use windows::Win32::Security::Authorization::SE_KERNEL_OBJECT;
+    let (mut acl, mut descriptor) = (std::ptr::null_mut::<ACL>(), PSECURITY_DESCRIPTOR::default());
+    let mut found = vec![];
+    // SAFETY: the pointers are valid for writes; the list lies inside the descriptor, which is freed at the end.
+    unsafe {
+        let what = DACL_SECURITY_INFORMATION;
+        let read = GetSecurityInfo(handle, SE_KERNEL_OBJECT, what, None, None, Some(&mut acl), None, Some(&mut descriptor));
+        let _free = Local(descriptor.0);
+        checked(read)?;
+        let Some(list) = acl.as_ref() else { return Ok(found) };
+        for i in 0..u32::from(list.AceCount) {
+            let mut entry = std::ptr::null_mut();
+            GetAce(acl, i, &mut entry)?;
+            let entry = entry.cast::<ACCESS_ALLOWED_ACE>();
+            if (*entry).Header.AceType == ACCESS_ALLOWED {
+                found.push((text_of(PSID((&raw mut (*entry).SidStart).cast()))?, (*entry).Mask));
+            }
+        }
+    }
+    Ok(found)
 }
 
 #[cfg(test)]

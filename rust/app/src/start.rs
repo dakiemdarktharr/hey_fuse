@@ -59,14 +59,20 @@ impl Starts {
 
     /// Once after each update, so the user knows Fuse is still there and what changed in how to call it.
     pub fn hello_after_update(&self, version: &str, is_tutorial_done: bool, is_launch: bool) -> io::Result<Option<Hello>> {
-        let path = self.folder.join("version.txt");
-        let seen = read(&path)?;
-        if seen.as_deref().map(str::trim) == Some(version) {
-            return Ok(None);
-        }
-        replace_file(&path, version.as_bytes())?;
+        let seen = self.note_version(version)?;
         // Versions from before they were kept: there is nothing to announce.
-        Ok((seen.is_some() || !is_tutorial_done).then(|| Hello::after_update(version, is_launch)))
+        let is_news = if seen.is_empty() { !is_tutorial_done } else { seen != version };
+        Ok(is_news.then(|| Hello::after_update(version, is_launch)))
+    }
+
+    /// Remembers that this version ran. Answers with the one that ran before, empty when none is known.
+    pub fn note_version(&self, version: &str) -> io::Result<String> {
+        let path = self.folder.join("version.txt");
+        let seen = read(&path)?.unwrap_or_default().trim().to_owned();
+        if seen != version {
+            replace_file(&path, version.as_bytes())?;
+        }
+        Ok(seen)
     }
 }
 
@@ -144,6 +150,16 @@ mod tests {
         let launch = starts.hello_after_update("1.2.0", false, true).unwrap().unwrap();
         assert_eq!(launch.text, "Fuse 1.2.0 is Adjust page only. Open a page, then click here.");
         assert_eq!(launch.stays, Some(GUIDE_STAYS));
+    }
+
+    #[test]
+    fn the_second_start_is_not_taken_for_an_update() {
+        let folder = TempFolder::new();
+        let starts = Starts::new(folder.path().to_owned());
+        // The first start only notes its version; the launch edition has no practice to finish.
+        assert_eq!(starts.note_version("1.0.0").unwrap(), "");
+        assert_eq!(starts.hello_after_update("1.0.0", false, true).unwrap(), None);
+        assert!(starts.hello_after_update("1.1.0", false, true).unwrap().is_some());
     }
 
     #[test]

@@ -190,6 +190,10 @@ impl App {
     fn begin(&self, is_first_launch: bool, messages: &mut Vec<String>) {
         if is_first_launch {
             self.away(|app| app.mark_launched());
+            // Or the second start would take this version for an update.
+            if let Err(e) = self.starts.note_version(VERSION) {
+                (self.say)(&format!("Could not read or write the seen version: {e}"));
+            }
         }
         match self.starts.take_failed_update() {
             Ok(said) => messages.extend(said),
