@@ -199,7 +199,9 @@ def fingerprint(scene, shapes=None):
         shapes = {}  # copies often share one mesh, so each is read once
     for o in sorted(scene.objects, key=lambda o: o.name):
         facts = [o.name, o.type, plain(o.location), plain(o.rotation_euler), plain(o.rotation_quaternion), plain(o.rotation_axis_angle),
-                 plain(o.scale), o.parent.name if o.parent else "", o.hide_viewport, o.hide_render,
+                 plain(o.scale), getattr(o, "rotation_mode", None),
+                 tuple(plain(getattr(o, key, None)) for key in ("delta_location", "delta_rotation_euler", "delta_rotation_quaternion", "delta_scale")),
+                 o.parent.name if o.parent else "", o.hide_viewport, o.hide_render,
                  tuple((m.name, m.type, tuple(plain(getattr(m, p.identifier)) for p in m.bl_rna.properties
                                              if p.type in {"FLOAT", "INT", "BOOLEAN", "ENUM"} and not p.is_readonly and not getattr(p, "is_enum_flag", False)))
                        for m in o.modifiers),
@@ -224,7 +226,7 @@ def fingerprint(scene, shapes=None):
     return objects, getattr(camera, "name_full", camera.name) if camera else None, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
 
 
-def quote(text, longest=80):
+def quote(text, longest=actions.LISTED_NAME_LENGTH):
     line = in_line(text)
     return f'"{line}"' if len(line) <= longest else f'"{line[:longest]}" (cut, {len(line)} characters)'
 

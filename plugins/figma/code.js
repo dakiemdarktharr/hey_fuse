@@ -81,9 +81,13 @@ async function find(plan, wanted) {
   checkPage(plan);
   if (!node || node.type === "PAGE" || node.type === "DOCUMENT") throw new Refused("missing", "no layer " + wanted, cut(String(wanted), 80));
   let page = node;
-  while (page && page.type !== "PAGE") page = page.parent;
+  let locked = false;
+  while (page && page.type !== "PAGE") {
+    if (page.locked) locked = true;
+    page = page.parent;
+  }
   if (!page || page.id !== figma.currentPage.id) throw new Refused("missing", "the layer is on another page", node.name);
-  if (node.locked) throw new Refused("locked", "the layer is locked", node.name);
+  if (locked) throw new Refused("locked", "the layer or its parent is locked", node.name);
   return node;
 }
 

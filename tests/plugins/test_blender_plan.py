@@ -501,7 +501,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(inputs["Base Color"].default_value, (1, 1, 1, 1))
 
     def test_ambiguous_display_names_never_move_a_different_object(self):
-        for names in [('A"B', "A'B"), ("A\nB", "A\\nB")]:
+        for names in [('A"B', "A'B"), ("A\nB", "A\\nB"), ("A" * 81, "A" * 80)]:
             with self.subTest(names=names):
                 active, other = [thing(name, Mesh(8)) for name in names]
                 active.select_get = lambda: True

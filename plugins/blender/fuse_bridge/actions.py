@@ -7,6 +7,7 @@ import bpy
 from mathutils import Vector
 
 FAR = 100000.0
+LISTED_NAME_LENGTH = 80
 
 
 class Refused(Exception):
@@ -107,6 +108,18 @@ DATA_FIELDS = {
 }
 
 
+def check_reference(scene, values):
+    """A plan uses the one-line name in the description, which need not be unique."""
+    name = words(values, "object")
+    if name is None:
+        return
+    # An exact match alone is unsafe if a different name is printed the same way.
+    if "'" in name or "\\n" in name or len(name) == LISTED_NAME_LENGTH:
+        matches = (o for o in scene.objects if in_line(o.name)[:LISTED_NAME_LENGTH] == name)
+        if next(matches, None) is not None and next(matches, None) is not None:
+            raise Refused("missing", f"more than one object listed as {name}", name)
+
+
 def find(scene, values, kinds=None, action=None):
     name = words(values, "object")
     if name is None:
@@ -141,10 +154,15 @@ def own_data(found):
     return found.data
 
 
+def check_name(values, added=(), removed=()):
+    name = words(values, "name", 60)
+    if name and (name in added or (name not in removed and name in bpy.data.objects)):
+        raise Refused("taken", f"{name} already exists", name)
+    return name
+
+
 def link(scene, layer, data, values, default_name):
     name = words(values, "name", 60) or default_name
-    if name in bpy.data.objects and values.get("name"):
-        raise Refused("taken", f"{name} already exists", name)
     made = bpy.data.objects.new(name, data)
     collection = layer.active_layer_collection.collection
     # A child collection can be linked into several scenes. The scene root is private.
@@ -254,6 +272,7 @@ def set_material(scene, layer, values):
 
 
 def add_object(scene, layer, values):
+    check_name(values)
     kind = one_of(values, "kind", ("cube", "sphere", "cylinder", "cone", "plane"))
     size = number(values, "size", 0.0001, FAR, 2)
     mesh = bpy.data.meshes.new(kind.capitalize())
@@ -276,6 +295,7 @@ def add_object(scene, layer, values):
 
 
 def add_text(scene, layer, values):
+    check_name(values)
     text = words(values, "text", 2000)
     if text is None:
         raise Refused("bad", "text is missing")
@@ -294,6 +314,7 @@ def set_text(scene, layer, values):
 
 
 def add_light(scene, layer, values):
+    check_name(values)
     kind = one_of(values, "kind", ("point", "sun", "spot", "area"))
     data = bpy.data.lights.new(kind.capitalize(), kind.upper())
     data.energy = number(values, "power", 0, 1e7, 3 if kind == "sun" else 500)
@@ -388,17 +409,24 @@ def check(scene, steps):
     """Refuses a plan with unknown actions or objects before anything changes."""
     if not isinstance(steps, list) or not 1 <= len(steps) <= 60:
         raise Refused("bad", "a plan needs 1 to 60 steps")
-    added = set()
+    added, removed = set(), set()
     for step in steps:
         action, values = read(step)
         if action == "resize" and "factor" in values and any(axis in values for axis in ("width", "depth", "height")):
             raise Refused("bad", "give factor or sizes, not both")
-        if "object" in values and values["object"] not in added:
-            find(scene, values, action=action)
+        if "object" in values:
+            name = values["object"]
+            if name not in added:
+                check_reference(scene, values)
+                name = find(scene, values, action=action).name
+            if action == "delete":
+                added.discard(name)
+                removed.add(name)
         color(values, "color")
-        name = words(values, "name", 60)
-        if name is not None:
-            added.add(name)
+        if action in {"add_object", "add_text", "add_light"}:
+            name = check_name(values, added, removed)
+            if name:
+                added.add(name)
 
 
 def read(step):
@@ -411,4 +439,5 @@ def read(step):
 
 def run(scene, layer, step):
     action, values = read(step)
+    check_reference(scene, values)
     ACTIONS[action](scene, layer, values)
