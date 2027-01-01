@@ -138,6 +138,7 @@ impl FreeStyleRunner {
             own_copy: 0,
             is_editor: false,
             is_design_app: false,
+            pressed: None,
             site: None,
             begun_on: (0, DesignApp::Unknown),
             question: None,
@@ -217,6 +218,8 @@ struct Run<'a> {
     own_copy: u32,
     is_editor: bool,
     is_design_app: bool,
+    /// The key pressed last, until something is clicked.
+    pressed: Option<&'static str>,
     /// In a browser, what the work was started, and perhaps agreed to, on: this site, and this window and app.
     site: Option<String>,
     begun_on: (WindowHandle, DesignApp),
@@ -601,6 +604,11 @@ impl Run<'_> {
             },
             _ => unreachable!("lines that touch nothing were handled before, and the places fit the line"),
         }
+        match act {
+            Act::Press(keys) => self.pressed = if let [key] = keys.as_slice() { Some(key.name) } else { None },
+            Act::Move(_) | Act::Scroll { .. } => {}
+            _ => self.pressed = None,
+        }
         if !matches!(act, Act::Type(_)) {
             self.typed.note(act, &around.focus, &around.places);
         }
@@ -685,6 +693,9 @@ impl Run<'_> {
             has_own_copy: self.own_copy != 0 && self.own_copy == self.eyes.clipboard().number,
             is_editor: self.is_editor,
             is_design_app: self.is_design_app,
+            x_deletes: self.site.is_none()
+                && self.begun_on.1 == DesignApp::Blender
+                && !matches!(self.pressed, Some("g" | "r" | "s" | "e")),
             pasted_somewhere: self.typed.loose().to_owned(),
             here_with_pastes: self.typed.if_pasted_here(None),
             ..Default::default()

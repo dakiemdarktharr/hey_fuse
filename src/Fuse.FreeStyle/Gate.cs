@@ -32,8 +32,9 @@ internal readonly record struct Control(string Kind, string Name, bool IsPasswor
 /// <param name="Pasted">All that the line pastes, in one line: the text on the clipboard as often as <see cref="Gate.Pastes"/> says.</param>
 /// <param name="PastedSomewhere">What menus and buttons pasted before, from <see cref="Typed.Loose"/>. It may be in any control.</param>
 /// <param name="HereWithPastes">What is in the control if all of that went into it, each where it came, from <see cref="Typed.IfPastedHere"/>.</param>
+/// <param name="XDeletes">Blender deletes with X alone, except while it moves, turns, resizes or extrudes something; then X is the axis.</param>
 internal sealed record Surroundings(IReadOnlyList<Control> Places, Control Focus = default, string? Site = null, bool JustTyped = false, bool IsEditor = false,
-    string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false, string Pasted = "", string PastedSomewhere = "", string HereWithPastes = "");
+    string TypedBefore = "", bool HasOwnCopy = false, bool IsDesignApp = false, string Pasted = "", string PastedSomewhere = "", string HereWithPastes = "", bool XDeletes = false);
 
 /// <summary>
 /// The rules no plan can talk its way around, because text on the screen may have steered the plan: Fuse never pays, signs in, types
@@ -224,6 +225,7 @@ internal static partial class Gate
             // With Ctrl it takes a whole word, which may have begun before.
             "backspace" when keys.Count == 1 && at.JustTyped => Verdict.Allow,
             "delete" or "backspace" => new(Ruling.Ask, "Delete what is selected?"),
+            "x" when keys.Count == 1 && at.XDeletes => new(Ruling.Ask, "Delete what is selected?"),
             "x" when chord == "ctrl+x" => new(Ruling.Ask, "Cut what is selected?"),
             _ => Verdict.Allow,
         };

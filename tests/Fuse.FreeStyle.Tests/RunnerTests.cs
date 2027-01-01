@@ -461,6 +461,28 @@ public class RunnerTests
     }
 
     [Fact]
+    public async Task In_Blender_x_deletes_and_is_asked_about()
+    {
+        static World Blender(string answer) => new World { Process = "blender", App = DesignApp.Blender, Control = new("Window", ""), Focus = new("Window", "") }.Says(answer, "done \"ok\"");
+        var asked = new List<string>();
+        var w = Blender("click 1 1\npress x\npress enter");
+        await Run(w, asked: asked);
+        Assert.Contains("Delete", Assert.Single(asked));
+        Assert.DoesNotContain("press x", w.Did);
+
+        // After g, r, s or e it says along which axis.
+        asked.Clear();
+        w = Blender("press g\npress x\npress enter");
+        await Run(w, asked: asked);
+        Assert.Empty(asked);
+        Assert.Equal(["press g", "press x", "press enter"], w.Did);
+        // Elsewhere it is a letter.
+        w = new World().Says("press x", "done \"ok\"");
+        await Run(w, asked: asked);
+        Assert.Empty(asked);
+    }
+
+    [Fact]
     public async Task Long_text_stops_when_the_keyboard_is_somewhere_else()
     {
         var text = new string('a', 100);
