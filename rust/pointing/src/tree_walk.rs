@@ -127,7 +127,7 @@ pub struct Findings {
 impl Findings {
     pub fn web_page(&self) -> Option<WebPage> {
         let page = self.page.as_ref().filter(|page| page.place.width > 0)?;
-        Some(WebPage { bounds: page.place, pictures: self.pictures.clone() })
+        Some(WebPage { bounds: page.place, pictures: self.pictures.clone(), unnamed_controls: vec![] })
     }
 
     /// The address of that page.
@@ -427,6 +427,7 @@ mod tests {
 
     struct Walked {
         names: Vec<String>,
+        web: Option<WebPage>,
         url: Option<String>,
         page: Option<PixelRect>,
         took: Duration,
@@ -442,7 +443,20 @@ mod tests {
         let (took, found) = (started.elapsed(), walk.snapshot());
         let mut names: Vec<_> = found.controls.iter().map(|c| c.name.clone()).collect();
         names.sort();
-        Walked { names, url: found.url().map(Into::into), page: found.web_page().map(|page| page.bounds), took }
+        Walked { names, web: found.web_page(), url: found.url().map(Into::into), page: found.web_page().map(|page| page.bounds), took }
+    }
+
+    #[test]
+    fn a_cleared_label_leaves_only_the_visible_role_and_bounds_for_page_checks() {
+        let save = button("", (100, 100, 80, 30));
+        let children = vec![
+            button("Home", (100, 30, 80, 30)), save.clone(), save.clone(),
+            button("", (300, 100, 80, 30)).offscreen(), button("", (400, 100, 2, 2)),
+            part(TEXT, "", (500, 100, 80, 30), vec![]),
+        ];
+        let found = walk(vec![button("", (20, 10, 50, 20)), page(PAGE, WHOLE, children)]);
+        assert_eq!(found.names, ["Home"]);
+        assert_eq!(found.web.unwrap().unnamed_controls, [("Button", save.bounds)]);
     }
 
     #[test]

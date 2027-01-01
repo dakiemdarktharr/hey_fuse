@@ -10,7 +10,11 @@ public sealed record ForegroundApp(nint WindowHandle, string ProcessName, string
 
 /// <param name="Bounds">The part of the page that shows, in screen pixels, without the browser's own bars.</param>
 /// <param name="Pictures">Pictures on it that have no name, so they are not among the controls.</param>
-public sealed record WebPage(PixelRect Bounds, IReadOnlyList<PixelRect> Pictures);
+public sealed record WebPage(PixelRect Bounds, IReadOnlyList<PixelRect> Pictures)
+{
+    /// <summary>Only the role and position, for checking a cleared label without adding empty names to the control list.</summary>
+    public IReadOnlyList<(string Kind, PixelRect Bounds)> UnnamedControls { get; init; } = [];
+}
 
 
 /// <summary>A control reported by Windows UI Automation. Ids are only valid within the snapshot that produced them.</summary>

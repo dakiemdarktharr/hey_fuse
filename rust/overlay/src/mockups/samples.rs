@@ -155,7 +155,7 @@ pub fn window(page: &[Part]) -> (Screenshot, ForegroundApp, Vec<UiElement>) {
     }
     let pictures = page.iter().filter(|p| p.kind == "Picture").map(|p| on_screen(p.place)).collect();
     let app = ForegroundApp {
-        page: Some(WebPage { bounds: PixelRect::new(100, 50 + BAR as i32, WIDTH, HEIGHT), pictures }),
+        page: Some(WebPage { bounds: PixelRect::new(100, 50 + BAR as i32, WIDTH, HEIGHT), pictures, unnamed_controls: vec![] }),
         ..Default::default()
     };
     let png = drawn.unwrap().to_image().encode_png().unwrap();

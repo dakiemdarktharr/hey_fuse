@@ -43,7 +43,7 @@ public class TreeWalkTests
         _ => null,
     });
 
-    private static (string[] Names, string? Url, PixelRect? Page, long Ms) Walk(params Part[] inWindow)
+    private static (string[] Names, string? Url, PixelRect? Page, long Ms, WebPage? Web) Walk(params Part[] inWindow)
     {
         var window = new TopWindow(-1, -1, 1, "", "", Screen, false);
         var walk = new TreeWalk(new WindowStack([window], _ => 0), [window], Screen, hostsPage: true);
@@ -56,7 +56,19 @@ public class TreeWalkTests
             _ => null,
         }));
         var found = walk.Snapshot();
-        return ([.. found.Controls.Select(c => c.Name)], found.Url, found.Page?.Bounds, clock.ElapsedMilliseconds);
+        return ([.. found.Controls.Select(c => c.Name)], found.Url, found.Page?.Bounds, clock.ElapsedMilliseconds, found.Page);
+    }
+
+    [Fact]
+    public void A_cleared_label_leaves_only_the_visible_role_and_bounds_for_page_checks()
+    {
+        var save = new Part(Button, "", new(100, 100, 80, 30));
+        var found = Walk(new Part(Button, "", new(20, 10, 50, 20)), Page(null, Screen,
+            new Part(Button, "Home", new(100, 30, 80, 30)), save, save,
+            new Part(Button, "", new(300, 100, 80, 30)) { IsOffscreen = true },
+            new Part(Button, "", new(400, 100, 2, 2)), new Part(50020, "", new(500, 100, 80, 30))));
+        Assert.Equal(["Home"], found.Names);
+        Assert.Equal(("Button", save.Bounds), Assert.Single(found.Web!.UnnamedControls));
     }
 
     [Fact]

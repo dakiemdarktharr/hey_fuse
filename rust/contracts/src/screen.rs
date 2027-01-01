@@ -32,6 +32,8 @@ pub struct WebPage {
     pub bounds: PixelRect,
     /// Pictures on it that have no name, so they are not among the controls.
     pub pictures: Vec<PixelRect>,
+    /// Only the role and position, for checking a cleared label without adding empty names to the control list.
+    pub unnamed_controls: Vec<(&'static str, PixelRect)>,
 }
 
 /// A control reported by Windows UI Automation. Ids are only valid within the snapshot that produced them.

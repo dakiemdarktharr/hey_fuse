@@ -672,6 +672,54 @@ fn swapping_two_labels_is_not_done_on_the_original_page() {
 }
 
 #[test]
+fn a_new_move_replaces_just_the_old_move_in_the_copy() {
+    let page = labels("Red", "Blue");
+    let id = &named(&page, "Red").id;
+    let mut first = Editor::new(page.clone());
+    first.select(Some(id));
+    first.nudge(50, 0);
+    first.retype(id, "Crimson");
+    first.select(Some(&named(&page, "Blue").id));
+    first.nudge(20, 0);
+    let pins = check(&page, &first, &page).left;
+    let mut next = Editor::new(page.clone());
+    next.select(Some(id));
+    next.nudge(0, 60);
+    let copy = brief(&page, next.state(), &pins);
+    assert!(copy.contains("20, 80"));
+    assert!(!copy.contains("Move it 50 px right"));
+    assert!(copy.contains("Move it 20 px right") && copy.contains("Crimson"));
+    next.undo();
+    assert!(brief(&page, next.state(), &pins).contains("Move it 50 px right"));
+}
+
+#[test]
+fn small_moves_keep_their_direction_in_the_pin() {
+    let page = labels("Red", "Blue");
+    for (x, y, way) in [(1, 0, "1 px right"), (-4, 0, "4 px left"), (0, -2, "2 px up"), (1, 3, "1 px right, 3 px down")] {
+        let mut editor = Editor::new(page.clone());
+        editor.select(Some(&named(&page, "Red").id));
+        editor.nudge(x, y);
+        assert_eq!(check(&page, &editor, &page).left[0].fix, format!("Move it {way}"));
+    }
+}
+
+#[test]
+fn a_control_without_words_can_be_verified_from_the_page_snapshot() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    editor.retype(&named(&page, "Book a seat").id, "");
+    let mut parts = crate::mockups::samples::page();
+    parts.iter_mut().find(|p| p.name == "Book a seat").unwrap().name.clear();
+    let (shot, mut app, mut elements) = window(&parts);
+    let i = elements.iter().position(|e| e.kind == "Button" && e.name.is_empty()).unwrap();
+    let blank = elements.remove(i);
+    app.page.as_mut().unwrap().unnamed_controls.push(("Button", blank.bounds));
+    let now = live_page::build(&shot, &app, &elements).unwrap().unwrap();
+    assert_eq!(check(&page, &editor, &now), Checked { landed: 1, wanted: 1, ..Checked::default() });
+}
+
+#[test]
 fn a_diagonal_or_stacked_pair_is_not_a_row_or_column() {
     let page = labels("Red", "Blue");
     let red = named(&page, "Red");
@@ -1053,6 +1101,8 @@ fn a_row_that_became_a_column_with_new_words_in_it_is_checked_whole() {
     editor.retype(call, "Write to us");
     let result = check(&page, &editor, &pair("Write to us", put.x, put.y));
     assert_eq!(result, Checked { landed: 2, wanted: 2, ..Checked::default() });
+    let close = check(&page, &editor, &pair("Write to us", put.x, 208));
+    assert_eq!(close, Checked { landed: 2, wanted: 2, ..Checked::default() });
 }
 
 #[test]

@@ -699,6 +699,60 @@ public class LiveTests
     });
 
     [Fact]
+    public void A_new_move_replaces_just_the_old_move_in_the_copy() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var id = Part(page, "Red").Id;
+        var first = new MockupEditor(page);
+        first.Select(id);
+        first.Nudge(50, 0);
+        first.Retype(id, "Crimson");
+        first.Select(Part(page, "Blue").Id);
+        first.Nudge(20, 0);
+        var pins = LiveCheck.Compare(page, first.State, page)!.Left.ToArray();
+        var next = new MockupEditor(page);
+        next.Select(id);
+        next.Nudge(0, 60);
+        var copy = Brief(page, next.State, pins);
+        Assert.Contains("20, 80", copy);
+        Assert.DoesNotContain("Move it 50 px right", copy);
+        Assert.Contains("Move it 20 px right", copy);
+        Assert.Contains("Crimson", copy);
+        next.Undo();
+        Assert.Contains("Move it 50 px right", Brief(page, next.State, pins));
+    });
+
+    [Theory]
+    [InlineData(1, 0, "1 px right")]
+    [InlineData(-4, 0, "4 px left")]
+    [InlineData(0, -2, "2 px up")]
+    [InlineData(1, 3, "1 px right, 3 px down")]
+    public void Small_moves_keep_their_direction_in_the_pin(int x, int y, string way) => Ui.Run(() =>
+    {
+        var page = Labels();
+        var editor = new MockupEditor(page);
+        editor.Select(Part(page, "Red").Id);
+        editor.Nudge(x, y);
+        Assert.Equal("Move it " + way, Assert.Single(LiveCheck.Compare(page, editor.State, page)!.Left).Fix);
+    });
+
+    [Fact]
+    public void A_control_without_words_can_be_verified_from_the_page_snapshot() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Retype(Part(page, "Book a seat").Id, "");
+        var (shot, app, elements) = LiveSamples.Window(Change(p => p.Name == "Book a seat" ? p with { Name = "" } : p));
+        var blank = elements.Single(e => e.Kind == "Button" && e.Name.Length == 0);
+        var web = app.Page!;
+        app = app with { Page = web with { UnnamedControls = [(blank.Kind, blank.Bounds)] } };
+        var now = LivePage.Build(shot, app, [.. elements.Where(e => e != blank)])!;
+        var result = LiveCheck.Compare(page, editor.State, now)!;
+        Assert.Equal((1, 1), Count(result));
+        Assert.Empty(result.Left);
+    });
+
+    [Fact]
     public void A_diagonal_or_stacked_pair_is_not_a_row_or_column() => Ui.Run(() =>
     {
         var page = Labels();
