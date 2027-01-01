@@ -148,7 +148,12 @@ impl<'de, T: Names> Deserialize<'de> for Named<T> {
             Number(usize),
         }
         let found = match Written::deserialize(from)? {
-            Written::Name(name) => T::ALL.iter().find(|(known, _)| known.eq_ignore_ascii_case(&name)),
+            Written::Name(name) => {
+                // JsonStringEnumConverter accepts surrounding whitespace and quoted enum numbers.
+                let name = name.trim();
+                T::ALL.iter().find(|(known, _)| known.eq_ignore_ascii_case(name))
+                    .or_else(|| T::ALL.get(name.parse::<usize>().ok()?))
+            }
             Written::Number(number) => T::ALL.get(number),
         };
         found.map(|(_, value)| Self(*value)).ok_or_else(|| D::Error::custom("an unknown choice"))
