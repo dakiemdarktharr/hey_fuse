@@ -106,7 +106,7 @@ pub fn write(rebuild: &Mockup, now: &Mockup, pins: &[PinState], picture_path: Op
 /// thousand details to touch, and what must go on working. `flaws`: what was still not right when Fuse checked an earlier change.
 pub fn write_live(original: &Mockup, now: &Mockup, flaws: &[PinState], picture_path: Option<&str>) -> String {
     let changes = live_changes(original, now);
-    let left_over: Vec<_> = flaws.iter().filter(|f| !f.is_done).map(|f| &f.flaw).collect();
+    let left_over = pending(original, now, flaws);
     let size: [&dyn Display; 2] = [&now.source.width, &now.source.height];
     let mut page = Page::default();
     page.line(fill("LiveAsk", &size));
@@ -174,6 +174,43 @@ fn works(now: &Mockup) -> Vec<String> {
 pub fn left(flaw: &DesignFlaw) -> String {
     let title = quote(&flaw.title);
     if flaw.fix.is_empty() { title } else { format!("{title}: {}", quote_up_to(&flaw.fix, MOST_OWN_CHARS)) }
+}
+
+/// Keep the pin numbering, but leave superseded instructions out of both the picture and the text.
+pub fn pending<'a>(original: &Mockup, now: &Mockup, pins: &'a [PinState]) -> Vec<&'a DesignFlaw> {
+    if pins.is_empty() {
+        return vec![];
+    }
+    let all = by_id(now);
+    let tree = LiveTree::new(original);
+    // A check pin names the part at its current bounds. A new move must not cancel a request to change its words.
+    let replaced = |flaw: &DesignFlaw, was: &MockupElement| {
+        if flaw.bounds != was.bounds || flaw.severity != FlawSeverity::Major {
+            return false;
+        }
+        let is = |key: &str| flaw.title == fill(key, &[&name(was)]);
+        let Some(e) = all.get(&*was.id) else {
+            return ["CheckPlace", "CheckSize", "CheckTurn", "CheckText", "CheckColour", "CheckStillThere"].into_iter().any(is);
+        };
+        let arranged = now.arranged.iter().any(|a| a.ids.contains(&was.id));
+        if is("CheckPlace") {
+            return arranged || tree.is_moved(e, &all, &now.arranged);
+        }
+        if is("CheckSize") {
+            return e.bounds.width != was.bounds.width || e.bounds.height != was.bounds.height;
+        }
+        if is("CheckTurn") {
+            return e.angle != was.angle;
+        }
+        if is("CheckText") {
+            return e.text != was.text;
+        }
+        if is("CheckColour") {
+            return e.fill_hex != was.fill_hex || e.text_hex != was.text_hex;
+        }
+        arranged && (is("CheckNotRow") || is("CheckNotColumn"))
+    };
+    pins.iter().filter(|p| !p.is_done && !original.elements.iter().any(|e| replaced(&p.flaw, e))).map(|p| &p.flaw).collect()
 }
 
 /// One line for each thing the user changed. What only went along with something is not repeated.

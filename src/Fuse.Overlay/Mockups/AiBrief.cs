@@ -64,11 +64,12 @@ internal static class AiBrief
     /// <param name="flaws">What was still not right when Fuse checked an earlier change.</param>
     public static string WriteLive(Mockup original, Mockup now, IReadOnlyList<PinState> flaws, string? picturePath)
     {
+        var left = Pending(original, now, flaws);
         var text = new StringBuilder();
         text.AppendLine(Words.Get("LiveAsk", now.Source.Width, now.Source.Height));
         if (picturePath is not null) text.AppendLine(Words.Get("BriefPicture", picturePath));
         text.AppendLine(Words.Get("LiveRules"));
-        if (now.Notes.Count > 0 || flaws.Any(f => !f.IsDone) || LiveChanges(original, now).Count > 0) text.AppendLine(Words.Get("LiveNotesInPicture", now.Source.Width, now.Source.Height));
+        if (now.Notes.Count > 0 || left.Length > 0 || LiveChanges(original, now).Count > 0) text.AppendLine(Words.Get("LiveNotesInPicture", now.Source.Width, now.Source.Height));
         text.AppendLine(Words.Get("LiveDataNote"));
         text.AppendLine().AppendLine(DataStart);
 
@@ -76,12 +77,11 @@ internal static class AiBrief
         if (changes.Count > 0) text.AppendLine(Words.Get("LiveChanges"));
         foreach (var line in changes) text.Append("- ").AppendLine(line);
         // These carry names read off the page, so they stay in quotes whole.
-        PinState[] left = [.. flaws.Where(f => !f.IsDone)];
         if (left.Length > 0)
         {
             if (changes.Count > 0) text.AppendLine();
             text.AppendLine(Words.Get("LiveLeft"));
-            foreach (var pin in left) text.Append("- ").Append(Left(pin.Flaw)).AppendLine(" " + Words.Get("LiveNoteAt", Box(pin.Flaw.Bounds)));
+            foreach (var flaw in left) text.Append("- ").Append(Left(flaw)).AppendLine(" " + Words.Get("LiveNoteAt", Box(flaw.Bounds)));
         }
         if (now.Notes.Count > 0)
         {
@@ -109,6 +109,30 @@ internal static class AiBrief
     public static string Left(DesignFlaw flaw) => Quote(flaw.Title) + (flaw.Fix.Length > 0 ? ": " + Quote(flaw.Fix, MostOwnChars) : "");
 
     private const int MostWorks = 60;
+
+    /// <summary>Keep the pin numbering, but leave superseded instructions out of both the picture and the text.</summary>
+    public static DesignFlaw[] Pending(Mockup original, Mockup now, IReadOnlyList<PinState> pins)
+    {
+        if (pins.Count == 0) return [];
+        var all = now.Elements.ToDictionary(e => e.Id);
+        var tree = new LiveTree(original);
+        // A check pin names the part at its current bounds. A new move must not cancel a request to change its words.
+        bool Replaced(DesignFlaw flaw, MockupElement was)
+        {
+            if (flaw.Bounds != was.Bounds || flaw.Severity != FlawSeverity.Major) return false;
+            bool Is(string key) => flaw.Title == Words.Get(key, Name(was));
+            if (!all.TryGetValue(was.Id, out var e))
+                return Is("CheckPlace") || Is("CheckSize") || Is("CheckTurn") || Is("CheckText") || Is("CheckColour") || Is("CheckStillThere");
+            var arranged = now.Arranged.Any(a => a.Ids.Contains(was.Id));
+            if (Is("CheckPlace")) return arranged || tree.IsMoved(e, all, now.Arranged);
+            if (Is("CheckSize")) return e.Bounds.Width != was.Bounds.Width || e.Bounds.Height != was.Bounds.Height;
+            if (Is("CheckTurn")) return e.Angle != was.Angle;
+            if (Is("CheckText")) return e.Text != was.Text;
+            if (Is("CheckColour")) return e.FillHex != was.FillHex || e.TextHex != was.TextHex;
+            return arranged && (Is("CheckNotRow") || Is("CheckNotColumn"));
+        }
+        return [.. pins.Where(p => !p.IsDone && !original.Elements.Any(e => Replaced(p.Flaw, e))).Select(p => p.Flaw)];
+    }
 
     /// <summary>One line for each thing the user changed. What only went along with something is not repeated.</summary>
     public static IReadOnlyList<string> LiveChanges(Mockup original, Mockup now)

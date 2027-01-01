@@ -691,6 +691,10 @@ fn a_new_move_replaces_just_the_old_move_in_the_copy() {
     assert!(copy.contains("Move it 20 px right") && copy.contains("Crimson"));
     next.undo();
     assert!(brief(&page, next.state(), &pins).contains("Move it 50 px right"));
+    next.retype(id, "Rose");
+    let renamed = brief(&page, next.state(), &pins);
+    assert!(!renamed.contains("Crimson"));
+    assert!(renamed.contains("Move it 50 px right") && renamed.contains("Rose"));
 }
 
 #[test]
@@ -737,6 +741,7 @@ fn a_diagonal_or_stacked_pair_is_not_a_row_or_column() {
     assert!(matches!(&row.state().arranged[..], [a] if !a.is_column));
     assert_eq!(count(&check(&diagonal, &row, &diagonal)), (0, 1));
     assert_eq!(count(&check(&diagonal, &row, &at(20, 20))), (0, 1));
+    assert_eq!(count(&check(&diagonal, &row, &at(28, 20))), (1, 1));
     assert_eq!(count(&check(&diagonal, &row, row.state())), (1, 1));
     let column = column_of_labels(&page);
     assert_eq!(count(&check(&page, &column, &at(20, 20))), (0, 1));

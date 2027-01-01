@@ -174,8 +174,9 @@ impl MockupWindow {
         let left = self.left();
         // As on its pin and in the brief.
         let first = left.len() + 1;
-        let left = left.into_iter().filter(|f| !f.is_done).map(|f| brief::left(&f.flaw));
         self.view.see(|e| {
+            let pins = brief::pending(&self.rebuild.borrow(), e.state(), &left);
+            let left = pins.into_iter().map(brief::left);
             let changes = brief::live_changes(&self.rebuild.borrow(), e.state());
             note_sheet::draw(&page, &e.state().notes, &left.chain(changes).collect::<Vec<_>>(), first)
         })

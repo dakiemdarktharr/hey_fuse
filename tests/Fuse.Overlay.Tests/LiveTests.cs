@@ -720,6 +720,11 @@ public class LiveTests
         Assert.Contains("Crimson", copy);
         next.Undo();
         Assert.Contains("Move it 50 px right", Brief(page, next.State, pins));
+        next.Retype(id, "Rose");
+        var renamed = Brief(page, next.State, pins);
+        Assert.DoesNotContain("Crimson", renamed);
+        Assert.Contains("Move it 50 px right", renamed);
+        Assert.Contains("Rose", renamed);
     });
 
     [Theory]
@@ -767,6 +772,7 @@ public class LiveTests
         Assert.False(Assert.Single(row.State.Arranged).IsColumn);
         Assert.Equal((0, 1), Count(LiveCheck.Compare(diagonal, row.State, diagonal)));
         Assert.Equal((0, 1), Count(LiveCheck.Compare(diagonal, row.State, At(20, 20))));
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(diagonal, row.State, At(28, 20))));
         Assert.Equal((1, 1), Count(LiveCheck.Compare(diagonal, row.State, row.State)));
         var column = ColumnOfLabels(page);
         Assert.Equal((0, 1), Count(LiveCheck.Compare(page, column.State, At(20, 20))));

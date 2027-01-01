@@ -82,7 +82,7 @@ internal sealed class MockupWindow : IDisposable
     /// chats keep only the picture of a copy and drop the words that came with it.
     /// </summary>
     public BitmapSource CopiedPicture()
-        => Editor.State.IsLive ? NoteSheet.Draw(Picture(), Editor.State.Notes, [.. Left.Where(f => !f.IsDone).Select(f => AiBrief.Left(f.Flaw)), .. AiBrief.LiveChanges(_rebuild, Editor.State)], Left.Length + 1) : Picture();
+        => Editor.State.IsLive ? NoteSheet.Draw(Picture(), Editor.State.Notes, [.. AiBrief.Pending(_rebuild, Editor.State, Left).Select(AiBrief.Left), .. AiBrief.LiveChanges(_rebuild, Editor.State)], Left.Length + 1) : Picture();
 
     /// <summary>The review's flaws, or what an earlier check found still not right, without the user's own notes.</summary>
     private PinState[] Left => [.. View.Pins.Where(p => p.Note is null).Select(p => new PinState(p.Number, p.Flaw, p.IsDone))];
