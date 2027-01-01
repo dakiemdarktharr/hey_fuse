@@ -271,10 +271,12 @@ function read(step) {
 // What a layer looks like, to prove that an undo was complete
 
 function snapshot(node) {
-  const properties = ["type", "name", "x", "y", "width", "height", "rotation", "opacity", "visible", "fills", "strokes", "strokeWeight", "cornerRadius",
+  const properties = ["type", "name", "x", "y", "width", "height", "rotation", "opacity", "visible", "locked", "fills", "strokes", "strokeWeight", "cornerRadius",
     "textAlignHorizontal", "layoutMode", "itemSpacing", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
     // Changed by the same actions without looking different: a shared style let go of, a size that no longer follows the content.
     "fillStyleId", "strokeStyleId", "textStyleId", "textAutoResize", "layoutSizingHorizontal", "layoutSizingVertical"];
+  // Empty text has no styled segments, but it still has a font for the next character.
+  if (node.type === "TEXT" && !node.characters.length) properties.push("fontName", "fontSize");
   const facts = properties.map(p => (p in node ? (node[p] === figma.mixed ? "mixed" : node[p]) : null));
   facts.push(node.parent ? [node.parent.id, node.parent.children.indexOf(node)] : null);
   if (node.type === "TEXT") facts.push(node.getStyledTextSegments(["fontName", "fontSize", "fills", "textDecoration", "textCase", "letterSpacing", "lineHeight", "hyperlink", "listOptions"]));
