@@ -19,6 +19,20 @@ public class StartSignalTests
     }
 
     [Fact]
+    public void A_Fuse_that_stopped_listening_no_longer_holds_the_name()
+    {
+        var first = StartSignal.Open(_name, out _)!;
+        using var heard = new ManualResetEventSlim();
+        var listening = StartSignal.Listen(first, heard.Set);
+        using (var second = StartSignal.Open(_name, out _)) second!.Set();
+        Assert.True(heard.Wait(TimeSpan.FromSeconds(10)));
+        listening.Dispose();
+        first.Dispose();
+        using var next = StartSignal.Open(_name, out var isFirst);
+        Assert.True(isFirst);
+    }
+
+    [Fact]
     public void The_user_may_open_it_whoever_made_it()
     {
         // What an administrator makes is only for administrators unless it says otherwise, and the same user's normal Fuse is none.

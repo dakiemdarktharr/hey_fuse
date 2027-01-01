@@ -151,10 +151,8 @@ impl Conductor {
                 return Ok(());
             }
         }
-        if is_review {
-            let reviewed = editor.as_ref().map(|editor| self.describe_reviewed(editor.clone(), cancel));
-            self.state().reviewed = reviewed;
-        }
+        let described = editor.as_ref().filter(|_| is_review).map(|editor| self.describe_reviewed(editor.clone(), cancel));
+        let talk = ReviewTalk::default();
         let skills = if is_review { self.read_skills() } else { None };
 
         let request = BrainRequest {
@@ -168,8 +166,15 @@ impl Conductor {
             findings: ask.findings.clone(),
             ..Default::default()
         };
-        let reviewed =
-            |review| LastReview { ask: ask.clone(), review, seen: seen.clone(), project: project.clone(), at: Instant::now() };
+        let reviewed = |review| LastReview {
+            ask: ask.clone(),
+            review,
+            seen: seen.clone(),
+            project: project.clone(),
+            at: Instant::now(),
+            document: described.clone(),
+            talk: talk.clone(),
+        };
         let mut found = Answer::default();
         let mut pointing = Later::known(Ok(()));
         parts.brain.ask(&request, cancel, &mut |event| {
@@ -224,9 +229,7 @@ impl Conductor {
             if skills.is_some() {
                 self.record_skills(&review);
             }
-            let mut state = self.state();
-            state.last_review = Some(reviewed(review));
-            state.thread.clear();
+            self.state().last_review = Some(reviewed(review));
         }
         let speaking = self.speak(&found.reply, cancel);
 
@@ -321,27 +324,27 @@ impl Conductor {
         if text.is_empty() {
             return;
         }
-        let (is_demo, review) = {
+        let (is_demo, shown) = {
             let state = self.state();
-            (state.is_demo, state.last_review.as_ref().map(|kept| kept.review.clone()))
+            (state.is_demo, state.shown_review.clone())
         };
         if is_demo {
             let said = "This is the sample review, so it can't be argued with. Review your own design, then try again.";
             return self.parts.overlay.show_error(said);
         }
-        let Some(review) = review else {
+        let Some(shown) = shown else {
             return self.parts.overlay.show_error("There is no review to argue with yet. Review a window or circle an area first.");
         };
-        self.start(move |me, cancel| me.object(review, text, cancel));
+        self.start(move |me, cancel| me.object(shown, text, cancel));
     }
 
     /// Claude sees the review and the thread as text only; no picture is sent again.
-    fn object(&self, review: DesignReview, text: String, cancel: &Cancel) -> Outcome<()> {
+    fn object(&self, about: LastReview, text: String, cancel: &Cancel) -> Outcome<()> {
         let parts = &self.parts;
-        let thread = self.state().thread.clone();
+        let thread = about.talk.lock().unwrap().clone();
         parts.overlay.set_mood(MascotMood::Thinking);
         let request =
-            BrainRequest { kind: RequestKind::Objection, text, review: Some(review), thread: thread.clone(), ..Default::default() };
+            BrainRequest { kind: RequestKind::Objection, text, review: Some(about.review), thread: thread.clone(), ..Default::default() };
         let mut answered: Option<Outcome<ObjectionReply>> = None;
         parts.brain.ask(&request, cancel, &mut |event| match event {
             BrainEvent::ObjectionAnswered(reply) if !matches!(answered, Some(Err(_))) => answered = Some(Ok(reply)),
@@ -355,8 +358,10 @@ impl Conductor {
         let reply = answered.unwrap_or_else(nothing)?;
         cancel.check()?;
         let turn = thread.len() / 2 + 1;
-        self.state()
-            .thread
+        about
+            .talk
+            .lock()
+            .unwrap()
             .extend([ObjectionTurn { from_user: true, text: request.text }, ObjectionTurn { from_user: false, text: reply.text.clone() }]);
         let facts = [("kept", reply.kept.len().into()), ("asks_to_confirm", reply.confirm.is_some().into()), ("turn", turn.into())];
         parts.overlay.show_objection_reply(reply);
@@ -553,11 +558,11 @@ fn how_to_connect(app: DesignApp) -> Option<&'static str> {
     match app {
         DesignApp::FigmaWeb => Some(
             "To let Fuse edit this for you, open the file in the Figma desktop app and run the Fuse Bridge plugin. If you don't have it \
-             yet, type \"connect figma\" in Fuse's box.",
+             yet, type \"connect figma\" in Fuse's text box.",
         ),
         DesignApp::Blender => Some(
             "To let Fuse edit this for you, keep one Blender window open with the Fuse Bridge add-on. If you don't have it yet, close \
-             Blender and type \"connect blender\" in Fuse's box.",
+             Blender and type \"connect blender\" in Fuse's text box.",
         ),
         _ => None,
     }

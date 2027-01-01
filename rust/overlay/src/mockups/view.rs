@@ -153,7 +153,8 @@ impl Mark {
                     canvas.stroke_rect(place, &edge);
                 }
                 if let Some(knob) = *knob {
-                    canvas.line(knob, pt(knob.x, bounds.y as f64), &edge);
+                    let edge_of = if knob.y > bounds.bottom() as f64 { bounds.bottom() } else { bounds.y };
+                    canvas.line(knob, pt(knob.x, edge_of as f64), &edge);
                     canvas.fill_ellipse(knob, 5.5 * u, 5.5 * u, ink::ORANGE);
                     canvas.stroke_ellipse(knob, 5.5 * u, 5.5 * u, &edge);
                 }

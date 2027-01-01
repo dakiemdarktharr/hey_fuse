@@ -138,7 +138,7 @@ internal sealed class ReplyReader(BrainRequest request, Screenshot? image, IRead
         {
             if (block.Name == "REVIEW")
                 return ReadReview(block.Body);
-            using var json = JsonDocument.Parse(block.Body);
+            using var json = JsonDocument.Parse(ModelJson.Mend(block.Body));
             return block.Name == "PLAN" ? ReadPlan(json.RootElement) : ReadImage(json.RootElement);
         }
         catch (JsonException e)

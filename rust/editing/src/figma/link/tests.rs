@@ -155,7 +155,7 @@ fn esc_leaves_a_started_request_until_fuse_gives_up() {
     esc.cancel();
     thread::sleep(Duration::from_millis(300));
     assert!(!step.is_finished());
-    assert_eq!(soon(step), Err(BridgeError::Stopped));
+    assert_eq!(soon(step), Err(BridgeError::GivenUp));
 }
 
 #[test]
@@ -195,6 +195,23 @@ fn a_plugin_that_vanished_is_noticed_soon() {
     thread::sleep(GONE_AFTER.saturating_sub(started.elapsed()) + Duration::from_millis(500));
     assert!(link.connected().is_empty());
     assert!(closed(soon(send(&session, "step", Patience::unlimited()))));
+}
+
+#[test]
+fn a_window_that_comes_back_is_the_one_whose_plan_can_be_undone() {
+    let (link, player) = open();
+    player.connect("w", true);
+    let session = link.the_session();
+    thread::sleep(GONE_AFTER + Duration::from_millis(500));
+    assert!(link.connected().is_empty());
+    let mut line = player.connect("w", true);
+    assert_eq!(link.connected().len(), 1);
+    let undo = send(&session, "undo", Patience::unlimited());
+    let (id, request) = line.next();
+    assert_eq!(request["command"], "undo");
+    assert!(line.take(id));
+    line.reply(id, json!({ "ok": true }));
+    assert_eq!(undo.join().unwrap().unwrap()["ok"], true);
 }
 
 #[test]

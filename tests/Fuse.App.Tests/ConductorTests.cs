@@ -215,6 +215,63 @@ public partial class ConductorTests
     }
 
     [Fact]
+    public async Task Fixing_an_earlier_review_asks_when_a_newer_one_of_another_document_never_ended()
+    {
+        _editor.Document = "slide 1";
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _editor.Document = "slide 2";
+        _screen.Shade = 90;
+        _brain.Answer(new BrainEvent.Failed("Claude is away.", "test"));
+        Circle();
+        await _conductor.Job;
+        _overlay.Command("lastReview");
+        await _conductor.Job;
+        _overlay.ApprovesPlans = false;
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        Assert.Equal((1, 0), (_overlay.PlansConfirmed, _editor.Applied));
+        // Back on the slide it is about, it is the list the user agreed to.
+        _editor.Document = "slide 1";
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        Assert.Equal((1, 2), (_overlay.PlansConfirmed, _editor.Applied));
+    }
+
+    [Fact]
+    public async Task An_objection_is_about_the_review_on_the_screen_also_when_it_never_ended()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _brain.Answer(new BrainEvent.ObjectionAnswered(new("Fine.", [])));
+        _overlay.Object("keep the red");
+        await _conductor.Job;
+
+        var other = Flaw with { Title = "Another flaw" };
+        _screen.Shade = 90;
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [other])), new BrainEvent.Failed("Claude is away.", "test"));
+        Circle();
+        await _conductor.Job;
+        _brain.Answer(new BrainEvent.ObjectionAnswered(new("Fine.", [1])));
+        _overlay.Object("keep this one");
+        await _conductor.Job;
+        Assert.Equal([other], _brain.Requests[^1].Review!.Flaws);
+        Assert.Empty(_brain.Requests[^1].Thread!);
+        // The earlier review has its own talk again when it is shown again.
+        _overlay.Command("lastReview");
+        await _conductor.Job;
+        _brain.Answer(new BrainEvent.ObjectionAnswered(new("Fine.", [])));
+        _overlay.Object("and the font");
+        await _conductor.Job;
+        Assert.Equal([Flaw], _brain.Requests[^1].Review!.Flaws);
+        Assert.Equal("keep the red", _brain.Requests[^1].Thread![0].Text);
+    }
+
+    [Fact]
     public async Task Without_a_working_editor_Claude_is_not_offered_its_actions()
     {
         _editor.IsOpen = false;
@@ -858,6 +915,35 @@ public partial class ConductorTests
         Assert.Equal("Không sửa được.", _overlay.MockupProblem);
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task An_answer_to_a_note_never_reaches_the_editor_of_another_page(bool fails)
+    {
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        var first = _mockups.Made;
+        _mockups.Late = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        _overlay.Revise(new(first, [], "bigger", null, [], []));
+        // The editor of the first page closes for the second one, which has a picture of the same size.
+        _overlay.CloseMockup(new(0, 0, 0, 0, 1, 0, 0, TimeSpan.FromSeconds(5)));
+        _screen.Shade = 90;
+        _overlay.Command("rebuild");
+        await _conductor.Job;
+        var second = _overlay.Mockup;
+        Assert.NotSame(first, second);
+        if (fails) _mockups.Late.SetException(new MockupException("Could not do it.", "test"));
+        else _mockups.Late.SetResult(new(first, "Bigger button."));
+        for (var i = 0; i < 300 && !_tracked.Contains("revision"); i++) await Task.Delay(10);
+        Assert.Contains("revision", _tracked);
+        Assert.Same(second, _overlay.Mockup);
+        Assert.Null(_overlay.MockupProblem);
+        // A note in the editor that is open now is answered as ever.
+        _mockups.Late = null;
+        _mockups.ResetRevised();
+        _overlay.Revise(new(second!, [], "smaller", null, [], []));
+        await _mockups.Revised;
+        Assert.Equal("Bigger button.", _overlay.Change!.Summary);
+    }
+
     [Fact]
     public async Task An_editor_that_refuses_the_rebuild_or_the_change_is_explained()
     {
@@ -1298,6 +1384,8 @@ public partial class ConductorTests
             throw new InvalidOperationException();
         }
         public Mockup Made = null!;
+        /// <summary>The next answer to a note, given when the test says so, whether or not anyone still waits for it.</summary>
+        public TaskCompletionSource<MockupChange>? Late;
         private TaskCompletionSource _revised = new(TaskCreationOptions.RunContinuationsAsynchronously);
         /// <summary>The editor was told how it went.</summary>
         public Task Revised => _revised.Task;
@@ -1317,6 +1405,7 @@ public partial class ConductorTests
         {
             Revisions.Add(revision);
             if (Fails) throw new MockupException("Không sửa được.", "test");
+            if (Late is { } late) return late.Task;
             return Task.FromResult(new MockupChange(revision.Current, "Bigger button."));
         }
     }

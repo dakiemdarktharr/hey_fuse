@@ -284,21 +284,15 @@ impl Pages<'_> {
         };
         let boxes: Vec<_> = switched.groups.iter().filter_map(box_of).collect();
         let things: Vec<_> = switched.ids.iter().filter_map(|id| self.found.there(id)).collect();
-        let ([first, _, ..], [head, ..]) = (&boxes[..], &things[..]) else {
+        let ([_, _, ..], [head, ..]) = (&boxes[..], &things[..]) else {
             // Too little of it has a name to be found.
             let is_wanted = |group: &&Vec<String>| group.iter().any(|id| self.all.contains_key(&**id));
             report.checked.unnamed += (switched.groups.iter().filter(is_wanted).count() > 1) as usize;
             return;
         };
-        // A few pixels over each other do not make a column.
-        let is_under = |b: &PixelRect| {
-            let shared = b.right().min(first.right()) - b.x.max(first.x);
-            shared as f64 > b.width.min(first.width) as f64 * 0.3
-        };
-        let is_column = boxes[1..].iter().all(is_under);
         let (wrong, right) = if switched.is_column { ("CheckNotColumn", "CheckMakeColumn") } else { ("CheckNotRow", "CheckMakeRow") };
         let names = things.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ");
-        let is_there = is_column == switched.is_column;
+        let is_there = is_column(&boxes) == switched.is_column;
         report.say(is_there, fill(wrong, &[&name(head)]), fill(right, &[&names]), FlawSeverity::Major, head.bounds);
     }
 
@@ -364,25 +358,44 @@ impl Pages<'_> {
             return;
         };
         let near = (self.before.source.width / 40).max(12);
+        // There is some room in what counts as done, so what is asked for can be within it from the start: it also has to be nearer to that
+        // than to what it was.
         if want.angle != 0.0 {
             // Windows gives the box around a turned thing.
             let (w, h) = around(want);
             let is_near = |has: i32, wants: f64| (has as f64 - wants).abs() <= (near as f64).max(wants * 0.12);
-            let is_turned = is_near(it.bounds.width, w) && is_near(it.bounds.height, h);
-            report.say(is_turned, fill("CheckTurn", &[&name(it)]), fill("CheckTurnTo", &[&want.angle]), Major, it.bounds);
+            let (old_w, old_h) = (a.width as f64, a.height as f64);
+            let off = |w: f64, h: f64| (it.bounds.width as f64 - w).abs() + (it.bounds.height as f64 - h).abs();
+            if (w - old_w).abs().max((h - old_h).abs()) < 6.0 {
+                // Upside down, a square on its side or hardly turned: that box is the same.
+                report.checked.unnamed += 1;
+            } else {
+                let is_turned = is_near(it.bounds.width, w) && is_near(it.bounds.height, h) && off(w, h) < off(old_w, old_h);
+                report.say(is_turned, fill("CheckTurn", &[&name(it)]), fill("CheckTurnTo", &[&want.angle]), Major, it.bounds);
+            }
         } else if is_resized {
-            let is_sized = is_close(it.bounds.width, b.width) && is_close(it.bounds.height, b.height);
+            let off = |size: PixelRect| (it.bounds.width - size.width).abs() + (it.bounds.height - size.height).abs();
+            let is_sized = is_close(it.bounds.width, b.width) && is_close(it.bounds.height, b.height) && off(b) < off(a);
             report.say(is_sized, fill("CheckSize", &[&name(it)]), fill("CheckSizeTo", &[&b.width, &b.height]), Major, it.bounds);
         }
-        if is_moved && want.angle == 0.0 {
-            let is_at = |place: PixelRect| {
-                let off = moved(it.bounds, place);
-                off.0.abs() <= near && off.1.abs() <= near
-            };
-            let ways = [self.found.scrolled, self.found.at(b), self.found.at(a)];
-            let is_placed = is_at(place) || ways.into_iter().any(|way| is_at(shift(b, way)));
-            let fix = fill("CheckPlaceTo", &[&toward(moved(it.bounds, place))]);
-            report.say(is_placed, fill("CheckPlace", &[&name(it)]), fix, Major, it.bounds);
+        if is_moved {
+            let stays = self.tree.is_at_its_place(want);
+            let home = self.tree.home(&was.id, self.all, &self.wanted.arranged).filter(|_| stays);
+            let (mut to, mut from) = (b, home.map_or(a, |home| PixelRect { x: home.x, y: home.y, ..b }));
+            if want.angle != 0.0 {
+                // A turned thing is known by its middle.
+                (to, from) = (over(to, it.bounds), over(from, it.bounds));
+            }
+            let ways = [moved(b, place), self.found.scrolled, self.found.at(b), self.found.at(a)];
+            let is_placed = ways.iter().any(|way| {
+                let (off, old) = (moved(it.bounds, shift(to, *way)), moved(it.bounds, shift(from, *way)));
+                off.0.abs() <= near && off.1.abs() <= near && off.0.abs() + off.1.abs() < old.0.abs() + old.1.abs()
+            });
+            // What was to stay is no change until it went along.
+            if moved(from, to) != (0, 0) && !(stays && is_placed) {
+                let fix = fill("CheckPlaceTo", &[&toward(moved(it.bounds, shift(to, ways[0])))]);
+                report.say(is_placed, fill("CheckPlace", &[&name(it)]), fix, Major, it.bounds);
+            }
         }
         self.check_paint(report, was, want, it);
     }
@@ -406,11 +419,13 @@ impl Pages<'_> {
 
     fn check_paint(&self, report: &mut Report, was: &MockupElement, want: &MockupElement, it: &MockupElement) {
         let pairs = [(&was.fill_hex, &want.fill_hex, &it.fill_hex), (&was.text_hex, &want.text_hex, &it.text_hex)];
-        let is_painted = |now: &Option<String>, wants: &str| {
-            parse(now.as_deref()).zip(parse(Some(wants))).is_some_and(|(now, wants)| distance(now, wants) <= 24)
+        let is_painted = |was: &Option<String>, want: &str, now: &Option<String>| {
+            let Some((now, want)) = parse(now.as_deref()).zip(parse(Some(want))) else { return false };
+            let off = distance(now, want);
+            off <= 24 && parse(was.as_deref()).is_none_or(|was| distance(now, was) > off)
         };
         let is_wrong = |(was, want, now): &(&Option<String>, &Option<String>, &Option<String>)| {
-            was != want && want.as_ref().is_some_and(|want| !is_painted(now, want))
+            was != want && want.as_ref().is_some_and(|want| !is_painted(was, want, now))
         };
         let wrong: Vec<&str> = pairs.iter().filter(|p| is_wrong(p)).filter_map(|p| p.1.as_deref()).collect();
         let (title, fix) = (fill("CheckColour", &[&name(it)]), fill("CheckColourTo", &[&wrong.join(", ")]));
@@ -453,6 +468,16 @@ fn whole(page: &Mockup) -> PixelRect {
 
 fn shift(r: PixelRect, by: (i32, i32)) -> PixelRect {
     PixelRect { x: r.x + by.0, y: r.y + by.1, ..r }
+}
+/// A box of that size with the same middle.
+fn over(middle: PixelRect, size: PixelRect) -> PixelRect {
+    PixelRect { x: middle.x + (middle.width - size.width) / 2, y: middle.y + (middle.height - size.height) / 2, ..size }
+}
+/// One under another. A few pixels over each other do not make a column.
+pub(super) fn is_column(boxes: &[PixelRect]) -> bool {
+    let Some((first, rest)) = boxes.split_first() else { return false };
+    let shared = |b: &PixelRect| b.right().min(first.right()) - b.x.max(first.x);
+    rest.iter().all(|b| shared(b) as f64 > b.width.min(first.width) as f64 * 0.3)
 }
 fn is_close(has: i32, wants: i32) -> bool {
     (has - wants).abs() as f64 <= (wants as f64 * 0.08).max(8.0)

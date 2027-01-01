@@ -65,6 +65,8 @@ pub struct Surroundings {
     pub is_editor: bool,
     /// Whether the program is one made for design, whose own shortcuts are known.
     pub is_design_app: bool,
+    /// Blender deletes with X alone, except while it moves, turns, resizes or extrudes something; then X is the axis.
+    pub x_deletes: bool,
 }
 
 /// The program that draws the window around Store apps.
@@ -514,6 +516,7 @@ fn chord(keys: &[&str], at: &Surroundings) -> Verdict {
         // With Ctrl it takes a whole word, which may have begun before.
         "backspace" if held.is_empty() && at.just_typed => Verdict::Allow,
         "delete" | "backspace" => ask("Delete what is selected?"),
+        "x" if held.is_empty() && at.x_deletes => ask("Delete what is selected?"),
         "x" if chord == "ctrl+x" => ask("Cut what is selected?"),
         _ => Verdict::Allow,
     }

@@ -176,7 +176,7 @@ internal sealed class MockupView : Canvas
                     if (state.IsLive)
                     {
                         var knob = _editor.Knob(s);
-                        dc.DrawLine(Ink.Pen(Ink.Iron, 1.6 * u), new(knob.X, knob.Y), new(knob.X, s.Bounds.Y));
+                        dc.DrawLine(Ink.Pen(Ink.Iron, 1.6 * u), new(knob.X, knob.Y), new(knob.X, s.Bounds.Y + (knob.Y > s.Bounds.Y + s.Bounds.Height ? s.Bounds.Height : 0)));
                         dc.DrawEllipse(Ink.Orange, Ink.Pen(Ink.Iron, 1.6 * u), new(knob.X, knob.Y), 5.5 * u, 5.5 * u);
                     }
                     dc.Pop();

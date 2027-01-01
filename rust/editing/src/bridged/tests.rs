@@ -14,6 +14,8 @@ struct FakeBridge {
     /// The command to refuse, and with what.
     refuse: Mutex<Option<(&'static str, Json)>>,
     silent: Mutex<Option<&'static str>>,
+    /// How every step ends, after the user pressed Esc.
+    stops: Mutex<Option<(Cancel, BridgeError)>>,
 }
 
 impl Bridge for FakeBridge {
@@ -24,6 +26,12 @@ impl Bridge for FakeBridge {
         self.sent.lock().unwrap().push((command.into(), Json::Object(values)));
         if patience.limit.is_none() && patience.grace.is_zero() && patience.cancel.is_cancelled() {
             return Err(BridgeError::Stopped);
+        }
+        if command == "step"
+            && let Some((esc, end)) = &*self.stops.lock().unwrap()
+        {
+            esc.cancel();
+            return Err(end.clone());
         }
         if self.silent.lock().unwrap().is_some_and(|c| c == command) {
             return Err(BridgeError::Silent("no answer".into()));
@@ -101,6 +109,19 @@ fn a_cancelled_plan_is_finished_and_can_be_undone() {
     assert_eq!(apply_one_then_cancel(&editor, &moves()), 1);
     assert_eq!(bridge.commands(), ["start", "step", "finish"]);
     editor.undo_last_plan(&Cancel::new()).unwrap();
+}
+
+#[test]
+fn a_step_that_may_still_be_done_counts_so_that_it_can_be_undone() {
+    for (end, count) in [(BridgeError::GivenUp, 1), (BridgeError::Stopped, 0)] {
+        let (editor, bridge) = editor();
+        let esc = Cancel::new();
+        *bridge.stops.lock().unwrap() = Some((esc.clone(), end));
+        let mut done = 0;
+        let ended = editor.apply(&crate::testing::plan(editor.app(), &moves()), &esc, &mut |_| done += 1);
+        assert_eq!((ended, done), (Err(Fail::Cancelled), count));
+        assert_eq!(bridge.commands(), ["start", "step", "finish"]);
+    }
 }
 
 #[test]

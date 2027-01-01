@@ -78,8 +78,10 @@ public abstract class BridgedEditor : IAppEditor
                 {
                     if (i > 0) await Task.Delay(_pause, ct).ConfigureAwait(false);
                     ct.ThrowIfCancellationRequested();
-                    await StepAsync(bridge, wire[i], ct).ConfigureAwait(false);
+                    var isDone = await StepAsync(bridge, wire[i], ct).ConfigureAwait(false);
+                    // Also one that was given up on: the app may still do it, and then it has to be there to undo.
                     yield return steps[i].Source;
+                    if (!isDone) ct.ThrowIfCancellationRequested();
                 }
                 isComplete = true;
             }
@@ -101,11 +103,17 @@ public abstract class BridgedEditor : IAppEditor
     }, ct);
 
     /// <summary>A started step is left to finish, so a cancel never leaves half of one, but not waited for endlessly.</summary>
-    private async Task StepAsync(IBridge bridge, JsonObject step, CancellationToken ct)
+    /// <returns>False when it was given up on after it had started.</returns>
+    private async Task<bool> StepAsync(IBridge bridge, JsonObject step, CancellationToken ct)
     {
         using var giveUp = new CancellationTokenSource();
         await using var esc = ct.Register(() => giveUp.CancelAfter(StepGrace));
-        await SendAsync(bridge, "step", new() { ["step"] = step }, ct, giveUp.Token).ConfigureAwait(false);
+        try
+        {
+            await SendAsync(bridge, "step", new() { ["step"] = step }, ct, giveUp.Token).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (giveUp.IsCancellationRequested) { return false; }
     }
 
     /// <summary>After a stop or a failed step. That is what the user has to hear about, so trouble here stays quiet: undo ends an open plan too.</summary>

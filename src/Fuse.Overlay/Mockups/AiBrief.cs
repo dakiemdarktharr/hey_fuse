@@ -134,7 +134,7 @@ internal static class AiBrief
             var parts = new List<string>();
             var (a, b) = (was.Bounds, e.Bounds);
             // Else it is said in the line about the row or column, or by the thing it lies on.
-            if (tree.IsMoved(e, all, now.Arranged)) parts.Add(Words.Get("BriefMoved", Point(a), Point(b)) + (tree.TookAlong(e.Id, all) ? Words.Get("LiveWithAll") : ""));
+            if (tree.IsMoved(e, all, now.Arranged)) parts.Add(tree.IsAtItsPlace(e) ? Words.Get("LiveStays", Point(a)) : Words.Get("BriefMoved", Point(a), Point(b)) + (tree.TookAlong(e.Id, all) ? Words.Get("LiveWithAll") : ""));
             if (a.Width != b.Width || a.Height != b.Height) parts.Add(Words.Get("BriefResized", Size(a), Size(b)));
             if (e.Angle != 0) parts.Add(Words.Get("LiveTurned", e.Angle));
             if ((was.Text ?? "") != (e.Text ?? "")) parts.Add(Words.Get("BriefRetyped", Quote(was.Text), Quote(e.Text, MostOwnChars)));

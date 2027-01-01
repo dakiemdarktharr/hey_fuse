@@ -8,7 +8,7 @@ from array import array
 import bpy
 
 from . import actions
-from .actions import Refused
+from .actions import Refused, in_line
 
 ABANDONED_SECONDS = 60
 MAX_LISTED = 150
@@ -216,7 +216,7 @@ def fingerprint(scene):
 
 
 def quote(text, longest=80):
-    line = text.replace("\n", "\\n").replace('"', "'")
+    line = in_line(text)
     return f'"{line}"' if len(line) <= longest else f'"{line[:longest]}" (cut, {len(line)} characters)'
 
 

@@ -68,11 +68,19 @@ def hex_of(linear):
 # Finding
 
 
+def in_line(text):
+    return text.replace("\n", "\\n").replace('"', "'")
+
+
 def find(scene, values, kinds=None):
     name = words(values, "object")
     if name is None:
         raise Refused("bad", "object is missing")
     found = scene.objects.get(name)
+    if found is None:
+        # It was described in one line between quotes, so a quote or a line break in the name was written another way.
+        alike = [o for o in scene.objects if in_line(o.name) == name]
+        found = alike[0] if len(alike) == 1 else None
     if found is None:
         raise Refused("missing", f"no object named {name}", name)
     if kinds and found.type not in kinds:
@@ -148,12 +156,11 @@ def resize(scene, layer, values):
             raise Refused("bad", "give factor or sizes, not both")
         found.scale = found.scale * factor
     sizes = list(found.dimensions)
+    if any(size is not None and now < 1e-6 for size, now in zip(wanted, sizes)):
+        raise Refused("flat", f"{found.name} has no thickness in that direction", found.name)
     for i, size in enumerate(wanted):
-        if size is None:
-            continue
-        if sizes[i] < 1e-6:
-            raise Refused("flat", f"{found.name} has no thickness in that direction", found.name)
-        found.scale[i] *= size / sizes[i]
+        if size is not None:
+            found.scale[i] *= size / sizes[i]
 
 
 def shader(material):
@@ -165,10 +172,19 @@ def shader(material):
 def set_material(scene, layer, values):
     found = find(scene, values, ("MESH", "CURVE", "SURFACE", "FONT", "META"))
     tint, metallic, roughness = color(values, "color"), number(values, "metallic", 0, 1), number(values, "roughness", 0, 1)
-    data = own_data(found)
-    if len(data.materials) > 1:
-        raise Refused("materials", f"{found.name} has {len(data.materials)} materials", found.name)
+    if len(found.data.materials) > 1:
+        raise Refused("materials", f"{found.name} has {len(found.data.materials)} materials", found.name)
+    changes = (("Base Color", None if tint is None else (*tint, 1)), ("Metallic", metallic), ("Roughness", roughness))
     material = found.active_material
+    if material is not None:
+        # All of it is checked before any of it changes: a step that was refused has done nothing.
+        node = shader(material)
+        if node is None:
+            raise Refused("shader", f"{found.name} uses a custom material", found.name)
+        for socket, value in changes:
+            if value is not None and node.inputs[socket].is_linked:
+                raise Refused("shader", f"{found.name}: {socket} comes from a texture or other nodes", found.name)
+    data = own_data(found)
     if material is None:
         material = bpy.data.materials.new(found.name)
         material.use_nodes = True
@@ -182,13 +198,9 @@ def set_material(scene, layer, values):
     node = shader(material)
     if node is None:
         raise Refused("shader", f"{found.name} uses a custom material", found.name)
-    changes = (("Base Color", None if tint is None else (*tint, 1)), ("Metallic", metallic), ("Roughness", roughness))
     for socket, value in changes:
-        if value is None:
-            continue
-        if node.inputs[socket].is_linked:
-            raise Refused("shader", f"{found.name}: {socket} comes from a texture or other nodes", found.name)
-        node.inputs[socket].default_value = value
+        if value is not None:
+            node.inputs[socket].default_value = value
     # Solid view shows these instead of the shader.
     if tint is not None:
         material.diffuse_color = (*tint, 1)

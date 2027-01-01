@@ -92,6 +92,13 @@ public class ReplyTests
         Assert.Contains("sk again", Assert.Throws<BrainException>(() => Read(answer)).UserMessage);
 
     [Fact]
+    public void Half_an_emoji_in_a_plan_does_not_cost_the_answer()
+    {
+        var plan = Read("""[PLAN]{"summary":"s \ud83d","steps":[{"description":"d","action":"a","arguments":{"text":"x \ud83d"}}]}[/PLAN]""").OfType<BrainEvent.Plan>().Single().Value;
+        Assert.Equal(("s \uFFFD", "x \uFFFD"), (plan.Summary, plan.Steps[0].Arguments["text"]));
+    }
+
+    [Fact]
     public void Image_requests_are_read() =>
         Assert.Equal(new BrainEvent.ImageNeeded("A cat", true, false), Read("[IMAGE]{\"prompt\":\"A cat\",\"portrait\":true,\"usesScreen\":false}[/IMAGE]").Single());
 

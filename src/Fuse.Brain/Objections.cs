@@ -52,7 +52,7 @@ internal static partial class Objections
         var match = Tagged().Match(reply);
         if (!match.Success) throw new FormatException("The reply has no [OBJECTION] block.");
         JsonElement root;
-        try { root = JsonDocument.Parse(match.Groups[1].Value).RootElement.Clone(); }
+        try { root = JsonDocument.Parse(ModelJson.Mend(match.Groups[1].Value)).RootElement.Clone(); }
         catch (JsonException e) { throw new FormatException($"The objection reply: {Say.Where(e)}"); }
         if (root.ValueKind != JsonValueKind.Object) throw new FormatException("The objection reply is not an object.");
 

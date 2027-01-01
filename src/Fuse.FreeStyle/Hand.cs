@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
@@ -191,10 +192,18 @@ internal sealed class WindowsHand(Func<WindowsHand.Input[], int>? send = null, F
     {
         var before = await OnClipboard(_copies.Read);
         await OnClipboard(() => { _copies.Put(Copied.InPassing(text)); return true; });
+        var since = Stopwatch.GetTimestamp();
         try
         {
             await PressAsync(["ctrl", "v"], ct);
             await _pause(ClipboardReadMs, ct);
+        }
+        catch (OperationCanceledException)
+        {
+            // The keys were pressed. Put back now, the app might paste what the user had copied into the design instead.
+            LetGo();
+            await _pause(Math.Max(0, ClipboardReadMs - (int)Stopwatch.GetElapsedTime(since).TotalMilliseconds), CancellationToken.None);
+            throw;
         }
         finally
         {

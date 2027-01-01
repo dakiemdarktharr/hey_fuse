@@ -95,12 +95,14 @@ impl Conductor {
 
     /// A note from the editor. It runs beside other jobs: the editor is its own window and waits on its own cord.
     pub(super) fn on_revision(&self, revision: MockupRevision) {
+        let (stop, project) = (self.notes.lock().unwrap().clone(), self.state().mockup_project.clone());
         self.beside(move |me| {
             let parts = &me.parts;
             let started = Instant::now();
-            let outcome = match parts.mockups.revise(&revision, &me.closing) {
+            let outcome = match parts.mockups.revise(&revision, &stop) {
+                // Nobody is left to tell.
+                _ if stop.is_cancelled() => "cancelled",
                 Ok(change) => {
-                    let project = me.state().mockup_project.clone();
                     me.remember_brand(project.as_deref(), &change.result.brand);
                     parts.overlay.update_mockup(change);
                     "ok"

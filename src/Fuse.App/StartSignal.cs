@@ -25,4 +25,17 @@ internal static class StartSignal
             return null;
         }
     }
+
+    /// <summary>Hears every later start until disposed. Without that the wait itself would keep the name taken, also after the event is disposed.</summary>
+    public static IDisposable Listen(EventWaitHandle signal, Action heard) =>
+        new Listening(ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => heard(), null, Timeout.Infinite, executeOnlyOnce: false));
+
+    private sealed class Listening(RegisteredWaitHandle wait) : IDisposable
+    {
+        public void Dispose()
+        {
+            using var ended = new ManualResetEvent(false);
+            if (wait.Unregister(ended)) ended.WaitOne();
+        }
+    }
 }

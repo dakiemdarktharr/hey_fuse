@@ -365,6 +365,16 @@ impl Host {
             e.release_capture();
         }
     }
+    /// A button held with Space is let go without being pressed when the keyboard leaves it.
+    fn forget_key_press(&self) {
+        if self.captured.borrow().is_some() {
+            return;
+        }
+        let held = self.pressing.borrow_mut().take();
+        if let Some(e) = held {
+            e.set_pressed(false);
+        }
+    }
     pub(crate) fn has_capture(&self, e: &El) -> bool {
         self.captured.borrow().as_ref() == Some(e)
     }
@@ -484,6 +494,7 @@ impl Host {
         if self.focus.borrow().as_ref() == to {
             return;
         }
+        self.forget_key_press();
         // While the box being left still has the keyboard, so the word goes there.
         self.commit_composition();
         let before = self.focus.replace(to.cloned());
@@ -564,6 +575,9 @@ impl Host {
     pub fn set_active(&self, active: bool) {
         if self.is_active.replace(active) == active {
             return;
+        }
+        if !active {
+            self.forget_key_press();
         }
         if let Some(e) = self.focused() {
             e.set_focused(active);

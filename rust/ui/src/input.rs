@@ -126,6 +126,8 @@ impl Input {
         *self.state.borrow_mut() = State { text, anchor: end, caret: end };
         self.undo.borrow_mut().clear();
         self.redo.borrow_mut().clear();
+        // What is typed next is a step of its own.
+        self.doing.set(Doing::Other);
         self.after_change(el);
     }
     pub fn on_change(&self, changed: impl Fn() + 'static) {
@@ -455,10 +457,9 @@ impl Input {
             Key::END => self.move_to(el, if mods.ctrl { s.text.len() } else { self.line_end(true) }, mods.shift),
             Key::BACK if !selection.is_empty() => self.erase(el, selection, Doing::Other),
             Key::DELETE if !selection.is_empty() => {
-                if mods.shift {
-                    self.copy();
+                if !mods.shift || self.copy() {
+                    self.erase(el, selection, Doing::Other);
                 }
-                self.erase(el, selection, Doing::Other);
             }
             Key::BACK if mods.ctrl => self.erase(el, self.word_before(s.caret)..s.caret, Doing::Other),
             // One character, not the letter with its accents: a keyboard program takes back exactly what it sent.

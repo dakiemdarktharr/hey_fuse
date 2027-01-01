@@ -169,9 +169,20 @@ internal sealed class MockupEditor
     /// <summary>What goes along with the drag, and with the arrow keys: settled when the move begins, so what it passes over on the way stays.</summary>
     private HashSet<string> _dragged = [], _nudged = [];
 
-    private IEnumerable<MockupElement> On(MockupElement top)
+    private IEnumerable<MockupElement> On(MockupElement top) =>
+        State.Elements.Where(e => LiveTree.Holds(top.Bounds, e.Bounds) && (Tree.Around(e.Id).Contains(top.Id) || IsPutOn(e.Id, top.Id)));
+
+    /// <summary>It came to lie there by being moved itself, and not by the other being moved or pulled over it.</summary>
+    private bool IsPutOn(string id, string top)
     {
-        return State.Elements.Where(e => LiveTree.Holds(top.Bounds, e.Bounds) && (Tree.Around(e.Id).Contains(top.Id) || Tree.Before(e.Id)?.Bounds != e.Bounds));
+        static MockupElement? In(Mockup page, string id) => page.Elements.FirstOrDefault(e => e.Id == id);
+        for (var i = _now; i > 0; i--)
+        {
+            if (In(_history[i - 1], id) is not { } was || In(_history[i], id) is not { } now) return false;
+            if (In(_history[i - 1], top) is { } under && LiveTree.Holds(under.Bounds, was.Bounds)) continue;
+            return now.Bounds != was.Bounds;
+        }
+        return false;
     }
 
     /// <summary>
@@ -200,8 +211,16 @@ internal sealed class MockupEditor
         return Edges.None;
     }
 
-    /// <summary>Turns the selected element: over the middle of its top edge, or inside it when there is no room above. Before turning.</summary>
-    public PixelPoint Knob(MockupElement e) => new(e.Bounds.X + e.Bounds.Width / 2, (int)(e.Bounds.Y - 26 * Unit is var y && y >= 0 || e.Angle != 0 ? e.Bounds.Y - 26 * Unit : e.Bounds.Y + 14 * Unit));
+    /// <summary>
+    /// Turns the selected element: over the middle of its top edge, or inside it when there is no room above, or under it when its middle
+    /// would then be covered. Before turning.
+    /// </summary>
+    public PixelPoint Knob(MockupElement e)
+    {
+        var (top, height) = (e.Bounds.Y, e.Bounds.Height);
+        var y = top - 26 * Unit >= 0 || e.Angle != 0 ? top - 26 * Unit : height >= 48 * Unit ? top + 14 * Unit : top + height + 26 * Unit;
+        return new(e.Bounds.X + e.Bounds.Width / 2, (int)y);
+    }
 
     public static IEnumerable<(Edges Edges, PixelPoint At)> Handles(PixelRect b)
     {
@@ -270,9 +289,11 @@ internal sealed class MockupEditor
                 var to = Moved(held, dx, dy);
                 _draft = Shift(_dragged, to.X - held.Bounds.X, to.Y - held.Bounds.Y);
                 break;
-            case Gesture.Turn when _held is { } held:
+            case Gesture.Turn when _held is { } held && (_draft is not null || Math.Abs(dx) + Math.Abs(dy) >= 3 * Unit):
                 var (mx, my) = Middle(held.Bounds);
-                var angle = Math.Atan2(at.Y - my, at.X - mx) * 180 / Math.PI + 90;
+                // From where the knob is, which may be under it.
+                double Way(PixelPoint p) => Math.Atan2(p.Y - my, p.X - mx) * 180 / Math.PI;
+                var angle = held.Angle + Way(at) - Way(from);
                 // Catches on straight and on the half corners.
                 var near = Math.Round(angle / 45) * 45;
                 if (Math.Abs(angle - near) <= 3) angle = near;
@@ -572,8 +593,11 @@ internal sealed class MockupEditor
             moved[panel.Id] = panel with { Bounds = panel.Bounds with { Width = Math.Max(Smallest, panel.Bounds.Width + after.Width - before.Width), Height = Math.Max(Smallest, panel.Bounds.Height + after.Height - before.Height) } };
         MockupElement[] all = [.. things.SelectMany(t => t)];
         var arranged = With(State, moved);
-        // Switched back is as if never switched.
-        if (Commit(arranged with { Arranged = back is null ? [.. State.Arranged, new([.. all.Select(e => e.Id)], isRow, [.. all.Select(e => e.Bounds)]) { Groups = [.. things.Select(t => t.Select(e => e.Id).ToArray())], Put = Homes() }] : [.. State.Arranged.Where(a => a != back)] })) Arranges++;
+        // One switched again no longer stands as it was told before. Switched back is as if never switched, also when only some of them are.
+        var ids = all.Select(e => e.Id).ToHashSet();
+        MockupArrangement[] others = [.. State.Arranged.Where(a => !a.Ids.Any(ids.Contains))];
+        var isBack = back is not null || others.Length < State.Arranged.Count && LiveCheck.IsColumn([.. things.Select(t => Union(t.Select(e => Tree.Before(e.Id)!.Bounds)))]) == isRow;
+        if (Commit(arranged with { Arranged = isBack ? others : [.. others, new([.. all.Select(e => e.Id)], isRow, [.. all.Select(e => e.Bounds)]) { Groups = [.. things.Select(t => t.Select(e => e.Id).ToArray())], Put = Homes() }] })) Arranges++;
         Changed?.Invoke();
 
         PixelPoint[] Homes()

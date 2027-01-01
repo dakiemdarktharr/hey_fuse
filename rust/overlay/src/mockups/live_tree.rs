@@ -80,14 +80,28 @@ impl LiveTree {
 
     /// The user moved it itself: it neither went along with what it lies in nor stands where a row or column put it.
     pub fn is_moved(&self, now: &MockupElement, all: &ById, arranged: &[MockupArrangement]) -> bool {
-        let Some(was) = self.before(&now.id).map(|was| was.bounds) else { return false };
-        if moved(was, now.bounds) == (0, 0) {
+        // What it lies in was pulled to another size, which moves nothing on it.
+        let size = |e: &MockupElement| (e.bounds.width, e.bounds.height);
+        let is_pulled = |panel: &MockupElement| all.get(&*panel.id).is_some_and(|now| size(now) != size(panel));
+        let is_put = arranged.iter().any(|a| a.ids.contains(&now.id));
+        if !is_put && self.is_at_its_place(now) && self.parent(&now.id).is_some_and(is_pulled) {
             return false;
         }
-        let put = |a: &MockupArrangement| a.put.get(a.ids.iter().position(|id| *id == now.id)?).copied();
+        self.home(&now.id, all, arranged).is_some_and(|home| home != PixelPoint::new(now.bounds.x, now.bounds.y))
+    }
+
+    /// Where it would be had the user not moved it itself: where a row or column put it, and along with what it lies in.
+    pub fn home(&self, id: &str, all: &ById, arranged: &[MockupArrangement]) -> Option<PixelPoint> {
+        let was = self.before(id)?.bounds;
+        let put = |a: &MockupArrangement| a.put.get(a.ids.iter().position(|other| other == id)?).copied();
         let home = arranged.iter().rev().find_map(put).unwrap_or(PixelPoint::new(was.x, was.y));
-        let along = self.along(&now.id, all);
-        (now.bounds.x, now.bounds.y) != (home.x + along.0, home.y + along.1)
+        let along = self.along(id, all);
+        Some(PixelPoint::new(home.x + along.0, home.y + along.1))
+    }
+
+    /// It lies where it did on the page. The user put it back there when what it lies in moved, or its row or column.
+    pub fn is_at_its_place(&self, now: &MockupElement) -> bool {
+        self.before(&now.id).is_some_and(|was| moved(was.bounds, now.bounds) == (0, 0))
     }
 
     /// It looks and lies as it did, seen from what it lies in: nothing to say or to draw about it on its own.
