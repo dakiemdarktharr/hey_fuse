@@ -57,7 +57,7 @@ def thing(name, data):
 
 
 def scene(name, *objects):
-    return types.SimpleNamespace(name=name, objects=Named(objects), world=None)
+    return types.SimpleNamespace(name=name, objects=Named(objects), world=None, camera=None)
 
 
 class Undo:
@@ -221,6 +221,29 @@ class PlanTests(unittest.TestCase):
         plans.finish({})
         self.refused("changed", plans.undo)
         self.assertEqual((cube.location[0], other.location[0]), (1, 42))
+
+    def test_changing_the_active_camera_stops_later_steps_and_undo(self):
+        for after in (False, True):
+            for clear in (False, True):
+                with self.subTest(after=after, clear=clear):
+                    cube = thing("Cube", Mesh(8))
+                    a, b = (thing(name, types.SimpleNamespace(lens=50)) for name in ("A", "B"))
+                    a.type = b.type = "CAMERA"
+                    studio = scene("Studio", cube, a, b)
+                    studio.camera = a
+                    open_blender(studio)
+                    plans = plan.Plans()
+                    plans.start({"steps": [move(1), move(2)]})
+                    plans.step({"step": move(1)})
+                    if after:
+                        plans.finish({})
+                    studio.camera = None if clear else b
+                    if after:
+                        self.refused("changed", plans.undo)
+                    else:
+                        self.refused("changed", plans.step, {"step": move(2)})
+                    self.assertEqual(cube.location[0], 1)
+                    self.assertIs(studio.camera, None if clear else b)
 
     def test_blank_object_names_are_refused_before_the_first_move(self):
         cube = thing("Cube", Mesh(8))

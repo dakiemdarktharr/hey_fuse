@@ -218,7 +218,8 @@ def fingerprint(scene, shapes=None):
             facts += [plain(data.lens)]
         objects.append(tuple(facts))
     world = scene.world
-    return objects, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
+    camera = scene.camera
+    return objects, getattr(camera, "name_full", camera.name) if camera else None, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
 
 
 def quote(text, longest=80):

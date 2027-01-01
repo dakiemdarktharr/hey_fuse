@@ -70,9 +70,15 @@ async function byId(id) {
   return node && !node.removed ? node : null;
 }
 
+// Page switches can happen while Figma resolves a node, a font or an image.
+function checkPage(plan) {
+  if (figma.currentPage.id !== plan.page) throw new Refused("switched", "another page was opened during the plan");
+}
+
 async function find(plan, wanted) {
   const id = plan.names[wanted] || (typeof wanted === "string" && wanted[0] === "#" ? wanted.slice(1) : null);
   const node = id ? await byId(id) : null;
+  checkPage(plan);
   if (!node || node.type === "PAGE" || node.type === "DOCUMENT") throw new Refused("missing", "no layer " + wanted, cut(String(wanted), 80));
   let page = node;
   while (page && page.type !== "PAGE") page = page.parent;
@@ -112,7 +118,8 @@ async function openText(node) {
   else await figma.loadFontAsync(node.fontName);
 }
 
-async function styleText(node, values) {
+async function styleText(plan, node, values) {
+  checkPage(plan);
   const family = words(values, "font", 80);
   const style = words(values, "style", 80);
   const size = number(values, "size", 1, 1000);
@@ -121,6 +128,7 @@ async function styleText(node, values) {
     const current = node.fontName === figma.mixed ? node.getRangeFontName(0, 1) : node.fontName;
     const font = await pickFont(family, style, current);
     await figma.loadFontAsync(font);
+    checkPage(plan);
     node.fontName = font;
   }
   if (size !== null) node.fontSize = size;
@@ -150,6 +158,7 @@ async function add(plan, node, values, fallbackName) {
     parent = await find(plan, values.parent);
     if (!("appendChild" in parent) || parent.type === "INSTANCE") throw new Refused("kind", "cannot hold other layers", parent.name);
   }
+  checkPage(plan);
   parent.appendChild(node);
   const name = words(values, "name", 60);
   node.name = name || fallbackName;
@@ -164,6 +173,7 @@ const ACTIONS = {
   async set_text(plan, node, values) {
     const text = needed(words(values, "text", 5000), "text").replace(/\r\n?/g, "\n");
     await openText(node);
+    checkPage(plan);
     const lines = text.split("\n");
     const old = node.characters.split("\n");
     if (lines.length === 1 || lines.length !== old.length || lines.some(l => !l) || old.some(l => !l)) {
@@ -181,7 +191,7 @@ const ACTIONS = {
   },
   async set_font(plan, node, values) {
     await openText(node);
-    await styleText(node, values);
+    await styleText(plan, node, values);
   },
   async set_fill(plan, node, values) {
     supports(node, "fills");
@@ -198,6 +208,7 @@ const ACTIONS = {
     const y = number(values, "y", -FAR, FAR);
     if ((x !== null || y !== null) && placedByParent(node)) throw new Refused("auto_layout", "its parent uses auto layout", node.name);
     if (node.type === "TEXT") await openText(node);
+    checkPage(plan);
     resize(node, values);
     if (x !== null) node.x = x;
     if (y !== null) node.y = y;
@@ -231,8 +242,10 @@ const ACTIONS = {
     const node = figma.createText();
     plan.created(node);
     await figma.loadFontAsync(node.fontName);
+    checkPage(plan);
     node.characters = text.replace(/\r\n?/g, "\n");
-    await styleText(node, values);
+    await styleText(plan, node, values);
+    checkPage(plan);
     resize(node, { width: values.width });
     await add(plan, node, values, cut(text, 40));
   },
@@ -252,6 +265,7 @@ const ACTIONS = {
     if (typeof values.picture !== "string") throw new Refused("bad", "picture is missing");
     const image = figma.createImage(figma.base64Decode(values.picture));
     const size = await image.getSizeAsync();
+    checkPage(plan);
     const width = number(values, "width", 0.01, FAR);
     const height = number(values, "height", 0.01, FAR);
     const node = figma.createRectangle();
@@ -372,6 +386,7 @@ const COMMANDS = {
         }
       if (name !== null) added.push(name);
     }
+    checkPage(next);
     figma.commitUndo();
     watch(figma.currentPage);
     done = null;
@@ -382,11 +397,12 @@ const COMMANDS = {
 
   async step(request) {
     if (!plan) throw new Refused("closed", "no plan is running");
-    if (figma.currentPage.id !== plan.page) throw new Refused("switched", "another page was opened during the plan");
+    checkPage(plan);
     plan.touched = Date.now();
     const step = read(request.step);
     const values = step.arguments;
     const node = values.node === undefined ? null : await find(plan, values.node);
+    checkPage(plan);
     if (!node && step.action.indexOf("add_") !== 0) throw new Refused("bad", "node is missing");
     if (plan.snapshot() !== plan.after) {
       userChanged = true;

@@ -113,6 +113,36 @@ for (const [property, values, changed] of [
   });
 }
 
+for (const action of ["add_text", "set_text", "set_font", "place", "add_image"]) {
+  test(action + " stops if the page changes while resources load", async () => {
+    const figma = open();
+    const node = figma.run("'#' + title.id");
+    const values = {
+      add_text: { text: "Demo", x: 10, y: 20 },
+      set_text: { node, text: "Demo" },
+      set_font: { node, font: "Roboto" },
+      place: { node, x: 99 },
+      add_image: { picture: "AQID", x: 10, y: 20 },
+    };
+    const step = { action, arguments: values[action] };
+    const state = "JSON.stringify([page.children.length, other.children.length, title.x, title.characters, title.fontName])";
+    const before = figma.run(state);
+    assert.equal((await figma.ask("start", { document: figma.run("page.id"), steps: [step] })).ok, true);
+    figma.run(`
+      const switchPage = () => {
+        figma.currentPage = other;
+        listeners.currentpagechange.forEach(f => f());
+      };
+      const loadBeforeSwitch = figma.loadFontAsync;
+      figma.loadFontAsync = async f => { await loadBeforeSwitch(f); switchPage(); };
+      figma.createImage = () => ({ hash: "fake", getSizeAsync: async () => { switchPage(); return { width: 20, height: 10 }; } });
+    `);
+    const reply = await figma.ask("step", { step });
+    assert.deepEqual([reply.ok, reply.code, figma.run(state)], [false, "switched", before]);
+    assert.equal((await figma.ask("finish")).ok, true);
+  });
+}
+
 test("a plan stops when another page is opened, and what it did can be undone", async () => {
   const figma = open();
   const steps = [1, 2].map(x => ({ action: "add_shape", arguments: { kind: "rectangle", x, y: 0, width: 10, height: 10 } }));
