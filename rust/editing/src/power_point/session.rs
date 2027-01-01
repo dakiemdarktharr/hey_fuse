@@ -262,7 +262,7 @@ impl<'a> Session<'a> {
     // Changing
 
     /// Fails when a plan cannot work on this presentation, before anything changes.
-    pub fn check_targets(&self, steps: &[CheckedStep]) -> Done {
+    pub fn check_targets(&mut self, steps: &[CheckedStep]) -> Done {
         // A plan name shadows the slide even after deletion, until the name is given to a new shape.
         let mut added = HashMap::<String, bool>::new();
         let mut deleted = HashSet::new();
@@ -289,6 +289,8 @@ impl<'a> Session<'a> {
                 }
                 let found = self.find_shape(shape)?;
                 let id = found.int("Id")?;
+                // The plan may replace this text or give it to a neighbour. Keep the id we validated.
+                self.named.insert((self.slide_id()?, shape.to_lowercase()), id);
                 if deleted.contains(&id) {
                     return Err(gone().into());
                 }

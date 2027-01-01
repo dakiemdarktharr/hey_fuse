@@ -247,6 +247,8 @@ internal sealed class PowerPointSession
                 }
                 dynamic found = FindShape(shape);
                 int id = found.Id;
+                // The plan may replace this text or give it to a neighbour. Keep the id we validated.
+                _named[(SlideId, shape.ToUpperInvariant())] = id;
                 if (deleted.Contains(id)) throw Gone();
                 if (step.Action == "delete")
                 {

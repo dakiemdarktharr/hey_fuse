@@ -201,7 +201,7 @@ struct Run<'a> {
 
 impl<'a> Run<'a> {
     fn start(editor: &'a PowerPointEditor, progress: &'a mut Progress, steps: &[CheckedStep]) -> Result<Self, Trouble> {
-        let session = match &progress.described {
+        let mut session = match &progress.described {
             None => Session::open_active(&editor.host, &editor.pictures)?,
             Some((file, slide)) => Session::find(&editor.host, file, Some(*slide), &editor.pictures)?.ok_or_else(|| {
                 Fail::new(
