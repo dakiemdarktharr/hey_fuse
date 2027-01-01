@@ -131,7 +131,7 @@ internal sealed class PageAdjuster : IDisposable
                 foreach (var done in checks.Where(c => c.Result!.Landed == c.Result.Wanted && c.Result.OutOfView == 0 && c.Result.Left.All(l => l.Severity != FlawSeverity.Critical)))
                 {
                     // An older wish must not come back because the one that replaced it is done.
-                    foreach (var older in _copied.TakeWhile(c => c != done.Copy)) older.Overtaken.UnionWith(LiveCheck.Overtaken(older.Before, older.Wanted, done.Copy.Before, done.Copy.Wanted));
+                    foreach (var older in _copied.TakeWhile(c => c != done.Copy)) older.Overtaken.UnionWith(LiveCheck.Overtaken(older.Before, older.Wanted, done.Copy.Before, done.Copy.Wanted, older.Labels));
                     foreach (var other in _copied.Where(c => c != done.Copy))
                         LiveCheck.RememberLabels(other.Before, done.Copy.Before, done.Copy.Wanted, other.Labels);
                     _copied.Remove(done.Copy);
@@ -156,8 +156,8 @@ internal sealed class PageAdjuster : IDisposable
         foreach (var other in copies)
         {
             if (ReferenceEquals(copy, other)) { later = true; continue; }
+            if (later) overtaken.UnionWith(LiveCheck.Overtaken(copy.Before, copy.Wanted, other.Before, other.Wanted, labels));
             LiveCheck.RememberLabels(copy.Before, other.Before, other.Wanted, labels);
-            if (later) overtaken.UnionWith(LiveCheck.Overtaken(copy.Before, copy.Wanted, other.Before, other.Wanted));
         }
         return LiveCheck.Compare(copy.Before, copy.Wanted, page, overtaken, labels);
     }

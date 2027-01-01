@@ -192,6 +192,9 @@ pub fn pending<'a>(original: &Mockup, now: &Mockup, pins: &'a [PinState]) -> Vec
         let Some(e) = all.get(&*was.id) else {
             return ["CheckPlace", "CheckSize", "CheckTurn", "CheckText", "CheckColour", "CheckStillThere"].into_iter().any(is);
         };
+        if is("CheckStillThere") {
+            return !super::live_check::changes(was, e, now).is_empty();
+        }
         let arranged = now.arranged.iter().any(|a| a.ids.contains(&was.id));
         if is("CheckPlace") {
             return (arranged || tree.is_moved(e, &all, &now.arranged)) && flaw.fix != super::live_check::place_fix(was.bounds, e.bounds);

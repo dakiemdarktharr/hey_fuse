@@ -124,13 +124,20 @@ public static class LiveCheck
     {
         var all = changes.Elements.ToDictionary(e => e.Id);
         var renamed = other.Elements.Where(e => all.TryGetValue(e.Id, out var target) && target.Text != e.Text).ToArray();
-        if (renamed.Length == 0 || Match(other, all, before) is not { } found) return;
+        if (renamed.Length == 0) return;
+        var found = Match(other, all, before);
+        // After a second rename only this copy knows how to match the intermediate words.
+        var back = labels.Count == 0 ? null : Match(before, before.Elements.ToDictionary(e => e.Id), other, labels);
+        var aliases = back?.Seen.Where(pair => labels.ContainsKey(pair.Key)).ToDictionary(pair => pair.Value.Id, pair => pair.Key);
         foreach (var e in renamed)
-            if (found.Seen.TryGetValue(e.Id, out var here) && Key(all[e.Id]) is { } label) labels[here.Id] = label;
+        {
+            var id = found?.Seen.GetValueOrDefault(e.Id)?.Id ?? aliases?.GetValueOrDefault(e.Id);
+            if (id is not null && Key(all[e.Id]) is { } label) labels[id] = label;
+        }
     }
 
     // Only competing instructions replace each other. An id on its own retires the entire part.
-    private static HashSet<string> Changes(MockupElement was, MockupElement want, Mockup page)
+    internal static HashSet<string> Changes(MockupElement was, MockupElement want, Mockup page)
     {
         HashSet<string> changes = [];
         if (was.Text != want.Text) changes.Add("text");
@@ -141,10 +148,10 @@ public static class LiveCheck
         return changes;
     }
 
-    public static IReadOnlyCollection<string> Overtaken(Mockup before, Mockup wanted, Mockup laterBefore, Mockup laterWanted)
+    public static IReadOnlyCollection<string> Overtaken(Mockup before, Mockup wanted, Mockup laterBefore, Mockup laterWanted, IReadOnlyDictionary<string, string>? labels = null)
     {
         var all = wanted.Elements.ToDictionary(e => e.Id);
-        if (Match(before, all, laterBefore) is not { } found) return [];
+        if (Match(before, all, laterBefore, labels) is not { } found) return [];
         var later = laterWanted.Elements.ToDictionary(e => e.Id);
         var tree = new LiveTree(before);
         HashSet<string> removed = [], replaced = [];

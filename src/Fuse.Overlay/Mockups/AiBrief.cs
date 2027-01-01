@@ -123,6 +123,7 @@ internal static class AiBrief
             bool Is(string key) => flaw.Title == Words.Get(key, Name(was));
             if (!all.TryGetValue(was.Id, out var e))
                 return Is("CheckPlace") || Is("CheckSize") || Is("CheckTurn") || Is("CheckText") || Is("CheckColour") || Is("CheckStillThere");
+            if (Is("CheckStillThere")) return LiveCheck.Changes(was, e, now).Count != 0;
             var arranged = now.Arranged.Any(a => a.Ids.Contains(was.Id));
             if (Is("CheckPlace")) return (arranged || tree.IsMoved(e, all, now.Arranged)) && flaw.Fix != LiveCheck.PlaceFix(was.Bounds, e.Bounds);
             if (Is("CheckSize")) return e.Bounds.Width != was.Bounds.Width || e.Bounds.Height != was.Bounds.Height;

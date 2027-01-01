@@ -198,18 +198,30 @@ pub fn remember_labels(before: &Mockup, other: &Mockup, changes: &Mockup, labels
     if renamed.is_empty() {
         return;
     }
-    let Some(found) = find(other, &all, before, None) else { return };
+    let found = find(other, &all, before, None);
+    // After a second rename only this copy knows how to match the intermediate words.
+    let mut aliases = HashMap::new();
+    if !labels.is_empty()
+        && let Some(back) = find(before, &by_id(before), other, Some(labels))
+    {
+        for (id, there) in back.seen {
+            if labels.contains_key(id) {
+                aliases.insert(there.id.as_str(), id);
+            }
+        }
+    }
     for e in renamed {
-        if let Some(here) = found.seen.get(&*e.id)
+        let direct = found.as_ref().and_then(|m| m.seen.get(&*e.id)).map(|here| here.id.as_str());
+        if let Some(id) = direct.or_else(|| aliases.get(&*e.id).copied())
             && let Some(label) = key(all[&*e.id])
         {
-            labels.insert(here.id.clone(), label);
+            labels.insert(id.to_owned(), label);
         }
     }
 }
 
 // Only competing instructions replace each other. An id on its own retires the entire part.
-fn changes(was: &MockupElement, want: &MockupElement, page: &Mockup) -> HashSet<&'static str> {
+pub(super) fn changes(was: &MockupElement, want: &MockupElement, page: &Mockup) -> HashSet<&'static str> {
     let mut fields = HashSet::new();
     if was.text != want.text {
         fields.insert("text");
@@ -231,8 +243,14 @@ fn changes(was: &MockupElement, want: &MockupElement, page: &Mockup) -> HashSet<
 }
 
 pub fn overtaken(before: &Mockup, wanted: &Mockup, later_before: &Mockup, later_wanted: &Mockup) -> HashSet<String> {
+    overtaken_with_labels(before, wanted, later_before, later_wanted, &HashMap::new())
+}
+
+pub fn overtaken_with_labels(
+    before: &Mockup, wanted: &Mockup, later_before: &Mockup, later_wanted: &Mockup, labels: &HashMap<String, String>,
+) -> HashSet<String> {
     let all = by_id(wanted);
-    let Some(found) = find(before, &all, later_before, None) else { return HashSet::new() };
+    let Some(found) = find(before, &all, later_before, Some(labels)) else { return HashSet::new() };
     let later = by_id(later_wanted);
     let tree = LiveTree::new(before);
     let (mut removed, mut replaced) = (HashSet::new(), HashSet::new());

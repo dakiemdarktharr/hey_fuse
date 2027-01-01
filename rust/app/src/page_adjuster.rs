@@ -25,8 +25,8 @@ struct Copied {
 
 impl Copied {
     /// The parts of which a later copy asks something else.
-    fn overtaken_by(&self, later: &Self) -> HashSet<String> {
-        live::overtaken(&self.before, &self.wanted, &later.before, &later.wanted)
+    fn overtaken_by(&self, later: &Self, labels: &HashMap<String, String>) -> HashSet<String> {
+        live::overtaken_with_labels(&self.before, &self.wanted, &later.before, &later.wanted, labels)
     }
 }
 
@@ -167,7 +167,7 @@ impl PageAdjuster {
         let Some(at) = copied.iter().position(|w| Arc::ptr_eq(&w.copy, done)) else { return };
         // An older wish must not come back because the one that replaced it is done.
         for older in &mut copied[..at] {
-            let again = older.copy.overtaken_by(done);
+            let again = older.copy.overtaken_by(done, &older.labels);
             older.overtaken.extend(again);
         }
         for other in copied.iter_mut().filter(|w| !Arc::ptr_eq(&w.copy, done)) {
@@ -184,11 +184,11 @@ fn check(copied: &[Wish], page: &Mockup) -> Vec<(Arc<Copied>, Checked)> {
         let mut overtaken = overtaken.clone();
         let mut labels = labels.clone();
         for (j, other) in copied.iter().enumerate() {
+            if i < j {
+                overtaken.extend(copy.overtaken_by(&other.copy, &labels));
+            }
             if i != j {
                 live::remember_labels(&copy.before, &other.copy.before, &other.copy.wanted, &mut labels);
-            }
-            if i < j {
-                overtaken.extend(copy.overtaken_by(&other.copy));
             }
         }
         if let Some(result) = live::compare_with_labels(&copy.before, &copy.wanted, page, &overtaken, &labels) {
