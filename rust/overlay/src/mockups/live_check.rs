@@ -236,7 +236,10 @@ pub(super) fn changes(was: &MockupElement, want: &MockupElement, page: &Mockup) 
     if (a.width, a.height) != (b.width, b.height) {
         fields.insert("size");
     }
-    if (a.x, a.y) != (b.x, b.y) || page.arranged.iter().any(|a| a.ids.contains(&was.id)) {
+    if page.arranged.iter().any(|a| a.ids.contains(&was.id)) {
+        fields.insert("arrange");
+    }
+    if (a.x, a.y) != (b.x, b.y) || fields.contains("arrange") {
         fields.insert("move");
     }
     fields
@@ -330,7 +333,7 @@ pub fn compare_with_labels(
     let grown = grown(before, wanted, &tree, &all);
     let page = Pages { before, wanted, now, tree: &tree, all: &all, found: &found, grown, overtaken };
     let asked: Vec<_> = before.elements.iter().filter(|e| !overtaken.contains(&e.id)).collect();
-    for switched in wanted.arranged.iter().filter(|a| !a.ids.iter().any(|id| overtaken.contains(id) || overtaken.contains(&format!("{id}:move")))) {
+    for switched in wanted.arranged.iter().filter(|a| !a.ids.iter().any(|id| overtaken.contains(id) || overtaken.contains(&format!("{id}:arrange")))) {
         page.check_arranged(&mut report, switched);
     }
     for was in &asked {
@@ -494,17 +497,35 @@ impl Pages<'_> {
         // There is some room in what counts as done, so what is asked for can be within it from the start: it also has to be nearer to that
         // than to what it was.
         if turned {
-            // Windows gives the box around a turned thing.
-            let (w, h) = around(want);
-            let is_near = |has: i32, wants: f64| (has as f64 - wants).abs() <= (near as f64).max(wants * 0.12);
-            let (old_w, old_h) = (a.width as f64, a.height as f64);
-            let off = |w: f64, h: f64| (it.bounds.width as f64 - w).abs() + (it.bounds.height as f64 - h).abs();
-            if (w - old_w).abs().max((h - old_h).abs()) < 6.0 {
-                // Upside down, a square on its side or hardly turned: that box is the same.
+            // Windows only reports a bounding box. Compare all four combinations so
+            // the evidence for a resize cannot also stand in for a turn (or vice versa).
+            let original = (a.width as f64, a.height as f64);
+            let sized = (b.width as f64, b.height as f64);
+            let rotated = around(a, want.angle);
+            let both = around(b, want.angle);
+            let (width, height) = (it.bounds.width as f64, it.bounds.height as f64);
+            let off = |(w, h): (f64, f64)| (width - w).abs() + (height - h).abs();
+            let fits = |(w, h): (f64, f64), pixels: f64, fraction: f64| {
+                (width - w).abs() <= pixels.max(w * fraction) && (height - h).abs() <= pixels.max(h * fraction)
+            };
+            let gap = |(w, h): (f64, f64)| (both.0 - w).abs().max((both.1 - h).abs());
+
+            if gap(sized) < 6.0 || gap(original) < 6.0 {
                 report.checked.unnamed += 1;
             } else {
-                let is_turned = is_near(it.bounds.width, w) && is_near(it.bounds.height, h) && off(w, h) < off(old_w, old_h);
-                report.say(is_turned, fill("CheckTurn", &[&name(it)]), fill("CheckTurnTo", &[&want.angle]), Major, it.bounds);
+                let without_turn = off(original).min(off(sized));
+                let done = fits(both, near as f64, 0.12) && off(both) < without_turn
+                    || is_resized && fits(rotated, near as f64, 0.12) && off(rotated) < without_turn;
+                report.say(done, fill("CheckTurn", &[&name(it)]), fill("CheckTurnTo", &[&want.angle]), Major, it.bounds);
+            }
+            if is_resized {
+                if gap(rotated) < 0.5 || gap(original) < 0.5 {
+                    report.checked.unnamed += 1;
+                } else {
+                    let without_size = off(original).min(off(rotated));
+                    let done = fits(sized, 8.0, 0.08) && off(sized) < without_size || fits(both, 8.0, 0.08) && off(both) < without_size;
+                    report.say(done, fill("CheckSize", &[&name(it)]), fill("CheckSizeTo", &[&b.width, &b.height]), Major, it.bounds);
+                }
             }
         } else if is_resized {
             let off = |size: PixelRect| (it.bounds.width - size.width).abs() + (it.bounds.height - size.height).abs();
@@ -637,9 +658,9 @@ fn middle(values: impl Iterator<Item = i32>) -> i32 {
     values.sort_unstable();
     values.get(values.len() / 2).copied().unwrap_or(0)
 }
-fn around(e: &MockupElement) -> (f64, f64) {
-    let (sin, cos) = e.angle.to_radians().sin_cos();
-    let (w, h) = (e.bounds.width as f64, e.bounds.height as f64);
+fn around(bounds: PixelRect, angle: f64) -> (f64, f64) {
+    let (sin, cos) = angle.to_radians().sin_cos();
+    let (w, h) = (bounds.width as f64, bounds.height as f64);
     (w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs())
 }
 pub(super) fn place_fix(from: PixelRect, to: PixelRect) -> String {

@@ -144,7 +144,8 @@ public static class LiveCheck
         if (was.Angle != want.Angle) changes.Add("turn");
         if (was.FillHex != want.FillHex || was.TextHex != want.TextHex) changes.Add("paint");
         if ((was.Bounds.Width, was.Bounds.Height) != (want.Bounds.Width, want.Bounds.Height)) changes.Add("size");
-        if ((was.Bounds.X, was.Bounds.Y) != (want.Bounds.X, want.Bounds.Y) || page.Arranged.Any(a => a.Ids.Contains(was.Id))) changes.Add("move");
+        if (page.Arranged.Any(a => a.Ids.Contains(was.Id))) changes.Add("arrange");
+        if ((was.Bounds.X, was.Bounds.Y) != (want.Bounds.X, want.Bounds.Y) || changes.Contains("arrange")) changes.Add("move");
         return changes;
     }
 
@@ -203,7 +204,7 @@ public static class LiveCheck
             && tree.Around(was.Id).Any(p => all.TryGetValue(p, out var panel) && tree.Before(p)!.FillHex != panel.FillHex);
         foreach (var switched in wanted.Arranged)
         {
-            if (switched.Ids.Any(id => IsOvertaken(id) || IsOvertaken(id + ":move"))) continue;
+            if (switched.Ids.Any(id => IsOvertaken(id) || IsOvertaken(id + ":arrange"))) continue;
             var things = switched.Ids.Select(Found).OfType<MockupElement>().ToArray();
             var groups = switched.Groups.Count > 0 ? switched.Groups : [.. switched.Ids.Select(i => new[] { i })];
             // Keep the request until we can see the named groups together.
@@ -285,13 +286,36 @@ public static class LiveCheck
             // that than to what it was.
             if (turned)
             {
-                // Windows gives the box around a turned thing.
-                var (w, h) = Around(want);
-                double Off(double width, double height) => Math.Abs(it.Bounds.Width - width) + Math.Abs(it.Bounds.Height - height);
-                // Upside down, a square on its side or hardly turned: that box is the same.
-                if (Math.Max(Math.Abs(w - was.Bounds.Width), Math.Abs(h - was.Bounds.Height)) < 6) unnamed++;
-                else Say(Math.Abs(it.Bounds.Width - w) <= Math.Max(near, w * .12) && Math.Abs(it.Bounds.Height - h) <= Math.Max(near, h * .12) && Off(w, h) < Off(was.Bounds.Width, was.Bounds.Height),
-                    Words.Get("CheckTurn", Name(it)), Words.Get("CheckTurnTo", want.Angle), it.Bounds, FlawSeverity.Major);
+                // Windows only reports a bounding box. Compare all four combinations so
+                // the evidence for a resize cannot also stand in for a turn (or vice versa).
+                var original = (W: (double)was.Bounds.Width, H: (double)was.Bounds.Height);
+                var sized = (W: (double)want.Bounds.Width, H: (double)want.Bounds.Height);
+                var rotated = Around(was.Bounds, want.Angle);
+                var both = Around(want.Bounds, want.Angle);
+                double Off((double W, double H) box) => Math.Abs(it.Bounds.Width - box.W) + Math.Abs(it.Bounds.Height - box.H);
+                bool Fits((double W, double H) box, int pixels, double fraction) =>
+                    Math.Abs(it.Bounds.Width - box.W) <= Math.Max(pixels, box.W * fraction)
+                    && Math.Abs(it.Bounds.Height - box.H) <= Math.Max(pixels, box.H * fraction);
+                double Gap((double W, double H) box) => Math.Max(Math.Abs(both.W - box.W), Math.Abs(both.H - box.H));
+
+                if (Gap(sized) < 6 || Gap(original) < 6) unnamed++;
+                else
+                {
+                    var withoutTurn = Math.Min(Off(original), Off(sized));
+                    var done = Fits(both, near, .12) && Off(both) < withoutTurn
+                        || isResized && Fits(rotated, near, .12) && Off(rotated) < withoutTurn;
+                    Say(done, Words.Get("CheckTurn", Name(it)), Words.Get("CheckTurnTo", want.Angle), it.Bounds, FlawSeverity.Major);
+                }
+                if (isResized)
+                {
+                    if (Gap(rotated) < .5 || Gap(original) < .5) unnamed++;
+                    else
+                    {
+                        var withoutSize = Math.Min(Off(original), Off(rotated));
+                        var done = Fits(sized, 8, .08) && Off(sized) < withoutSize || Fits(both, 8, .08) && Off(both) < withoutSize;
+                        Say(done, Words.Get("CheckSize", Name(it)), Words.Get("CheckSizeTo", want.Bounds.Width, want.Bounds.Height), it.Bounds, FlawSeverity.Major);
+                    }
+                }
             }
             else if (isResized)
                 Say(Close(it.Bounds.Width, want.Bounds.Width) && Close(it.Bounds.Height, want.Bounds.Height)
@@ -381,10 +405,10 @@ public static class LiveCheck
         return sorted.Length == 0 ? 0 : sorted[sorted.Length / 2];
     }
 
-    private static (double Width, double Height) Around(MockupElement e)
+    private static (double W, double H) Around(PixelRect bounds, double angle)
     {
-        double a = e.Angle * Math.PI / 180, c = Math.Abs(Math.Cos(a)), s = Math.Abs(Math.Sin(a));
-        return (e.Bounds.Width * c + e.Bounds.Height * s, e.Bounds.Width * s + e.Bounds.Height * c);
+        double a = angle * Math.PI / 180, c = Math.Abs(Math.Cos(a)), s = Math.Abs(Math.Sin(a));
+        return (bounds.Width * c + bounds.Height * s, bounds.Width * s + bounds.Height * c);
     }
 
     internal static string PlaceFix(PixelRect from, PixelRect to)
