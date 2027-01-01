@@ -500,6 +500,70 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(sheet.scale, [1.0, 1.0, 1.0])
         self.assertEqual(inputs["Base Color"].default_value, (1, 1, 1, 1))
 
+    def test_ambiguous_display_names_never_move_a_different_object(self):
+        for names in [('A"B', "A'B"), ("A\nB", "A\\nB")]:
+            with self.subTest(names=names):
+                active, other = [thing(name, Mesh(8)) for name in names]
+                active.select_get = lambda: True
+                other.location[0] = 8
+                open_blender(scene("Room", active, other))
+                for obj in [active, other]:
+                    obj.dimensions, obj.rotation_mode, obj.visible_get = (2, 2, 2), "XYZ", lambda: True
+                    bpy.context.view_layer.objects.append(obj)
+                bpy.context.view_layer.objects.active = active
+                plans = plan.Plans()
+                row = next(line for line in plans.describe({})["text"].splitlines() if "; active" in line)
+                name = row.split('"')[1]
+                step = {"action": "move", "arguments": {"object": name, "x": 15}}
+                with self.assertRaises(Refused) as caught:
+                    plans.start({"steps": [step]})
+                    plans.step({"step": step})
+                self.assertEqual(caught.exception.code, "missing")
+                self.assertEqual((active.location[0], other.location[0]), (0, 8))
+
+    def test_delta_edits_protect_the_next_step_and_undo(self):
+        for field in ["delta_location", "delta_rotation_euler", "delta_rotation_quaternion", "delta_scale"]:
+            with self.subTest(field=field):
+                cube, other = thing("Cube", Mesh(8)), thing("Other", Mesh(8))
+                setattr(other, field, [0.0] * (4 if field.endswith("quaternion") else 3))
+                open_blender(scene("Room", cube, other))
+                plans = plan.Plans()
+                plans.start({"steps": [move(1), move(2)]})
+                plans.step({"step": move(1)})
+                getattr(other, field)[0] = 50.0
+                self.refused("changed", plans.step, {"step": move(2)})
+                self.refused("changed", plans.undo)
+                self.assertEqual((cube.location[0], getattr(other, field)[0]), (1, 50))
+
+    def test_taken_names_are_refused_before_allocating_any_data(self):
+        for action, args in [("add_text", {"text": "Demo"}), ("add_object", {"kind": "cube"}), ("add_light", {"kind": "point"})]:
+            with self.subTest(action=action):
+                cube = thing("Cube", Mesh(8))
+                room = scene("Room", cube)
+                open_blender(room)
+                bpy.data.objects = {"Cube": cube}
+                allocated = []
+                def make(*args):
+                    allocated.append(args)
+                    return types.SimpleNamespace(users=0)
+                bpy.data.curves = bpy.data.lights = bpy.data.meshes = types.SimpleNamespace(new=make)
+                shape = types.SimpleNamespace(to_mesh=lambda mesh: None, free=lambda: None)
+                actions.bmesh.new = lambda: shape
+                actions.bmesh.ops = types.SimpleNamespace(create_cube=lambda shape, size: None)
+                add = {"action": action, "arguments": {"name": "Cube", "x": 0, "y": 0, "z": 0, **args}}
+                plans = plan.Plans()
+                with self.assertRaises(Refused) as caught:
+                    plans.start({"steps": [move(1), add]})
+                    plans.step({"step": move(1)})
+                    plans.step({"step": add})
+                self.assertEqual(caught.exception.code, "taken")
+                self.assertEqual(allocated, [])
+                self.assertEqual(cube.location[0], 0)
+                self.refused("taken", lambda step: actions.run(room, None, step), add)
+                self.assertEqual(allocated, [])
+                bpy.data.objects = {}
+                self.refused("taken", plans.start, {"steps": [add, add]})
+
     def test_an_object_is_found_by_the_name_it_was_described_with(self):
         screen, other = thing('Screen 24"', Mesh(8)), thing("Other", Mesh(8))
         screen.dimensions = other.dimensions = (1.0, 1.0, 1.0)

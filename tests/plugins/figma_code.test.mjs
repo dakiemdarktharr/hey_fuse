@@ -45,6 +45,28 @@ function open() {
   };
 }
 
+for (const action of ["place", "delete", "set_text"]) {
+  test("a locked ancestor prevents " + action + " on its child", async () => {
+    const f = open();
+    f.run("hero.locked = true; commit()");
+    const args = action === "set_text" ? { node: f.run("'#' + title.id"), text: "New" } : { node: f.run("'#' + box.id") };
+    if (action === "place") args.x = 99;
+    const step = { action, arguments: args };
+    const start = await f.ask("start", { steps: [step] });
+    if (start.ok) await f.ask("step", { step });
+    assert.deepEqual([start.code, f.run("box.x"), f.run("box.removed")], ["locked", 50, false]);
+  });
+}
+
+test("a parent locked after start also protects its child", async () => {
+  const f = open();
+  const step = { action: "place", arguments: { node: f.run("'#' + box.id"), x: 99 } };
+  assert.equal((await f.ask("start", { steps: [step] })).ok, true);
+  f.run("hero.locked = true; commit()");
+  assert.equal((await f.ask("step", { step })).code, "locked");
+  assert.equal(f.run("box.x"), 50);
+});
+
 test("a missing parent is rejected before adding a layer", async () => {
   const f = open();
   const step = { action: "add_text", arguments: { parent: "#999:1", x: 8, y: 10, text: "Demo" } };
