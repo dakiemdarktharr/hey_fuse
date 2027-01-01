@@ -501,7 +501,11 @@ impl Conductor {
         let Some(typed) = self.parts.overlay.ask_for_text(at, cancel)? else { return Ok(()) };
         // "dựng lại theo ảnh này" with a pasted picture: rebuild, already following the picture.
         if rebuild::is_asked_by(&typed.text) {
-            let pictures: Vec<_> = typed.files.into_iter().filter(|file| is_picture(file)).collect();
+            if typed.files.iter().any(|file| has_ending(file, &["bmp", "tif", "tiff"])) {
+                self.parts.overlay.show_error("For Rebuild, paste a PNG, JPG, WEBP or GIF.");
+                return Ok(());
+            }
+            let pictures: Vec<_> = typed.files.into_iter().filter(|file| has_ending(file, &["png", "jpg", "jpeg", "webp", "gif"])).collect();
             return self.rebuild(&typed.text, &pictures, cancel);
         }
         self.answer(Ask { files: typed.files, ..Ask::new(route(&typed.text, false), &typed.text, at) }, cancel)

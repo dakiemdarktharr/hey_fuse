@@ -657,7 +657,12 @@ internal sealed partial class Conductor : IDisposable
         // "dựng lại theo ảnh này" with a pasted picture: rebuild, already following the picture.
         if (_parts.Mockups is not null && StartsWithRebuild(typed.Text))
         {
-            await RebuildAsync(typed.Text, [.. typed.Files.Where(IsPicture)], ct);
+            if (typed.Files.Any(file => Path.GetExtension(file).ToLowerInvariant() is ".bmp" or ".tif" or ".tiff"))
+            {
+                _parts.Overlay.ShowError("For Rebuild, paste a PNG, JPG, WEBP or GIF.");
+                return;
+            }
+            await RebuildAsync(typed.Text, [.. typed.Files.Where(file => Path.GetExtension(file).ToLowerInvariant() is ".png" or ".jpg" or ".jpeg" or ".webp" or ".gif")], ct);
             return;
         }
         await AnswerAsync(new(RequestRouter.Route(typed.Text, hasRegion: false), typed.Text, at, Files: typed.Files), ct);
