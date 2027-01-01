@@ -52,7 +52,7 @@ def color(values, key):
     if value is None:
         return None
     try:
-        if len(value) != 7 or value[0] != "#":
+        if len(value) != 7 or value[0] != "#" or any(c not in "0123456789abcdefABCDEF" for c in value[1:]):
             raise ValueError
         channels = [int(value[i:i + 2], 16) / 255 for i in (1, 3, 5)]
     except ValueError:
@@ -72,7 +72,42 @@ def in_line(text):
     return text.replace("\n", "\\n").replace('"', "'")
 
 
-def find(scene, values, kinds=None):
+def action_curves(owner):
+    action = getattr(owner, "action", None)
+    layers = getattr(action, "layers", ())
+    if not layers:
+        yield from getattr(action, "fcurves", ())
+        return
+    # A layered action can have channels for several different data blocks.
+    slot = getattr(owner, "action_slot_handle", None)
+    for layer in layers:
+        for strip in layer.strips:
+            for bag in getattr(strip, "channelbags", ()):
+                if slot is None or bag.slot_handle == slot:
+                    yield from bag.fcurves
+
+
+def strip_curves(strips):
+    for strip in strips:
+        yield from action_curves(strip)
+        yield from strip_curves(getattr(strip, "strips", ()))
+
+
+def data_curves(animation):
+    yield from getattr(animation, "drivers", ())
+    yield from action_curves(animation)
+    for track in getattr(animation, "nla_tracks", ()):
+        yield from strip_curves(track.strips)
+
+
+DATA_FIELDS = {
+    "set_light": {"power": "energy", "color": "color"},
+    "set_text": {"text": "body"},
+    "set_lens": {"millimeters": "lens"},
+}
+
+
+def find(scene, values, kinds=None, action=None):
     name = words(values, "object")
     if name is None:
         raise Refused("bad", "object is missing")
@@ -93,6 +128,9 @@ def find(scene, values, kinds=None):
     animation = found.animation_data
     if animation and (animation.action or animation.drivers or getattr(animation, "nla_tracks", ())):
         raise Refused("animated", f"{found.name} has animation that would override the change", found.name)
+    fields = {path for key, path in DATA_FIELDS.get(action, {}).items() if key in values}
+    if fields and any(curve.data_path in fields for curve in data_curves(getattr(found.data, "animation_data", None))):
+        raise Refused("animated", f"{found.name} has animation that would override the change", found.name)
     return found
 
 
@@ -109,7 +147,14 @@ def link(scene, layer, data, values, default_name):
         raise Refused("taken", f"{name} already exists", name)
     made = bpy.data.objects.new(name, data)
     collection = layer.active_layer_collection.collection
-    (collection if collection.is_editable else scene.collection).objects.link(made)
+    # A child collection can be linked into several scenes. The scene root is private.
+    if not collection.is_editable or any(
+        other != scene and (other.collection == collection or
+                            any(child == collection for child in other.collection.children_recursive))
+        for other in bpy.data.scenes
+    ):
+        collection = scene.collection
+    collection.objects.link(made)
     made.location = [number(values, axis, -FAR, FAR, 0) for axis in "xyz"]
     return made
 
@@ -241,7 +286,7 @@ def add_text(scene, layer, values):
 
 
 def set_text(scene, layer, values):
-    found = find(scene, values, ("FONT",))
+    found = find(scene, values, ("FONT",), "set_text")
     text = words(values, "text", 2000)
     if text is None:
         raise Refused("bad", "text is missing")
@@ -259,7 +304,7 @@ def add_light(scene, layer, values):
 
 
 def set_light(scene, layer, values):
-    data = own_data(find(scene, values, ("LIGHT",)))
+    data = own_data(find(scene, values, ("LIGHT",), "set_light"))
     power, tint = number(values, "power", 0, 1e7), color(values, "color")
     if power is not None:
         data.energy = power
@@ -281,7 +326,7 @@ def aim(scene, layer, values):
 
 
 def set_lens(scene, layer, values):
-    own_data(find(scene, values, ("CAMERA",))).lens = number(values, "millimeters", 1, 5000)
+    own_data(find(scene, values, ("CAMERA",), "set_lens")).lens = number(values, "millimeters", 1, 5000)
 
 
 def smooth(scene, layer, values):
@@ -349,7 +394,8 @@ def check(scene, steps):
         if action == "resize" and "factor" in values and any(axis in values for axis in ("width", "depth", "height")):
             raise Refused("bad", "give factor or sizes, not both")
         if "object" in values and values["object"] not in added:
-            find(scene, values)
+            find(scene, values, action=action)
+        color(values, "color")
         name = words(values, "name", 60)
         if name is not None:
             added.add(name)

@@ -118,5 +118,5 @@ internal sealed partial class ActionSet(DesignApp app, string introduction, para
         return text.ToString().TrimEnd();
     }
 
-    [GeneratedRegex("^#[0-9A-Fa-f]{6}$")] private static partial Regex Hex();
+    [GeneratedRegex(@"\A#[0-9A-Fa-f]{6}\z")] private static partial Regex Hex();
 }

@@ -50,7 +50,7 @@ Chạy qua plugin Fuse Bridge trong **app Figma trên máy** (bản trình duy�
 Gõ "nối với blender" trong ô chữ của Fuse. Fuse cài add-on vào Blender 5.0 trở lên mới nhất trên máy và bật lên. Lúc này Blender phải đóng. Nếu lỗi, Fuse hiện đường dẫn file zip và các bước cài tay (Edit > Preferences > Add-ons > Install from Disk).
 
 ## Ảnh
-Ảnh do app Codex tạo, đăng nhập bằng ChatGPT. Mỗi ảnh mất khoảng 30 đến 60 giây. Có thể hủy khi đang chạy. Fuse hiện ảnh; bạn giữ, thử lại hoặc bỏ. Ảnh giữ lại được lưu trong thư mục ảnh chụp, mục `Generated`. Ảnh bạn thả vào (PNG hoặc JPEG dưới 50 MB) có thể được chèn theo kế hoạch.
+Ảnh do app Codex tạo, đăng nhập bằng ChatGPT. Mỗi ảnh mất khoảng 30 đến 60 giây. Có thể hủy khi đang chạy. Fuse hiện ảnh; bạn giữ, thử lại hoặc bỏ. Ảnh giữ lại được lưu trong thư mục ảnh chụp, mục `Generated`. Kho ảnh nhận tệp PNG và JPEG tối đa 50 MiB để chèn theo kế hoạch. Khi bạn thả ảnh vào câu hỏi, mỗi tệp đính kèm còn phải đáp ứng giới hạn thấp hơn là 3.700.000 byte.
 
 ## Pinterest
 Fuse chỉ mở trang tìm Pinterest sau khi bạn duyệt đúng từ khóa nó hiện ra. Bạn khoanh các pin thích; Fuse không quét hay tải hàng loạt từ Pinterest.

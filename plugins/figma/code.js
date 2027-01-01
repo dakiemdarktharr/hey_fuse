@@ -397,6 +397,7 @@ const COMMANDS = {
       words(values, "font", 80);
       words(values, "style", 80);
       words(values, "text", 5000);
+      paint(values, "color");
       for (const key of ["node", "parent"])
         if (words(values, key, 200) !== null && added.indexOf(values[key]) < 0) {
           const node = await find(next, values[key]);
@@ -449,8 +450,6 @@ const COMMANDS = {
   async undo() {
     await finish();
     if (!done) throw new Refused("nothing", "no plan was applied");
-    // An edit immediately before Undo may still be waiting for its change notification.
-    await pause(150);
     if ((await look(done.ids)) !== done.after || userChanged) throw new Refused("changed", "the file changed after the plan");
     // Such a plan left no undo entry, so the newest one is the user's own.
     if (done.before === done.after) {
@@ -459,6 +458,10 @@ const COMMANDS = {
     }
     // Selecting a layer can be an undo entry too. Nothing else happened since, so stepping over those is safe.
     for (let presses = 0; presses < 10; presses++) {
+      // A local edit can arrive during any async layer read, including after a selection.
+      // Let its notification arrive and check again without yielding before each undo.
+      await pause(150);
+      if (userChanged) throw new Refused("changed", "the file changed after the plan");
       figma.triggerUndo();
       for (let wait = 0; wait < 10; wait++) {
         await pause(50);

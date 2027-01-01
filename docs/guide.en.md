@@ -50,7 +50,7 @@ Works through the Fuse Bridge plugin in the **Figma desktop app** (the browser v
 Type "connect blender" in Fuse's text box. Fuse installs the add-on into the newest Blender 5.0 or newer on this PC and turns it on. Blender must be closed for this step. If it fails, Fuse shows the zip path and the manual steps (Edit > Preferences > Add-ons > Install from Disk).
 
 ## Pictures
-Pictures are made by the Codex app, signed in with ChatGPT. Each picture takes about 30 to 60 seconds. You can cancel while it works. Fuse shows a picture; you can keep it, try again or discard it. Kept pictures go to the screenshot folder under `Generated`. Pictures you drop in (PNG or JPEG under 50 MB) can be inserted by a plan.
+Pictures are made by the Codex app, signed in with ChatGPT. Each picture takes about 30 to 60 seconds. You can cancel while it works. Fuse shows a picture; you can keep it, try again or discard it. Kept pictures go to the screenshot folder under `Generated`. The picture shelf accepts PNG and JPEG files up to 50 MiB for insertion by a plan. When you drop a picture into a request, each attachment must also fit the smaller limit of 3,700,000 bytes.
 
 ## Pinterest
 Fuse opens a Pinterest search page only after you confirm the exact search words it shows. You circle the pins you like; Fuse does not scrape or download Pinterest.
