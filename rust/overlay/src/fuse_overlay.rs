@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -50,6 +50,7 @@ pub struct FuseOverlay {
     _settings: Box<dyn Send + Sync>,
     trail: Mutex<Option<Batch>>,
     is_editing: Arc<AtomicBool>,
+    editor_generation: Arc<AtomicUsize>,
 }
 
 struct Terms {
@@ -90,6 +91,7 @@ impl FuseOverlay {
         noted: Sink<String>,
     ) -> Self {
         let is_editing = front.is_editing().clone();
+        let editor_generation = front.editor_generation.clone();
         let home = Arc::new(Home::of(front));
         let to_change = Arc::downgrade(&home);
         let watch = settings.on_change(Box::new(move |now| {
@@ -112,7 +114,7 @@ impl FuseOverlay {
         };
         let terms = Terms { window: TermsWindow::new(browser_folder, outside), stage };
         let terms = Arc::new(Home::of(Rc::new(terms)));
-        Self { home, terms, _settings: watch, trail: Mutex::default(), is_editing }
+        Self { home, terms, _settings: watch, trail: Mutex::default(), is_editing, editor_generation }
     }
 
     /// Takes all of it off the screen for good, and the copied pages off the disk.
@@ -139,6 +141,16 @@ impl FuseOverlay {
         let mut trail = self.trail.lock().unwrap();
         *trail = None;
         self.home.ask(act);
+    }
+
+    /// A replacement may already be queued when the answer arrives. Check again on the UI thread.
+    fn post_to_editor(&self, act: impl FnOnce(&Front) + Send + 'static) {
+        let recipient = self.editor_generation.load(Ordering::Acquire);
+        self.post(move |front| {
+            if recipient == front.editor_generation.load(Ordering::Acquire) {
+                act(front);
+            }
+        });
     }
 
     /// Asks the user and waits. `ask` gives a number for `call_off`.
@@ -349,11 +361,11 @@ impl Overlay for FuseOverlay {
         answer.recv().unwrap_or(Err(Fail::Cancelled))
     }
     fn update_mockup(&self, change: MockupChange) {
-        self.post(move |front| front.update_mockup(change));
+        self.post_to_editor(move |front| front.update_mockup(change));
     }
     fn show_mockup_problem(&self, message: &str) {
         let message = message.to_owned();
-        self.post(move |front| front.show_mockup_problem(&message));
+        self.post_to_editor(move |front| front.show_mockup_problem(&message));
     }
     fn open_terms(&self, near: PixelPoint) {
         self.terms.ask(move |terms| terms.window.open(&terms.stage.monitors(), near));

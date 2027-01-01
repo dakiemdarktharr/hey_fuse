@@ -461,12 +461,22 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         }
     }
 
+    // A replacement may already be queued when the answer arrives. Check again on the UI thread.
+    private void PostToEditor(Action action)
+    {
+        var recipient = Volatile.Read(ref _mockup);
+        Post(() =>
+        {
+            if (ReferenceEquals(recipient, _mockup)) action();
+        });
+    }
+
     /// <summary>Fuse's answer to the last revision. Ignored when the user closed the editor in the meantime.</summary>
     public void UpdateMockup(MockupChange change)
     {
         ArgumentNullException.ThrowIfNull(change);
         MockupArt.Check(change.Result);
-        Post(() =>
+        PostToEditor(() =>
         {
             if (_mockup is null)
             {
@@ -486,7 +496,7 @@ public sealed class FuseOverlay : IOverlay, IDisposable
         });
     }
 
-    public void ShowMockupProblem(string userMessage) => Post(() =>
+    public void ShowMockupProblem(string userMessage) => PostToEditor(() =>
     {
         if (_mockup is { } mockup) mockup.Fail(userMessage);
         else ShowError(userMessage);

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use fuse_contracts::*;
@@ -175,6 +175,8 @@ pub struct Front {
     mockup: RefCell<Option<Rc<MockupWindow>>>,
     /// The page editor is open, for whoever asks from another thread.
     is_editing: Arc<AtomicBool>,
+    /// A queued answer belongs only to the editor that was open when it was posted.
+    pub(crate) editor_generation: Arc<AtomicUsize>,
 
     menu: RefCell<Vec<Watch>>,
     is_menu_held: Cell<bool>,
@@ -248,6 +250,7 @@ impl Front {
             tutorial: RefCell::default(),
             mockup: RefCell::default(),
             is_editing: Arc::default(),
+            editor_generation: Arc::default(),
             menu: RefCell::default(),
             is_menu_held: Cell::default(),
             said_taken: RefCell::default(),
@@ -558,6 +561,7 @@ impl Front {
                     mockup.view.tell(say);
                 }
                 self.mockup.replace(Some(mockup.clone()));
+                self.editor_generation.fetch_add(1, Ordering::Release);
                 self.is_editing.store(true, Ordering::Release);
                 mockup.show();
                 true
@@ -592,6 +596,7 @@ impl Front {
     /// Closes the editor, if one is open, and says how it was used: once per editor, whether closed, replaced or as Fuse quits.
     fn close_mockup(&self) {
         let Some(mockup) = self.mockup.take() else { return };
+        self.editor_generation.fetch_add(1, Ordering::Release);
         self.is_editing.store(false, Ordering::Release);
         let session = mockup.session();
         drop(mockup);
