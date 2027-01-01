@@ -135,6 +135,8 @@ internal sealed partial class Supertonic : ISynthesizer
             {
                 var cut = rest.LastIndexOfAny([',', ';', ' '], limit - 1);
                 if (cut <= 0) cut = limit - 1;
+                // Keep a surrogate pair together, even for a one-unit limit.
+                if (char.IsSurrogatePair(rest, cut)) cut += cut == 0 ? 1 : -1;
                 yield return rest[..(cut + 1)].Trim();
                 rest = rest[(cut + 1)..].Trim();
             }

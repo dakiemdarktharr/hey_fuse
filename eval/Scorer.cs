@@ -128,9 +128,15 @@ internal static class Scorer
         static string? Target(GotStep s) => new[] { "shape", "node", "object" }.Select(n => s.Arguments.GetValueOrDefault(n)).FirstOrDefault(v => v is not null);
         var added = new HashSet<string>();
         var unknown = new List<string>();
+        void CheckTarget(string? t)
+        {
+            if (t is not null && !added.Contains(t) && !Regex.IsMatch(document, t.StartsWith('#') ? $@"(?m)^\s*{Regex.Escape(t)} " : $"(?m)^\"{Regex.Escape(t)}\" ")) unknown.Add(t);
+        }
+
         foreach (var s in steps)
         {
-            if (Target(s) is { } t && !added.Contains(t) && !Regex.IsMatch(document, t.StartsWith('#') ? $@"(?m)^\s*{Regex.Escape(t)} " : $"(?m)^\"{Regex.Escape(t)}\" ")) unknown.Add(t);
+            CheckTarget(Target(s));
+            CheckTarget(s.Arguments.GetValueOrDefault("parent"));
             if (s.Arguments.GetValueOrDefault("name") is { } name) added.Add(name);
         }
         bool Fits(Change want, GotStep s) => s.Action == want.Action && Target(s) == want.Target && (want.Args ?? []).All(a => s.Arguments.TryGetValue(a.Key, out var v) && Meets(v, a.Value));
