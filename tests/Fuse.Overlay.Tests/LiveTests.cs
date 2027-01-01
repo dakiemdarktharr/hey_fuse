@@ -1080,6 +1080,41 @@ public class LiveTests
         [.. Tall.Where(p => p.Kind != "" && p.Name != "Big summer sale").Select(p => p.Place.Y >= 400 ? p with { Place = Rect.Offset(p.Place, 0, -280) } : p).Select(how).OfType<LiveSamples.Part>()];
 
     [Fact]
+    public void Moving_a_label_out_before_removing_its_box_keeps_the_earlier_edit() => Ui.Run(() =>
+    {
+        var page = Build(Tall);
+        var id = page.Elements.Single(e => e.Kind != MockupKind.Box && e.Text == "Big summer sale").Id;
+        var first = new MockupEditor(page);
+        first.Retype(id, "Keep");
+        var next = new MockupEditor(page);
+        next.Select(id);
+        next.Nudge(0, 420);
+        next.Select(page.Elements.Single(e => e.Kind == MockupKind.Box).Id);
+        next.Remove();
+        Assert.Contains(next.State.Elements, e => e.Id == id);
+        var ignored = LiveCheck.Overtaken(page, first.State, page, next.State).ToHashSet();
+        var earlier = LiveCheck.Compare(page, first.State, next.State, ignored)!;
+        Assert.Equal((0, 1), Count(earlier));
+        Assert.Contains("Keep", Assert.Single(earlier.Left).Fix);
+    });
+
+    [Fact]
+    public void A_change_of_case_does_not_leave_conflicting_instructions() => Ui.Run(() =>
+    {
+        var page = Labels("Save");
+        var first = new MockupEditor(page);
+        first.Retype(Part(page, "Save").Id, "SAVE");
+        var later = Labels("save");
+        var pin = Assert.Single(LiveCheck.Compare(page, first.State, later)!.Left);
+        var next = new MockupEditor(later);
+        Assert.Contains("SAVE", Brief(later, next.State, pin));
+        next.Retype(Part(later, "save").Id, "Store");
+        Assert.Contains("Store", Brief(later, next.State, pin));
+        Assert.DoesNotContain("SAVE", Brief(later, next.State, pin));
+        Assert.Empty(AiBrief.Pending(later, next.State, [new(1, pin, false)]));
+    });
+
+    [Fact]
     public void A_later_move_keeps_the_earlier_label_request() => Ui.Run(() =>
     {
         var page = Build();

@@ -57,6 +57,9 @@ public partial class ConductorTests
 
     [Theory]
     [InlineData("make the landing page title bigger")]
+    [InlineData("Why do I need a landing page?")]
+    [InlineData("Tại sao tôi cần trang web")]
+    [InlineData("What are design ideas?")]
     [InlineData("what is a landing page?")]
     [InlineData("đổi chữ trên nút này")]
     [InlineData("don't make it slop")]
@@ -81,6 +84,19 @@ public partial class ConductorTests
         await Type("bigger title");
         await Settled();
         Assert.Contains("The font I picked: Karla.", _designer.Changes[^1].Brief.Guidelines);
+    }
+
+    [Theory]
+    [InlineData("don't add fuse")]
+    [InlineData("đừng thêm fuse")]
+    public async Task A_refusal_does_not_request_the_mascot(string words)
+    {
+        await Built();
+        await Type(words);
+        await Settled();
+        var change = Assert.Single(_designer.Changes);
+        Assert.False(change.AddFuse);
+        Assert.Equal([words], change.Notes);
     }
 
     [Fact]

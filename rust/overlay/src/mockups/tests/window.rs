@@ -311,6 +311,22 @@ fn shift_enter_in_the_note_is_a_new_line_not_a_send() {
 }
 
 #[test]
+fn two_pins_on_one_button_are_both_reachable_by_mouse() {
+    let desk = Desk::new("shared-pins");
+    let flaw = pricing_flaws()[0].clone();
+    let window = desk.open(pricing(), &[flaw.clone(), flaw]);
+    let view = &window.view;
+    let pins = view.pins();
+    for pin in &pins {
+        desk.click(&pin.el);
+        assert!(Rc::ptr_eq(pin, &view.pin_note.pin().unwrap()), "Pin {} is covered", pin.number);
+        desk.click(&view.pin_note.done.el);
+        desk.key(Key::ESCAPE, NONE);
+    }
+    assert!(pins.iter().all(|p| p.is_done()));
+}
+
+#[test]
 fn a_reviews_flaws_are_pinned_where_they_were_found_and_say_what_to_do() {
     let desk = Desk::new("pins");
     let window = desk.open(pricing(), &pricing_flaws());

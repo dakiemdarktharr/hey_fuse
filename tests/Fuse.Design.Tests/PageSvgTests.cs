@@ -13,6 +13,17 @@ public class PageSvgTests
         Assert.Equal(expected, PageSvg.Fill(PageSvg.Clean(svg, _ => { }), Art, Art));
     }
 
+    [Theory]
+    [InlineData("fuse-mascot", "translate(400 100)")]
+    [InlineData("fuse-logo", "rotate(45)")]
+    public void A_transformed_place_is_like_a_transformed_parent(string id, string transform)
+    {
+        var place = $"""<rect id="{id}" x="30" y="40" width="220" height="220" """;
+        string Render(string body) => PageSvg.Fill(PageSvg.Clean($"""<svg viewBox="0 0 1440 900">{body}</svg>""", _ => { }), Art, Art).Svg;
+        var attribute = $"""transform="{transform}" """;
+        Assert.Equal(Render($"<g {attribute}>{place}/></g>"), Render($"{place}{attribute}/>"));
+    }
+
     [Fact]
     public void Fuse_artwork_fills_the_places_left_for_it()
     {

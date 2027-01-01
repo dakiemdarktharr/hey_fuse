@@ -1077,6 +1077,40 @@ fn only_card(page: &Mockup) -> &MockupElement {
 }
 
 #[test]
+fn moving_a_label_out_before_removing_its_box_keeps_the_earlier_edit() {
+    let page = build(&tall());
+    let id = &page.elements.iter().find(|e| e.kind != MockupKind::Box && e.text.as_deref() == Some("Big summer sale")).unwrap().id;
+    let mut first = Editor::new(page.clone());
+    first.retype(id, "Keep");
+    let mut next = Editor::new(page.clone());
+    next.select(Some(id));
+    next.nudge(0, 420);
+    next.select(Some(&only_card(&page).id));
+    next.remove();
+    assert!(next.state().elements.iter().any(|e| &e.id == id));
+    let ignored = overtaken(&page, first.state(), &page, next.state());
+    let earlier = compare(&page, first.state(), next.state(), &ignored).unwrap();
+    assert_eq!(count(&earlier), (0, 1));
+    assert!(earlier.left[0].fix.contains("Keep"));
+}
+
+#[test]
+fn a_change_of_case_does_not_leave_conflicting_instructions() {
+    let page = labels("Save", "Blue");
+    let mut first = Editor::new(page.clone());
+    first.retype(&named(&page, "Save").id, "SAVE");
+    let later = labels("save", "Blue");
+    let left = check(&page, &first, &later).left;
+    let mut next = Editor::new(later.clone());
+    assert!(brief(&later, next.state(), &left).contains("SAVE"));
+    next.retype(&named(&later, "save").id, "Store");
+    let copy = brief(&later, next.state(), &left);
+    assert!(copy.contains("Store") && !copy.contains("SAVE"), "{copy}");
+    let pins = [PinState { number: 1, flaw: left[0].clone(), is_done: false }];
+    assert!(brief::pending(&later, next.state(), &pins).is_empty());
+}
+
+#[test]
 fn a_later_move_keeps_the_earlier_label_request() {
     let page = live();
     let id = &named(&page, "Book a seat").id;

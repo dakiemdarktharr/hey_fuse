@@ -94,6 +94,19 @@ mod tests {
     }
 
     #[test]
+    fn a_transformed_place_is_like_a_transformed_parent() {
+        for (id, transform) in [(MASCOT, "translate(400 100)"), (LOGO, "rotate(45)")] {
+            let place = format!(r#"<rect id="{id}" x="30" y="40" width="220" height="220" "#);
+            let attr = format!(r#"transform="{transform}""#);
+            let render = |body| {
+                let svg = format!(r#"<svg viewBox="0 0 1440 900">{body}</svg>"#);
+                fill(&clean(&svg, &mut |_| {}).unwrap(), ART, ART).unwrap()
+            };
+            assert_eq!(render(format!("<g {attr}>{place}/></g>")), render(format!("{place}{attr}/>")));
+        }
+    }
+
+    #[test]
     fn fuse_artwork_fills_the_places_left_for_it() {
         let page = clean(
             r#"<svg viewBox="0 0 1440 900"><rect id="hero" width="10" height="10"/><g><rect id="fuse-mascot" x="100" y="100" width="200" height="200"/></g><rect id="fuse-logo" x="80" y="20" width="400" height="50"/></svg>"#,

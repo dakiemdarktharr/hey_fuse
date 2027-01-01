@@ -484,6 +484,27 @@ public partial class OverlayTests
     private static string[] Ids(DependencyObject root) => [.. All<PaperButton>(root).Where(IsShown).Select(b => System.Windows.Automation.AutomationProperties.GetAutomationId(b))];
 
     [Fact]
+    public Task Two_pins_on_one_button_are_both_reachable_by_mouse() => OnUi(async desk =>
+    {
+        var flaw = Samples.PricingFlaws[0];
+        desk.Overlay.ShowMockup(Samples.Pricing(), [flaw, flaw with { Title = "Move" }]);
+        await Ui.Settle();
+        var view = Editor(desk).View;
+        foreach (var pin in view.Pins)
+        {
+            var center = new Point(Canvas.GetLeft(pin) + FlawPin.Size / 2, Canvas.GetTop(pin) + FlawPin.Size / 2);
+            var hit = Assert.IsAssignableFrom<DependencyObject>(view.InputHitTest(center));
+            Assert.True(hit == pin || pin.IsAncestorOf(hit), $"Pin {pin.Number} is covered");
+            Click(pin);
+            Assert.Same(pin, view.PinNote.Pin);
+            view.PinNote.Done.IsChecked = true;
+            Assert.True(view.OnKey(System.Windows.Input.Key.Escape, ModifierKeys.None));
+            await Ui.Settle();
+        }
+        Assert.All(view.Pins, pin => Assert.True(pin.IsDone));
+    });
+
+    [Fact]
     public Task A_reviews_flaws_are_pinned_where_they_were_found_and_say_what_to_do() => OnUi(async desk =>
     {
         desk.Overlay.ShowMockup(Samples.Pricing(), Samples.PricingFlaws);

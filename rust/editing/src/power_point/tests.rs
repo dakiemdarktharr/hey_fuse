@@ -165,6 +165,39 @@ fn plans_that_cannot_work_change_nothing() {
 }
 
 #[test]
+fn a_bad_cell_is_caught_before_the_title_changes() {
+    let (editor, app) = editor();
+    for (row, column) in [("3", "1"), ("1", "3")] {
+        let bad = step("set_text", &[("shape", "#5"), ("text", "Oops"), ("row", row), ("column", column)]);
+        assert!(message(apply(&editor, &[title_steps()[0].clone(), bad])).contains("table cell"));
+        assert_eq!(title(&app), "Doanh thu quý 3");
+        assert!(app.model(|m| m.undo.is_empty()));
+    }
+}
+
+#[test]
+fn a_deleted_shape_cannot_be_targeted_again() {
+    for target in ["#3", "title 1"] {
+        let (editor, app) = editor();
+        let before = app.model(|m| m.slides.clone());
+        let delete = |name| step("delete", &[("shape", name)]);
+        assert!(apply(&editor, &[delete("#3"), delete(target)]).is_err());
+        assert_eq!(app.model(|m| m.slides.clone()), before);
+        assert!(app.model(|m| m.undo.is_empty()));
+    }
+}
+
+#[test]
+fn deleting_a_new_shape_retires_its_name_until_reused() {
+    let (editor, app) = editor();
+    let add = || step("add_text", &[("name", "card"), ("text", "Hi"), ("x", "1"), ("y", "1"), ("width", "20")]);
+    let remove = || step("delete", &[("shape", "CARD")]);
+    assert!(apply(&editor, &[add(), remove(), remove()]).is_err());
+    assert!(app.model(|m| m.undo.is_empty()));
+    apply(&editor, &[add(), remove(), add(), remove()]).unwrap();
+}
+
+#[test]
 fn a_shape_two_share_a_name_with_is_not_guessed() {
     let (editor, app) = editor();
     app.model(|m| m.slides[0].shapes[1].name = "TITLE 1".into());

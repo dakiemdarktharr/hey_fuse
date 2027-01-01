@@ -80,6 +80,26 @@ fn colours_and_font_the_user_picked_hold_for_the_page_and_its_changes() {
 }
 
 #[test]
+fn a_refusal_does_not_request_the_mascot() {
+    for words in ["don't add fuse", "đừng thêm fuse"] {
+        let rig = Rig::new();
+        rig.build();
+        rig.wishes(words);
+        assert!(!rig.change().add_fuse);
+        assert_eq!(rig.change().notes, [words]);
+    }
+}
+
+#[test]
+fn questions_do_not_open_the_designer() {
+    for words in ["Why do I need a landing page?", "Tại sao tôi cần trang web", "What are design ideas?"] {
+        let rig = Rig::new();
+        rig.wishes(words);
+        assert_eq!((rig.did().len(), rig.asked()), (0, 1), "{words}");
+    }
+}
+
+#[test]
 fn the_whole_demo() {
     let rig = Rig::new();
     let made_a_face = |mood| rig.overlay.with(|o| o.moods.contains(&mood));

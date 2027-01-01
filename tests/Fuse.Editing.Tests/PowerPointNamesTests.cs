@@ -32,6 +32,56 @@ public class PowerPointNamesTests
         foreach (var step in steps) session.Apply(step);
     }
 
+    private static void Preflight(params EditStep[] plan)
+    {
+        var window = new Window();
+        var shapes = window.View.Slide.Shapes;
+        shapes.AddShape(17, 0, 0, 10, 10).Name = "Title";
+        shapes.AddShape(19, 0, 0, 10, 10);
+        var session = new PowerPointSession(new object(), window, new PictureShelf(), null);
+        session.CheckTargets(PowerPointActions.All.Check(new EditPlan("s", DesignApp.PowerPoint, plan)));
+    }
+
+    [Theory]
+    [InlineData("3", "1")]
+    [InlineData("1", "3")]
+    public void A_bad_cell_is_caught_before_the_title_changes(string row, string column)
+    {
+        var title = ActionSetTests.Step("set_text", ("shape", "#2"), ("text", "Changed"));
+        var cell = ActionSetTests.Step("set_text", ("shape", "#3"), ("text", "Oops"), ("row", row), ("column", column));
+        Assert.Throws<EditException>(() => Preflight(title, cell));
+        Preflight(title, ActionSetTests.Step("set_text", ("shape", "#3"), ("text", "OK"), ("row", "2"), ("column", "2")));
+    }
+
+    [Theory]
+    [InlineData("#2")]
+    [InlineData("title")]
+    public void A_deleted_shape_cannot_be_targeted_again(string target)
+    {
+        Assert.Throws<EditException>(() => Preflight(ActionSetTests.Step("delete", ("shape", "#2")),
+            ActionSetTests.Step("delete", ("shape", target))));
+    }
+
+    [Fact]
+    public void Deleting_a_new_shape_retires_its_name_until_reused()
+    {
+        var add = ActionSetTests.Step("add_text", ("text", "Hi"), ("name", "card"), ("x", "1"), ("y", "1"), ("width", "20"));
+        var remove = ActionSetTests.Step("delete", ("shape", "CARD"));
+        Assert.Throws<EditException>(() => Preflight(add, remove, remove));
+        Preflight(add, remove, add, remove);
+    }
+
+    public sealed class Grid
+    {
+        public Grid Rows => this;
+        public Grid Columns => this;
+        public int Count => 2;
+        public Grid Cell(int row, int column) => this;
+        public Grid Shape => this;
+        public Grid TextFrame => this;
+        public Grid TextRange => this;
+    }
+
     // Public with PowerPoint's own names, because the session finds them by name.
 
     public sealed class Window
@@ -91,8 +141,10 @@ public class PowerPointNamesTests
         public float Top { get; set; }
         public float Width { get; set; }
         public float Height { get; set; }
-        public int HasTable => 0;
-        public int HasTextFrame => 0;
+        public int HasTable => Type == 19 ? -1 : 0;
+        public int HasTextFrame => Type == 17 ? -1 : 0;
+        public Grid Table { get; } = new();
+        public Grid TextFrame => Table;
 
         public void ZOrder(int isBack)
         {
