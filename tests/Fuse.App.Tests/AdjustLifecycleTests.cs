@@ -243,8 +243,10 @@ public partial class ConductorTests
         Assert.Empty(desk.Pinned);
     }
 
-    [Fact]
-    public async Task Moving_a_renamed_button_replaces_the_first_move()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Moving_a_renamed_button_replaces_the_first_move(bool twice)
     {
         using var desk = new Desk();
         desk.Open(LiveSamples.Page, Cafe);
@@ -260,11 +262,22 @@ public partial class ConductorTests
         desk.Open(renamed, Cafe);
         await desk.Adjust();
         Assert.Equal("1 of 2 changes are there.", desk.Said);
-        desk.Edit("Keep", (editor, _) => editor.Nudge(0, 140));
-        var latest = desk.Place("Keep");
+        if (twice)
+        {
+            desk.Edit("Keep", (editor, button) => editor.Retype(button.Id, "Store"));
+            desk.Copy();
+            desk.Close();
+            renamed = With(renamed, "Keep", p => p with { Name = "Store" });
+            desk.Open(renamed, Cafe);
+            await desk.Adjust();
+            Assert.Equal("1 of 2 changes are there.", desk.Said);
+        }
+        var label = twice ? "Store" : "Keep";
+        desk.Edit(label, (editor, _) => editor.Nudge(0, 140));
+        var latest = desk.Place(label);
         desk.Copy();
         desk.Close();
-        desk.Open(With(renamed, "Keep", p => At(p, latest)), Cafe);
+        desk.Open(With(renamed, label, p => At(p, latest)), Cafe);
         await desk.Adjust();
         Assert.Equal("Every change is there.", desk.Said);
         Assert.Empty(desk.Pinned);

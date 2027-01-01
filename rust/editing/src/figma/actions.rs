@@ -89,6 +89,14 @@ pub static ACTIONS: LazyLock<ActionSet> = LazyLock::new(|| {
 });
 
 #[test]
+fn a_color_with_a_trailing_line_feed_stops_the_whole_plan() {
+    use crate::testing::{plan, step};
+    let first = step("place", &[("node", "#1"), ("x", "99")]);
+    let fill = step("set_fill", &[("node", "#1"), ("color", "#FFFFFF\n")]);
+    assert!(ACTIONS.check(&plan(DesignApp::FigmaWeb, &[first, fill])).is_err());
+}
+
+#[test]
 fn optional_layer_details_must_have_text_when_supplied() {
     use crate::testing::{plan, step};
     let check = |steps: &[fuse_contracts::EditStep]| ACTIONS.check(&plan(DesignApp::FigmaWeb, steps));

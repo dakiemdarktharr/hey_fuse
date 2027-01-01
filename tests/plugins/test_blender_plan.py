@@ -222,6 +222,102 @@ class PlanTests(unittest.TestCase):
         self.refused("changed", plans.undo)
         self.assertEqual((cube.location[0], other.location[0]), (1, 42))
 
+    def test_reload_changes_the_document_even_with_identical_descriptions(self):
+        plans = plan.Plans()
+        def describe():
+            cube = thing("Cube", Mesh(8))
+            cube.rotation_mode, cube.dimensions, cube.visible_get = "XYZ", (1, 1, 1), lambda: True
+            open_blender(scene("Scene", cube))
+            bpy.context.view_layer.objects.append(cube)
+            return plans.describe({})
+        first = describe()
+        plans.forget()
+        second = describe()
+        self.assertEqual(first["text"], second["text"])
+        self.assertNotEqual(first["document"], second["document"])
+        self.refused("moved", plans.start, {"steps": [move(1)], "document": first["document"]})
+
+    def test_adding_text_uses_only_the_open_scene(self):
+        for shared in (True, False):
+            with self.subTest(shared=shared):
+                a, b = scene("A"), scene("B")
+                open_blender(a, b)
+                def collection(*scenes):
+                    def link(obj):
+                        obj.users_scene = scenes
+                        for target in scenes:
+                            target.objects.append(obj)
+                    return types.SimpleNamespace(is_editable=True, objects=types.SimpleNamespace(link=link), children_recursive=[])
+                active = collection(a, b) if shared else collection(a)
+                a.collection, b.collection = collection(a), collection(b)
+                a.collection.children_recursive = [active]
+                if shared:
+                    b.collection.children_recursive = [active]
+                bpy.context.view_layer.active_layer_collection = types.SimpleNamespace(collection=active)
+                bpy.data.curves = types.SimpleNamespace(new=lambda *args: types.SimpleNamespace(is_editable=True, extrude=0))
+                def new(name, data):
+                    obj = thing(name, data)
+                    obj.type = "FONT"
+                    return obj
+                bpy.data.objects = Named()
+                bpy.data.objects.new = new
+                add = {"action": "add_text", "arguments": {"name": "Test", "text": "Demo", "x": 0, "y": 0, "z": 0}}
+                change = {"action": "move", "arguments": {"object": "Test", "x": 20}}
+                plans = plan.Plans()
+                plans.start({"steps": [add, change]})
+                plans.step({"step": add})
+                self.assertEqual([obj.name for obj in b.objects], [])
+                plans.step({"step": change})
+                self.assertEqual(a.objects[0].location[0], 20)
+
+    def test_animated_data_is_checked_only_for_the_fields_being_written(self):
+        ns = types.SimpleNamespace
+        for kind, action, args, path in [("LIGHT", "set_light", {"power": 900}, "energy"),
+                                         ("LIGHT", "set_light", {"color": "#FFFFFF"}, "color"),
+                                         ("CAMERA", "set_lens", {"millimeters": 30}, "lens"),
+                                         ("FONT", "set_text", {"text": "Demo"}, "body")]:
+            for source in ("action", "layer", "driver", "strip", "unrelated"):
+                with self.subTest(kind=kind, path=path, source=source):
+                    curves = [ns(data_path="unrelated" if source == "unrelated" else path)]
+                    animation = ns(action=None, drivers=[], nla_tracks=[], action_slot_handle=1)
+                    if source == "driver":
+                        animation.drivers = curves
+                    elif source == "strip":
+                        animation.nla_tracks = [ns(strips=[ns(action=ns(fcurves=curves))])]
+                    elif source == "layer":
+                        bag = ns(slot_handle=1, fcurves=curves)
+                        animation.action = ns(layers=[ns(strips=[ns(channelbags=[bag])])])
+                    else:
+                        animation.action = ns(fcurves=curves)
+                    data = ns(type="POINT", is_editable=True, users=1, energy=25, color=[0, 0, 0],
+                              lens=50, body="Old", size=1, extrude=0, animation_data=animation)
+                    obj = thing("Target", data)
+                    obj.type = kind
+                    room = scene("Room", obj)
+                    open_blender(room)
+                    step = {"action": action, "arguments": {"object": obj.name, **args}}
+                    plans = plan.Plans()
+                    if source == "unrelated":
+                        plans.start({"steps": [step]})
+                        plans.step({"step": step})
+                        continue
+                    old = getattr(data, path)
+                    with self.assertRaises(Refused) as caught:
+                        plans.start({"steps": [step]})
+                        plans.step({"step": step})
+                    self.assertEqual(caught.exception.code, "animated")
+                    self.refused("closed", plans.finish)
+                    self.refused("animated", lambda s: actions.run(room, None, s), step)
+                    self.assertEqual(getattr(data, path), old)
+
+    def test_invalid_color_stops_the_whole_plan(self):
+        cube = thing("Cube", Mesh(8))
+        open_blender(scene("Room", cube))
+        for color in ("#FFFFFF\n", "#FF 0FF", "#+0FF00"):
+            bad = {"action": "set_material", "arguments": {"object": "Cube", "color": color}}
+            self.refused("bad", plan.Plans().start, {"steps": [move(1), bad]})
+            self.assertEqual(cube.location[0], 0)
+
     def test_animated_objects_are_not_deleted_or_edited(self):
         for animation in (dict(action=True), dict(drivers=[1]), dict(nla_tracks=[1])):
             for action in ("delete", "smooth"):

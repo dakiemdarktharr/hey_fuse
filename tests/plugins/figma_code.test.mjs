@@ -287,6 +287,39 @@ test("undo keeps an edit made just after the last step, even before finish", asy
   }
 });
 
+for (const afterSelection of [false, true]) {
+  test("undo protects a concurrent edit while reading layers " + (afterSelection ? "after selection" : "before undo"), async () => {
+    const f = open();
+    await f.apply(["place", { node: f.run("'#' + box.id"), x: 99 }]);
+    f.run(`
+      const getNode = figma.getNodeByIdAsync;
+      let selection = ${afterSelection}, calls = 0;
+      const undo = figma.triggerUndo;
+      figma.triggerUndo = () => { if (selection) selection = false; else undo(); };
+      figma.getNodeByIdAsync = async id => {
+        const n = await getNode(id);
+        if (++calls === ${afterSelection ? 2 : 1}) { hero.name = "Mine"; commit(); }
+        return n;
+      };
+    `);
+    const reply = await f.ask("undo");
+    assert.deepEqual([reply.code, f.run("hero.name"), f.run("box.x")], ["changed", "Mine", 99]);
+  });
+}
+
+test("a color with a trailing line feed is refused before the first move", async () => {
+  const f = open();
+  const node = f.run("'#' + box.id");
+  const steps = [{ action: "place", arguments: { node, x: 99 } },
+    { action: "set_fill", arguments: { node, color: "#FFFFFF\n" } }];
+  const started = await f.ask("start", { steps });
+  if (started.ok) {
+    for (const step of steps) await f.ask("step", { step });
+    await f.ask("finish");
+  }
+  assert.deepEqual([started.code, f.run("box.x")], ["bad", 50]);
+});
+
 test("undo waits for notices of edits made immediately before it", async () => {
   const figma = open();
   await figma.apply(["place", { node: figma.run("'#' + box.id"), x: 99 }]);

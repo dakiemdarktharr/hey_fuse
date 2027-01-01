@@ -347,19 +347,28 @@ mod tests {
 
     #[test]
     fn moving_a_renamed_button_replaces_the_first_move() {
-        let rig = Rig::page();
-        rig.copy(|p| named(p, "Save").bounds.y = 180);
-        rig.copy(|p| named(p, "Save").text = Some("Keep".into()));
-        rig.screen.with(|s| s.elements[0].name = "Keep".into());
-        rig.adjust();
-        assert_eq!(rig.said().unwrap(), "1 of 2 changes are there.");
-        rig.copy(|p| named(p, "Keep").bounds.y = 300);
-        rig.screen.with(|s| s.elements[0].bounds.y = 300);
-        rig.adjust();
-        assert_eq!(rig.said().unwrap(), "Every change is there.");
-        assert!(rig.pinned().is_empty());
-        rig.adjust();
-        assert_eq!(rig.said(), None);
+        for twice in [false, true] {
+            let rig = Rig::page();
+            rig.copy(|p| named(p, "Save").bounds.y = 180);
+            rig.copy(|p| named(p, "Save").text = Some("Keep".into()));
+            rig.screen.with(|s| s.elements[0].name = "Keep".into());
+            rig.adjust();
+            assert_eq!(rig.said().unwrap(), "1 of 2 changes are there.");
+            if twice {
+                rig.copy(|p| named(p, "Keep").text = Some("Store".into()));
+                rig.screen.with(|s| s.elements[0].name = "Store".into());
+                rig.adjust();
+                assert_eq!(rig.said().unwrap(), "1 of 2 changes are there.");
+            }
+            let label = if twice { "Store" } else { "Keep" };
+            rig.copy(|p| named(p, label).bounds.y = 240);
+            rig.screen.with(|s| s.elements[0].bounds.y = 240);
+            rig.adjust();
+            assert_eq!(rig.said().unwrap(), "Every change is there.");
+            assert!(rig.pinned().is_empty());
+            rig.adjust();
+            assert_eq!(rig.said(), None);
+        }
     }
 
     #[test]
