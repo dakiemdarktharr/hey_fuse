@@ -74,14 +74,13 @@ internal sealed partial class Conductor : IDisposable
     private Task _job = Task.CompletedTask;
     private bool _isEditing, _isDisposed;
     private volatile Ask? _last;
-    private volatile Task<string?> _reviewed = Task.FromResult<string?>(null);
     private volatile IAppEditor? _lastEditor;
     /// <summary>The last full review and a fingerprint of the pixels it was about, so asking again about the same pixels costs no call.</summary>
     private volatile CachedReview? _lastReview;
     /// <summary>The review on the screen, also while Claude still adds to it. Null before the first one and for the sample.</summary>
     private volatile CachedReview? _shownReview;
-    /// <summary>The user's objections to the last review and Fuse's answers, oldest first; a new review starts it again.</summary>
-    private volatile IReadOnlyList<ObjectionTurn> _thread = [];
+    /// <summary>Called off when the editor closes: an answer to a note in it is not for the one opened next.</summary>
+    private CancellationTokenSource _notes;
     private volatile bool _canUndo, _isDemo;
     /// <summary>The last circled area and when, so "rebuild" right after circling rebuilds that area.</summary>
     private (PixelRect Area, long At)? _lastArea;
@@ -89,7 +88,13 @@ internal sealed partial class Conductor : IDisposable
     /// <summary>The project of the last thing Fuse looked at, and of the open editor.</summary>
     private volatile string? _mockupProject;
     internal static readonly string[] RebuildWords = ["dựng lại", "bàn dựng", "dựng lại màn hình", "rebuild", "mockup", "debug screen"];
-    private sealed record CachedReview(Ask Ask, string Pixels, DesignReview Review, Screenshot Seen, string? Project, long At);
+    /// <param name="Document">The document as it was described when this review was made, which is what a fix of it compares with.</param>
+    private sealed record CachedReview(Ask Ask, string Pixels, DesignReview Review, Screenshot Seen, string? Project, long At, Task<string?> Document, Talk Talk);
+    private sealed class Talk
+    {
+        /// <summary>The user's objections to one review and Fuse's answers, oldest first.</summary>
+        public volatile IReadOnlyList<ObjectionTurn> Turns = [];
+    }
 
     // Only touched by activation events, which arrive in order on one thread.
     private PixelPoint _startedAt;
@@ -108,6 +113,7 @@ internal sealed partial class Conductor : IDisposable
     public Conductor(Parts parts)
     {
         _parts = parts;
+        _notes = CancellationTokenSource.CreateLinkedTokenSource(_closing.Token);
         if (parts.Studio is { } studio) _studio = new(studio, parts, MessageFor);
         _ears = new(parts.Voice, e => OnVoiceFailed(e));
         _adjuster = new(parts.Overlay, parts.Reader, parts.ActiveHandle, parts.ActiveWindow, WindowAsync, parts.Log, parts.Track)
@@ -131,11 +137,7 @@ internal sealed partial class Conductor : IDisposable
         parts.Overlay.MockupRevisionRequested += OnRevision;
         parts.Overlay.TutorialSkipped += EndTutorial;
         parts.Overlay.ObjectionSent += OnObjection;
-        parts.Overlay.MockupClosed += m => parts.Track("editor_closed", new Dictionary<string, object?>
-        {
-            ["moves"] = m.Moves, ["resizes"] = m.Resizes, ["retypes"] = m.Retypes, ["motions"] = m.MotionsSet, ["notes"] = m.Notes,
-            ["pins_done"] = m.PinsDone, ["copies_for_ai"] = m.Copies, ["open_s"] = (long)m.Open.TotalSeconds,
-        });
+        parts.Overlay.MockupClosed += OnMockupClosed;
         FollowVoiceSetting(parts.Settings.Current);
         if (parts.Commands is { } commands) AddCommands(commands);
     }
@@ -409,21 +411,21 @@ internal sealed partial class Conductor : IDisposable
             _parts.Overlay.ShowError("This is the sample review, so it can't be argued with. Review your own design, then try again.");
             return;
         }
-        if (_lastReview is not { } kept)
+        if (_shownReview is not { } shown)
         {
             _parts.Overlay.ShowError("There is no review to argue with yet. Review a window or circle an area first.");
             return;
         }
-        Start(ct => ObjectAsync(kept.Review, text, ct));
+        Start(ct => ObjectAsync(shown, text, ct));
     }
 
     /// <summary>Claude sees the review and the thread as text only; no picture is sent again.</summary>
-    private async Task ObjectAsync(DesignReview review, string text, CancellationToken ct)
+    private async Task ObjectAsync(CachedReview about, string text, CancellationToken ct)
     {
-        var thread = _thread;
+        var thread = about.Talk.Turns;
         _parts.Overlay.SetMood(MascotMood.Thinking);
         ObjectionReply? reply = null;
-        await foreach (var e in _parts.Brain.AskAsync(new(RequestKind.Objection, text, null, null, [], Review: review, Thread: thread), ct))
+        await foreach (var e in _parts.Brain.AskAsync(new(RequestKind.Objection, text, null, null, [], Review: about.Review, Thread: thread), ct))
         {
             switch (e)
             {
@@ -436,7 +438,7 @@ internal sealed partial class Conductor : IDisposable
         }
         if (reply is null) throw new BrainException("Fuse couldn't answer this objection. Send it again in a few minutes.", "The objection ended without an answer.");
         ct.ThrowIfCancellationRequested();
-        _thread = [.. thread, new(true, text), new(false, reply.Text)];
+        about.Talk.Turns = [.. thread, new(true, text), new(false, reply.Text)];
         _parts.Overlay.ShowObjectionReply(reply);
         _parts.Track("objection_answered", new Dictionary<string, object?>
         {
@@ -460,7 +462,7 @@ internal sealed partial class Conductor : IDisposable
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
         // The list was written by Claude after seeing the screen, so it goes along as data and never as the user's words.
         var text = "Fix the listed problems and change nothing else.";
-        var reviewed = _reviewed;
+        var reviewed = _shownReview?.Document ?? Task.FromResult<string?>(null);
         Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct), Window: last.Window, Findings: list), ct));
     }
 
@@ -766,17 +768,35 @@ internal sealed partial class Conductor : IDisposable
         }
     }
 
+    private void OnMockupClosed(MockupSession m)
+    {
+        var notes = Interlocked.Exchange(ref _notes, CancellationTokenSource.CreateLinkedTokenSource(_closing.Token));
+        notes.Cancel();
+        notes.Dispose();
+        _parts.Track("editor_closed", new Dictionary<string, object?>
+        {
+            ["moves"] = m.Moves, ["resizes"] = m.Resizes, ["retypes"] = m.Retypes, ["motions"] = m.MotionsSet, ["notes"] = m.Notes,
+            ["pins_done"] = m.PinsDone, ["copies_for_ai"] = m.Copies, ["open_s"] = (long)m.Open.TotalSeconds,
+        });
+    }
+
     /// <summary>A note from the editor. It runs beside other jobs: the editor is its own window and waits on its own cord.</summary>
     private async void OnRevision(MockupRevision revision)
     {
         var started = Environment.TickCount64;
         var outcome = "ok";
+        var (stop, project) = (_notes.Token, _mockupProject);
         try
         {
             var mockups = _parts.Mockups!;
-            var change = await Task.Run(() => mockups.ReviseAsync(revision, _closing.Token));
+            var change = await Task.Run(() => mockups.ReviseAsync(revision, stop));
+            stop.ThrowIfCancellationRequested();
             _parts.Overlay.UpdateMockup(change);
-            RememberBrand(_mockupProject, change.Result.Brand);
+            RememberBrand(project, change.Result.Brand);
+        }
+        catch (Exception x) when (stop.IsCancellationRequested && x is (ArgumentException or MockupException or OperationCanceledException))
+        {
+            outcome = "cancelled"; // nobody is left to tell
         }
         catch (ArgumentException x)
         {
@@ -899,7 +919,8 @@ internal sealed partial class Conductor : IDisposable
             _parts.Track("review_shown", new Dictionary<string, object?> { ["flaws"] = kept.Review.Flaws.Count, ["cached"] = true });
             return;
         }
-        if (isReview) _reviewed = editor is null ? Task.FromResult<string?>(null) : DescribeReviewedAsync(editor, ct);
+        var reviewed = !isReview || editor is null ? Task.FromResult<string?>(null) : DescribeReviewedAsync(editor, ct);
+        var talk = new Talk();
         var skills = isReview ? ReadSkills() : null;
         DesignReview? review = null;
 
@@ -927,7 +948,7 @@ internal sealed partial class Conductor : IDisposable
                     break;
                 case BrainEvent.Suggestions found:
                     review = found.Review;
-                    _shownReview = new(ask, pixels, WithRepeats(review, skills), seen, project, Environment.TickCount64);
+                    _shownReview = new(ask, pixels, WithRepeats(review, skills), seen, project, Environment.TickCount64, reviewed, talk);
                     overlay.ShowReview(_shownReview.Review, seen);
                     _parts.Track("review_shown", new Dictionary<string, object?>
                     {
@@ -950,8 +971,7 @@ internal sealed partial class Conductor : IDisposable
         await pointing;
         if (review is not null)
         {
-            _lastReview = new(ask, pixels, WithRepeats(review, skills), seen, project, Environment.TickCount64);
-            _thread = [];
+            _lastReview = new(ask, pixels, WithRepeats(review, skills), seen, project, Environment.TickCount64, reviewed, talk);
             if (skills is not null) RecordSkills(review);
         }
         var speaking = SpeakAsync(reply, ct);

@@ -75,6 +75,12 @@ public sealed class LocalVoice : IVoice
                 await _store.EnsureAsync(new Tracked(this, _progress), ct);
                 Status = new(VoiceState.Loading, null, null);
                 var session = await Task.Run(() => Load(), ct);
+                // Loading takes seconds and does not stop halfway. Turned off meanwhile, the microphone must not open, not even for a moment.
+                if (ct.IsCancellationRequested)
+                {
+                    session.Dispose();
+                    ct.ThrowIfCancellationRequested();
+                }
                 try
                 {
                     var microphone = session.Microphone = _openMicrophone();

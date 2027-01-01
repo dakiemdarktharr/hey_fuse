@@ -100,10 +100,15 @@ pub struct Conductor {
     adjuster: PageAdjuster,
     turn: Turn,
     closing: Cancel,
+    /// Called off when the editor closes: an answer to a note in it is not for the one opened next.
+    notes: Mutex<Cancel>,
     state: Mutex<State>,
     /// Tells a change of the voice setting.
     watch: Mutex<Option<Box<dyn Send + Sync>>>,
 }
+
+/// The user's objections to one review and Fuse's answers, oldest first.
+type ReviewTalk = Arc<Mutex<Vec<ObjectionTurn>>>;
 
 #[derive(Clone)]
 struct LastReview {
@@ -113,6 +118,9 @@ struct LastReview {
     seen: Screenshot,
     project: Option<String>,
     at: Instant,
+    /// The document as it was described when this review was made, which is what a fix of it compares with.
+    document: Option<Later<Option<String>>>,
+    talk: ReviewTalk,
 }
 
 /// Held for moments only, never while something else is asked or waited for.
@@ -122,10 +130,6 @@ struct State {
     last_review: Option<LastReview>,
     /// The review on the screen, also while Claude still adds to it. None before the first one.
     shown_review: Option<LastReview>,
-    /// The document as it was described when it was reviewed.
-    reviewed: Option<Later<Option<String>>>,
-    /// The user's objections to the last review and Fuse's answers, oldest first; a new review starts it again.
-    thread: Vec<ObjectionTurn>,
     last_editor: Option<Arc<dyn AppEditor>>,
     can_undo: bool,
     is_demo: bool,
@@ -158,6 +162,7 @@ struct Hold {
 impl Conductor {
     pub fn new(parts: Parts) -> Arc<Self> {
         let parts = Arc::new(parts);
+        let closing = Cancel::new();
         let me = Arc::new_cyclic(|me: &Weak<Self>| {
             let failed = me.clone();
             let ears = Ears::new(
@@ -186,7 +191,8 @@ impl Conductor {
                 adjuster,
                 parts,
                 turn: Turn::default(),
-                closing: Cancel::new(),
+                notes: Mutex::new(closing.child()),
+                closing,
                 state: Mutex::default(),
                 watch: Mutex::default(),
             }
@@ -311,7 +317,11 @@ impl Conductor {
             OverlayEvent::ObjectionSent(objection) => self.on_objection(&objection.0),
             OverlayEvent::MockupRevisionRequested(revision) => self.on_revision(*revision),
             OverlayEvent::MockupCopied { original, wanted } => self.adjuster.copied(*original, *wanted),
-            OverlayEvent::MockupClosed(session) => count_session(&self.parts.track, &session),
+            OverlayEvent::MockupClosed(session) => {
+                let notes = std::mem::replace(&mut *self.notes.lock().unwrap(), self.closing.child());
+                notes.cancel();
+                count_session(&self.parts.track, &session);
+            }
             OverlayEvent::TutorialSkipped => self.end_tutorial(),
             OverlayEvent::CommandChosen(_)
             | OverlayEvent::DiagnosticAction(_)
@@ -588,7 +598,7 @@ impl Conductor {
         }
         let (last, reviewed) = {
             let state = self.state();
-            (state.last.clone(), state.reviewed.clone())
+            (state.last.clone(), state.shown_review.as_ref().and_then(|shown| shown.document.clone()))
         };
         let Some(last) = last.filter(|_| !flaws.is_empty()) else { return };
         (self.parts.track)("fix_pressed", &[("flaws", flaws.len().into())]);

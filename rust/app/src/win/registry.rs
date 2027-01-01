@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use windows::Win32::Foundation::ERROR_FILE_NOT_FOUND;
-use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegDeleteKeyValueW, RegSetKeyValueW};
+use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RRF_RT_ANY, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW};
 use windows::core::{HSTRING, PCWSTR, w};
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
@@ -16,6 +16,12 @@ pub fn start_with_windows(program: &Path) -> Result<(), String> {
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(line.as_ptr().cast()), bytes as u32) }
         .ok()
         .map_err(|e| e.message())
+}
+
+/// What the user chose, when the settings that said so are lost.
+pub fn starts_with_windows() -> bool {
+    // SAFETY: the strings are constants, and nothing is asked for but whether it is there.
+    unsafe { RegGetValueW(HKEY_CURRENT_USER, RUN, NAME, RRF_RT_ANY, None, None, None) }.is_ok()
 }
 
 /// Fine when it was not set.

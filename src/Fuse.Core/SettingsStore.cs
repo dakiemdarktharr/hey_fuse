@@ -23,6 +23,7 @@ public sealed class SettingsStore : ISettingsStore
     private long _wanted, _written, _failed;
     private Exception? _failure;
     private readonly Action<FuseSettings> _write;
+    private readonly Func<bool> _startsWithWindows;
 
     /// <summary>How long a save keeps trying before it reports failure, and how long it waits between tries.</summary>
     internal TimeSpan WritePatience { get; init; } = TimeSpan.FromSeconds(3);
@@ -30,14 +31,16 @@ public sealed class SettingsStore : ISettingsStore
 
     public static string DefaultPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Fuse", "settings.json");
 
-    public SettingsStore(string? path = null) : this(path, tries: 10, pause: TimeSpan.FromMilliseconds(200))
+    /// <param name="startsWithWindows">Whether Fuse starts with Windows now. Asked only when the settings that said so are lost.</param>
+    public SettingsStore(string? path = null, Func<bool>? startsWithWindows = null) : this(path, tries: 10, pause: TimeSpan.FromMilliseconds(200), startsWithWindows: startsWithWindows)
     {
     }
 
     /// <param name="tries">How often to try reading a file another program holds, such as OneDrive or antivirus.</param>
     /// <param name="write">Replaces writing the file, in tests.</param>
-    internal SettingsStore(string? path, int tries, TimeSpan pause, Action<FuseSettings>? write = null)
+    internal SettingsStore(string? path, int tries, TimeSpan pause, Action<FuseSettings>? write = null, Func<bool>? startsWithWindows = null)
     {
+        _startsWithWindows = startsWithWindows ?? (() => true);
         _write = write ?? Write;
         _path = Path.GetFullPath(path ?? DefaultPath);
         for (var attempt = 1; ; attempt++)
@@ -57,7 +60,7 @@ public sealed class SettingsStore : ISettingsStore
                 // Used for now, but never written over the user's file. What the user chose is unknown, so nothing is shared or
                 // remembered, and this is not a first launch: no practice.
                 _current = _saved = new(UiLanguage.English,
-                    KeepBrand: false, TutorialDone: true, ShareUsage: false);
+                    KeepBrand: false, TutorialDone: true, ShareUsage: false, StartWithWindows: _startsWithWindows());
                 ReadProblem = $"Fuse could not read its settings file {_path} ({e.Message}), so it is using default settings and will not save over that file. "
                     + "OneDrive or antivirus software may be holding it: wait a moment, then open Fuse again.";
                 ReadFailure = e;
@@ -97,7 +100,7 @@ public sealed class SettingsStore : ISettingsStore
         }
     }
 
-    private static readonly FuseSettings NothingShared = new(KeepBrand: false, ShareUsage: false);
+    private FuseSettings NothingShared => new(KeepBrand: false, ShareUsage: false, StartWithWindows: _startsWithWindows());
 
     public FuseSettings Current
     {

@@ -80,7 +80,7 @@ public partial class App : Application
             return;
         }
 
-        _settings = new SettingsStore();
+        _settings = new SettingsStore(startsWithWindows: StartsWithWindows);
         DispatcherUnhandledException += (_, x) =>
         {
             if (_overlay is null)
@@ -148,7 +148,8 @@ public partial class App : Application
             _connection!.Open(quietIfReady: true);
             SayHelloAfterUpdate();
         }
-        ThreadPool.RegisterWaitForSingleObject(open, (_, _) => Dispatcher.BeginInvoke(ShowSettings), null, Timeout.Infinite, executeOnlyOnce: false);
+        // Given up together with the signal, when everything else has closed.
+        _owned.Insert(_owned.IndexOf(open) + 1, StartSignal.Listen(open, () => Dispatcher.BeginInvoke(ShowSettings)));
     }
 
     /// <summary>Not saved, the next start is a first launch again: worth telling, not worth stopping for.</summary>
@@ -832,6 +833,20 @@ public partial class App : Application
     private string? _installFolder;
 
     private const string NoStartWithWindows = "Fuse couldn't set itself to start with Windows because Windows blocked it. Open Fuse yourself.";
+
+    /// <summary>What the user chose, when the settings that said so are lost.</summary>
+    private static bool StartsWithWindows()
+    {
+        try
+        {
+            using var run = Registry.CurrentUser.OpenSubKey(RunKey);
+            return run?.GetValue("Fuse") is not null;
+        }
+        catch (Exception x) when (x is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            return false;
+        }
+    }
 
     /// <summary>Starts Fuse when the user signs in to Windows. False when Windows does not allow it. Points at the installer's own Fuse.exe, which survives updates.</summary>
     private bool ApplyStartWithWindows(bool on)

@@ -381,6 +381,8 @@ impl Shared {
         let engines = (self.parts.load_engines)(&self.parts.store).map_err(|why| {
             Fail::new("Could not load the voice models. Close some apps to free memory and turn voice on again. You can still type.", why)
         })?;
+        // Loading takes seconds and does not stop halfway. Turned off meanwhile, the microphone must not open, not even for a moment.
+        cancel.check()?;
         let session = Arc::new(Session { engines, closing: Cancel::new() });
         // Live before the microphone opens, so that its first frame is heard.
         self.state.lock().unwrap().live = Some(Live::new(session.clone()));
