@@ -509,14 +509,16 @@ fn shift(r: PixelRect, by: (i32, i32)) -> PixelRect {
 fn over(middle: PixelRect, size: PixelRect) -> PixelRect {
     PixelRect { x: middle.x + (middle.width - size.width) / 2, y: middle.y + (middle.height - size.height) / 2, ..size }
 }
-/// Every pair must line up on one axis and stand apart on the other. A diagonal is neither a row nor a column.
+/// Compare alignment on both axes. Nearby controls can have overlapping hit boxes, but coincident boxes have no direction.
 pub(super) fn is_arranged(boxes: &[PixelRect], column: bool) -> bool {
-    let overlaps = |a: i32, size_a: i32, b: i32, size_b: i32| {
-        ((a + size_a).min(b + size_b) - a.max(b)) as f64 > size_a.min(size_b) as f64 * 0.3
+    let shared = |a: i32, size_a: i32, b: i32, size_b: i32| {
+        ((a + size_a).min(b + size_b) - a.max(b)) as f64 / size_a.min(size_b) as f64
     };
     boxes.len() >= 2 && boxes.iter().enumerate().all(|(i, a)| {
         boxes[..i].iter().all(|b| {
-            overlaps(a.x, a.width, b.x, b.width) == column && overlaps(a.y, a.height, b.y, b.height) != column
+            let x = shared(a.x, a.width, b.x, b.width);
+            let y = shared(a.y, a.height, b.y, b.height);
+            if column { x > y.max(0.3) } else { y > x.max(0.3) }
         })
     })
 }
@@ -538,6 +540,6 @@ fn around(e: &MockupElement) -> (f64, f64) {
 }
 fn toward((x, y): (i32, i32)) -> String {
     let way =
-        |by: i32, more: &str, less: &str| (by.abs() > 4).then(|| fill(if by > 0 { more } else { less }, &[&by.abs() as &dyn Display]));
+        |by: i32, more: &str, less: &str| (by != 0).then(|| fill(if by > 0 { more } else { less }, &[&by.abs() as &dyn Display]));
     [way(x, "CheckRight", "CheckLeft"), way(y, "CheckDown", "CheckUp")].into_iter().flatten().collect::<Vec<_>>().join(", ")
 }

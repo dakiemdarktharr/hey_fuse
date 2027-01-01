@@ -301,16 +301,18 @@ public static class LiveCheck
     private static PixelRect Around(PixelRect middle, PixelRect size) => size with { X = middle.X + (middle.Width - size.Width) / 2, Y = middle.Y + (middle.Height - size.Height) / 2 };
     private static bool IsPainted(Color? was, Color want, Color? now) => now is { } seen && Pixels.Distance(seen, want) is var off && off <= 24 && !(was is { } old && Pixels.Distance(seen, old) <= off);
 
-    /// <summary>Every pair must line up on one axis and stand apart on the other. A diagonal is neither a row nor a column.</summary>
+    /// <summary>Compare alignment on both axes. Nearby controls can have overlapping hit boxes, but coincident boxes have no direction.</summary>
     internal static bool IsArranged(IReadOnlyList<PixelRect> boxes, bool column)
     {
-        static bool Overlaps(int a, int sizeA, int b, int sizeB) =>
-            Math.Min(a + sizeA, b + sizeB) - Math.Max(a, b) > Math.Min(sizeA, sizeB) * .3;
+        static double Shared(int a, int sizeA, int b, int sizeB) =>
+            (Math.Min(a + sizeA, b + sizeB) - Math.Max(a, b)) / (double)Math.Min(sizeA, sizeB);
         for (var i = 1; i < boxes.Count; i++)
             for (var j = 0; j < i; j++)
             {
                 var (a, b) = (boxes[i], boxes[j]);
-                if (Overlaps(a.X, a.Width, b.X, b.Width) != column || Overlaps(a.Y, a.Height, b.Y, b.Height) == column) return false;
+                var x = Shared(a.X, a.Width, b.X, b.Width);
+                var y = Shared(a.Y, a.Height, b.Y, b.Height);
+                if (column ? x <= Math.Max(.3, y) : y <= Math.Max(.3, x)) return false;
             }
         return boxes.Count >= 2;
     }
@@ -333,8 +335,8 @@ public static class LiveCheck
     {
         int x = to.X - from.X, y = to.Y - from.Y;
         var ways = new List<string>();
-        if (Math.Abs(x) > 4) ways.Add(Words.Get(x > 0 ? "CheckRight" : "CheckLeft", Math.Abs(x)));
-        if (Math.Abs(y) > 4) ways.Add(Words.Get(y > 0 ? "CheckDown" : "CheckUp", Math.Abs(y)));
+        if (x != 0) ways.Add(Words.Get(x > 0 ? "CheckRight" : "CheckLeft", Math.Abs(x)));
+        if (y != 0) ways.Add(Words.Get(y > 0 ? "CheckDown" : "CheckUp", Math.Abs(y)));
         return string.Join(", ", ways);
     }
 }
