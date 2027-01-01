@@ -370,11 +370,33 @@ internal sealed class MockupView : Canvas
     /// <summary>Each pin at the top left corner of its flaw, half outside it so it covers little of it, and always on the view.</summary>
     private void PlacePins()
     {
+        // Move only colliding pins, including ones clamped to the same edge. Done pins stay clickable.
+        const double size = FlawPin.Size;
+        var placed = new List<Point>();
+        Point Free(Point corner)
+        {
+            var right = Math.Max(0, Width - size);
+            var bottom = Math.Max(0, Height - size);
+            var x = Math.Clamp(corner.X - size / 2, 0, right);
+            var y = Math.Clamp(corner.Y - size / 2, 0, bottom);
+            for (var distance = 0; distance * size <= right + bottom; distance++)
+                for (var dy = -distance; dy <= distance; dy++)
+                {
+                    var top = y + dy * size;
+                    if (top < 0 || top > bottom) continue;
+                    var dx = (distance - Math.Abs(dy)) * size;
+                    foreach (var left in new[] { x + dx, x - dx })
+                        if (left >= 0 && left <= right && !placed.Any(p => Math.Abs(p.X - left) < size - .001 && Math.Abs(p.Y - top) < size - .001))
+                            return new(left, top);
+                }
+            return new(x, y);
+        }
         foreach (var pin in _pins)
         {
-            var place = ToView(pin.Flaw.Bounds);
-            SetLeft(pin, Math.Clamp(place.Left - FlawPin.Size / 2, 0, Math.Max(0, Width - FlawPin.Size)));
-            SetTop(pin, Math.Clamp(place.Top - FlawPin.Size / 2, 0, Math.Max(0, Height - FlawPin.Size)));
+            var at = Free(ToView(pin.Flaw.Bounds).TopLeft);
+            placed.Add(at);
+            SetLeft(pin, at.X);
+            SetTop(pin, at.Y);
         }
         if (_pinNote.Pin is { } open) PlacePinNote(open);
     }

@@ -573,10 +573,33 @@ impl MockupView {
     /// Each pin at the top left corner of its flaw, half outside it so it covers little of it, and always on the view.
     fn place_pins(&self) {
         let room = self.room.get();
+        // Move only colliding pins, including ones clamped to the same edge. Done pins stay clickable.
+        let (right, bottom) = ((room.w - PIN).max(0.0), (room.h - PIN).max(0.0));
+        let free = |place: Rect, placed: &[Point]| {
+            let x = (place.x - PIN / 2.0).clamp(0.0, right);
+            let y = (place.y - PIN / 2.0).clamp(0.0, bottom);
+            for distance in 0..=((right + bottom) / PIN) as i32 {
+                for dy in -distance..=distance {
+                    let top = y + dy as f64 * PIN;
+                    if !(0.0..=bottom).contains(&top) {
+                        continue;
+                    }
+                    let dx = (distance - dy.abs()) as f64 * PIN;
+                    for left in [x + dx, x - dx] {
+                        let overlaps = |p: &Point| (p.x - left).abs() < PIN - 0.001 && (p.y - top).abs() < PIN - 0.001;
+                        if (0.0..=right).contains(&left) && !placed.iter().any(overlaps) {
+                            return pt(left, top);
+                        }
+                    }
+                }
+            }
+            pt(x, y)
+        };
+        let mut placed = Vec::new();
         for pin in &*self.pins.borrow() {
-            let place = self.to_view(pin.flaw.bounds);
-            let on_view = |at: f64, room: f64| (at - PIN / 2.0).clamp(0.0, (room - PIN).max(0.0));
-            pin.el.set_at(pt(on_view(place.x, room.w), on_view(place.y, room.h)));
+            let at = free(self.to_view(pin.flaw.bounds), &placed);
+            placed.push(at);
+            pin.el.set_at(at);
         }
         if let Some(open) = self.pin_note.pin() {
             self.place_pin_note(&open);

@@ -170,7 +170,11 @@ public static class LiveCheck
             else foreach (var field in changed) replaced.Add(was.Id + ":" + field);
         }
         foreach (var was in before.Elements)
-            if (removed.Contains(was.Id) || tree.Around(was.Id).Any(removed.Contains)) replaced.Add(was.Id);
+        {
+            // A child may have been dragged clear before the user deleted its old panel.
+            var there = found.Reads.GetValueOrDefault(was.Id) ?? found.Seen.GetValueOrDefault(was.Id);
+            if (removed.Contains(was.Id) || there is null && tree.Around(was.Id).Any(removed.Contains)) replaced.Add(was.Id);
+        }
         return replaced;
     }
 
@@ -229,12 +233,13 @@ public static class LiveCheck
             {
                 // Taking a panel away takes what is on it; one line for the panel says it.
                 if (tree.Parent(was.Id) is { } p && !all.ContainsKey(p)) continue;
-                var there = seen.GetValueOrDefault(was.Id) ?? before.Elements
+                var oldPanel = seen.GetValueOrDefault(was.Id);
+                var there = oldPanel ?? before.Elements
                     .Where(c => !all.ContainsKey(c.Id) && tree.Around(c.Id).Contains(was.Id))
                     .Select(c => seen.GetValueOrDefault(c.Id)).FirstOrDefault(c => c is not null);
                 if (Key(was) is null) unnamed++;
                 else if (there is null && !IsInView(was.Bounds)) outOfView++;
-                else Say(there is null, Words.Get("CheckStillThere", Name(was)), Words.Get("CheckTakeAway"), there?.Bounds ?? was.Bounds, FlawSeverity.Major);
+                else Say(there is null, Words.Get("CheckStillThere", Name(oldPanel ?? was)), Words.Get("CheckTakeAway"), there?.Bounds ?? was.Bounds, FlawSeverity.Major);
                 continue;
             }
             if (tree.IsCarried(want, all)) continue;
@@ -264,7 +269,7 @@ public static class LiveCheck
                 // Removing words may remove plain text, but a button must still be there.
                 var isDone = Key(want) is null && was.Control is null ? old is null : it is not null && Spaced(it.Text) == Spaced(want.Text);
                 if (it is null && old is null && isOut) outOfView++;
-                else Say(isDone, Words.Get("CheckText", Name(was)), Words.Get("CheckTextNow", AiBrief.Clean(want.Text, AiBrief.MostOwnChars)), old?.Bounds ?? place, FlawSeverity.Major);
+                else Say(isDone, Words.Get("CheckText", Name(old ?? it ?? was)), Words.Get("CheckTextNow", AiBrief.Clean(want.Text, AiBrief.MostOwnChars)), old?.Bounds ?? it?.Bounds ?? place, FlawSeverity.Major);
                 // With its old words it still tells whether the rest was done.
                 it ??= old;
             }

@@ -274,7 +274,8 @@ pub fn overtaken_with_labels(
         }
     }
     for was in &before.elements {
-        if removed.contains(&*was.id) || tree.around(&was.id).any(|p| removed.contains(&*p.id)) {
+        // A child may have been dragged clear before the user deleted its old panel.
+        if removed.contains(&*was.id) || found.there(&was.id).is_none() && tree.around(&was.id).any(|p| removed.contains(&*p.id)) {
             replaced.insert(was.id.clone());
         }
     }
@@ -427,6 +428,7 @@ impl Pages<'_> {
             if self.tree.parent(&was.id).is_some_and(|p| !self.all.contains_key(&*p.id)) {
                 return;
             }
+            let title = name(there.unwrap_or(was));
             let there = there.or_else(|| {
                 self.before.elements.iter()
                     .filter(|c| !self.all.contains_key(&*c.id) && self.tree.around(&c.id).any(|p| p.id == was.id))
@@ -438,7 +440,7 @@ impl Pages<'_> {
                 report.checked.out_of_view += 1;
             } else {
                 let at = there.map_or(was.bounds, |t| t.bounds);
-                report.say(there.is_none(), fill("CheckStillThere", &[&name(was)]), get("CheckTakeAway").into(), Major, at);
+                report.say(there.is_none(), fill("CheckStillThere", &[&title]), get("CheckTakeAway").into(), Major, at);
             }
             return;
         };
@@ -474,7 +476,8 @@ impl Pages<'_> {
                 report.checked.out_of_view += 1;
             } else {
                 let fix = fill("CheckTextNow", &[&clean(want.text.as_deref().unwrap_or_default(), MOST_OWN_CHARS)]);
-                report.say(is_done, fill("CheckText", &[&name(was)]), fix, Major, there.map_or(place, |t| t.bounds));
+                let current = there.or(found);
+                report.say(is_done, fill("CheckText", &[&name(current.unwrap_or(was))]), fix, Major, current.map_or(place, |t| t.bounds));
             }
         }
         // With its old words it still tells whether the rest was done.
