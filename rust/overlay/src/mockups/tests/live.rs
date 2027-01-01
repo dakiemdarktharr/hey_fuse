@@ -653,6 +653,75 @@ fn one_of_several_alike_that_was_moved_is_found_where_it_went() {
     assert_eq!(count(&check(&page, &editor, &build(&scrolled))), (0, 1));
 }
 
+fn labels(first: &str, second: &str) -> Mockup {
+    let label = |text: &str, x, y| part("Text", text, rect(x, y, 100.0, 30.0), None, Some((DARK, 16.0)));
+    build(&[label(first, 20.0, 20.0), label(second, 140.0, 20.0), label("Below", 20.0, 250.0), label("End", 20.0, 350.0)])
+}
+
+#[test]
+fn swapping_two_labels_is_not_done_on_the_original_page() {
+    let page = labels("Red", "Blue");
+    let mut editor = Editor::new(page.clone());
+    editor.retype(&named(&page, "Red").id, "Blue");
+    editor.retype(&named(&page, "Blue").id, "Red");
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 2));
+    assert_eq!(count(&check(&page, &editor, &labels("Blue", "Blue"))), (1, 2));
+    assert_eq!(count(&check(&page, &editor, &labels("Blue", "Red"))), (2, 2));
+}
+
+fn column_of_labels(page: &Mockup) -> Editor {
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&named(page, "Red").id));
+    editor.toggle(&named(page, "Blue").id);
+    editor.arrange();
+    assert!(matches!(&editor.state().arranged[..], [a] if a.is_column));
+    editor
+}
+
+#[test]
+fn removing_one_of_two_arranged_labels_keeps_the_other_move() {
+    let page = labels("Red", "Blue");
+    let mut editor = column_of_labels(&page);
+    editor.select(Some(&named(&page, "Red").id));
+    editor.remove();
+    let mut only_removed = page.clone();
+    only_removed.elements.retain(|e| e.text.as_deref() != Some("Red"));
+    assert_eq!(count(&check(&page, &editor, &only_removed)), (1, 2));
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 2));
+    assert_eq!(count(&check(&page, &editor, editor.state())), (2, 2));
+    assert!(editor.state().arranged.is_empty());
+    assert_eq!(live_changes(&page, editor.state()).len(), 2);
+    editor.undo();
+    assert_eq!(editor.state().arranged.len(), 1);
+}
+
+#[test]
+fn an_arrangement_scrolled_out_of_view_can_be_checked_later() {
+    let page = labels("Red", "Blue");
+    let editor = column_of_labels(&page);
+    let mut down = page.clone();
+    down.elements.retain(|e| e.bounds.y > 150);
+    down.elements.iter_mut().for_each(|e| e.bounds.y -= 150);
+    let result = check(&page, &editor, &down);
+    assert_eq!((result.landed, result.wanted, result.unnamed, result.out_of_view), (0, 0, 0, 1));
+    assert_eq!(count(&check(&page, &editor, &page)), (0, 1));
+    assert_eq!(count(&check(&page, &editor, editor.state())), (1, 1));
+}
+
+#[test]
+fn arrow_keys_keep_the_selected_middle_in_the_picture() {
+    let page = labels("Red", "Blue");
+    let mut editor = Editor::new(page.clone());
+    let red = named(&page, "Red");
+    editor.select(Some(&red.id));
+    (0..14).for_each(|_| editor.nudge(-10, -10));
+    assert_eq!(bounds(&editor, &red.id).center(), PixelPoint::new(0, 0));
+    editor.nudge(1500, 1500);
+    assert_eq!(bounds(&editor, &red.id).center(), PixelPoint::new(page.source.width - 1, page.source.height - 1));
+    editor.undo();
+    assert_eq!(bounds(&editor, &red.id), red.bounds);
+}
+
 #[test]
 fn two_things_that_should_read_the_same_are_two_changes() {
     let page = live();

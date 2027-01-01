@@ -269,6 +269,19 @@ mod tests {
     }
 
     #[test]
+    fn a_mixed_blender_resize_rejects_the_whole_plan() {
+        let check = |steps: &[EditStep]| crate::blender::ACTIONS.check(&plan(DesignApp::Blender, steps));
+        for axis in ["width", "depth", "height"] {
+            let first = step("move", &[("object", "Cube"), ("x", "1")]);
+            let resize = step("resize", &[("object", "Cube"), (axis, "3"), ("factor", "2")]);
+            assert!(check(&[first, resize]).is_err());
+        }
+        let by = step("resize", &[("object", "Cube"), ("factor", "2")]);
+        let to = step("resize", &[("object", "Cube"), ("width", "3"), ("height", "4")]);
+        assert_eq!(check(&[by, to]).unwrap().len(), 2);
+    }
+
+    #[test]
     fn rejects_steps_that_lack_something() {
         assert!(check(&[step("set_fill", &[("color", "#FFFFFF")])]).is_err());
         assert!(check(&[step("place", &[("shape", "#4")])]).is_err());

@@ -679,6 +679,78 @@ public class LiveTests
         Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build([Shop with { Place = Rect.Offset(Shop.Place, 0, 100) }, .. Adds(200, 300, 400, 500).Skip(1)]))));
     });
 
+    private static Mockup Labels(string first = "Red", string second = "Blue") => Build([
+        new("Text", first, new(20, 20, 100, 30), null, LiveSamples.Dark, 16),
+        new("Text", second, new(140, 20, 100, 30), null, LiveSamples.Dark, 16),
+        new("Text", "Below", new(20, 250, 100, 30), null, LiveSamples.Dark, 16),
+        new("Text", "End", new(20, 350, 100, 30), null, LiveSamples.Dark, 16)]);
+
+    [Fact]
+    public void Swapping_two_labels_is_not_done_on_the_original_page() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var editor = new MockupEditor(page);
+        editor.Retype(Part(page, "Red").Id, "Blue");
+        editor.Retype(Part(page, "Blue").Id, "Red");
+        Assert.Equal((0, 2), Count(LiveCheck.Compare(page, editor.State, page)));
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(page, editor.State, Labels("Blue", "Blue"))));
+        Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, Labels("Blue", "Red"))));
+    });
+
+    private static MockupEditor ColumnOfLabels(Mockup page)
+    {
+        var editor = new MockupEditor(page);
+        editor.Select(Part(page, "Red").Id);
+        editor.Toggle(Part(page, "Blue").Id);
+        editor.Arrange();
+        Assert.True(Assert.Single(editor.State.Arranged).IsColumn);
+        return editor;
+    }
+
+    [Fact]
+    public void Removing_one_of_two_arranged_labels_keeps_the_other_move() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var editor = ColumnOfLabels(page);
+        editor.Select(Part(page, "Red").Id);
+        editor.Remove();
+        var onlyRemoved = page with { Elements = [.. page.Elements.Where(e => e.Text != "Red")] };
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(page, editor.State, onlyRemoved)));
+        Assert.Equal((0, 2), Count(LiveCheck.Compare(page, editor.State, page)));
+        Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, editor.State)));
+        Assert.Empty(editor.State.Arranged);
+        Assert.Equal(2, AiBrief.LiveChanges(page, editor.State).Count);
+        editor.Undo();
+        Assert.Single(editor.State.Arranged);
+    });
+
+    [Fact]
+    public void An_arrangement_scrolled_out_of_view_can_be_checked_later() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var editor = ColumnOfLabels(page);
+        var down = page with { Elements = [.. page.Elements.Where(e => e.Bounds.Y > 150).Select(e => e with { Bounds = e.Bounds with { Y = e.Bounds.Y - 150 } })] };
+        var result = LiveCheck.Compare(page, editor.State, down)!;
+        Assert.Equal((0, 0, 0, 1), (result.Landed, result.Wanted, result.Unnamed, result.OutOfView));
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, page)));
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(page, editor.State, editor.State)));
+    });
+
+    [Fact]
+    public void Arrow_keys_keep_the_selected_middle_in_the_picture() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var editor = new MockupEditor(page);
+        var id = Part(page, "Red").Id;
+        editor.Select(id);
+        for (var i = 0; i < 14; i++) editor.Nudge(-10, -10);
+        Assert.Equal(new PixelPoint(0, 0), editor.Find(id)!.Bounds.Center);
+        editor.Nudge(1500, 1500);
+        Assert.Equal(new PixelPoint(editor.Width - 1, editor.Height - 1), editor.Find(id)!.Bounds.Center);
+        editor.Undo();
+        Assert.Equal(Part(page, "Red").Bounds, editor.Find(id)!.Bounds);
+    });
+
     [Fact]
     public void Two_things_that_should_read_the_same_are_two_changes() => Ui.Run(() =>
     {

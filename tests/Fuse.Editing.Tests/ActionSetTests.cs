@@ -47,6 +47,20 @@ public class ActionSetTests
     }
 
     [Fact]
+    public void A_mixed_Blender_resize_rejects_the_whole_plan()
+    {
+        var move = Step("move", ("object", "Cube"), ("x", "1"));
+        foreach (var axis in new[] { "width", "depth", "height" })
+        {
+            var resize = Step("resize", ("object", "Cube"), (axis, "3"), ("factor", "2"));
+            Assert.Throws<EditException>(() => Blender.BlenderActions.All.Check(new EditPlan("s", DesignApp.Blender, [move, resize])));
+        }
+        var by = Step("resize", ("object", "Cube"), ("factor", "2"));
+        var to = Step("resize", ("object", "Cube"), ("width", "3"), ("height", "4"));
+        Assert.Equal(2, Blender.BlenderActions.All.Check(new EditPlan("s", DesignApp.Blender, [by, to])).Count);
+    }
+
+    [Fact]
     public void Rejects_steps_that_lack_something()
     {
         Assert.Throws<EditException>(() => Check(Step("set_fill", ("color", "#FFFFFF"))));
