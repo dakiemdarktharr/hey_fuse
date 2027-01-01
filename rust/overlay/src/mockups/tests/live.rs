@@ -711,11 +711,20 @@ fn erasing_a_button_label_does_not_prove_it_moved() {
     other.elements.iter_mut().find(|e| e.id == id).unwrap().text = Some("Sell".into());
     let mut gone = page.clone();
     gone.elements.retain(|e| e.id != id);
-    for now in [other, gone] {
+    let mut distant = gone.clone();
+    let mut blank = editor.state().elements.iter().find(|e| e.id == id).unwrap().clone();
+    blank.id = "extra".into();
+    let mut decoy = page.clone();
+    decoy.elements.push(blank.clone());
+    blank.bounds = PixelRect::new(600, 20, 100, 30);
+    distant.elements.push(blank);
+    for now in [other, gone, distant] {
         let result = check(&page, &editor, &now);
-        assert!(result.landed < result.wanted || result.unknown() > 0);
-        assert!(!result.left.is_empty());
+        assert!(result.landed < result.wanted);
+        assert_eq!(result.unnamed, 1);
+        assert_eq!(result.left[0].severity, FlawSeverity::Critical);
     }
+    assert_eq!(count(&check(&page, &editor, &decoy)), (0, 2));
     assert_eq!(count(&check(&page, &editor, &unmoved)), (1, 2));
     assert_eq!(count(&check(&page, &editor, editor.state())), (2, 2));
 }

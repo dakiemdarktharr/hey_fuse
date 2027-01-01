@@ -51,7 +51,7 @@ impl<'a> Free<'a> {
     fn on(page: &'a Mockup) -> Self {
         let mut things: HashMap<String, Vec<&MockupElement>> = HashMap::new();
         for e in &page.elements {
-            if let Some(key) = key(e) {
+            if let Some(key) = candidate_key(e) {
                 things.entry(key).or_default().push(e);
             }
         }
@@ -115,7 +115,16 @@ fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'
         let Some(want) = all.get(&*e.id) else { continue };
         let near = [want.bounds, e.bounds];
         // The requested words may already be on a neighbour, as when two labels trade places.
-        let closer = key(want).filter(|new| new != says && free.nearest(new, &near) <= free.nearest(says, &near));
+        let closer = candidate_key(want).filter(|new| new != says).filter(|new| {
+            let distance = free.nearest(new, &near);
+            let original = free.nearest(says, &near);
+            if key(want).is_some() {
+                distance <= original
+            } else {
+                // An unrelated blank button is weaker evidence than the old label at the same distance.
+                distance < original && distance <= 12.max(before.source.width / 40)
+            }
+        });
         let reworded = closer.and_then(|new| free.take(&new, &near));
         if let Some(there) = reworded {
             reads.insert(&*e.id, there);
@@ -239,8 +248,8 @@ pub fn compare(before: &Mockup, wanted: &Mockup, now: &Mockup, overtaken: &HashS
 
     // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
     for was in &asked {
-        let is_kept = all.get(&*was.id).is_some_and(|kept| kept.text == was.text);
-        if let Some(control) = was.control.as_ref().filter(|_| is_kept && key(was).is_some() && !found.seen.contains_key(&*was.id))
+        let is_kept = all.get(&*was.id).is_some_and(|kept| kept.text == was.text || key(kept).is_none());
+        if let Some(control) = was.control.as_ref().filter(|_| is_kept && key(was).is_some() && found.there(&was.id).is_none())
             && let Some(spot) = page.in_view(was.bounds)
         {
             let lost = report.flaw(fill("CheckLost", &[&name(was)]), fill("CheckLostFix", &[control]), FlawSeverity::Critical, spot);
@@ -308,7 +317,7 @@ impl Pages<'_> {
         };
         let (wrong, right) = if switched.is_column { ("CheckNotColumn", "CheckMakeColumn") } else { ("CheckNotRow", "CheckMakeRow") };
         let names = things.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ");
-        let is_there = is_column(&boxes) == switched.is_column;
+        let is_there = is_arranged(&boxes, switched.is_column);
         report.say(is_there, fill(wrong, &[&name(head)]), fill(right, &[&names]), FlawSeverity::Major, head.bounds);
     }
 
@@ -339,7 +348,8 @@ impl Pages<'_> {
         let is_moved = self.tree.is_moved(want, self.all, &self.wanted.arranged);
         // Else Fuse changed it along with something else, as the words on a panel that was painted dark.
         let is_painted = is_repainted(was, want) && !self.is_painted_along(was, want);
-        let is_asked = is_retyped || is_resized || is_moved || want.angle != 0.0 || is_painted;
+        let other_change = is_resized || is_moved || want.angle != 0.0 || is_painted;
+        let is_asked = is_retyped || other_change;
         if key(was).is_none() {
             report.checked.unnamed += is_asked as usize;
             return;
@@ -349,8 +359,12 @@ impl Pages<'_> {
         let place = self.placed(b);
         let is_out = !self.is_in_view(a) && !self.is_in_view(b);
         if is_retyped {
-            // Words taken away are done when the old ones are gone; other capitals or spaces need a look at the very letters.
-            let is_done = if key(want).is_none() { there.is_none() } else { found.is_some_and(|it| spaced(it) == spaced(want)) };
+            // Removing words may remove plain text, but a button must still be there.
+            let is_done = if key(want).is_none() && was.control.is_none() {
+                there.is_none()
+            } else {
+                found.is_some_and(|it| spaced(it) == spaced(want))
+            };
             if found.is_none() && there.is_none() && is_out {
                 report.checked.out_of_view += 1;
             } else {
@@ -361,6 +375,7 @@ impl Pages<'_> {
         // With its old words it still tells whether the rest was done.
         let Some(it) = found.or(there) else {
             if is_retyped {
+                report.checked.unnamed += (other_change && !is_out) as usize;
                 return;
             }
             if is_out {
@@ -460,6 +475,11 @@ impl Pages<'_> {
     }
 }
 
+/// An unnamed control can confirm a cleared label near its old or intended position, but cannot identify a page.
+fn candidate_key(e: &MockupElement) -> Option<String> {
+    key(e).or_else(|| e.control.as_ref().map(|control| format!("{control} ")))
+}
+
 /// The same thing on two looks at a page: what it does, or that it is a panel or a picture, and what it says.
 fn key(e: &MockupElement) -> Option<String> {
     let words = spaced(e).to_lowercase();
@@ -489,11 +509,16 @@ fn shift(r: PixelRect, by: (i32, i32)) -> PixelRect {
 fn over(middle: PixelRect, size: PixelRect) -> PixelRect {
     PixelRect { x: middle.x + (middle.width - size.width) / 2, y: middle.y + (middle.height - size.height) / 2, ..size }
 }
-/// One under another. A few pixels over each other do not make a column.
-pub(super) fn is_column(boxes: &[PixelRect]) -> bool {
-    let Some((first, rest)) = boxes.split_first() else { return false };
-    let shared = |b: &PixelRect| b.right().min(first.right()) - b.x.max(first.x);
-    rest.iter().all(|b| shared(b) as f64 > b.width.min(first.width) as f64 * 0.3)
+/// Every pair must line up on one axis and stand apart on the other. A diagonal is neither a row nor a column.
+pub(super) fn is_arranged(boxes: &[PixelRect], column: bool) -> bool {
+    let overlaps = |a: i32, size_a: i32, b: i32, size_b: i32| {
+        ((a + size_a).min(b + size_b) - a.max(b)) as f64 > size_a.min(size_b) as f64 * 0.3
+    };
+    boxes.len() >= 2 && boxes.iter().enumerate().all(|(i, a)| {
+        boxes[..i].iter().all(|b| {
+            overlaps(a.x, a.width, b.x, b.width) == column && overlaps(a.y, a.height, b.y, b.height) != column
+        })
+    })
 }
 fn is_close(has: i32, wants: i32) -> bool {
     (has - wants).abs() as f64 <= (wants as f64 * 0.08).max(8.0)

@@ -732,12 +732,17 @@ public class LiveTests
         editor.Nudge(200, 0);
         var other = page with { Elements = [.. page.Elements.Select(e => e.Id == id ? e with { Text = "Sell" } : e)] };
         var gone = page with { Elements = [.. page.Elements.Where(e => e.Id != id)] };
-        foreach (var now in new[] { other, gone })
+        var blank = editor.Find(id)!;
+        var distant = page with { Elements = [.. gone.Elements, blank with { Bounds = new(600, 20, 100, 30) }] };
+        foreach (var now in new[] { other, gone, distant })
         {
             var check = LiveCheck.Compare(page, editor.State, now)!;
-            Assert.True(check.Landed < check.Wanted || check.Unknown > 0);
-            Assert.NotEmpty(check.Left);
+            Assert.True(check.Landed < check.Wanted);
+            Assert.Equal(1, check.Unnamed);
+            Assert.Equal(FlawSeverity.Critical, check.Left[0].Severity);
         }
+        var decoy = page with { Elements = [.. page.Elements, blank with { Id = "extra" }] };
+        Assert.Equal((0, 2), Count(LiveCheck.Compare(page, editor.State, decoy)));
         Assert.Equal((1, 2), Count(LiveCheck.Compare(page, editor.State, unmoved)));
         Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, editor.State)));
     });

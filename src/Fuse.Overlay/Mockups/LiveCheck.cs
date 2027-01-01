@@ -52,7 +52,9 @@ public static class LiveCheck
     /// <returns>Null when this is another page.</returns>
     private static Matches? Match(Mockup before, IReadOnlyDictionary<string, MockupElement> all, Mockup now)
     {
-        var free = now.Elements.Where(e => Key(e) is not null).GroupBy(e => Key(e)!).ToDictionary(g => g.Key, g => g.ToList());
+        // An unnamed control can confirm a cleared label near its old or intended position, but cannot identify a page.
+        static string? CandidateKey(MockupElement e) => Key(e) ?? (e.Control is { } control ? control + " " : null);
+        var free = now.Elements.Where(e => CandidateKey(e) is not null).GroupBy(e => CandidateKey(e)!).ToDictionary(g => g.Key, g => g.ToList());
         MockupElement[] named = [.. before.Elements.Where(e => Key(e) is not null)];
         if (named.Length == 0) return null;
         bool IsKept(MockupElement e) => all.TryGetValue(e.Id, out var w) && w.Text == e.Text;
@@ -72,7 +74,15 @@ public static class LiveCheck
             var want = all[e.Id];
             var old = Key(e)!;
             // The requested words may already be on a neighbour, as when two labels trade places.
-            if (Key(want) is { } reworded && reworded != old && Nearest(reworded, want.Bounds, e.Bounds) <= Nearest(old, want.Bounds, e.Bounds))
+            bool Prefer(string candidate)
+            {
+                var distance = Nearest(candidate, want.Bounds, e.Bounds);
+                var original = Nearest(old, want.Bounds, e.Bounds);
+                if (Key(want) is not null) return distance <= original;
+                // An unrelated blank button is weaker evidence than the old label at the same distance.
+                return distance < original && distance <= Math.Max(12, before.Source.Width / 40);
+            }
+            if (CandidateKey(want) is { } reworded && reworded != old && Prefer(reworded))
                 Take(reads, e, reworded, want.Bounds, e.Bounds);
             else Take(seen, e, old, want.Bounds, e.Bounds);
         }
@@ -163,7 +173,7 @@ public static class LiveCheck
                 if (groups.Count(g => g.Any(all.ContainsKey)) > 1) unnamed++;
                 continue;
             }
-            Say(IsColumn(boxes) == switched.IsColumn, Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), things[0].Bounds, FlawSeverity.Major);
+            Say(IsArranged(boxes, switched.IsColumn), Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), things[0].Bounds, FlawSeverity.Major);
         }
         foreach (var was in before.Elements.Where(e => !IsOvertaken(e.Id)))
         {
@@ -182,7 +192,8 @@ public static class LiveCheck
             var isMoved = tree.IsMoved(want, all, wanted.Arranged);
             var isPainted = was.FillHex != want.FillHex || was.TextHex != want.TextHex;
             // Else Fuse changed it along with something else, as the words on a panel that was painted dark.
-            var isAsked = retyped || isResized || isMoved || want.Angle != 0 || isPainted && !IsPaintedAlong(was, want);
+            var otherChange = isResized || isMoved || want.Angle != 0 || isPainted && !IsPaintedAlong(was, want);
+            var isAsked = retyped || otherChange;
             if (Key(was) is null)
             {
                 if (isAsked) unnamed++;
@@ -197,8 +208,8 @@ public static class LiveCheck
             if (retyped)
             {
                 var old = seen.GetValueOrDefault(was.Id);
-                // Words taken away are done when the old ones are gone; other capitals or spaces need a look at the very letters.
-                var isDone = Key(want) is null ? old is null : it is not null && Spaced(it.Text) == Spaced(want.Text);
+                // Removing words may remove plain text, but a button must still be there.
+                var isDone = Key(want) is null && was.Control is null ? old is null : it is not null && Spaced(it.Text) == Spaced(want.Text);
                 if (it is null && old is null && isOut) outOfView++;
                 else Say(isDone, Words.Get("CheckText", Name(was)), Words.Get("CheckTextNow", AiBrief.Clean(want.Text, AiBrief.MostOwnChars)), old?.Bounds ?? place, FlawSeverity.Major);
                 // With its old words it still tells whether the rest was done.
@@ -206,7 +217,11 @@ public static class LiveCheck
             }
             if (it is null)
             {
-                if (retyped) continue;
+                if (retyped)
+                {
+                    if (otherChange && !isOut) unnamed++;
+                    continue;
+                }
                 if (isOut) outOfView += isAsked ? 1 : 0;
                 // Something that did something and is not there is said below.
                 else if (was.Control is not null) asked++;
@@ -256,7 +271,7 @@ public static class LiveCheck
         }
         // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
         foreach (var was in before.Elements)
-            if (was.Control is not null && !IsOvertaken(was.Id) && all.TryGetValue(was.Id, out var kept) && kept.Text == was.Text && Key(was) is not null && !seen.ContainsKey(was.Id)
+            if (was.Control is not null && !IsOvertaken(was.Id) && all.TryGetValue(was.Id, out var kept) && (kept.Text == was.Text || Key(kept) is null) && Key(was) is not null && Found(was.Id) is null
                 && InView(was.Bounds) is { } spot)
                 left.Insert(0, new(Words.Get("CheckLost", Name(was)), Words.Get("CheckLostFix", was.Control), FlawSeverity.Critical, spot));
         // The user's words cannot be measured, so they judge them.
@@ -286,9 +301,19 @@ public static class LiveCheck
     private static PixelRect Around(PixelRect middle, PixelRect size) => size with { X = middle.X + (middle.Width - size.Width) / 2, Y = middle.Y + (middle.Height - size.Height) / 2 };
     private static bool IsPainted(Color? was, Color want, Color? now) => now is { } seen && Pixels.Distance(seen, want) is var off && off <= 24 && !(was is { } old && Pixels.Distance(seen, old) <= off);
 
-    /// <summary>One under another. A few pixels over each other do not make a column.</summary>
-    internal static bool IsColumn(IReadOnlyList<PixelRect> boxes) => boxes[0] is var first
-        && boxes.Skip(1).All(b => Math.Min(b.X + b.Width, first.X + first.Width) - Math.Max(b.X, first.X) > Math.Min(b.Width, first.Width) * .3);
+    /// <summary>Every pair must line up on one axis and stand apart on the other. A diagonal is neither a row nor a column.</summary>
+    internal static bool IsArranged(IReadOnlyList<PixelRect> boxes, bool column)
+    {
+        static bool Overlaps(int a, int sizeA, int b, int sizeB) =>
+            Math.Min(a + sizeA, b + sizeB) - Math.Max(a, b) > Math.Min(sizeA, sizeB) * .3;
+        for (var i = 1; i < boxes.Count; i++)
+            for (var j = 0; j < i; j++)
+            {
+                var (a, b) = (boxes[i], boxes[j]);
+                if (Overlaps(a.X, a.Width, b.X, b.Width) != column || Overlaps(a.Y, a.Height, b.Y, b.Height) == column) return false;
+            }
+        return boxes.Count >= 2;
+    }
 
     private static bool Close(int a, int b) => Math.Abs(a - b) <= Math.Max(8, b * .08);
 

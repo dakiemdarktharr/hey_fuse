@@ -7,7 +7,7 @@ use std::rc::Rc;
 use fuse_contracts::{Mockup, MockupArrangement, MockupElement, MockupKind, MockupMotion, MockupNote, PixelPoint, PixelRect};
 
 use super::art;
-use super::live_check::is_column;
+use super::live_check::is_arranged;
 use super::live_tree::{LiveTree, by_id, holds, smallest};
 use crate::drawing::ink;
 use crate::drawing::pixels::{area, hex};
@@ -847,7 +847,7 @@ impl Editor {
         let found = |thing: &Vec<MockupElement>| {
             union(&thing.iter().filter_map(|e| Some(self.tree().before(&e.id)?.bounds)).collect::<Vec<_>>())
         };
-        let is_as_found = || is_column(&things.iter().map(found).collect::<Vec<_>>()) == is_row;
+        let is_as_found = || is_arranged(&things.iter().map(found).collect::<Vec<_>>(), is_row);
         if back.is_none() && (page.arranged.len() == told || !is_as_found()) {
             let put = self.homes_on(&page, &all);
             page.arranged.push(MockupArrangement {

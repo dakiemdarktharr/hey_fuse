@@ -615,7 +615,7 @@ internal sealed class MockupEditor
         // One switched again no longer stands as it was told before. Switched back is as if never switched, also when only some of them are.
         var ids = all.Select(e => e.Id).ToHashSet();
         MockupArrangement[] others = [.. State.Arranged.Where(a => !a.Ids.Any(ids.Contains))];
-        var isBack = back is not null || others.Length < State.Arranged.Count && LiveCheck.IsColumn([.. things.Select(t => Union(t.Select(e => Tree.Before(e.Id)!.Bounds)))]) == isRow;
+        var isBack = back is not null || others.Length < State.Arranged.Count && LiveCheck.IsArranged([.. things.Select(t => Union(t.Select(e => Tree.Before(e.Id)!.Bounds)))], isRow);
         if (Commit(arranged with { Arranged = isBack ? others : [.. others, new([.. all.Select(e => e.Id)], isRow, [.. all.Select(e => e.Bounds)]) { Groups = [.. things.Select(t => t.Select(e => e.Id).ToArray())], Put = Homes() }] })) Arranges++;
         Changed?.Invoke();
 
