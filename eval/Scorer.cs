@@ -135,7 +135,8 @@ internal static class Scorer
         }
         bool Fits(Change want, GotStep s) => s.Action == want.Action && Target(s) == want.Target && (want.Args ?? []).All(a => s.Arguments.TryGetValue(a.Key, out var v) && Meets(v, a.Value));
         var missing = c.Need!.Where(n => !steps.Any(s => Fits(n, s))).ToList();
-        var extra = steps.Where(s => !c.Need!.Any(n => n.Action == s.Action && n.Target == Target(s)) && !(c.Allow ?? []).Any(a => Fits(a, s))).ToList();
+        // Repeating the same action on the same target can undo the result of a correct step.
+        var extra = steps.Where(s => !c.Need!.Any(n => Fits(n, s)) && !(c.Allow ?? []).Any(a => Fits(a, s))).ToList();
         return (missing, extra, unknown);
     }
 
