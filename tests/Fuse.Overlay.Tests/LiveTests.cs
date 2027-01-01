@@ -815,6 +815,24 @@ public class LiveTests
     });
 
     [Fact]
+    public void A_pending_removal_is_not_also_in_the_list_of_controls_to_keep() => Ui.Run(() =>
+    {
+        var page = Build();
+        var first = new MockupEditor(page);
+        first.Select(Part(page, "Book a seat").Id);
+        first.Remove();
+        var pin = Assert.Single(LiveCheck.Compare(page, first.State, page)!.Left);
+        var next = new MockupEditor(page);
+        next.Select(Part(page, "See the dates").Id);
+        next.Nudge(0, 100);
+        var copy = Brief(page, next.State, pin);
+        Assert.Contains("Remove it", copy);
+        var keep = copy.Split("Must go on working:")[1];
+        Assert.Contains("See the dates", keep);
+        Assert.DoesNotContain("Book a seat", keep);
+    });
+
+    [Fact]
     public void Keeping_a_button_replaces_its_removal_in_both_copies() => Ui.Run(() =>
     {
         var page = Build();

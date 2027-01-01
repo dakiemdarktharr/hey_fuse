@@ -789,6 +789,22 @@ fn a_selection_stays_on_the_picture_at_every_edge() {
 }
 
 #[test]
+fn a_pending_removal_is_not_also_in_the_list_of_controls_to_keep() {
+    let page = live();
+    let mut first = Editor::new(page.clone());
+    first.select(Some(&named(&page, "Book a seat").id));
+    first.remove();
+    let left = check(&page, &first, &page).left;
+    let mut next = Editor::new(page.clone());
+    next.select(Some(&named(&page, "See the dates").id));
+    next.nudge(0, 100);
+    let copy = brief(&page, next.state(), &left);
+    assert!(copy.contains("Remove it"));
+    let keep = copy.split_once("Must go on working:").unwrap().1;
+    assert!(keep.contains("See the dates") && !keep.contains("Book a seat"), "{keep}");
+}
+
+#[test]
 fn keeping_a_button_replaces_its_removal_in_both_copies() {
     let page = live();
     let id = &named(&page, "Book a seat").id;

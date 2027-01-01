@@ -165,6 +165,24 @@ fn plans_that_cannot_work_change_nothing() {
 }
 
 #[test]
+fn changing_text_does_not_lose_or_redirect_a_later_target() {
+    let original = "Doanh thu quý 3";
+    for (target, words) in [(original, "Changed"), ("#3", "Changed"), ("#4", original)] {
+        let (editor, app) = editor();
+        let steps = [
+            step("set_text", &[("shape", target), ("text", words)]),
+            step("place", &[("shape", "doanh thu  quý 3"), ("x", "80")]),
+        ];
+        apply(&editor, &steps).unwrap();
+        assert_eq!(title(&app), words);
+        assert_eq!(app.model(|m| m.slides[0].shapes[0].place[0]), 80.0);
+        assert_eq!(app.model(|m| m.slides[0].shapes[1].place[0]), 40.0);
+        undo(&editor).unwrap();
+        assert_eq!(title(&app), original);
+    }
+}
+
+#[test]
 fn a_bad_cell_is_caught_before_the_title_changes() {
     let (editor, app) = editor();
     for (row, column) in [("3", "1"), ("1", "3")] {

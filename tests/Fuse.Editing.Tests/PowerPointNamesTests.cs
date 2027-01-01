@@ -32,6 +32,31 @@ public class PowerPointNamesTests
         foreach (var step in steps) session.Apply(step);
     }
 
+    [Theory]
+    [InlineData("Original", "Changed")]
+    [InlineData("#2", "Changed")]
+    [InlineData("#3", "Original")]
+    public void Changing_text_does_not_lose_or_redirect_a_later_target(string target, string words)
+    {
+        var window = new Window();
+        var shapes = window.View.Slide.Shapes;
+        var title = shapes.AddShape(17, 40, 0, 100, 30);
+        title.TextFrame.Text = "Original";
+        var body = shapes.AddShape(17, 10, 50, 100, 30);
+        body.TextFrame.Text = "Body";
+        var steps = PowerPointActions.All.Check(new EditPlan("s", DesignApp.PowerPoint,
+        [
+            ActionSetTests.Step("set_text", ("shape", target), ("text", words)),
+            ActionSetTests.Step("place", ("shape", "original"), ("x", "80")),
+        ]));
+        var session = new PowerPointSession(new object(), window, new PictureShelf(), null);
+        session.CheckTargets(steps);
+        foreach (var step in steps) session.Apply(step);
+        Assert.Equal(80, title.Left);
+        Assert.Equal(10, body.Left);
+        Assert.Equal(words, (target == "#3" ? body : title).TextFrame.Text);
+    }
+
     private static void Preflight(params EditStep[] plan)
     {
         var window = new Window();
@@ -81,6 +106,7 @@ public class PowerPointNamesTests
 
     public sealed class Grid
     {
+        public string Text { get; set; } = "";
         public Grid Rows => this;
         public Grid Columns => this;
         public int Count => 2;
@@ -149,6 +175,7 @@ public class PowerPointNamesTests
         public float Top { get; set; }
         public float Width { get; set; }
         public float Height { get; set; }
+        public int LockAspectRatio => 0;
         public int HasTable => Type == 19 ? -1 : 0;
         public int HasTextFrame => Type == 17 ? -1 : 0;
         public Shelf GroupItems { get; } = new();

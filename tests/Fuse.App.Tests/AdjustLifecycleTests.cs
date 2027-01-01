@@ -210,6 +210,95 @@ public partial class ConductorTests
         Assert.Equal(0, desk.Revisions);
     }
 
+    private static readonly LiveSamples.Part[] Buttons =
+    [
+        new("Button", "Save", new(40, 40, 80, 30), LiveSamples.Green, Colors.White, 16),
+        new("Link", "Help", new(200, 40, 60, 20), null, LiveSamples.Green, 16),
+        new("Link", "About", new(300, 70, 60, 20), null, LiveSamples.Green, 16),
+        new("Link", "FAQ", new(400, 100, 60, 20), null, LiveSamples.Green, 16),
+    ];
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_unrelated_copy_does_not_ask_to_restore_a_removed_button(bool together)
+    {
+        using var desk = new Desk();
+        desk.Open(Buttons, Cafe);
+        await desk.Adjust();
+        desk.Edit("Save", (editor, _) => editor.Remove());
+        desk.Copy();
+        desk.Close();
+        await desk.Adjust();
+        desk.Edit("Help", (editor, _) => editor.Nudge(0, 100));
+        desk.Copy();
+        desk.Close();
+        var remaining = Buttons.Skip(1);
+        if (!together)
+        {
+            desk.Open(remaining, Cafe);
+            await desk.Adjust();
+            Assert.Contains("Help", Assert.Single(desk.Pinned));
+            desk.Close();
+        }
+        var moved = With(remaining, "Help", p => p with { Place = new(200, 140, 60, 20) });
+        desk.Open(moved, Cafe);
+        await desk.Adjust();
+        Assert.Empty(desk.Pinned);
+        Assert.Equal("Every change is there.", desk.Said);
+        desk.Close();
+        await desk.Adjust();
+        Assert.Null(desk.Said);
+        Assert.Empty(desk.Pinned);
+    }
+
+    [Fact]
+    public async Task Losing_another_control_is_still_reported()
+    {
+        using var desk = new Desk();
+        desk.Open(Buttons, Cafe);
+        await desk.Adjust();
+        desk.Edit("Save", (editor, _) => editor.Remove());
+        desk.Copy();
+        desk.Close();
+        await desk.Adjust();
+        desk.Edit("Help", (editor, _) => editor.Nudge(0, 100));
+        desk.Copy();
+        desk.Close();
+        desk.Open(With(Buttons.Skip(1).Take(2), "Help", p => p with { Place = new(200, 140, 60, 20) }), Cafe);
+        await desk.Adjust();
+        Assert.Contains("FAQ", Assert.Single(desk.Pinned));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_cleared_label_is_recognized_across_copies_only_near_the_button(bool moveFirst)
+    {
+        using var desk = new Desk();
+        desk.Open(Buttons, Cafe);
+        foreach (var moving in new[] { moveFirst, !moveFirst })
+        {
+            await desk.Adjust();
+            if (moving) desk.Edit("Save", (editor, _) => editor.Nudge(0, 10));
+            else desk.Edit("Save", (editor, button) => editor.Retype(button.Id, ""));
+            desk.Copy();
+            desk.Close();
+        }
+        foreach (var y in new[] { 400, 50 })
+        {
+            desk.Open(With(Buttons, "Save", p => p with { Name = "", Place = new(40, y, 80, 30) }), Cafe);
+            await desk.Adjust();
+            if (y == 400) Assert.Contains(desk.Pinned, title => title.Contains("gone", StringComparison.Ordinal));
+            else
+            {
+                Assert.Equal("Every change is there.", desk.Said);
+                Assert.Empty(desk.Pinned);
+            }
+            desk.Close();
+        }
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

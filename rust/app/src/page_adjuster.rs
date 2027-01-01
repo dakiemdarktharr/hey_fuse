@@ -311,6 +311,77 @@ mod tests {
         assert_eq!(buttons, ["OK"]);
     }
 
+    fn buttons() -> Rig {
+        let rig = Rig::page();
+        rig.screen.with(|s| {
+            s.elements.push(part(3, "Link", "About", PixelRect::new(300, 70, 60, 20)));
+            s.elements.push(part(4, "Link", "FAQ", PixelRect::new(300, 110, 60, 20)));
+        });
+        rig
+    }
+
+    #[test]
+    fn an_unrelated_copy_does_not_ask_to_restore_a_removed_button() {
+        for together in [true, false] {
+            let rig = buttons();
+            rig.copy(|p| p.elements.retain(|e| e.text.as_deref() != Some("Save")));
+            rig.copy(|p| named(p, "Help").bounds.y += 100);
+            rig.screen.with(|s| s.elements.retain(|e| e.name != "Save"));
+            if !together {
+                rig.adjust();
+                assert_eq!(rig.pinned().len(), 1);
+                assert!(rig.pinned()[0].contains("Help"));
+            }
+            rig.screen.with(|s| s.elements[0].bounds.y += 100);
+            rig.adjust();
+            assert!(rig.pinned().is_empty(), "{:?}", rig.pinned());
+            assert_eq!(rig.said().unwrap(), "Every change is there.");
+            rig.adjust();
+            assert!(rig.said().is_none() && rig.pinned().is_empty());
+        }
+    }
+
+    #[test]
+    fn losing_another_control_is_still_reported() {
+        let rig = buttons();
+        rig.copy(|p| p.elements.retain(|e| e.text.as_deref() != Some("Save")));
+        rig.copy(|p| named(p, "Help").bounds.y += 100);
+        rig.screen.with(|s| {
+            s.elements[1].bounds.y += 100;
+            s.elements.retain(|e| e.name != "Save" && e.name != "FAQ");
+        });
+        rig.adjust();
+        assert_eq!(rig.pinned().len(), 1);
+        assert!(rig.pinned()[0].contains("FAQ"));
+    }
+
+    #[test]
+    fn a_cleared_label_is_recognized_across_copies_only_near_the_button() {
+        for move_first in [true, false] {
+            let rig = buttons();
+            for moving in [move_first, !move_first] {
+                rig.copy(|p| {
+                    let save = named(p, "Save");
+                    if moving {
+                        save.bounds.y += 10;
+                    } else {
+                        save.text = Some(String::new());
+                    }
+                });
+            }
+            rig.screen.with(|s| {
+                s.elements[0].name.clear();
+                s.elements[0].bounds.y = 240;
+            });
+            rig.adjust();
+            assert!(rig.pinned().iter().any(|title| title.contains("gone")));
+            rig.screen.with(|s| s.elements[0].bounds.y = 50);
+            rig.adjust();
+            assert_eq!(rig.said().unwrap(), "Every change is there.");
+            assert!(rig.pinned().is_empty());
+        }
+    }
+
     #[test]
     fn a_move_and_a_rename_in_separate_copies_both_count() {
         for move_first in [false, true] {
