@@ -111,7 +111,7 @@ mathutils.Vector = tuple
 sys.modules.update({"bpy": bpy, "bpy.app": bpy.app, "bpy.app.handlers": bpy.app.handlers, "bmesh": types.ModuleType("bmesh"), "mathutils": mathutils})
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "plugins" / "blender"))
 
-from fuse_bridge import plan  # noqa: E402
+from fuse_bridge import actions, plan  # noqa: E402
 from fuse_bridge.actions import Refused  # noqa: E402
 
 
@@ -178,6 +178,41 @@ class PlanTests(unittest.TestCase):
         plans.finish({})
         self.refused("changed", plans.undo)
         self.assertEqual(other.location[0], 0)
+
+    def test_a_step_that_is_refused_has_changed_nothing(self):
+        sheet = thing("Sheet", Mesh(4))
+        sheet.dimensions, sheet.scale = (2.0, 2.0, 0.0), [1.0, 1.0, 1.0]
+        socket = lambda value, is_linked=False: types.SimpleNamespace(default_value=value, is_linked=is_linked)
+        inputs = {"Base Color": socket((1, 1, 1, 1)), "Metallic": socket(0), "Roughness": socket(0.5, is_linked=True)}
+        node = types.SimpleNamespace(type="BSDF_PRINCIPLED", inputs=inputs)
+        look = types.SimpleNamespace(name="Look", users=1, is_editable=True, node_tree=types.SimpleNamespace(nodes=[node], links=[]))
+        sheet.data.materials, sheet.active_material = [look], look
+        open_blender(scene("Scene", sheet))
+        plans = plan.Plans()
+        steps = [{"action": "resize", "arguments": {"object": "Sheet", "width": 4, "height": 1}},
+                 {"action": "set_material", "arguments": {"object": "Sheet", "color": "#FF0000", "roughness": 0.1}}]
+        for step, code in zip(steps, ("flat", "shader")):
+            self.refused(code, lambda request: actions.run(bpy.context.scene, bpy.context.view_layer, request), step)
+        self.assertEqual(sheet.scale, [1.0, 1.0, 1.0])
+        self.assertEqual(inputs["Base Color"].default_value, (1, 1, 1, 1))
+
+    def test_an_object_is_found_by_the_name_it_was_described_with(self):
+        screen, other = thing('Screen 24"', Mesh(8)), thing("Other", Mesh(8))
+        screen.dimensions = other.dimensions = (1.0, 1.0, 1.0)
+        first = scene("Scene", screen, other)
+        open_blender(first)
+        plans = plan.Plans()
+        step = {"action": "move", "arguments": {"object": "Screen 24'", "x": 3}}
+        plans.start({"steps": [step]})
+        plans.step({"step": step})
+        plans.finish({})
+        self.assertEqual((screen.location[0], other.location[0]), (3, 0))
+        # With that very name on another object, that one is meant; with two that read the same, nobody knows.
+        first.objects.append(thing("Screen 24'", Mesh(8)))
+        self.assertIs(actions.find(first, {"object": "Screen 24'"}), first.objects[2])
+        first.objects[2].name = 'Lamp "A"'
+        first.objects.append(thing("Lamp 'A\"", Mesh(8)))
+        self.refused("missing", lambda request: actions.find(first, request), {"object": "Lamp 'A'"})
 
 
 if __name__ == "__main__":

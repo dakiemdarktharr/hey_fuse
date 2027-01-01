@@ -92,7 +92,11 @@ impl Bridge for BlenderLink {
                 Err(RecvTimeoutError::Timeout) => {
                     hang_up(&line);
                     let is_stopped = stop_at.is_some_and(|stop| stop <= time_out_at);
-                    return Err(if is_stopped { BridgeError::Stopped } else { silent("Blender did not answer in time.") });
+                    return Err(match is_stopped {
+                        true if patience.cancel.is_cancelled() && !patience.grace.is_zero() => BridgeError::GivenUp,
+                        true => BridgeError::Stopped,
+                        false => silent("Blender did not answer in time."),
+                    });
                 }
                 Err(RecvTimeoutError::Disconnected) => return Err(silent("The request to Blender ended without an answer.")),
             }
@@ -195,7 +199,8 @@ mod tests {
     fn wait_for_nothing(patience: &Patience) -> Duration {
         let (link, served) = blender(|mut stream| assert_eq!(stream.read(&mut [0]).unwrap(), 0));
         let started = Instant::now();
-        assert_eq!(link.send("step", values(), patience), Err(BridgeError::Stopped));
+        let end = if patience.grace.is_zero() { BridgeError::Stopped } else { BridgeError::GivenUp };
+        assert_eq!(link.send("step", values(), patience), Err(end));
         let waited = started.elapsed();
         served.join().unwrap();
         waited

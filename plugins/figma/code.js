@@ -6,6 +6,7 @@ const MAX_TEXT = 600;
 const MAX_STEPS = 60;
 const FAR = 100000;
 const ABANDONED_MS = 60000;
+const LATE_MS = 500;
 
 /** A request that was turned down. Fuse turns the code into a sentence for the user. */
 class Refused extends Error {
@@ -295,6 +296,7 @@ async function look(ids) {
 let plan = null; // running
 let done = null; // finished, can be undone
 let userChanged = false;
+let changedAt = 0;
 const watchedPages = new Set();
 
 // A look at another page changes nothing; what is changed there does.
@@ -305,7 +307,10 @@ function watch(page) {
   watchedPages.add(page.id);
   page.on("nodechange", event => {
     // Other people's changes are not in this user's undo list.
-    if (event.nodeChanges.some(change => change.origin === "LOCAL")) userChanged = true;
+    if (event.nodeChanges.some(change => change.origin === "LOCAL")) {
+      userChanged = true;
+      changedAt = Date.now();
+    }
   });
 }
 
@@ -316,9 +321,10 @@ async function finish() {
   figma.commitUndo();
   const ids = Object.keys(ended.before);
   done = { ids, before: JSON.stringify(ended.before), after: await look(ids) };
-  // Figma reports the plan's own changes a moment later.
+  // Figma reports the plan's own changes a moment later. One long after its last step is the user's: Fuse may have given up on the
+  // plan without closing it.
   await pause(150);
-  userChanged = false;
+  userChanged = changedAt > ended.touched + LATE_MS;
 }
 
 const COMMANDS = {
@@ -336,7 +342,11 @@ const COMMANDS = {
       before: {},
       page: figma.currentPage.id,
       touched: Date.now(),
-      created(node) { if (!(node.id in this.before)) this.before[node.id] = null; },
+      added: [],
+      created(node) {
+        this.added.push(node);
+        if (!(node.id in this.before)) this.before[node.id] = null;
+      },
     };
     const added = [];
     for (const step of steps) {
@@ -362,7 +372,16 @@ const COMMANDS = {
     const values = step.arguments;
     const node = values.node === undefined ? null : await find(plan, values.node);
     if (!node && step.action.indexOf("add_") !== 0) throw new Refused("bad", "node is missing");
-    await ACTIONS[step.action](plan, node, values);
+    plan.added = [];
+    try {
+      await ACTIONS[step.action](plan, node, values);
+    } catch (error) {
+      // A step that was refused leaves nothing behind.
+      for (const made of plan.added) if (!made.removed) made.remove();
+      throw error;
+    } finally {
+      plan.touched = Date.now();
+    }
   },
 
   async finish() {

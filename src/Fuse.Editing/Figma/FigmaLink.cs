@@ -42,8 +42,8 @@ internal sealed class FigmaLink : IDisposable
 
     public IReadOnlyList<IBridge> Connected()
     {
-        foreach (var (id, session) in _sessions) if (session.IsGone) _sessions.TryRemove(id, out _);
-        return [.. _sessions.Values];
+        // One that is gone is kept: when its window comes back, the plan it ran is still there to undo.
+        return [.. _sessions.Values.Where(s => !s.IsGone)];
     }
 
     public void Dispose() => _listener.Close();

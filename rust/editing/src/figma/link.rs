@@ -43,9 +43,8 @@ impl FigmaLink {
     }
 
     pub fn connected(&self) -> Vec<Arc<Session>> {
-        let mut sessions = self.desk.sessions.lock().unwrap();
-        sessions.retain(|_, session| !session.is_gone());
-        sessions.values().cloned().collect()
+        // One that is gone is kept: when its window comes back, the plan it ran is still there to undo.
+        self.desk.sessions.lock().unwrap().values().filter(|session| !session.is_gone()).cloned().collect()
     }
 }
 
@@ -344,7 +343,10 @@ impl Deadlines {
             return Wait::Over(Ok(answer));
         }
         let answer_by = *self.answer_by.get_or_insert(now + ANSWER_TIMEOUT);
-        if is_over(self.grace_ends) || is_over(self.limit) {
+        if is_over(self.grace_ends) {
+            return Wait::Over(Err(BridgeError::GivenUp));
+        }
+        if is_over(self.limit) {
             return Wait::Over(Err(BridgeError::Stopped));
         }
         if answer_by <= now {
