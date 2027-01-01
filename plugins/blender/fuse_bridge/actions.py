@@ -419,6 +419,8 @@ def check(scene, steps):
             if name not in added:
                 check_reference(scene, values)
                 name = find(scene, values, action=action).name
+                if name in removed:
+                    raise Refused("missing", f"{name} was deleted earlier in the plan", name)
             if action == "delete":
                 added.discard(name)
                 removed.add(name)

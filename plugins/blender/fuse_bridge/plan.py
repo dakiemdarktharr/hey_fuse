@@ -205,7 +205,9 @@ def fingerprint(scene, shapes=None):
                  tuple((m.name, m.type, tuple(plain(getattr(m, p.identifier)) for p in m.bl_rna.properties
                                              if p.type in {"FLOAT", "INT", "BOOLEAN", "ENUM"} and not p.is_readonly and not getattr(p, "is_enum_flag", False)))
                        for m in o.modifiers),
-                 tuple((s.material.name, plain(s.material.diffuse_color), nodes_of(s.material.node_tree)) if s.material else None for s in o.material_slots)]
+                 # Solid view stores its own values independently of the shader inputs.
+                 tuple((s.material.name, plain(s.material.diffuse_color), plain(s.material.metallic), plain(s.material.roughness),
+                        nodes_of(s.material.node_tree)) if s.material else None for s in o.material_slots)]
         data = o.data
         if o.type == "MESH" and o.mode == "OBJECT":
             key = data.as_pointer()

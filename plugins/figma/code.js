@@ -393,22 +393,36 @@ const COMMANDS = {
         if (!(node.id in this.before)) this.before[node.id] = null;
       },
     };
-    const added = [];
+    // A planned layer has no Figma id yet. Give each creation its own identity so
+    // recreating a name never brings the old layer or any of its children back.
+    const added = new Map();
+    const deleted = new Set();
+    async function lineage(reference) {
+      let path = added.get(reference);
+      if (!path) {
+        const node = await find(next, reference);
+        next.nodes.set(node.id, node);
+        next.before[node.id] = snapshot(node);
+        path = [];
+        for (let layer = node; layer && layer.type !== "PAGE"; layer = layer.parent) path.push(layer.id);
+      }
+      if (path.some(id => deleted.has(id))) throw new Refused("missing", "a previous step removed this layer", reference);
+      return path;
+    }
     for (const step of steps) {
-      const values = read(step).arguments;
+      const { action, arguments: values } = read(step);
       // Validate supplied words before any step runs, including references to layers added earlier.
       const name = words(values, "name", 60);
       words(values, "font", 80);
       words(values, "style", 80);
       words(values, "text", 5000);
       paint(values, "color");
-      for (const key of ["node", "parent"])
-        if (words(values, key, 200) !== null && added.indexOf(values[key]) < 0) {
-          const node = await find(next, values[key]);
-          next.nodes.set(node.id, node);
-          next.before[node.id] = snapshot(node);
-        }
-      if (name !== null) added.push(name);
+      const node = words(values, "node", 200);
+      const parent = words(values, "parent", 200);
+      const target = node === null ? null : await lineage(node);
+      const ancestors = parent === null ? [] : await lineage(parent);
+      if (action === "delete" && target) deleted.add(target[0]);
+      if (action.indexOf("add_") === 0 && name !== null) added.set(name, [{}].concat(ancestors));
     }
     checkPage(next);
     figma.commitUndo();
