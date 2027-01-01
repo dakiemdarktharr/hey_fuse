@@ -32,6 +32,7 @@ public sealed class BlenderEditor(TimeSpan? stepPause = null, string? bridgeFold
         "switched" => "Another scene was opened in Blender, so Fuse stopped. To undo the earlier steps, go back to the first scene.",
         "taken" => $"The file already has \"{name}\", so Fuse didn't add another. Ask again.",
         "linked" => $"\"{name}\" comes from another file and can't be changed here. Edit the original file.",
+        "shared" => $"\"{name}\" belongs to several scenes. Make a separate copy for this scene before editing it.",
         "animated" => $"\"{name}\" is animated, so the change would be overwritten. Edit its keyframes or clear the animation first.",
         "flat" => $"\"{name}\" is flat in that direction, so it can't be resized that way.",
         "materials" => $"\"{name}\" has several materials, so Fuse can't tell which to change. Change it in Material Properties.",

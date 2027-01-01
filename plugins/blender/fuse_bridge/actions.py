@@ -87,13 +87,11 @@ def find(scene, values, kinds=None):
         raise Refused("kind", f"{name} is a {found.type}", name)
     if not found.is_editable or (found.data is not None and not found.data.is_editable):
         raise Refused("linked", f"{name} comes from another file", name)
-    return found
-
-
-def movable(scene, values):
-    found = find(scene, values)
+    # The very same object can belong to several scenes. Copying its data would still change them all.
+    if len(getattr(found, "users_scene", ())) > 1:
+        raise Refused("shared", f"{found.name} belongs to more than one scene", found.name)
     animation = found.animation_data
-    if animation and (animation.action or animation.drivers):
+    if animation and (animation.action or animation.drivers or getattr(animation, "nla_tracks", ())):
         raise Refused("animated", f"{found.name} has animation that would override the change", found.name)
     return found
 
@@ -120,7 +118,7 @@ def link(scene, layer, data, values, default_name):
 
 
 def move(scene, layer, values):
-    found = movable(scene, values)
+    found = find(scene, values)
     for i, axis in enumerate("xyz"):
         value = number(values, axis, -FAR, FAR)
         if value is not None:
@@ -128,7 +126,7 @@ def move(scene, layer, values):
 
 
 def rotate(scene, layer, values):
-    found = movable(scene, values)
+    found = find(scene, values)
     turned = found.rotation_euler.copy() if len(found.rotation_mode) == 3 else found.matrix_basis.to_euler()
     for i, axis in enumerate("xyz"):
         value = number(values, axis, -3600, 3600)
@@ -148,7 +146,7 @@ def turn_to(found, euler):
 
 
 def resize(scene, layer, values):
-    found = movable(scene, values)
+    found = find(scene, values)
     wanted = [number(values, key, 0.0001, FAR) for key in ("width", "depth", "height")]
     factor = number(values, "factor", 0.001, 1000)
     if factor is not None:
@@ -271,7 +269,6 @@ def set_light(scene, layer, values):
 
 def aim(scene, layer, values):
     found = find(scene, values, ("CAMERA", "LIGHT"))
-    movable(scene, values)
     target = Vector([number(values, axis, -FAR, FAR, 0) for axis in "xyz"])
     layer.update()
     direction = target - found.matrix_world.translation
@@ -352,10 +349,7 @@ def check(scene, steps):
         if action == "resize" and "factor" in values and any(axis in values for axis in ("width", "depth", "height")):
             raise Refused("bad", "give factor or sizes, not both")
         if "object" in values and values["object"] not in added:
-            if action in ("move", "rotate", "resize", "aim"):
-                movable(scene, values)
-            else:
-                find(scene, values)
+            find(scene, values)
         name = words(values, "name", 60)
         if name is not None:
             added.add(name)

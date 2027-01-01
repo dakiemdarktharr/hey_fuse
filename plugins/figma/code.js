@@ -87,6 +87,24 @@ async function find(plan, wanted) {
   return node;
 }
 
+// The active page alone cannot tell whether the user changed a layer while we waited.
+// Take the baseline immediately before each wait, including any work this step has already done.
+function beforeWait(plan, node) {
+  const baseline = plan.snapshot();
+  const created = plan.added.includes(node) ? snapshot(node) : null;
+  return () => {
+    checkPage(plan);
+    let parent = node;
+    while (parent && !parent.removed && parent.type !== "PAGE" && !parent.locked) parent = parent.parent;
+    if ((node && (!parent || parent.removed || parent.id !== plan.page)) || plan.snapshot() !== baseline ||
+        (node && node.type === "TEXT" && node.hasMissingFont)) {
+      userChanged = true;
+      if (created && !node.removed && snapshot(node) !== created) plan.added = plan.added.filter(n => n !== node);
+      throw new Refused("changed", "a layer changed while loading resources");
+    }
+  };
+}
+
 function supports(node, property) {
   if (!(property in node)) throw new Refused("kind", node.type + " has no " + property, node.name);
 }
@@ -126,9 +144,10 @@ async function styleText(plan, node, values) {
   const color = paint(values, "color");
   if (family || style) {
     const current = node.fontName === figma.mixed ? node.getRangeFontName(0, 1) : node.fontName;
+    const verify = beforeWait(plan, node);
     const font = await pickFont(family, style, current);
     await figma.loadFontAsync(font);
-    checkPage(plan);
+    verify();
     node.fontName = font;
   }
   if (size !== null) node.fontSize = size;
@@ -155,7 +174,9 @@ async function add(plan, node, values, fallbackName) {
   plan.created(node);
   let parent = figma.currentPage;
   if (values.parent !== undefined) {
+    const verify = beforeWait(plan, node);
     parent = await find(plan, values.parent);
+    verify();
     if (!("appendChild" in parent) || parent.type === "INSTANCE") throw new Refused("kind", "cannot hold other layers", parent.name);
   }
   checkPage(plan);
@@ -172,8 +193,9 @@ async function add(plan, node, values, fallbackName) {
 const ACTIONS = {
   async set_text(plan, node, values) {
     const text = needed(words(values, "text", 5000), "text").replace(/\r\n?/g, "\n");
+    const verify = beforeWait(plan, node);
     await openText(node);
-    checkPage(plan);
+    verify();
     const lines = text.split("\n");
     const old = node.characters.split("\n");
     if (lines.length === 1 || lines.length !== old.length || lines.some(l => !l) || old.some(l => !l)) {
@@ -190,7 +212,9 @@ const ACTIONS = {
     }
   },
   async set_font(plan, node, values) {
+    const verify = beforeWait(plan, node);
     await openText(node);
+    verify();
     await styleText(plan, node, values);
   },
   async set_fill(plan, node, values) {
@@ -207,8 +231,11 @@ const ACTIONS = {
     const x = number(values, "x", -FAR, FAR);
     const y = number(values, "y", -FAR, FAR);
     if ((x !== null || y !== null) && placedByParent(node)) throw new Refused("auto_layout", "its parent uses auto layout", node.name);
-    if (node.type === "TEXT") await openText(node);
-    checkPage(plan);
+    if (node.type === "TEXT") {
+      const verify = beforeWait(plan, node);
+      await openText(node);
+      verify();
+    }
     resize(node, values);
     if (x !== null) node.x = x;
     if (y !== null) node.y = y;
@@ -241,8 +268,9 @@ const ACTIONS = {
     const text = needed(words(values, "text", 5000), "text");
     const node = figma.createText();
     plan.created(node);
+    const verify = beforeWait(plan, node);
     await figma.loadFontAsync(node.fontName);
-    checkPage(plan);
+    verify();
     node.characters = text.replace(/\r\n?/g, "\n");
     await styleText(plan, node, values);
     checkPage(plan);
@@ -264,8 +292,9 @@ const ACTIONS = {
   async add_image(plan, _, values) {
     if (typeof values.picture !== "string") throw new Refused("bad", "picture is missing");
     const image = figma.createImage(figma.base64Decode(values.picture));
+    const verify = beforeWait(plan, null);
     const size = await image.getSizeAsync();
-    checkPage(plan);
+    verify();
     const width = number(values, "width", 0.01, FAR);
     const height = number(values, "height", 0.01, FAR);
     const node = figma.createRectangle();
@@ -292,7 +321,7 @@ function snapshot(node) {
   // Empty text has no styled segments, but it still has a font for the next character.
   if (node.type === "TEXT" && !node.characters.length) properties.push("fontName", "fontSize");
   const facts = properties.map(p => (p in node ? (node[p] === figma.mixed ? "mixed" : node[p]) : null));
-  facts.push(node.parent ? [node.parent.id, node.parent.children.indexOf(node)] : null);
+  facts.push(node.parent ? [node.parent.id, node.parent.children.indexOf(node), node.parent.layoutMode] : null);
   if (node.type === "TEXT") facts.push(node.getStyledTextSegments(["fontName", "fontSize", "fills", "textDecoration", "textCase", "letterSpacing", "lineHeight", "hyperlink", "listOptions"]));
   if ("children" in node) facts.push(node.children.map(child => child.id));
   return JSON.stringify(facts);
@@ -417,7 +446,7 @@ const COMMANDS = {
       throw error;
     } finally {
       // A later user edit must not become part of the plan while we wait for finish.
-      plan.after = plan.snapshot();
+      if (!userChanged) plan.after = plan.snapshot();
       plan.touched = Date.now();
     }
   },

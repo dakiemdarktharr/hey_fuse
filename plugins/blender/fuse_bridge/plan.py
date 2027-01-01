@@ -215,7 +215,9 @@ def fingerprint(scene, shapes=None):
         elif o.type == "LIGHT":
             facts += [data.type, plain(data.energy), plain(data.color)]
         elif o.type == "CAMERA":
-            facts += [plain(data.lens)]
+            facts += [plain(getattr(data, key, None)) for key in (
+                "type", "lens", "ortho_scale", "shift_x", "shift_y", "clip_start", "clip_end",
+                "sensor_fit", "sensor_width", "sensor_height")]
         objects.append(tuple(facts))
     world = scene.world
     camera = scene.camera

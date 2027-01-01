@@ -85,6 +85,7 @@ impl Connector for Blender {
             }
             "taken" => format!("The file already has \"{name}\", so Fuse didn't add another. Ask again."),
             "linked" => format!("\"{name}\" comes from another file and can't be changed here. Edit the original file."),
+            "shared" => format!("\"{name}\" belongs to several scenes. Make a separate copy for this scene before editing it."),
             "animated" => {
                 format!("\"{name}\" is animated, so the change would be overwritten. Edit its keyframes or clear the animation first.")
             }
