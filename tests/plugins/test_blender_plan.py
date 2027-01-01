@@ -3,6 +3,7 @@
     python tests/plugins/test_blender_plan.py
 """
 import contextlib
+import copy
 import pathlib
 import sys
 import types
@@ -220,6 +221,56 @@ class PlanTests(unittest.TestCase):
         plans.finish({})
         self.refused("changed", plans.undo)
         self.assertEqual((cube.location[0], other.location[0]), (1, 42))
+
+    def test_mixed_resize_is_refused_before_the_first_move(self):
+        for axis in ("width", "depth", "height"):
+            cube = thing("Cube", Mesh(8))
+            open_blender(scene("Room", cube))
+            plans = plan.Plans()
+            steps = [move(1), {"action": "resize", "arguments": {"object": "Cube", axis: 3, "factor": 2}}]
+            with self.assertRaises(Refused) as caught:
+                plans.start({"steps": steps})
+                for step in steps:
+                    plans.step({"step": step})
+            self.assertEqual(caught.exception.code, "bad")
+            self.assertEqual(cube.location[0], 0)
+            self.refused("closed", plans.finish)
+
+    def test_global_undo_checks_read_shared_geometry_once_per_snapshot(self):
+        shared = Mesh(8)
+        open_blender(scene("A", thing("One", shared)), scene("B", thing("Two", shared)))
+        self.assertEqual(set(plan.file_state()), {"A", "B"})
+        self.assertEqual(shared.reads, 1)
+
+    def test_background_changes_only_the_open_scene_even_when_the_world_is_shared(self):
+        first, second = scene("A"), scene("B")
+        inputs = {"Color": types.SimpleNamespace(is_linked=False, default_value=(0, 0, 0, 1)),
+                  "Strength": types.SimpleNamespace(is_linked=False, default_value=1)}
+        tree = types.SimpleNamespace(nodes=[types.SimpleNamespace(type="BACKGROUND", inputs=inputs)])
+        world = types.SimpleNamespace(name="Sky", color=(0, 0, 0), node_tree=tree, is_editable=True, users=2)
+        world.copy = lambda: copy.deepcopy(world)
+        first.world = second.world = world
+        open_blender(first, second)
+        actions.set_background(first, None, {"color": "#FFFFFF", "strength": 3})
+        self.assertEqual(tuple(first.world.color), (1, 1, 1))
+        self.assertEqual(first.world.node_tree.nodes[0].inputs["Strength"].default_value, 3)
+        self.assertEqual(tuple(second.world.color), (0, 0, 0))
+        self.assertEqual(inputs["Color"].default_value, (0, 0, 0, 1))
+        self.assertEqual(inputs["Strength"].default_value, 1)
+
+    def test_undo_protects_edits_in_other_scenes_with_or_without_an_undo_entry(self):
+        for pushed in (False, True):
+            cube, other = thing("Cube", Mesh(8)), thing("Other", Mesh(8))
+            open_blender(scene("A", cube), scene("B", other))
+            plans = plan.Plans()
+            plans.start({"steps": [move(1)]})
+            plans.step({"step": move(1)})
+            plans.finish({})
+            other.location[0] = 42
+            if pushed:
+                bpy.ops.ed.undo_push(message="My edit")
+            self.refused("changed", plans.undo)
+            self.assertEqual((cube.location[0], other.location[0]), (1, 42))
 
     def test_a_linked_background_strength_refuses_the_whole_step(self):
         world = types.SimpleNamespace(name="Sky", color=(0, 0, 0), is_editable=True)

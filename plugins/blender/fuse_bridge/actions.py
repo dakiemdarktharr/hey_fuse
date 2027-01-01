@@ -324,6 +324,10 @@ def set_background(scene, layer, values):
     node = next((n for n in nodes if n.type == "BACKGROUND"), None)
     if node is None or node.inputs["Color"].is_linked or (strength is not None and node.inputs["Strength"].is_linked):
         raise Refused("shader", "the world uses a picture or other nodes", scene.world.name)
+    # The plan is for this scene only. Copy after validation, before writing either socket.
+    if scene.world.users > 1:
+        scene.world = scene.world.copy()
+        node = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
     if tint is not None:
         node.inputs["Color"].default_value = (*tint, 1)
         scene.world.color = tint
@@ -345,6 +349,8 @@ def check(scene, steps):
     added = set()
     for step in steps:
         action, values = read(step)
+        if action == "resize" and "factor" in values and any(axis in values for axis in ("width", "depth", "height")):
+            raise Refused("bad", "give factor or sizes, not both")
         if "object" in values and values["object"] not in added:
             if action in ("move", "rotate", "resize", "aim"):
                 movable(scene, values)

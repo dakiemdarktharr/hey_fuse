@@ -68,6 +68,9 @@ internal sealed partial class ActionSet(DesignApp app, string introduction, para
         }
         if (spec.NeedsOptional && !spec.Args.Any(a => !a.Required && values.ContainsKey(a.Name)))
             throw new FormatException("no change was given.");
+        if (app == DesignApp.Blender && spec.Name == "resize" && values.ContainsKey("factor")
+            && (values.ContainsKey("width") || values.ContainsKey("depth") || values.ContainsKey("height")))
+            throw new FormatException("give factor or sizes, not both.");
         return new CheckedStep(step, spec, values);
     }
 

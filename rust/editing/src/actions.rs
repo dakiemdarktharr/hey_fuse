@@ -214,6 +214,11 @@ impl ActionSet {
         if spec.needs_optional && !has_optional {
             return Err("no change was given.".into());
         }
+        if self.app == DesignApp::Blender && spec.name == "resize" && step.arguments.contains_key("factor")
+            && ["width", "depth", "height"].iter().any(|&axis| step.arguments.contains_key(axis))
+        {
+            return Err("give factor or sizes, not both.".into());
+        }
         Ok(CheckedStep { source: step.clone(), action: spec.name, values })
     }
 }

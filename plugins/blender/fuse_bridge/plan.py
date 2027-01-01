@@ -41,7 +41,7 @@ class Plans:
                 raise Refused("moved", "another file or scene is open now")
             actions.check(scene, request.get("steps"))
             bpy.ops.ed.undo_push(message="Before Fuse")
-            self._before = self._after = fingerprint(scene)
+            self._before = self._after = file_state()
             self._scene = scene.name
             self._last_seen = time.monotonic()
 
@@ -52,14 +52,14 @@ class Plans:
             if scene.name != self._scene:
                 raise Refused("switched", "another scene was opened during the plan")
             ready()
-            if fingerprint(scene) != self._after:
+            if file_state() != self._after:
                 raise Refused("changed", "the scene changed between steps")
             try:
                 actions.run(scene, layer, request.get("step"))
             finally:
                 layer.update()
                 # Capture only our work, before the user can edit while Fuse waits or disconnects.
-                self._after = fingerprint(scene)
+                self._after = file_state()
                 redraw()
                 self._last_seen = time.monotonic()
 
@@ -74,7 +74,7 @@ class Plans:
             raise Refused("nothing", "no plan was applied")
         with screen() as (scene, _):
             ready()
-            if scene.name != self._scene or fingerprint(scene) != self._after:
+            if scene.name != self._scene or file_state() != self._after:
                 raise Refused("changed", "the scene changed after the plan")
         # A click to select something is also an entry. Step back over those, and only those.
         steps = 0
@@ -83,7 +83,7 @@ class Plans:
             if not self._move(bpy.ops.ed.undo):
                 break
             steps += 1
-            now = current()
+            now = file_state()
             if now == self._before:
                 self._before = self._after = None
                 redraw()
@@ -153,9 +153,10 @@ def redraw():
             area.tag_redraw()
 
 
-def current():
-    with screen() as (scene, _):
-        return fingerprint(scene)
+def file_state():
+    """Global Undo restores the whole file, including changes in scenes other than the one Fuse edited."""
+    shapes = {}
+    return {getattr(scene, "name_full", scene.name): fingerprint(scene, shapes) for scene in bpy.data.scenes}
 
 
 def selection():
@@ -192,10 +193,11 @@ def shape_of(mesh):
     return len(mesh.vertices), len(mesh.polygons), zlib.crc32(points), zlib.crc32(bytes(flat))
 
 
-def fingerprint(scene):
+def fingerprint(scene, shapes=None):
     """What Fuse or the user is likely to change, to notice later work and to prove that an undo was complete."""
     objects = []
-    shapes = {}  # copies often share one mesh, so each is read once
+    if shapes is None:
+        shapes = {}  # copies often share one mesh, so each is read once
     for o in sorted(scene.objects, key=lambda o: o.name):
         facts = [o.name, o.type, plain(o.location), plain(o.rotation_euler), plain(o.rotation_quaternion), plain(o.rotation_axis_angle),
                  plain(o.scale), o.parent.name if o.parent else "", o.hide_viewport, o.hide_render,
