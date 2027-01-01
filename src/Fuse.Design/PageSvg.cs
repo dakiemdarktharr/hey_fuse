@@ -26,7 +26,12 @@ public static class PageSvg
         {
             var id = place.Attribute("id")!.Value;
             place.SetAttributeValue("id", null);
-            double Of(string name) => double.TryParse(place.Attribute(name)?.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            double Of(string name)
+            {
+                var length = place.Attribute(name)?.Value;
+                if (length?.EndsWith("px", StringComparison.Ordinal) == true) length = length[..^2];
+                return double.TryParse(length, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) ? v : 0;
+            }
             double x = Of("x"), y = Of("y"), width = Of("width"), height = Of("height");
             if (place.Name.LocalName != "rect" || width <= 0 || height <= 0) continue;
             var art = XElement.Parse(id == Logo ? logo : mascot);

@@ -48,7 +48,7 @@ fn fill_in(parent: &mut Element, mascot: &str, logo: &str, filled: &mut usize) -
 
 /// The group that takes a place's spot, or None when it is not a rectangle with a size.
 fn artwork(place: &Element, is_logo: bool, art: &str) -> Result<Option<Element>, String> {
-    let of = |name: &str| place.attribute(name).and_then(number).unwrap_or(0.0);
+    let of = |name: &str| place.attribute(name).and_then(|v| number(v.strip_suffix("px").unwrap_or(v))).unwrap_or(0.0);
     let (x, y, width, height) = (of("x"), of("y"), of("width"), of("height"));
     if place.name != "rect" || width <= 0.0 || height <= 0.0 {
         return Ok(None);
