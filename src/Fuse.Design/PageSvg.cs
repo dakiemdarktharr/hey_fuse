@@ -40,8 +40,11 @@ public static class PageSvg
             // The logo keeps to the left edge its column has.
             var left = id == Logo ? x : x + (width - box[2] * scale) / 2;
             var top = y + (height - box[3] * scale) / 2;
-            place.ReplaceWith(new XElement(Svg + "g",
-                new XAttribute("transform", string.Create(CultureInfo.InvariantCulture, $"translate({left - box[0] * scale:0.###} {top - box[1] * scale:0.###}) scale({scale:0.####})")), art.Nodes()));
+            var group = new XElement(Svg + "g",
+                new XAttribute("transform", string.Create(CultureInfo.InvariantCulture, $"translate({left - box[0] * scale:0.###} {top - box[1] * scale:0.###}) scale({scale:0.####})")), art.Nodes());
+            if (place.Attribute("transform") is { } transform)
+                group = new XElement(Svg + "g", transform, group);
+            place.ReplaceWith(group);
             filled++;
         }
         return (root.ToString(SaveOptions.DisableFormatting), filled);

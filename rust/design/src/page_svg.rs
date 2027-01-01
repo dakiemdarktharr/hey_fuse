@@ -75,6 +75,12 @@ fn artwork(place: &Element, is_logo: bool, art: &str) -> Result<Option<Element>,
     for node in art.children {
         group.push(node);
     }
+    if let Some(transform) = place.attribute("transform") {
+        let mut outer = Element::svg("g");
+        outer.set("transform", transform);
+        outer.push(Node::Element(group));
+        return Ok(Some(outer));
+    }
     Ok(Some(group))
 }
 
