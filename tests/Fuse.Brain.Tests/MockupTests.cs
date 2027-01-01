@@ -123,6 +123,10 @@ public class MockupTests
         Assert.Throws<FormatException>(() => MockupFormat.Read(reply, Same, null, _ => { }));
 
     [Fact]
+    public void Half_an_emoji_does_not_cost_the_page() =>
+        Assert.Contains(MockupFormat.Read($"[MOCKUP]{Good.Replace("\"Trả\"", "\"Trả \\ude00\"")}[/MOCKUP]", Same, null, _ => { }).Elements, e => e.Text == "Trả \uFFFD");
+
+    [Fact]
     public void Eighty_elements_and_a_fenced_block_are_fine()
     {
         var full = Good.Replace("\"elements\":[", "\"elements\":[" + string.Concat(Enumerable.Range(0, 77).Select(i => $"{{\"id\":\"b{i}\",\"kind\":\"box\",\"box\":[0,0,5,5]}},")));

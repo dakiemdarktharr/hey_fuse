@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Fuse.Contracts;
 
 namespace Fuse.Brain;
 
@@ -99,7 +100,7 @@ internal sealed partial class ReviewStream
         var json = Fence().Match(body) is { Success: true } fenced ? fenced.Groups["json"].Value : body.Trim();
         var names = new HashSet<string>();
         JsonDocument document;
-        try { document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
+        try { document = JsonDocument.Parse(json = ModelJson.Mend(json), new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
         catch (JsonException e) { throw new FormatException($"The review is not valid JSON: {e.Message}", e); }
         using (document)
         {

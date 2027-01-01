@@ -62,7 +62,7 @@ public sealed class CodexImageGenerator(CodexOptions? options = null) : IImageGe
             string? failure = null, reply = null;
             var exit = await RunAsync(path, folder, Arguments(folder, references), Instructions(request, references), line =>
             {
-                using var json = JsonDocument.Parse(line);
+                using var json = JsonDocument.Parse(ModelJson.Mend(line));
                 var e = json.RootElement;
                 switch (e.GetProperty("type").GetString())
                 {

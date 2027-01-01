@@ -212,7 +212,7 @@ internal sealed class ClaudeProcess : IAsyncDisposable
             while (await _process.StandardOutput.ReadLineAsync() is { } line)
             {
                 if (line.Length == 0) continue;
-                using var document = JsonDocument.Parse(line);
+                using var document = JsonDocument.Parse(ModelJson.Mend(line));
                 _lines.Writer.TryWrite(document.RootElement.Clone());
             }
             _lines.Writer.Complete();

@@ -62,6 +62,10 @@ public class ObjectionTests
         Assert.Equal(confirm, reply.Confirm);
     }
 
+    [Fact]
+    public void Half_an_emoji_does_not_cost_the_answer() =>
+        Assert.Equal("Ok \uFFFD", Objections.Read(@"[OBJECTION]{""text"":""Ok \ud83d"",""kept"":[]}[/OBJECTION]", 3, _ => { }).Text);
+
     [Theory]
     [InlineData("Không có khối nào")]
     [InlineData("""[OBJECTION]{"text":"","kept":[]}[/OBJECTION]""")]

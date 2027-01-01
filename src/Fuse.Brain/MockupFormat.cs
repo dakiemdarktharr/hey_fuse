@@ -100,7 +100,7 @@ internal static partial class MockupFormat
         if (json.Length > MaxJson) throw new FormatException("The mockup is too long to be real.");
 
         JsonDocument document;
-        try { document = JsonDocument.Parse(json, new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
+        try { document = JsonDocument.Parse(ModelJson.Mend(json), new JsonDocumentOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }); }
         catch (JsonException e) { throw new FormatException($"The mockup: {Say.Where(e)}"); }
         using (document)
         {
