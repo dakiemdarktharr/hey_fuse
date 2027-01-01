@@ -360,6 +360,30 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(b.objects[0].location[0], 0)
         self.refused("shared", lambda s: actions.run(a, None, s), move(1))
 
+    def test_render_output_changes_block_further_steps_and_undo(self):
+        for field, value in (("film_transparent", True), ("engine", "CYCLES"), ("filepath", "//changed"),
+                             ("file_format", "JPEG"), ("color_mode", "RGB")):
+            for after in (False, True):
+                with self.subTest(field=field, after=after):
+                    cube = thing("Cube", Mesh(8))
+                    room = scene("Room", cube)
+                    image = types.SimpleNamespace(file_format="PNG", color_mode="RGBA")
+                    room.render = types.SimpleNamespace(film_transparent=False, engine="BLENDER_EEVEE",
+                                                        filepath="//test", image_settings=image)
+                    open_blender(room)
+                    plans = plan.Plans()
+                    plans.start({"steps": [move(1), move(2)]})
+                    plans.step({"step": move(1)})
+                    if after:
+                        plans.finish({})
+                    settings = image if hasattr(image, field) else room.render
+                    setattr(settings, field, value)
+                    if after:
+                        self.refused("changed", plans.undo)
+                    else:
+                        self.refused("changed", plans.step, {"step": move(2)})
+                    self.assertEqual((cube.location[0], getattr(settings, field)), (1, value))
+
     def test_render_edits_stop_steps_and_undo(self):
         for field in ("resolution_x", "resolution_y", "resolution_percentage", "pixel_aspect_x", "border_max_y"):
             for after in (False, True):

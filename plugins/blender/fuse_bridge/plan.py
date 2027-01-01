@@ -226,10 +226,13 @@ def fingerprint(scene, shapes=None):
     world = scene.world
     camera = scene.camera
     render = getattr(scene, "render", None)
-    framing = tuple(getattr(render, key, None) for key in (
+    image = getattr(render, "image_settings", None)
+    output = tuple(getattr(render, key, None) for key in (
+        "film_transparent", "engine", "filepath", "use_file_extension", "use_overwrite",
         "resolution_x", "resolution_y", "resolution_percentage", "pixel_aspect_x", "pixel_aspect_y",
         "use_border", "use_crop_to_border", "border_min_x", "border_min_y", "border_max_x", "border_max_y"))
-    return objects, framing, getattr(camera, "name_full", camera.name) if camera else None, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
+    output += tuple(getattr(image, key, None) for key in ("file_format", "color_mode", "color_depth", "quality", "compression"))
+    return objects, output, getattr(camera, "name_full", camera.name) if camera else None, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
 
 
 def quote(text, longest=actions.LISTED_NAME_LENGTH):

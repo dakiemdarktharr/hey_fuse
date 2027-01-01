@@ -249,6 +249,27 @@ for (const action of ["add_text", "set_text", "set_font", "place", "add_image"])
   });
 }
 
+for (const [property, before, after] of [
+  ["strokeAlign", "INSIDE", "OUTSIDE"], ["strokeJoin", "MITER", "ROUND"], ["strokeCap", "NONE", "ROUND"],
+  ["dashPattern", [], [4, 2]], ["strokeTopWeight", 8, 10], ["strokeMiterLimit", 4, 6],
+  ["cornerSmoothing", 0, 0.4], ["blendMode", "NORMAL", "MULTIPLY"], ["effects", [], [{ type: "LAYER_BLUR", radius: 3, visible: true }]],
+]) {
+  for (const undo of [false, true]) {
+    test("manual " + property + " blocks " + (undo ? "undo" : "the next step"), async () => {
+      const f = open();
+      f.run("box.strokes=solid(0,0,0); box.strokeWeight=8; box.data." + property + "=" + JSON.stringify(before) + "; commit()");
+      const steps = [99, 120].map(x => ({ action: "place", arguments: { node: f.run("'#' + box.id"), x } }));
+      assert.equal((await f.ask("start", { steps })).ok, true);
+      assert.equal((await f.ask("step", { step: steps[0] })).ok, true);
+      f.run("box." + property + "=" + JSON.stringify(after) + "; commit()");
+      if (undo) assert.equal((await f.ask("finish")).ok, true);
+      const result = undo ? await f.ask("undo") : await f.ask("step", { step: steps[1] });
+      assert.deepEqual([result.code, f.run("box.x"), f.run("JSON.stringify(box." + property + ")")],
+        ["changed", 99, JSON.stringify(after)]);
+    });
+  }
+}
+
 test("a plan stops when another page is opened, and what it did can be undone", async () => {
   const figma = open();
   const steps = [1, 2].map(x => ({ action: "add_shape", arguments: { kind: "rectangle", x, y: 0, width: 10, height: 10 } }));

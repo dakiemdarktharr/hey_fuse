@@ -309,6 +309,11 @@ function read(step) {
 
 function snapshot(node) {
   const properties = ["type", "name", "x", "y", "width", "height", "rotation", "opacity", "visible", "locked", "fills", "strokes", "strokeWeight", "cornerRadius",
+    // Local events from our own layers can still be in flight. Preserve intervening appearance edits too.
+    "strokeAlign", "strokeCap", "strokeJoin", "strokeMiterLimit", "dashPattern",
+    "strokeTopWeight", "strokeRightWeight", "strokeBottomWeight", "strokeLeftWeight",
+    "cornerSmoothing", "topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius",
+    "blendMode", "effects", "effectStyleId",
     "textAlignHorizontal", "layoutMode", "itemSpacing", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
     // Changed by the same actions without looking different: a shared style let go of, a size that no longer follows the content.
     "fillStyleId", "strokeStyleId", "textStyleId", "textAutoResize", "layoutSizingHorizontal", "layoutSizingVertical"];
