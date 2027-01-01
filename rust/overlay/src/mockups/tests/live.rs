@@ -485,6 +485,34 @@ fn turn(editor: &mut Editor, e: &MockupElement, degrees: f64) {
 }
 
 #[test]
+fn resizing_does_not_prove_a_turn_and_turning_does_not_prove_a_resize() {
+    let page = live();
+    let photo = named(&page, "Lamps photo");
+    let sized = |width, height, angle| {
+        let mut now = page.clone();
+        let item = now.elements.iter_mut().find(|e| e.id == photo.id).unwrap();
+        item.bounds.width = width;
+        item.bounds.height = height;
+        item.angle = angle;
+        now
+    };
+    let review = |wanted: &Mockup, now: &Mockup| compare(&page, wanted, now, &HashSet::new()).unwrap();
+    for (width, height, angle) in [(320, 90, 180.0), (160, 160, 90.0)] {
+        let wanted = sized(width, height, angle);
+        let done = review(&wanted, &sized(width, height, 0.0));
+        assert_eq!((count(&done), done.unknown()), ((1, 1), 1));
+        let original = review(&wanted, &page);
+        assert_eq!((count(&original), original.unknown()), ((0, 1), 1));
+        assert!(original.left[0].fix.contains(&format!("{width} x {height}")));
+    }
+    let both = sized(320, 90, 90.0);
+    assert_eq!(count(&review(&both, &page)), (0, 2));
+    assert_eq!(count(&review(&both, &sized(320, 90, 0.0))), (1, 2));
+    assert_eq!(count(&review(&both, &sized(90, 240, 0.0))), (1, 2));
+    assert_eq!(count(&review(&both, &sized(90, 320, 0.0))), (2, 2));
+}
+
+#[test]
 fn a_turn_that_does_not_show_in_the_box_is_not_taken_for_done_and_a_turned_thing_can_be_in_the_wrong_place() {
     let page = live();
     let photo = named(&page, "Lamps photo");
@@ -669,6 +697,34 @@ fn swapping_two_labels_is_not_done_on_the_original_page() {
     assert_eq!(count(&check(&page, &editor, &page)), (0, 2));
     assert_eq!(count(&check(&page, &editor, &labels("Blue", "Blue"))), (1, 2));
     assert_eq!(count(&check(&page, &editor, &labels("Blue", "Red"))), (2, 2));
+}
+
+#[test]
+fn a_later_nudge_keeps_the_arrangement_in_the_copy_and_the_check() {
+    let page = labels("Red", "Blue");
+    let column = column_of_labels(&page);
+    let left = check(&page, &column, &page).left;
+    for label in ["Red", "Blue"] {
+        let mut next = Editor::new(page.clone());
+        next.select(Some(&named(&page, label).id));
+        next.nudge(0, 10);
+        assert!(brief(&page, next.state(), &left).contains(&brief::left(&left[0])));
+        let earlier = |next: &Editor, now: &Mockup| {
+            let again = overtaken(&page, column.state(), &page, next.state());
+            count(&compare(&page, column.state(), now, &again).unwrap())
+        };
+        assert_eq!(count(&check(&page, &next, next.state())), (1, 1));
+        assert_eq!(earlier(&next, next.state()), (0, 1));
+        assert_eq!(earlier(&next, column.state()), (1, 1));
+        next.remove();
+        assert_eq!(earlier(&next, &page), (0, 0));
+        next.undo();
+        next.select(Some(&named(&page, label).id));
+        next.toggle(&named(&page, "Below").id);
+        next.arrange();
+        assert_eq!(next.state().arranged.len(), 1);
+        assert_eq!(earlier(&next, &page), (0, 0));
+    }
 }
 
 #[test]

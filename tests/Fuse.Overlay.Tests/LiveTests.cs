@@ -534,6 +534,31 @@ public class LiveTests
     }
 
     [Fact]
+    public void Resizing_does_not_prove_a_turn_and_turning_does_not_prove_a_resize() => Ui.Run(() =>
+    {
+        var page = Build();
+        var photo = Part(page, "Lamps photo");
+        Mockup Box(int w, int h, int angle = 0) => page with
+        {
+            Elements = [.. page.Elements.Select(e => e.Id == photo.Id ? e with { Bounds = e.Bounds with { Width = w, Height = h }, Angle = angle } : e)]
+        };
+        foreach (var (width, height, angle) in new[] { (320, 90, 180), (160, 160, 90) })
+        {
+            var wanted = Box(width, height, angle);
+            var sized = LiveCheck.Compare(page, wanted, Box(width, height))!;
+            Assert.Equal((1, 1, 1), (sized.Landed, sized.Wanted, sized.Unknown));
+            var original = LiveCheck.Compare(page, wanted, page)!;
+            Assert.Equal((0, 1, 1), (original.Landed, original.Wanted, original.Unknown));
+            Assert.Contains($"{width} x {height}", Assert.Single(original.Left).Fix);
+        }
+        var both = Box(320, 90, 90);
+        Assert.Equal((0, 2), Count(LiveCheck.Compare(page, both, page)));
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(page, both, Box(320, 90))));
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(page, both, Box(90, 240))));
+        Assert.Equal((2, 2), Count(LiveCheck.Compare(page, both, Box(90, 320))));
+    });
+
+    [Fact]
     public void A_turn_that_does_not_show_in_the_box_is_not_taken_for_done_and_a_turned_thing_can_be_in_the_wrong_place() => Ui.Run(() =>
     {
         var page = Build();
@@ -696,6 +721,34 @@ public class LiveTests
         Assert.Equal((0, 2), Count(LiveCheck.Compare(page, editor.State, page)));
         Assert.Equal((1, 2), Count(LiveCheck.Compare(page, editor.State, Labels("Blue", "Blue"))));
         Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, Labels("Blue", "Red"))));
+    });
+
+    [Fact]
+    public void A_later_nudge_keeps_the_arrangement_in_the_copy_and_the_check() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var column = ColumnOfLabels(page);
+        var pin = Assert.Single(LiveCheck.Compare(page, column.State, page)!.Left);
+        foreach (var label in new[] { "Red", "Blue" })
+        {
+            var next = new MockupEditor(page);
+            next.Select(Part(page, label).Id);
+            next.Nudge(0, 10);
+            Assert.Contains(AiBrief.Left(pin), Brief(page, next.State, pin));
+            LiveCheck.Result Earlier(Mockup now) => LiveCheck.Compare(page, column.State, now,
+                LiveCheck.Overtaken(page, column.State, page, next.State).ToHashSet())!;
+            Assert.Equal((1, 1), Count(LiveCheck.Compare(page, next.State, next.State)));
+            Assert.Equal((0, 1), Count(Earlier(next.State)));
+            Assert.Equal((1, 1), Count(Earlier(column.State)));
+            next.Remove();
+            Assert.Equal((0, 0), Count(Earlier(page)));
+            next.Undo();
+            next.Select(Part(page, label).Id);
+            next.Toggle(Part(page, "Below").Id);
+            next.Arrange();
+            Assert.Single(next.State.Arranged);
+            Assert.Equal((0, 0), Count(Earlier(page)));
+        }
     });
 
     [Fact]
