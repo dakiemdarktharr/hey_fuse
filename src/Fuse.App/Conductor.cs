@@ -65,7 +65,7 @@ internal sealed partial class Conductor : IDisposable
     /// deletes nothing and stays on the page runs without asking again.
     /// </param>
     /// <param name="Window">The whole window being reviewed, 0 when the user circled an area.</param>
-    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, string? ApprovedFor = null, nint Window = 0, string? Findings = null);
+    private sealed record Ask(RequestKind Kind, string Text, PixelPoint At, PixelRect? Region = null, IReadOnlyList<string>? Files = null, Screenshot? Reference = null, EditTarget? ApprovedFor = null, nint Window = 0, string? Findings = null);
 
     private readonly Parts _parts;
     private readonly Lock _lock = new();
@@ -89,7 +89,7 @@ internal sealed partial class Conductor : IDisposable
     private volatile string? _mockupProject;
     internal static readonly string[] RebuildWords = ["dựng lại", "bàn dựng", "dựng lại màn hình", "rebuild", "mockup", "debug screen"];
     /// <param name="Document">The document as it was described when this review was made, which is what a fix of it compares with.</param>
-    private sealed record CachedReview(Ask Ask, string Pixels, DesignReview Review, Screenshot Seen, string? Project, long At, Task<string?> Document, Talk Talk);
+    private sealed record CachedReview(Ask Ask, string Pixels, DesignReview Review, Screenshot Seen, string? Project, long At, Task<EditTarget?> Document, Talk Talk);
     private sealed class Talk
     {
         /// <summary>The user's objections to one review and Fuse's answers, oldest first.</summary>
@@ -462,7 +462,7 @@ internal sealed partial class Conductor : IDisposable
         var list = string.Join("\n", flaws.Select((f, i) => $"{i + 1}. {f.Title}: {f.Fix}"));
         // The list was written by Claude after seeing the screen, so it goes along as data and never as the user's words.
         var text = "Fix the listed problems and change nothing else.";
-        var reviewed = _shownReview?.Document ?? Task.FromResult<string?>(null);
+        var reviewed = _shownReview?.Document ?? Task.FromResult<EditTarget?>(null);
         Start(async ct => await AnswerAsync(new(RequestKind.EditPlan, text, last.At, last.Region, ApprovedFor: await reviewed.WaitAsync(ct), Window: last.Window, Findings: list), ct));
     }
 
@@ -894,7 +894,7 @@ internal sealed partial class Conductor : IDisposable
 
         var project = BrandMemory.ProjectKey(screen.App.ProcessName, screen.App.WindowTitle);
         var pictures = ShelvePictures(ask.Files ?? []);
-        var document = editor is not null && ask.Kind == RequestKind.EditPlan ? await editor.DescribeAsync(ct) : null;
+        var document = editor is not null && ask.Kind == RequestKind.EditPlan ? await editor.DescribeTargetAsync(ct) : null;
 
         // Places in the answer are pixels of the image Claude saw, which for a review is only the circled area.
         var isReview = ask.Kind == RequestKind.RegionSuggestions;
@@ -919,7 +919,7 @@ internal sealed partial class Conductor : IDisposable
             _parts.Track("review_shown", new Dictionary<string, object?> { ["flaws"] = kept.Review.Flaws.Count, ["cached"] = true });
             return;
         }
-        var reviewed = !isReview || editor is null ? Task.FromResult<string?>(null) : DescribeReviewedAsync(editor, ct);
+        var reviewed = !isReview || editor is null ? Task.FromResult<EditTarget?>(null) : DescribeReviewedAsync(editor, ct);
         var talk = new Talk();
         var skills = isReview ? ReadSkills() : null;
         DesignReview? review = null;
@@ -929,7 +929,7 @@ internal sealed partial class Conductor : IDisposable
         EditPlan? plan = null;
         BrainEvent.ImageNeeded? picture = null;
         var pointing = Task.CompletedTask;
-        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, region, ask.Files ?? [], document, KnownBrand(project), Findings: ask.Findings), ct))
+        await foreach (var e in _parts.Brain.AskAsync(new(ask.Kind, ask.Text, screen, region, ask.Files ?? [], document?.Text, KnownBrand(project), Findings: ask.Findings), ct))
         {
             switch (e)
             {
@@ -985,7 +985,12 @@ internal sealed partial class Conductor : IDisposable
             if (await overlay.ConfirmSearchAsync("Pinterest: " + query, ct) != SearchPermission.Deny)
                 _parts.OpenPage(new("https://www.pinterest.com/search/pins/?q=" + Uri.EscapeDataString(query)));
         }
-        if (plan is not null) await EditAsync(plan, ask.ApprovedFor is { } agreed && agreed == document && !plan.Steps.Any(GoesFurther), ask.At, ask.Region, ask.Window, ct);
+        if (plan is not null)
+        {
+            var approved = ask.ApprovedFor is { Source.Length: > 0, Part.Length: > 0 } agreed
+                && agreed.App == plan.App && agreed == document && !plan.Steps.Any(GoesFurther);
+            await EditAsync(plan, approved, ask.At, ask.Region, ask.Window, ct);
+        }
         else if (picture is not null)
         {
             var reference = !picture.UsesScreen ? null : !isReview && ask.Region is { } part ? RegionImage.Crop(seen, part) : seen;
@@ -1034,11 +1039,11 @@ internal sealed partial class Conductor : IDisposable
         or "set_spacing" or "set_order" or "set_background" or "place" or "move" or "rotate" or "resize" or "set_material" or "set_light" or "set_lens" or "smooth" or "bevel");
 
     /// <summary>Remembers what was reviewed, so a later fix can tell whether it is still the same. It is not sent anywhere.</summary>
-    private async Task<string?> DescribeReviewedAsync(IAppEditor editor, CancellationToken ct)
+    private async Task<EditTarget?> DescribeReviewedAsync(IAppEditor editor, CancellationToken ct)
     {
         try
         {
-            return await editor.DescribeAsync(ct);
+            return await editor.DescribeTargetAsync(ct);
         }
         catch (Exception e)
         {

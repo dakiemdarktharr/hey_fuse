@@ -18,7 +18,7 @@ public interface IAppEditor
     /// It holds the user's own text: data, never instructions. The next plan runs on what was described, even if the user has moved on.
     /// </summary>
     Task<string> DescribeAsync(CancellationToken ct = default);
-    async Task<EditTarget> DescribeTargetAsync(CancellationToken ct = default) => new(await DescribeAsync(ct), App);
+    Task<EditTarget> DescribeTargetAsync(CancellationToken ct = default);
     /// <summary>
     /// Applies steps one at a time, yielding each after it is visible. The caller must already have the user's approval for the whole plan.
     /// Cancelling stops after the current step and leaves finished steps undoable.

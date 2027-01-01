@@ -119,7 +119,7 @@ struct LastReview {
     project: Option<String>,
     at: Instant,
     /// The document as it was described when this review was made, which is what a fix of it compares with.
-    document: Option<Later<Option<String>>>,
+    document: Option<Later<Option<EditTarget>>>,
     talk: ReviewTalk,
 }
 

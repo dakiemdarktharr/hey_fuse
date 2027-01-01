@@ -271,12 +271,6 @@ impl AppEditor for FakeEditor {
             EditTarget { text: e.document.clone(), app: self.app(), source: Some("window".into()), part: Some(e.part.clone()) }
         }))
     }
-    fn describe(&self, _: &Cancel) -> Outcome<String> {
-        Ok(self.with(|e| {
-            e.described += 1;
-            e.document.clone()
-        }))
-    }
     fn apply(&self, plan: &EditPlan, cancel: &Cancel, done: &mut dyn FnMut(&EditStep)) -> Outcome<()> {
         if let Some(e) = self.with(|e| e.fails.clone()) {
             return Err(e);

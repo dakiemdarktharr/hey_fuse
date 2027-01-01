@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use fuse_contracts::{AppEditor, Cancel, DesignApp, EditPlan, EditStep, Fail, Outcome};
+use fuse_contracts::{AppEditor, Cancel, DesignApp, EditPlan, EditStep, EditTarget, Fail, Outcome};
 use serde_json::{Map, Value as Json, json};
 
 use crate::actions::{ActionSet, CheckedStep, Value};
@@ -195,13 +195,16 @@ impl<C: Connector> AppEditor for Bridged<C> {
         self.connections() == 1
     }
 
-    fn describe(&self, cancel: &Cancel) -> Outcome<String> {
+    fn describe_target(&self, cancel: &Cancel) -> Outcome<EditTarget> {
         let mut turn = self.turns.take(cancel)?;
         let bridge = self.connector.the_one()?;
         let reply = self.send(&bridge, "describe", Map::new(), &Patience::until(cancel))?;
         let said = |name: &str| reply.get(name).and_then(Json::as_str);
-        turn.described = Some((bridge.id(), said("document").map(Into::into)));
-        Ok(said("text").unwrap_or_default().to_owned() + &self.connector.description_note())
+        let source = bridge.id();
+        let part = said("document").map(str::to_owned);
+        turn.described = Some((source.clone(), part.clone()));
+        let text = said("text").unwrap_or_default().to_owned() + &self.connector.description_note();
+        Ok(EditTarget { text, app: self.app(), source: Some(source), part })
     }
 
     fn apply(&self, plan: &EditPlan, cancel: &Cancel, done: &mut dyn FnMut(&EditStep)) -> Outcome<()> {

@@ -21,7 +21,7 @@ pub(super) struct Ask {
     pub reference: Option<Screenshot>,
     /// The document whose listed flaws the user agreed to have fixed, as it was described then. While it is unchanged, a plan that
     /// deletes nothing and stays on the page runs without asking again.
-    pub approved_for: Option<String>,
+    pub approved_for: Option<EditTarget>,
     /// The whole window being reviewed, 0 when the user circled an area.
     pub window: WindowHandle,
     /// What Claude wrote earlier from the screen and `text` refers to.
@@ -116,7 +116,7 @@ impl Conductor {
         let project = project_key(&screen.app.process_name, &screen.app.window_title);
         let pictures = self.shelve_pictures(&ask.files)?;
         let document = match &editor {
-            Some(editor) if ask.kind == RequestKind::EditPlan => Some(editor.describe(cancel)?),
+            Some(editor) if ask.kind == RequestKind::EditPlan => Some(editor.describe_target(cancel)?),
             _ => None,
         };
 
@@ -161,7 +161,7 @@ impl Conductor {
             screen: Some(screen),
             region,
             attachments: ask.files.clone(),
-            document: document.clone(),
+            document: document.as_ref().map(|target| target.text.clone()),
             brand: self.known_brand(project.as_deref()),
             findings: ask.findings.clone(),
             ..Default::default()
@@ -243,7 +243,12 @@ impl Conductor {
             self.offer_pinterest(&found.reply, cancel)?;
         }
         if let Some(plan) = found.plan {
-            let is_approved = ask.approved_for.is_some() && ask.approved_for == document && !plan.steps.iter().any(goes_further);
+            let identified = ask.approved_for.as_ref().is_some_and(|target| {
+                target.app == plan.app
+                    && target.source.as_ref().is_some_and(|s| !s.is_empty())
+                    && target.part.as_ref().is_some_and(|s| !s.is_empty())
+            });
+            let is_approved = identified && ask.approved_for == document && !plan.steps.iter().any(goes_further);
             self.edit(&plan, is_approved, &ask, cancel)?;
         } else if let Some(wanted) = found.picture {
             let reference = match ask.region {
@@ -372,9 +377,9 @@ impl Conductor {
     // ---- Plans
 
     /// Remembers what was reviewed, so a later fix can tell whether it is still the same. It is not sent anywhere.
-    fn describe_reviewed(&self, editor: Arc<dyn AppEditor>, cancel: &Cancel) -> Later<Option<String>> {
+    fn describe_reviewed(&self, editor: Arc<dyn AppEditor>, cancel: &Cancel) -> Later<Option<EditTarget>> {
         let (log, cancel) = (self.parts.log.clone(), cancel.clone());
-        Later::start(move || match editor.describe(&cancel) {
+        Later::start(move || match editor.describe_target(&cancel) {
             Ok(document) => Some(document),
             Err(e) => {
                 // The review itself still works. A fix then asks first.

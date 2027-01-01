@@ -50,12 +50,16 @@ public abstract class BridgedEditor : IAppEditor
     private protected virtual JsonNode Value(string action, string name, object value) =>
         value switch { double d => JsonValue.Create(d), bool b => JsonValue.Create(b), _ => JsonValue.Create((string)value) };
 
-    public Task<string> DescribeAsync(CancellationToken ct = default) => Locked(async () =>
+    public async Task<string> DescribeAsync(CancellationToken ct = default) => (await DescribeTargetAsync(ct).ConfigureAwait(false)).Text;
+
+    public Task<EditTarget> DescribeTargetAsync(CancellationToken ct = default) => Locked(async () =>
     {
         var bridge = TheOne();
         var reply = await SendAsync(bridge, "describe", null, ct).ConfigureAwait(false);
-        _described = (bridge.Id, (string)reply["document"]!);
-        return (string)reply["text"]! + DescriptionNote;
+        var source = bridge.Id;
+        var part = (string)reply["document"]!;
+        _described = (source, part);
+        return new EditTarget((string)reply["text"]! + DescriptionNote, App, source, part);
     }, ct);
 
     public async IAsyncEnumerable<EditStep> ApplyAsync(EditPlan plan, [EnumeratorCancellation] CancellationToken ct = default)
