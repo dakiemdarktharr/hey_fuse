@@ -672,6 +672,67 @@ fn swapping_two_labels_is_not_done_on_the_original_page() {
 }
 
 #[test]
+fn removing_either_member_retires_just_its_arrangement() {
+    for column in [true, false] {
+        let mut page = labels("Red", "Blue");
+        if !column {
+            page.elements.iter_mut().find(|e| e.text.as_deref() == Some("Blue")).unwrap().bounds = PixelRect::new(95, 80, 100, 30);
+        }
+        let mut first = Editor::new(page.clone());
+        first.select(Some(&named(&page, "Red").id));
+        first.toggle(&named(&page, "Blue").id);
+        first.arrange();
+        assert!(matches!(&first.state().arranged[..], [a] if a.is_column == column));
+        let left = check(&page, &first, &page).left;
+        assert_eq!(left.len(), 1);
+        let pins = [PinState { number: 1, flaw: left[0].clone(), is_done: false }];
+        for label in ["Below", "Red", "Blue"] {
+            let mut editor = Editor::new(page.clone());
+            editor.select(Some(&named(&page, label).id));
+            editor.remove();
+            let text = brief(&page, editor.state(), &left);
+            assert!(text.contains("removed"));
+            assert_eq!(label == "Below", text.contains(&left[0].fix));
+            assert_eq!(label == "Below", brief::pending(&page, editor.state(), &pins).len() == 1);
+            editor.undo();
+            assert!(brief(&page, editor.state(), &left).contains(&left[0].fix));
+        }
+    }
+}
+
+#[test]
+fn a_selection_stays_on_the_picture_at_every_edge() {
+    let mut page = labels("Red", "Blue");
+    let mut a = named(&page, "Red").clone();
+    let mut b = named(&page, "Blue").clone();
+    a.bounds = PixelRect::new(20, 20, 20, 20);
+    b.bounds = PixelRect::new(page.source.width - 35, page.source.height - 35, 20, 20);
+    page.elements = vec![a.clone(), b.clone()];
+    for dragging in [false, true] {
+        for reverse in [false, true] {
+            let mut editor = Editor::new(page.clone());
+            let (held, other, d, delta) = if reverse { (&b, &a, -10, -30) } else { (&a, &b, 10, 24) };
+            editor.select(Some(&held.id));
+            editor.toggle(&other.id);
+            let p = held.bounds.center();
+            if dragging {
+                drag(&mut editor, p, PixelPoint::new(p.x + 4 * d, p.y + 4 * d));
+            } else {
+                for _ in 0..4 {
+                    editor.nudge(d, d);
+                }
+            }
+            for part in [&a, &b] {
+                let bounds = editor.find(&part.id).unwrap().bounds;
+                assert_eq!((bounds.x - part.bounds.x, bounds.y - part.bounds.y), (delta, delta));
+            }
+            editor.undo();
+            assert_eq!(editor.find(&b.id).unwrap().bounds, b.bounds);
+        }
+    }
+}
+
+#[test]
 fn keeping_a_button_replaces_its_removal_in_both_copies() {
     let page = live();
     let id = &named(&page, "Book a seat").id;

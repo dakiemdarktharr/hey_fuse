@@ -554,6 +554,24 @@ fn rebuild_right_after_circling_takes_the_circled_area() {
 }
 
 #[test]
+fn rebuild_keeps_a_gif_reference() {
+    let rig = Rig::new();
+    let gif = rig.keep.join("reference.GiF");
+    rig.type_with("rebuild from this", vec![gif.clone(), "notes.txt".into()]);
+    assert_eq!(only_rebuild(&rig).references, [gif]);
+}
+
+#[test]
+fn rebuild_explains_unsupported_pictures_before_starting() {
+    for file in ["reference.bmp", "reference.tif", "reference.TIFF"] {
+        let rig = Rig::new();
+        rig.type_with("rebuild from this", vec!["ok.png".into(), file.into()]);
+        assert!(rig.mockups.with(|m| m.rebuilds.is_empty()));
+        assert!(rig.overlay.take_error().contains("GIF"));
+    }
+}
+
+#[test]
 fn typing_rebuild_with_a_pasted_picture_follows_the_picture() {
     let rig = Rig::new();
     let picture = rig.keep.join("like this.png");

@@ -699,6 +699,69 @@ public class LiveTests
     });
 
     [Fact]
+    public void Removing_either_member_retires_just_its_arrangement() => Ui.Run(() =>
+    {
+        foreach (var column in new[] { true, false })
+        {
+            var page = Labels();
+            if (!column) page = page with { Elements = [.. page.Elements.Select(e => e.Text == "Blue" ? e with { Bounds = new(95, 80, 100, 30) } : e)] };
+            var first = new MockupEditor(page);
+            first.Select(Part(page, "Red").Id);
+            first.Toggle(Part(page, "Blue").Id);
+            first.Arrange();
+            Assert.Equal(column, Assert.Single(first.State.Arranged).IsColumn);
+            var pin = Assert.Single(LiveCheck.Compare(page, first.State, page)!.Left);
+            foreach (var label in new[] { "Below", "Red", "Blue" })
+            {
+                var editor = new MockupEditor(page);
+                editor.Select(Part(page, label).Id);
+                editor.Remove();
+                var text = Brief(page, editor.State, pin);
+                Assert.Contains("removed", text);
+                Assert.Equal(label == "Below", text.Contains(pin.Fix, StringComparison.Ordinal));
+                Assert.Equal(label == "Below", AiBrief.Pending(page, editor.State, [new(1, pin, false)]).Length == 1);
+                editor.Undo();
+                Assert.Contains(pin.Fix, Brief(page, editor.State, pin));
+            }
+        }
+    });
+
+    [Fact]
+    public void A_selection_stays_on_the_picture_at_every_edge() => Ui.Run(() =>
+    {
+        var page = Labels();
+        int w = page.Source.Width, h = page.Source.Height;
+        var a = Part(page, "Red") with { Bounds = new(20, 20, 20, 20) };
+        var b = Part(page, "Blue") with { Bounds = new(w - 35, h - 35, 20, 20) };
+        page = page with { Elements = [a, b] };
+        foreach (var drag in new[] { false, true })
+        foreach (var reverse in new[] { false, true })
+        {
+            var editor = new MockupEditor(page);
+            var held = reverse ? b : a;
+            editor.Select(held.Id);
+            editor.Toggle(reverse ? a.Id : b.Id);
+            int d = reverse ? -10 : 10;
+            var p = held.Bounds.Center;
+            if (drag)
+            {
+                editor.Press(p);
+                editor.Drag(new(p.X + 4 * d, p.Y + 4 * d));
+                editor.Release();
+            }
+            else for (int i = 0; i < 4; i++) editor.Nudge(d, d);
+            var delta = reverse ? -30 : 24;
+            foreach (var part in new[] { a, b })
+            {
+                var bounds = editor.Find(part.Id)!.Bounds;
+                Assert.Equal((delta, delta), (bounds.X - part.Bounds.X, bounds.Y - part.Bounds.Y));
+            }
+            editor.Undo();
+            Assert.Equal(b.Bounds, editor.Find(b.Id)!.Bounds);
+        }
+    });
+
+    [Fact]
     public void Keeping_a_button_replaces_its_removal_in_both_copies() => Ui.Run(() =>
     {
         var page = Build();

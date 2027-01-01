@@ -903,6 +903,24 @@ public partial class ConductorTests
     }
 
     [Fact]
+    public async Task Rebuild_keeps_a_GIF_reference()
+    {
+        await Type("rebuild from this", "reference.GiF", "notes.txt");
+        Assert.Equal(["reference.GiF"], Assert.Single(_mockups.Rebuilds).References);
+    }
+
+    [Theory]
+    [InlineData("reference.bmp")]
+    [InlineData("reference.tif")]
+    [InlineData("reference.TIFF")]
+    public async Task Rebuild_explains_unsupported_pictures_before_starting(string file)
+    {
+        await Type("rebuild from this", "ok.png", file);
+        Assert.Empty(_mockups.Rebuilds);
+        Assert.Contains("GIF", _overlay.Error);
+    }
+
+    [Fact]
     public async Task Typing_rebuild_with_a_pasted_picture_follows_the_picture()
     {
         var picture = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.png");
