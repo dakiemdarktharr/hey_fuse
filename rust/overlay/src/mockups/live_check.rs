@@ -57,13 +57,18 @@ impl<'a> Free<'a> {
         }
         Self { things, scrolled: (0, 0) }
     }
+    fn away(&self, e: &MockupElement, near: &[PixelRect]) -> i32 {
+        let (x, y) = self.scrolled;
+        near.iter().map(|n| (e.bounds.x - n.x - x).abs() + (e.bounds.y - n.y - y).abs()).min().unwrap_or(i32::MAX)
+    }
+    fn nearest(&self, key: &str, near: &[PixelRect]) -> i32 {
+        self.things.get(key).into_iter().flatten().map(|e| self.away(e, near)).min().unwrap_or(i32::MAX)
+    }
     /// The one with this key that is nearest to one of these places.
     fn take(&mut self, key: &str, near: &[PixelRect]) -> Option<&'a MockupElement> {
-        let same = self.things.get_mut(key)?;
-        let (x, y) = self.scrolled;
-        let away = |e: &MockupElement| near.iter().map(|n| (e.bounds.x - n.x - x).abs() + (e.bounds.y - n.y - y).abs()).min();
-        let nearest = (0..same.len()).min_by_key(|i| away(same[*i]))?;
-        Some(same.remove(nearest))
+        let same = self.things.get(key)?;
+        let nearest = (0..same.len()).min_by_key(|i| self.away(same[*i], near))?;
+        Some(self.things.get_mut(key)?.remove(nearest))
     }
 }
 
@@ -109,7 +114,9 @@ fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'
     for (e, says) in named.iter().filter(|(e, _)| !is_still(e)) {
         let Some(want) = all.get(&*e.id) else { continue };
         let near = [want.bounds, e.bounds];
-        let reworded = key(want).filter(|new| new != says).and_then(|new| free.take(&new, &near));
+        // The requested words may already be on a neighbour, as when two labels trade places.
+        let closer = key(want).filter(|new| new != says && free.nearest(new, &near) <= free.nearest(says, &near));
+        let reworded = closer.and_then(|new| free.take(&new, &near));
         if let Some(there) = reworded {
             reads.insert(&*e.id, there);
         } else if let Some(there) = free.take(says, &near) {
@@ -278,6 +285,15 @@ impl Pages<'_> {
     }
 
     fn check_arranged(&self, report: &mut Report, switched: &MockupArrangement) {
+        // Keep the request until we can see the named groups together.
+        let scrolled_away = |id: &String| {
+            self.tree.before(id).is_some_and(|was| key(was).is_some() && !self.is_in_view(was.bounds))
+                && self.all.get(&**id).is_some_and(|target| !self.is_in_view(target.bounds))
+        };
+        if switched.groups.iter().any(|g| g.iter().all(|id| self.found.there(id).is_none()) && g.iter().any(scrolled_away)) {
+            report.checked.out_of_view += 1;
+            return;
+        }
         let box_of = |group: &Vec<String>| {
             let boxes: Vec<_> = group.iter().filter_map(|id| Some(self.found.there(id)?.bounds)).collect();
             (!boxes.is_empty()).then(|| union(&boxes))

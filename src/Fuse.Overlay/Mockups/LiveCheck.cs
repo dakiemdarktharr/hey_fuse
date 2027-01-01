@@ -70,8 +70,11 @@ public static class LiveCheck
         foreach (var e in named.Where(e => all.ContainsKey(e.Id) && !IsStill(e)))
         {
             var want = all[e.Id];
-            if (Key(want) is { } reworded && reworded != Key(e)) Take(reads, e, reworded, want.Bounds, e.Bounds);
-            if (!reads.ContainsKey(e.Id)) Take(seen, e, Key(e), want.Bounds, e.Bounds);
+            var old = Key(e)!;
+            // The requested words may already be on a neighbour, as when two labels trade places.
+            if (Key(want) is { } reworded && reworded != old && Nearest(reworded, want.Bounds, e.Bounds) <= Nearest(old, want.Bounds, e.Bounds))
+                Take(reads, e, reworded, want.Bounds, e.Bounds);
+            else Take(seen, e, old, want.Bounds, e.Bounds);
         }
 
         MockupElement[] kept = [.. named.Where(IsKept)];
@@ -87,10 +90,14 @@ public static class LiveCheck
         }
         return new(seen, reads, dx, dy, [.. still.Select(e => (e.Bounds, seen[e.Id].Bounds))]);
 
+        int Away(MockupElement s, PixelRect[] near) => near.Min(n => Math.Abs(s.Bounds.X - n.X - dx) + Math.Abs(s.Bounds.Y - n.Y - dy));
+        int Nearest(string key, params PixelRect[] near) =>
+            free.GetValueOrDefault(key) is { Count: > 0 } some ? some.Min(s => Away(s, near)) : int.MaxValue;
+
         void Take(Dictionary<string, MockupElement> into, MockupElement e, string? key, params PixelRect[] near)
         {
             if (key is null || free.GetValueOrDefault(key) is not { Count: > 0 } some) return;
-            var match = some.MinBy(s => near.Min(n => Math.Abs(s.Bounds.X - n.X - dx) + Math.Abs(s.Bounds.Y - n.Y - dy)))!;
+            var match = some.MinBy(s => Away(s, near))!;
             some.Remove(match);
             into[e.Id] = match;
         }
@@ -142,6 +149,14 @@ public static class LiveCheck
             if (switched.Ids.Any(IsOvertaken)) continue;
             var things = switched.Ids.Select(Found).OfType<MockupElement>().ToArray();
             var groups = switched.Groups.Count > 0 ? switched.Groups : [.. switched.Ids.Select(i => new[] { i })];
+            // Keep the request until we can see the named groups together.
+            bool IsScrolledAway(string id) => tree.Before(id) is { } was && Key(was) is not null && all.TryGetValue(id, out var target)
+                && !IsInView(was.Bounds) && !IsInView(target.Bounds);
+            if (groups.Any(g => !g.Any(id => Found(id) is not null) && g.Any(IsScrolledAway)))
+            {
+                outOfView++;
+                continue;
+            }
             PixelRect[] boxes = [.. groups.Select(g => g.Select(Found).OfType<MockupElement>().Select(e => e.Bounds).ToArray()).Where(g => g.Length > 0).Select(MockupEditor.Union)];
             if (boxes.Length < 2)
             {
