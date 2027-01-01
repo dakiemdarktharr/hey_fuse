@@ -140,13 +140,19 @@ impl PageStudio {
             (state.brief.is_some(), state.page.is_some(), state.direction.is_some())
         };
 
+        let question = is_question(&words);
+        let addition = ADDS_FUSE.find(&words);
+        let declines_fuse = is_live && addition.is_some_and(|m| REFUSES.is_match(&words[..m.start()]));
         if is_live {
-            if words.chars().count() < 80 && SLOP.is_match(&words) && REFUSES.is_match(&words) {
+            if words.chars().count() < 80 && SLOP.is_match(&words) && REFUSES.is_match(&words) && !declines_fuse {
                 self.add_guideline(said);
                 self.face(MascotMood::Wink, "Slop? Not on my watch.", cancel)?;
                 return Ok(true);
             }
-            if ADDS_FUSE.is_match(&words) {
+            // A refusal is a guideline or a revision in its own words. It also cancels a pending addition.
+            if declines_fuse {
+                self.state.lock().unwrap().wants_fuse = false;
+            } else if addition.is_some() && !question {
                 self.state.lock().unwrap().wants_fuse = true;
                 let reply = if has_page { "Me? On the page? Give me a moment." } else { "Me? On the page? I'll be on it." };
                 self.face(MascotMood::Surprised, reply, cancel)?;
@@ -161,6 +167,9 @@ impl PageStudio {
             }
         }
 
+        if !declines_fuse && question {
+            return Ok(false);
+        }
         // In PowerPoint and Blender Fuse edits the open document itself.
         let follows = FOLLOWS.is_match(&words) && !matches!(self.app_at(at, cancel)?, DesignApp::PowerPoint | DesignApp::Blender);
         if region.is_none() && NEW_PAGE.is_match(&words) && !EXISTING.is_match(&words) || follows && !has_page {
@@ -183,7 +192,7 @@ impl PageStudio {
             self.open_ideas(at);
             return Ok(true);
         }
-        if !is_live || is_question(&words) {
+        if !is_live {
             return Ok(false);
         }
 

@@ -80,15 +80,23 @@ internal sealed partial class PageStudio : IDisposable
         bool isLive, hasPage, hasDirection;
         lock (_lock) (isLive, hasPage, hasDirection) = (_brief is not null, _page is not null, _direction is not null);
 
+        var question = IsQuestion(words);
+        var addition = AddsFuse().Match(words);
+        var declinesFuse = isLive && addition.Success && Refuses().IsMatch(words.AsSpan(0, addition.Index));
         if (isLive)
         {
-            if (words.Length < 80 && Slop().IsMatch(words) && Refuses().IsMatch(words))
+            if (words.Length < 80 && Slop().IsMatch(words) && Refuses().IsMatch(words) && !declinesFuse)
             {
                 lock (_lock) _brief = _brief! with { Guidelines = [.. _brief.Guidelines, said] };
                 await FaceAsync(MascotMood.Wink, "Slop? Not on my watch.", ct);
                 return true;
             }
-            if (AddsFuse().IsMatch(words))
+            // A refusal is a guideline or a revision in its own words. It also cancels a pending addition.
+            if (declinesFuse)
+            {
+                lock (_lock) _wantsFuse = false;
+            }
+            else if (addition.Success && !question)
             {
                 lock (_lock) _wantsFuse = true;
                 await FaceAsync(MascotMood.Surprised, hasPage ? "Me? On the page? Give me a moment." : "Me? On the page? I'll be on it.", ct);
@@ -107,6 +115,7 @@ internal sealed partial class PageStudio : IDisposable
             }
         }
 
+        if (!declinesFuse && question) return false;
         // In PowerPoint and Blender Fuse edits the open document itself.
         var follows = Follows().IsMatch(words) && await AppAtAsync(at, ct) is not (DesignApp.PowerPoint or DesignApp.Blender);
         if (region is null && NewPage().IsMatch(words) && !Existing().IsMatch(words) || follows && !hasPage)
@@ -129,7 +138,7 @@ internal sealed partial class PageStudio : IDisposable
             OpenIdeas(at);
             return true;
         }
-        if (!isLive || IsQuestion(words)) return false;
+        if (!isLive) return false;
 
         if (!hasPage)
         {
