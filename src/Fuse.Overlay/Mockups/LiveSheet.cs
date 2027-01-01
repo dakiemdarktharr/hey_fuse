@@ -50,14 +50,25 @@ internal sealed class LiveTree
     /// <summary>The user moved it itself: it neither went along with what it lies in nor stands where a row or column put it.</summary>
     public bool IsMoved(MockupElement now, IReadOnlyDictionary<string, MockupElement> all, IReadOnlyList<MockupArrangement> arranged)
     {
-        var was = _was[now.Id].Bounds;
-        if (now.Bounds.X == was.X && now.Bounds.Y == was.Y) return false;
+        // What it lies in was pulled to another size, which moves nothing on it.
+        if (IsAtItsPlace(now) && !arranged.Any(a => a.Ids.Contains(now.Id)) && Parent(now.Id) is { } p && all.TryGetValue(p, out var panel)
+            && (panel.Bounds.Width != _was[p].Bounds.Width || panel.Bounds.Height != _was[p].Bounds.Height)) return false;
+        return new PixelPoint(now.Bounds.X, now.Bounds.Y) != Home(now.Id, all, arranged);
+    }
+
+    /// <summary>Where it would be had the user not moved it itself: where a row or column put it, and along with what it lies in.</summary>
+    public PixelPoint Home(string id, IReadOnlyDictionary<string, MockupElement> all, IReadOnlyList<MockupArrangement> arranged)
+    {
+        var was = _was[id].Bounds;
         PixelPoint home = new(was.X, was.Y);
         foreach (var a in arranged)
-            if (a.Ids.ToList().IndexOf(now.Id) is var i and >= 0 && i < a.Put.Count) home = a.Put[i];
-        var (dx, dy) = Along(now.Id, all);
-        return now.Bounds.X != home.X + dx || now.Bounds.Y != home.Y + dy;
+            if (a.Ids.ToList().IndexOf(id) is var i and >= 0 && i < a.Put.Count) home = a.Put[i];
+        var (dx, dy) = Along(id, all);
+        return new(home.X + dx, home.Y + dy);
     }
+
+    /// <summary>It lies where it did on the page. The user put it back there when what it lies in moved, or its row or column.</summary>
+    public bool IsAtItsPlace(MockupElement now) => _was[now.Id].Bounds is var was && now.Bounds.X == was.X && now.Bounds.Y == was.Y;
 
     /// <summary>It looks and lies as it did, seen from what it lies in: nothing to say or to draw about it on its own.</summary>
     public bool IsCarried(MockupElement now, IReadOnlyDictionary<string, MockupElement> all)

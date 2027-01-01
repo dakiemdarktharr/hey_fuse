@@ -306,6 +306,7 @@
   <data name="LiveToColumn" xml:space="preserve"><value>{0}: side by side now, put them one under another and move what follows down to make room</value></data>
   <data name="LiveToRow" xml:space="preserve"><value>{0}: one under another now, put them side by side</value></data>
   <data name="LiveWithAll" xml:space="preserve"><value>, with everything on it</value></data>
+  <data name="LiveStays" xml:space="preserve"><value>stays at {0}</value></data>
   <data name="LiveTurned" xml:space="preserve"><value>turned {0}° clockwise</value></data>
   <data name="LiveFill" xml:space="preserve"><value>background {0} becomes {1}</value></data>
   <data name="LiveInk" xml:space="preserve"><value>text colour {0} becomes {1}</value></data>

@@ -7,6 +7,7 @@ use std::rc::Rc;
 use fuse_contracts::{Mockup, MockupArrangement, MockupElement, MockupKind, MockupMotion, MockupNote, PixelPoint, PixelRect};
 
 use super::art;
+use super::live_check::is_column;
 use super::live_tree::{LiveTree, by_id, holds, smallest};
 use crate::drawing::ink;
 use crate::drawing::pixels::{area, hex};
@@ -148,6 +149,10 @@ fn each(page: &Mockup, change: impl Fn(&MockupElement) -> MockupElement) -> Mock
 
 fn with(page: &Mockup, changed: &HashMap<String, MockupElement>) -> Mockup {
     each(page, |e| changed.get(&e.id).unwrap_or(e).clone())
+}
+
+fn part<'a>(page: &'a Mockup, id: &str) -> Option<&'a MockupElement> {
+    page.elements.iter().find(|e| e.id == id)
 }
 
 fn with_one(page: &Mockup, element: MockupElement) -> Mockup {
@@ -361,10 +366,20 @@ impl Editor {
     fn on(&self, top: &MockupElement) -> Vec<&MockupElement> {
         let tree = self.tree();
         let goes_along = |e: &&MockupElement| {
-            holds(top.bounds, e.bounds)
-                && (tree.around(&e.id).any(|a| a.id == top.id) || tree.before(&e.id).is_none_or(|was| was.bounds != e.bounds))
+            holds(top.bounds, e.bounds) && (tree.around(&e.id).any(|a| a.id == top.id) || self.is_put_on(&e.id, &top.id))
         };
         self.state().elements.iter().filter(goes_along).collect()
+    }
+
+    /// It came to lie there by being moved itself, and not by the other being moved or pulled over it.
+    fn is_put_on(&self, id: &str, top: &str) -> bool {
+        for step in self.history[..=self.now].windows(2).rev() {
+            let (Some(was), Some(now)) = (part(&step[0], id), part(&step[1], id)) else { return false };
+            if !part(&step[0], top).is_some_and(|under| holds(under.bounds, was.bounds)) {
+                return now.bounds != was.bounds;
+            }
+        }
+        false
     }
 
     /// In a live page what lies on a thing goes with it, all the way down: what lay on it from the start, and what the user put there.
@@ -394,11 +409,18 @@ impl Editor {
         handles(element.bounds).into_iter().find(|h| is_near(h.1, 6.0 * self.unit)).map(|h| Handle::Resize(h.0))
     }
 
-    /// Turns the selected element: over the middle of its top edge, or inside it when there is no room above. Before turning.
+    /// Turns the selected element: over the middle of its top edge, or inside it when there is no room above, or under it when its middle
+    /// would then be covered. Before turning.
     pub fn knob(&self, e: &MockupElement) -> PixelPoint {
-        let top = e.bounds.y as f64;
+        let (top, height) = (e.bounds.y as f64, e.bounds.height as f64);
         let above = top - 26.0 * self.unit;
-        let y = if above >= 0.0 || e.angle != 0.0 { above } else { top + 14.0 * self.unit };
+        let y = if above >= 0.0 || e.angle != 0.0 {
+            above
+        } else if height >= 48.0 * self.unit {
+            top + 14.0 * self.unit
+        } else {
+            top + height + 26.0 * self.unit
+        };
         PixelPoint::new(e.bounds.center().x, y as i32)
     }
 
@@ -456,16 +478,18 @@ impl Editor {
     pub fn drag(&mut self, at: PixelPoint) {
         let Some((from, gesture)) = self.press.take() else { return };
         let (dx, dy) = (at.x - from.x, at.y - from.y);
+        let is_slip = self.draft.is_none() && ((dx.abs() + dy.abs()) as f64) < 3.0 * self.unit;
         match &gesture {
+            Gesture::Move(..) | Gesture::Turn(_) if is_slip => {}
             Gesture::Move(held, along) => {
-                if self.draft.is_some() || (dx.abs() + dy.abs()) as f64 >= 3.0 * self.unit {
-                    let to = self.moved(held, dx, dy, along);
-                    self.draft = Some(Rc::new(self.shift(along, to.x - held.bounds.x, to.y - held.bounds.y)));
-                }
+                let to = self.moved(held, dx, dy, along);
+                self.draft = Some(Rc::new(self.shift(along, to.x - held.bounds.x, to.y - held.bounds.y)));
             }
             Gesture::Turn(held) => {
                 let (mx, my) = middle(held.bounds);
-                let mut angle = f64::atan2(at.y as f64 - my, at.x as f64 - mx).to_degrees() + 90.0;
+                // From where the knob is, which may be under it.
+                let way = |p: PixelPoint| f64::atan2(p.y as f64 - my, p.x as f64 - mx).to_degrees();
+                let mut angle = held.angle + way(at) - way(from);
                 // Catches on straight and on the half corners.
                 let near = (angle / 45.0).round_ties_even() * 45.0;
                 if (angle - near).abs() <= 3.0 {
@@ -788,19 +812,22 @@ impl Editor {
         }
         let mut page = with(self.state(), &moved);
         let ids = |things: &[MockupElement]| things.iter().map(|e| e.id.clone()).collect::<Vec<_>>();
-        match back {
-            // Switched back is as if never switched.
-            Some(back) => page.arranged.retain(|a| *a != back),
-            None => {
-                let put = self.homes_on(&page, &all);
-                page.arranged.push(MockupArrangement {
-                    ids: ids(&all),
-                    is_column: is_row,
-                    was: all.iter().map(|e| e.bounds).collect(),
-                    groups: things.iter().map(|thing| ids(thing)).collect(),
-                    put,
-                });
-            }
+        // One switched again no longer stands as it was told before. Switched back is as if never switched, also when only some of them are.
+        let told = page.arranged.len();
+        page.arranged.retain(|a| !a.ids.iter().any(|id| all.iter().any(|e| e.id == *id)));
+        let found = |thing: &Vec<MockupElement>| {
+            union(&thing.iter().filter_map(|e| Some(self.tree().before(&e.id)?.bounds)).collect::<Vec<_>>())
+        };
+        let is_as_found = || is_column(&things.iter().map(found).collect::<Vec<_>>()) == is_row;
+        if back.is_none() && (page.arranged.len() == told || !is_as_found()) {
+            let put = self.homes_on(&page, &all);
+            page.arranged.push(MockupArrangement {
+                ids: ids(&all),
+                is_column: is_row,
+                was: all.iter().map(|e| e.bounds).collect(),
+                groups: things.iter().map(|thing| ids(thing)).collect(),
+                put,
+            });
         }
         self.counts.arranges += self.commit(page, None) as u32;
     }

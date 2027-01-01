@@ -1,3 +1,4 @@
+using System.Windows.Media;
 using Fuse.Contracts;
 using Fuse.Overlay.Panels;
 
@@ -147,10 +148,7 @@ public static class LiveCheck
                 if (groups.Count(g => g.Any(all.ContainsKey)) > 1) unnamed++;
                 continue;
             }
-            var first = boxes[0];
-            // A few pixels over each other do not make a column.
-            var isColumn = boxes.Skip(1).All(b => Math.Min(b.X + b.Width, first.X + first.Width) - Math.Max(b.X, first.X) > Math.Min(b.Width, first.Width) * .3);
-            Say(isColumn == switched.IsColumn, Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), things[0].Bounds, FlawSeverity.Major);
+            Say(IsColumn(boxes) == switched.IsColumn, Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), things[0].Bounds, FlawSeverity.Major);
         }
         foreach (var was in before.Elements.Where(e => !IsOvertaken(e.Id)))
         {
@@ -201,18 +199,37 @@ public static class LiveCheck
                 continue;
             }
             var near = Math.Max(12, before.Source.Width / 40);
+            // There is some room in what counts as done, so what is asked for can be within it from the start: it also has to be nearer to
+            // that than to what it was.
             if (want.Angle != 0)
             {
                 // Windows gives the box around a turned thing.
                 var (w, h) = Around(want);
-                Say(Math.Abs(it.Bounds.Width - w) <= Math.Max(near, w * .12) && Math.Abs(it.Bounds.Height - h) <= Math.Max(near, h * .12), Words.Get("CheckTurn", Name(it)), Words.Get("CheckTurnTo", want.Angle), it.Bounds, FlawSeverity.Major);
+                double Off(double width, double height) => Math.Abs(it.Bounds.Width - width) + Math.Abs(it.Bounds.Height - height);
+                // Upside down, a square on its side or hardly turned: that box is the same.
+                if (Math.Max(Math.Abs(w - was.Bounds.Width), Math.Abs(h - was.Bounds.Height)) < 6) unnamed++;
+                else Say(Math.Abs(it.Bounds.Width - w) <= Math.Max(near, w * .12) && Math.Abs(it.Bounds.Height - h) <= Math.Max(near, h * .12) && Off(w, h) < Off(was.Bounds.Width, was.Bounds.Height),
+                    Words.Get("CheckTurn", Name(it)), Words.Get("CheckTurnTo", want.Angle), it.Bounds, FlawSeverity.Major);
             }
             else if (isResized)
-                Say(Close(it.Bounds.Width, want.Bounds.Width) && Close(it.Bounds.Height, want.Bounds.Height), Words.Get("CheckSize", Name(it)), Words.Get("CheckSizeTo", want.Bounds.Width, want.Bounds.Height), it.Bounds, FlawSeverity.Major);
-            if (isMoved && want.Angle == 0)
-                Say(new[] { place, Moved(want.Bounds, dx, dy), Along(want.Bounds, found.At(want.Bounds)), Along(want.Bounds, found.At(was.Bounds)) }.Any(p => Math.Abs(it.Bounds.X - p.X) <= near && Math.Abs(it.Bounds.Y - p.Y) <= near), Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, place)), it.Bounds, FlawSeverity.Major);
+                Say(Close(it.Bounds.Width, want.Bounds.Width) && Close(it.Bounds.Height, want.Bounds.Height)
+                    && Math.Abs(it.Bounds.Width - want.Bounds.Width) + Math.Abs(it.Bounds.Height - want.Bounds.Height) < Math.Abs(it.Bounds.Width - was.Bounds.Width) + Math.Abs(it.Bounds.Height - was.Bounds.Height),
+                    Words.Get("CheckSize", Name(it)), Words.Get("CheckSizeTo", want.Bounds.Width, want.Bounds.Height), it.Bounds, FlawSeverity.Major);
+            if (isMoved)
+            {
+                var stays = tree.IsAtItsPlace(want);
+                var home = tree.Home(was.Id, all, wanted.Arranged);
+                var (to, from) = (want.Bounds, stays ? want.Bounds with { X = home.X, Y = home.Y } : was.Bounds);
+                // A turned thing is known by its middle.
+                if (want.Angle != 0) (to, from) = (Around(to, it.Bounds), Around(from, it.Bounds));
+                (int X, int Y)[] ways = [(place.X - want.Bounds.X, place.Y - want.Bounds.Y), (dx, dy), found.At(want.Bounds), found.At(was.Bounds)];
+                var isThere = ways.Any(way => Along(to, way) is var p && Math.Abs(it.Bounds.X - p.X) <= near && Math.Abs(it.Bounds.Y - p.Y) <= near && Apart(it.Bounds, p) < Apart(it.Bounds, Along(from, way)));
+                // What was to stay is no change until it went along.
+                if ((to.X, to.Y) != (from.X, from.Y) && !(stays && isThere))
+                    Say(isThere, Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, Along(to, ways[0]))), it.Bounds, FlawSeverity.Major);
+            }
             string[] wrong = [.. new[] { (was.FillHex, want.FillHex, it.FillHex), (was.TextHex, want.TextHex, it.TextHex) }
-                .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !(MockupArt.Parse(c.Item3) is { } seenNow && Pixels.Distance(seenNow, MockupArt.Parse(c.Item2)!.Value) <= 24)).Select(c => c.Item2!)];
+                .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !IsPainted(MockupArt.Parse(c.Item1), MockupArt.Parse(c.Item2)!.Value, MockupArt.Parse(c.Item3))).Select(c => c.Item2!)];
             if (IsPaintedAlong(was, want))
             {
                 // Not a change the user made, but words nobody can read must still be said.
@@ -249,6 +266,15 @@ public static class LiveCheck
     private static string Name(MockupElement e) => AiBrief.Name(e);
     private static PixelRect Moved(PixelRect r, int dx, int dy) => r with { X = r.X + dx, Y = r.Y + dy };
     private static PixelRect Along(PixelRect r, (int X, int Y) by) => Moved(r, by.X, by.Y);
+    private static int Apart(PixelRect a, PixelRect b) => Math.Abs(a.X - b.X) + Math.Abs(a.Y - b.Y);
+    /// <summary>A box of that size with the same middle.</summary>
+    private static PixelRect Around(PixelRect middle, PixelRect size) => size with { X = middle.X + (middle.Width - size.Width) / 2, Y = middle.Y + (middle.Height - size.Height) / 2 };
+    private static bool IsPainted(Color? was, Color want, Color? now) => now is { } seen && Pixels.Distance(seen, want) is var off && off <= 24 && !(was is { } old && Pixels.Distance(seen, old) <= off);
+
+    /// <summary>One under another. A few pixels over each other do not make a column.</summary>
+    internal static bool IsColumn(IReadOnlyList<PixelRect> boxes) => boxes[0] is var first
+        && boxes.Skip(1).All(b => Math.Min(b.X + b.Width, first.X + first.Width) - Math.Max(b.X, first.X) > Math.Min(b.Width, first.Width) * .3);
+
     private static bool Close(int a, int b) => Math.Abs(a - b) <= Math.Max(8, b * .08);
 
     private static int Middle(IEnumerable<int> values)

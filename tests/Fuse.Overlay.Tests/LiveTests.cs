@@ -154,6 +154,94 @@ public class LiveTests
         Assert.Empty(AiBrief.LiveChanges(page, editor.State));
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_later_switch_of_some_of_the_cards_replaces_the_earlier_one(bool isRemoved) => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        string[] cards = [Panel(page, "Kettles").Id, Panel(page, "Lamps").Id, Panel(page, "Bikes").Id];
+        void Pick(params string[] ids)
+        {
+            editor.Select(ids[0]);
+            foreach (var id in ids.Skip(1)) editor.Toggle(id);
+        }
+        Pick(cards);
+        editor.Arrange();
+        if (isRemoved)
+        {
+            editor.Select(cards[2]);
+            editor.Remove();
+        }
+        Pick(cards[0], cards[1]);
+        Assert.False(editor.IsRow);
+        editor.Arrange();
+        var lines = AiBrief.LiveChanges(page, editor.State);
+        // The two are side by side again, as on the page; only the third is somewhere else.
+        Assert.DoesNotContain(lines, l => l.Contains("one under another", StringComparison.Ordinal) || l.Contains("side by side", StringComparison.Ordinal));
+        Assert.Single(lines);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build())));
+        // One the other way is the only one said.
+        editor = new MockupEditor(page);
+        Pick(cards);
+        editor.Arrange();
+        Pick(cards[0], cards[1]);
+        editor.Arrange();
+        Pick(cards[0], cards[1]);
+        Assert.True(editor.IsRow);
+        editor.Arrange();
+        Assert.Equal(cards[..2], Assert.Single(editor.State.Arranged).Ids);
+    });
+
+    [Fact]
+    public void What_was_put_back_while_its_card_moved_is_said_to_stay() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        editor.Select(Panel(page, "Bikes").Id);
+        editor.Nudge(0, 60);
+        editor.Select(Part(page, "Bikes").Id);
+        editor.Nudge(0, -60);
+        var lines = AiBrief.LiveChanges(page, editor.State);
+        Assert.Equal(2, lines.Count);
+        Assert.Contains(lines, l => l.Contains("\"Bikes\"", StringComparison.Ordinal) && l.Contains("stays", StringComparison.Ordinal));
+        // It is where it should be as long as nothing was done; gone along with the card it is not.
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build())));
+        Mockup Down(bool withWord) => Build(Change(p => p.Place.X >= 660 && (withWord || p.Name != "Bikes" || p.Kind == "") ? p with { Place = Rect.Offset(p.Place, 0, 60) } : p));
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(page, editor.State, Down(true))));
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(page, editor.State, Down(false))));
+    });
+
+    [Fact]
+    public void The_knob_of_a_low_thing_at_the_top_leaves_its_middle_free_and_a_slip_turns_nothing() => Ui.Run(() =>
+    {
+        var page = Build([.. LiveSamples.Page, new("Link", "Opening hours", new(700, 4, 120, 24), null, LiveSamples.Green, 17)]);
+        var link = Part(page, "Opening hours");
+        // Against the top edge of the picture itself.
+        page = page with { Elements = [.. page.Elements.Select(e => e.Id == link.Id ? e with { Bounds = e.Bounds with { Y = 20 } } : e)] };
+        link = Part(page, "Opening hours");
+        var editor = new MockupEditor(page);
+        editor.Select(link.Id);
+        var middle = link.Bounds.Center;
+        editor.Press(middle);
+        editor.Drag(new(middle.X + 30, middle.Y + 10));
+        editor.Release();
+        var now = editor.Find(link.Id)!;
+        Assert.Equal((0, link.Bounds.X + 30), ((int)now.Angle, now.Bounds.X));
+        editor.Undo();
+        var knob = editor.Knob(link);
+        editor.Press(knob);
+        editor.Drag(new(knob.X + 1, knob.Y));
+        editor.Release();
+        Assert.Equal(0, editor.Find(link.Id)!.Angle);
+        // A quarter turn of the hand is a quarter turn, also from under it.
+        editor.Press(knob);
+        editor.Drag(new(middle.X - (knob.Y - middle.Y), middle.Y));
+        editor.Release();
+        Assert.Equal(90, editor.Find(link.Id)!.Angle);
+    });
+
     [Fact]
     public void A_card_moved_over_a_button_does_not_take_the_button_along() => Ui.Run(() =>
     {
@@ -404,6 +492,67 @@ public class LiveTests
         var result = LiveCheck.Compare(page, editor.State, Build(done))!;
         Assert.Equal((2, 2), Count(result));
         Assert.Empty(result.Left);
+    });
+
+    [Fact]
+    public void A_small_change_is_not_there_while_the_page_is_as_it_was() => Ui.Run(() =>
+    {
+        var page = Build();
+        var seat = Part(page, "Book a seat");
+        foreach (var how in new Action<MockupEditor>[] { e => e.Nudge(20, 0), e => e.Nudge(0, -8), e => e.Recolour("#2A6B55") })
+        {
+            var editor = new MockupEditor(page);
+            editor.Select(seat.Id);
+            how(editor);
+            Assert.NotEqual(seat, Part(editor.State, "Book a seat"));
+            Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build())));
+        }
+        var wider = new MockupEditor(page);
+        wider.Select(seat.Id);
+        var edge = new PixelPoint(seat.Bounds.X + seat.Bounds.Width, seat.Bounds.Center.Y);
+        wider.Press(edge);
+        wider.Drag(new(edge.X + 12, edge.Y));
+        wider.Release();
+        Assert.Equal(seat.Bounds.Width + 12, Part(wider.State, "Book a seat").Bounds.Width);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, wider.State, Build())));
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(page, wider.State, Build(Change(p => p.Name == "Book a seat" ? p with { Place = new(p.Place.X, p.Place.Y, p.Place.Width + 12, p.Place.Height) } : p)))));
+        var moved = new MockupEditor(page);
+        moved.Select(seat.Id);
+        moved.Nudge(20, 0);
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(page, moved.State, Build(Change(p => p.Name == "Book a seat" ? p with { Place = Rect.Offset(p.Place, 20, 0) } : p)))));
+    });
+
+    private static void Turn(MockupEditor editor, MockupElement e, int degrees)
+    {
+        editor.Select(e.Id);
+        editor.Press(editor.Knob(e));
+        var a = degrees * Math.PI / 180;
+        editor.Drag(new((int)Math.Round(e.Bounds.Center.X + 300 * Math.Sin(a)), (int)Math.Round(e.Bounds.Center.Y - 300 * Math.Cos(a))));
+        editor.Release();
+        Assert.Equal(degrees, editor.Find(e.Id)!.Angle);
+    }
+
+    [Fact]
+    public void A_turn_that_does_not_show_in_the_box_is_not_taken_for_done_and_a_turned_thing_can_be_in_the_wrong_place() => Ui.Run(() =>
+    {
+        var page = Build();
+        var photo = Part(page, "Lamps photo");
+        var editor = new MockupEditor(page);
+        Turn(editor, photo, 180);
+        var result = LiveCheck.Compare(page, editor.State, Build())!;
+        Assert.Equal((0, 0, 1), (result.Landed, result.Wanted, result.Unknown));
+
+        editor = new MockupEditor(page);
+        Turn(editor, photo, 10);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, editor.State, Build())));
+
+        // Turned upright, but left where it was.
+        editor = new MockupEditor(page);
+        Turn(editor, photo, 90);
+        editor.Nudge(0, 250);
+        Mockup Upright(int down) => Build(Change(p => p.Name == "Lamps photo" ? p with { Place = new(p.Place.X + 75, p.Place.Y - 75 + down, 90, 240) } : p));
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(page, editor.State, Upright(0))));
+        Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, Upright(250))));
     });
 
     [Fact]
@@ -666,6 +815,17 @@ public class LiveTests
         Assert.Equal(put, Part(editor.State, "Book a seat").Bounds);
         editor.Release();
         Assert.Equal(put, Part(editor.State, "Book a seat").Bounds);
+
+        // Nor is it taken along when the card is moved on, or taken away with it.
+        editor.Press(new(at.X, at.Y + under + 1));
+        editor.Drag(new(at.X, at.Y + 30));
+        editor.Release();
+        Assert.Equal(put, Part(editor.State, "Book a seat").Bounds);
+        editor.Undo();
+        editor.Select(card.Id);
+        editor.Remove();
+        Assert.Equal(put, Part(editor.State, "Book a seat").Bounds);
+        editor.Undo();
 
         editor.Undo();
         editor.Select(card.Id);

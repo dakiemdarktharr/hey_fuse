@@ -204,7 +204,8 @@ pub fn live_changes(original: &Mockup, now: &Mockup) -> Vec<String> {
         let (a, b) = (was.bounds, e.bounds);
         // Else it is said in the line about the row or column, or by the thing it lies on.
         if tree.is_moved(e, &all, &now.arranged) {
-            parts.push(fill("BriefMoved", &[&point(a), &point(b)]) + with_all);
+            let stays = tree.is_at_its_place(e);
+            parts.push(if stays { fill("LiveStays", &[&point(a)]) } else { fill("BriefMoved", &[&point(a), &point(b)]) + with_all });
         }
         parts.extend(resized(a, b));
         if e.angle != 0.0 {
