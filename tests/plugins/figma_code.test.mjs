@@ -84,6 +84,17 @@ for (const [action, values, edit, delay] of [
   });
 }
 
+test("a failed font load cannot put a simultaneous edit into the plan's undo", async () => {
+  const f = open();
+  const step = { action: "place", arguments: { node: f.run("'#' + title.id"), x: 99 } };
+  assert.equal((await f.ask("start", { steps: [step] })).ok, true);
+  f.run("figma.loadFontAsync = async () => { title.x = 200; commit(); throw new Error('load failed'); }");
+  assert.equal((await f.ask("step", { step })).ok, false);
+  assert.equal((await f.ask("finish")).ok, true);
+  assert.equal((await f.ask("undo")).code, "changed");
+  assert.equal(f.run("title.x"), 200);
+});
+
 for (const field of ["name", "font", "style", "parent"]) {
   test("a blank " + field + " is rejected before the first move", async () => {
     const figma = open();
