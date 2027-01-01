@@ -244,6 +244,36 @@ public partial class ConductorTests
     }
 
     [Fact]
+    public async Task Moving_a_renamed_button_replaces_the_first_move()
+    {
+        using var desk = new Desk();
+        desk.Open(LiveSamples.Page, Cafe);
+        await desk.Adjust();
+        desk.Edit("Book a seat", (editor, _) => editor.Nudge(0, 60));
+        desk.Copy();
+        desk.Close();
+        await desk.Adjust();
+        desk.Edit("Book a seat", (editor, button) => editor.Retype(button.Id, "Keep"));
+        desk.Copy();
+        desk.Close();
+        var renamed = With(LiveSamples.Page, "Book a seat", p => p with { Name = "Keep" });
+        desk.Open(renamed, Cafe);
+        await desk.Adjust();
+        Assert.Equal("1 of 2 changes are there.", desk.Said);
+        desk.Edit("Keep", (editor, _) => editor.Nudge(0, 140));
+        var latest = desk.Place("Keep");
+        desk.Copy();
+        desk.Close();
+        desk.Open(With(renamed, "Keep", p => At(p, latest)), Cafe);
+        await desk.Adjust();
+        Assert.Equal("Every change is there.", desk.Said);
+        Assert.Empty(desk.Pinned);
+        desk.Close();
+        await desk.Adjust();
+        Assert.DoesNotContain("change", desk.Said);
+    }
+
+    [Fact]
     public async Task A_newer_wish_for_the_same_part_replaces_the_older_one()
     {
         using var desk = new Desk();

@@ -79,6 +79,20 @@ impl FakeBridge {
 }
 
 #[test]
+fn descriptions_distinguish_both_the_window_and_the_document() {
+    let (editor, bridge) = editor();
+    let describe = || editor.describe_target(&Cancel::new()).unwrap();
+    let first = describe();
+    assert_eq!(first.text, "a cube");
+    assert!(first == describe());
+    *bridge.refuse.lock().unwrap() = Some(("describe", json!({"ok": true, "text": "a cube", "document": "4:Scene"})));
+    assert!(first != describe());
+    *bridge.refuse.lock().unwrap() = None;
+    bridge.run.store(2, SeqCst);
+    assert!(first != describe());
+}
+
+#[test]
 fn a_plan_is_started_run_and_finished_on_what_was_described() {
     let (editor, bridge) = editor();
     assert_eq!(editor.describe(&Cancel::new()).unwrap(), "a cube");

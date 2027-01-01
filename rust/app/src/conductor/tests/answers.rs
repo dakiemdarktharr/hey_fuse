@@ -291,6 +291,20 @@ fn fixing_flaws_asks_when_more_than_looks_or_the_document_changed() {
 }
 
 #[test]
+fn fix_asks_for_an_identical_description_in_another_document() {
+    let rig = Rig::new();
+    rig.brain.answer([review(vec![flaw()])]);
+    rig.circle();
+    until(|| rig.editor.with(|e| e.described == 1));
+    rig.editor.with(|e| e.part = "2:Scene".into());
+    rig.overlay.with(|o| o.refuses_plans = true);
+    rig.brain.answer([two_steps()]);
+    rig.does(OverlayEvent::FixRequested(vec![flaw()]));
+    assert_eq!(rig.brain.last().document.unwrap(), "the open slide");
+    assert_eq!((rig.overlay.with(|o| o.plans_confirmed), rig.applied()), (1, 0));
+}
+
+#[test]
 fn fixing_an_earlier_review_asks_when_a_newer_one_of_another_document_never_ended() {
     let rig = Rig::new();
     rig.editor.with(|e| e.document = "slide 1".into());

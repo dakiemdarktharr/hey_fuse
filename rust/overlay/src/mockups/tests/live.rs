@@ -672,6 +672,27 @@ fn swapping_two_labels_is_not_done_on_the_original_page() {
 }
 
 #[test]
+fn keeping_a_button_replaces_its_removal_in_both_copies() {
+    let page = live();
+    let id = &named(&page, "Book a seat").id;
+    let mut first = Editor::new(page.clone());
+    first.select(Some(id));
+    first.remove();
+    let left = check(&page, &first, &page).left;
+    assert_eq!(left.len(), 1);
+    let pins = [PinState { number: 1, flaw: left[0].clone(), is_done: false }];
+    let mut next = Editor::new(page.clone());
+    next.select(Some(id));
+    next.nudge(0, 60);
+    assert!(!brief(&page, next.state(), &left).contains(&left[0].fix));
+    assert!(brief::pending(&page, next.state(), &pins).is_empty());
+    next.undo();
+    assert!(brief(&page, next.state(), &left).contains(&left[0].fix));
+    next.retype(id, "Keep");
+    assert!(brief::pending(&page, next.state(), &pins).is_empty());
+}
+
+#[test]
 fn a_new_move_replaces_just_the_old_move_in_the_copy() {
     let page = labels("Red", "Blue");
     let id = &named(&page, "Red").id;

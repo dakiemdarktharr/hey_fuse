@@ -12,6 +12,14 @@ public class ActionSetTests
         new(action, action, arguments.ToDictionary(a => a.Name, a => a.Value));
 
     [Fact]
+    public void A_color_with_a_trailing_line_feed_stops_the_whole_plan()
+    {
+        var move = Step("place", ("node", "#1"), ("x", "99"));
+        var paint = Step("set_fill", ("node", "#1"), ("color", "#FFFFFF\n"));
+        Assert.Throws<EditException>(() => Figma.FigmaActions.All.Check(new EditPlan("s", DesignApp.FigmaWeb, [move, paint])));
+    }
+
+    [Fact]
     public void Accepts_listed_actions_and_reads_values()
     {
         var steps = Check(Step("place", ("shape", "#4"), ("x", "12.5"), ("width", "200")), Step("set_fill", ("shape", "#4"), ("color", "none")));
@@ -24,6 +32,7 @@ public class ActionSetTests
     {
         { "run_macro", "shape", "#4" },
         { "set_fill", "colour", "#FFFFFF" },
+        { "set_fill", "color", "#FFFFFF\n" },
         { "set_fill", "color", "red" },
         { "set_fill", "color", "#FFFFFF; x" },
         { "place", "x", "NaN" },

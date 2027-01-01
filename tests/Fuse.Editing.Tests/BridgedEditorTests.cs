@@ -31,6 +31,29 @@ public class BridgedEditorTests
         private protected override string? Sentence(string code, string name) => null;
     }
 
+    private sealed class Documents : IBridge
+    {
+        public string Id { get; set; } = "window";
+        public string Document { get; set; } = "1:Scene";
+        public Task<JsonObject> SendAsync(string command, JsonObject? values, CancellationToken ct, CancellationToken giveUp) =>
+            Task.FromResult(new JsonObject { ["ok"] = true, ["document"] = Document, ["text"] = "Cube" });
+    }
+
+    [Fact]
+    public async Task Descriptions_distinguish_both_the_window_and_the_document()
+    {
+        var bridge = new Documents();
+        IAppEditor editor = new Editor(bridge);
+        var first = await editor.DescribeTargetAsync();
+        Assert.Equal("Cube", first.Text);
+        Assert.Equal(first, await editor.DescribeTargetAsync());
+        bridge.Document = "2:Scene";
+        Assert.NotEqual(first, await editor.DescribeTargetAsync());
+        bridge.Document = "1:Scene";
+        bridge.Id = "other";
+        Assert.NotEqual(first, await editor.DescribeTargetAsync());
+    }
+
     [Theory, InlineData(true), InlineData(false)]
     public async Task A_step_that_may_still_be_done_counts_so_that_it_can_be_undone(bool takes)
     {

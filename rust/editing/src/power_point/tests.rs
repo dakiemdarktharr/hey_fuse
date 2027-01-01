@@ -52,6 +52,16 @@ fn counts_the_undo_entries_a_plan_added() {
 }
 
 #[test]
+fn two_identical_slides_do_not_share_approval() {
+    let (editor, app) = editor();
+    let first = editor.describe_target(&Cancel::new()).unwrap();
+    app.model(|m| m.slides[0].id = 789);
+    let second = editor.describe_target(&Cancel::new()).unwrap();
+    assert_eq!(first.text, second.text);
+    assert!(first != second);
+}
+
+#[test]
 fn describes_the_open_slide_and_holds_on_to_nothing() {
     let (editor, app) = editor();
     app.model(|m| m.selected = vec![4]);

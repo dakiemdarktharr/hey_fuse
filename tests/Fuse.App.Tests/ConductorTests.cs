@@ -215,6 +215,21 @@ public partial class ConductorTests
     }
 
     [Fact]
+    public async Task Fix_asks_for_an_identical_description_in_another_document()
+    {
+        _brain.Answer(new BrainEvent.Suggestions(new([], [], [Flaw])));
+        Circle();
+        await _conductor.Job;
+        _editor.Part = "2:Scene";
+        _overlay.ApprovesPlans = false;
+        _brain.Answer(new BrainEvent.Plan(TwoSteps));
+        _overlay.Fix([Flaw]);
+        await _conductor.Job;
+        Assert.Equal(_editor.Document, _brain.Requests[^1].Document);
+        Assert.Equal((1, 0), (_overlay.PlansConfirmed, _editor.Applied));
+    }
+
+    [Fact]
     public async Task Fixing_an_earlier_review_asks_when_a_newer_one_of_another_document_never_ended()
     {
         _editor.Document = "slide 1";
@@ -1505,6 +1520,8 @@ public partial class ConductorTests
         public DesignApp App => DesignApp.PowerPoint;
         public string ActionGuide => "";
         public Task<bool> IsAvailableAsync(CancellationToken ct = default) => Task.FromResult(IsOpen);
+        public string Part = "1:Scene";
+        public Task<EditTarget> DescribeTargetAsync(CancellationToken ct = default) => Task.FromResult(new EditTarget(Document, App, "window", Part));
         public Task<string> DescribeAsync(CancellationToken ct = default) => Task.FromResult(Document);
 
         public async IAsyncEnumerable<EditStep> ApplyAsync(EditPlan plan, [EnumeratorCancellation] CancellationToken ct = default)

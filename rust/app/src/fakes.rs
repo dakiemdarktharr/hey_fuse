@@ -232,6 +232,7 @@ impl ImageGenerator for FakeImages {
 pub struct Editor {
     pub is_open: bool,
     pub described: u32,
+    pub part: String,
     pub document: String,
     pub applied: u32,
     pub undone: u32,
@@ -244,6 +245,7 @@ pub fn editor() -> Arc<FakeEditor> {
     let editor = Editor {
         is_open: true,
         described: 0,
+        part: "1:Scene".into(),
         document: "the open slide".into(),
         applied: 0,
         undone: 0,
@@ -262,6 +264,12 @@ impl AppEditor for FakeEditor {
     }
     fn is_available(&self, _: &Cancel) -> bool {
         self.with(|e| e.is_open)
+    }
+    fn describe_target(&self, _: &Cancel) -> Outcome<EditTarget> {
+        Ok(self.with(|e| {
+            e.described += 1;
+            EditTarget { text: e.document.clone(), app: self.app(), source: Some("window".into()), part: Some(e.part.clone()) }
+        }))
     }
     fn describe(&self, _: &Cancel) -> Outcome<String> {
         Ok(self.with(|e| {

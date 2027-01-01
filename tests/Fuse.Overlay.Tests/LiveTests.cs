@@ -699,6 +699,26 @@ public class LiveTests
     });
 
     [Fact]
+    public void Keeping_a_button_replaces_its_removal_in_both_copies() => Ui.Run(() =>
+    {
+        var page = Build();
+        var id = Part(page, "Book a seat").Id;
+        var first = new MockupEditor(page);
+        first.Select(id);
+        first.Remove();
+        var pin = Assert.Single(LiveCheck.Compare(page, first.State, page)!.Left);
+        var next = new MockupEditor(page);
+        next.Select(id);
+        next.Nudge(0, 60);
+        Assert.DoesNotContain(pin.Fix, Brief(page, next.State, pin));
+        Assert.Empty(AiBrief.Pending(page, next.State, [new(1, pin, false)]));
+        next.Undo();
+        Assert.Contains(pin.Fix, Brief(page, next.State, pin));
+        next.Retype(id, "Keep");
+        Assert.Empty(AiBrief.Pending(page, next.State, [new(1, pin, false)]));
+    });
+
+    [Fact]
     public void A_new_move_replaces_just_the_old_move_in_the_copy() => Ui.Run(() =>
     {
         var page = Labels();
