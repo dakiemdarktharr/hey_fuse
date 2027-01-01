@@ -200,6 +200,10 @@ impl Matches<'_> {
     }
 }
 
+pub fn remember_labels(before: &Mockup, other: &Mockup, changes: &Mockup, labels: &mut HashMap<String, String>) {
+    remember_changes(before, other, changes, labels, &mut HashSet::new());
+}
+
 /// Other requested labels and removals, keyed by this copy's ids. Only match across looks at the same page.
 pub fn remember_changes(
     before: &Mockup, other: &Mockup, changes: &Mockup, labels: &mut HashMap<String, String>, overtaken: &mut HashSet<String>,

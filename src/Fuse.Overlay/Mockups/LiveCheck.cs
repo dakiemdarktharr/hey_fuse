@@ -121,6 +121,9 @@ public static class LiveCheck
         }
     }
 
+    public static void RememberLabels(Mockup before, Mockup other, Mockup changes, Dictionary<string, string> labels)
+        => RememberChanges(before, other, changes, labels, []);
+
     /// <summary>Other requested labels and removals, keyed by this copy's ids. Only match across looks at the same page.</summary>
     public static void RememberChanges(Mockup before, Mockup other, Mockup changes, Dictionary<string, string> labels, HashSet<string> overtaken)
     {

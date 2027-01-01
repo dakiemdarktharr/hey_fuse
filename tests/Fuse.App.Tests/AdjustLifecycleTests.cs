@@ -248,7 +248,8 @@ public partial class ConductorTests
         Assert.Equal("Every change is there.", desk.Said);
         desk.Close();
         await desk.Adjust();
-        Assert.Null(desk.Said);
+        // With no remaining check the live editor displays its normal hint.
+        Assert.Equal("Drag anything. Circle a spot to write a note.", desk.Said);
         Assert.Empty(desk.Pinned);
     }
 
