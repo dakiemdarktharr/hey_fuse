@@ -572,8 +572,15 @@ impl Editor {
     // ---- Moving and resizing
 
     /// The page at the last step with these moved.
-    fn shift(&self, ids: &HashSet<String>, dx: i32, dy: i32) -> Mockup {
-        each(&self.history[self.now], |e| {
+    fn shift(&self, ids: &HashSet<String>, mut dx: i32, mut dy: i32) -> Mockup {
+        let page = &self.history[self.now];
+        // Use one displacement for the whole group, always measured from the start of the drag.
+        for e in page.elements.iter().filter(|e| ids.contains(&e.id)) {
+            let center = e.bounds.center();
+            dx = dx.clamp((-center.x).min(0), (self.width() - 1 - center.x).max(0));
+            dy = dy.clamp((-center.y).min(0), (self.height() - 1 - center.y).max(0));
+        }
+        each(page, |e| {
             let bounds = if ids.contains(&e.id) { shifted(e.bounds, dx, dy) } else { e.bounds };
             MockupElement { bounds, ..e.clone() }
         })

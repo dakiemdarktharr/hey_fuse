@@ -365,8 +365,19 @@ internal sealed class MockupEditor
     // ---- Moving and resizing
 
     /// <summary>The page at the last step with these moved.</summary>
-    private Mockup Shift(IReadOnlySet<string> ids, int dx, int dy) =>
-        With(_history[_now], _history[_now].Elements.Where(e => ids.Contains(e.Id)).ToDictionary(e => e.Id, e => e with { Bounds = e.Bounds with { X = e.Bounds.X + dx, Y = e.Bounds.Y + dy } }));
+    private Mockup Shift(IReadOnlySet<string> ids, int dx, int dy)
+    {
+        var page = _history[_now];
+        var moving = page.Elements.Where(e => ids.Contains(e.Id)).ToArray();
+        // Use one displacement for the whole group, always measured from the start of the drag.
+        foreach (var e in moving)
+        {
+            var center = e.Bounds.Center;
+            dx = Math.Clamp(dx, Math.Min(0, -center.X), Math.Max(0, Width - 1 - center.X));
+            dy = Math.Clamp(dy, Math.Min(0, -center.Y), Math.Max(0, Height - 1 - center.Y));
+        }
+        return With(page, moving.ToDictionary(e => e.Id, e => e with { Bounds = e.Bounds with { X = e.Bounds.X + dx, Y = e.Bounds.Y + dy } }));
+    }
 
     private PixelRect Moved(MockupElement held, int dx, int dy)
     {
