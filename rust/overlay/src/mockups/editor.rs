@@ -586,9 +586,13 @@ impl Editor {
         let (snap_x, guide_x) = self.snap(&[to.x, to.x + to.width / 2, to.right()], true, is_line);
         let (snap_y, guide_y) = self.snap(&[to.y, to.y + to.height / 2, to.bottom()], false, is_line);
         self.guides = guide_x.into_iter().chain(guide_y).collect();
-        // Its middle always stays on the picture, so nothing can get lost.
+        self.on_picture(shifted(to, snap_x, snap_y))
+    }
+
+    // Its middle always stays on the picture, so nothing can get lost.
+    fn on_picture(&self, to: PixelRect) -> PixelRect {
         let on_picture = |at: i32, size: i32, limit: i32| at.clamp(-(size / 2), limit - 1 - size / 2);
-        PixelRect { x: on_picture(to.x + snap_x, to.width, self.width()), y: on_picture(to.y + snap_y, to.height, self.height()), ..to }
+        PixelRect { x: on_picture(to.x, to.width, self.width()), y: on_picture(to.y, to.height, self.height()), ..to }
     }
 
     fn resized(&mut self, held: &MockupElement, sides: Sides, dx: i32, dy: i32) -> PixelRect {
@@ -661,15 +665,15 @@ impl Editor {
 
     /// Moves what is selected a few pixels, as one step however long the key is held.
     pub fn nudge(&mut self, dx: i32, dy: i32) {
-        if self.press.is_some() || self.selected().is_none() {
-            return;
-        }
+        let Some(held) = self.selected().filter(|_| self.press.is_none()) else { return };
+        let b = held.bounds;
+        let target = self.on_picture(shifted(b, dx, dy));
         let ids: Vec<_> = self.selection().iter().map(|e| &*e.id).collect();
         let key = Some(format!("nudge {}", ids.join(" ")));
         if key != self.merge_key || self.can_redo() {
             self.nudged = self.selected_family();
         }
-        let to = self.shift(&self.nudged, dx, dy);
+        let to = self.shift(&self.nudged, target.x - b.x, target.y - b.y);
         self.counts.moves += self.commit(to, key) as u32;
     }
 
@@ -734,6 +738,31 @@ impl Editor {
         let gone = self.selected_family();
         let mut page = (**self.state()).clone();
         page.elements.retain(|e| !gone.contains(&e.id));
+        // With only one group left, its new position is a move in its own right.
+        page.arranged.retain_mut(|a| {
+            if !a.ids.iter().any(|id| gone.contains(id)) {
+                return true;
+            }
+            a.groups.retain_mut(|g| {
+                g.retain(|id| !gone.contains(id));
+                !g.is_empty()
+            });
+            if a.groups.len() < 2 {
+                return false;
+            }
+            for i in (0..a.ids.len()).rev() {
+                if gone.contains(&a.ids[i]) {
+                    a.ids.remove(i);
+                    if i < a.was.len() {
+                        a.was.remove(i);
+                    }
+                    if i < a.put.len() {
+                        a.put.remove(i);
+                    }
+                }
+            }
+            true
+        });
         self.counts.removals += self.commit(page, None) as u32;
         self.select(None);
     }

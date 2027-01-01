@@ -375,14 +375,15 @@ internal sealed class MockupEditor
         var (snapX, guideX) = Snap([moved.X, moved.X + moved.Width / 2, moved.X + moved.Width], held.Id, vertical: true);
         var (snapY, guideY) = Snap([moved.Y, moved.Y + moved.Height / 2, moved.Y + moved.Height], held.Id, vertical: false);
         Guides = [.. new[] { guideX, guideY }.OfType<Guide>()];
-        moved = moved with { X = moved.X + snapX, Y = moved.Y + snapY };
-        // Its middle always stays on the picture, so nothing can get lost.
-        return moved with
-        {
-            X = Math.Clamp(moved.X, -moved.Width / 2, Width - 1 - moved.Width / 2),
-            Y = Math.Clamp(moved.Y, -moved.Height / 2, Height - 1 - moved.Height / 2),
-        };
+        return OnPicture(moved with { X = moved.X + snapX, Y = moved.Y + snapY });
     }
+
+    // Its middle always stays on the picture, so nothing can get lost.
+    private PixelRect OnPicture(PixelRect moved) => moved with
+    {
+        X = Math.Clamp(moved.X, -moved.Width / 2, Width - 1 - moved.Width / 2),
+        Y = Math.Clamp(moved.Y, -moved.Height / 2, Height - 1 - moved.Height / 2),
+    };
 
     private PixelRect Resized(MockupElement held, int dx, int dy)
     {
@@ -449,7 +450,9 @@ internal sealed class MockupEditor
         if (_press is not null || Find(Selected) is not { } element) return;
         var key = "nudge " + string.Join(' ', Selection);
         if (key != _mergeKey || CanRedo) _nudged = Family(Selection);
-        if (Commit(Shift(_nudged, dx, dy), key)) Moves++;
+        var b = element.Bounds;
+        var to = OnPicture(b with { X = b.X + dx, Y = b.Y + dy });
+        if (Commit(Shift(_nudged, to.X - b.X, to.Y - b.Y), key)) Moves++;
         Changed?.Invoke();
     }
 
@@ -517,7 +520,23 @@ internal sealed class MockupEditor
     {
         if (_press is not null || Selected is null) return;
         var gone = Family(Selection);
-        if (Commit(State with { Elements = [.. State.Elements.Where(e => !gone.Contains(e.Id))] })) Removals++;
+        // With only one group left, its new position is a move in its own right.
+        MockupArrangement? Remaining(MockupArrangement a)
+        {
+            if (!a.Ids.Any(gone.Contains)) return a;
+            var groups = a.Groups.Select(g => g.Where(id => !gone.Contains(id)).ToArray()).Where(g => g.Length > 0).ToArray();
+            if (groups.Length < 2) return null;
+            var keep = Enumerable.Range(0, a.Ids.Count).Where(i => !gone.Contains(a.Ids[i])).ToArray();
+            return a with
+            {
+                Groups = groups,
+                Ids = [.. keep.Select(i => a.Ids[i])],
+                Was = [.. keep.Where(i => i < a.Was.Count).Select(i => a.Was[i])],
+                Put = [.. keep.Where(i => i < a.Put.Count).Select(i => a.Put[i])],
+            };
+        }
+        var arranged = State.Arranged.Select(Remaining).OfType<MockupArrangement>().ToArray();
+        if (Commit(State with { Elements = [.. State.Elements.Where(e => !gone.Contains(e.Id))], Arranged = arranged })) Removals++;
         Select(null);
     }
 

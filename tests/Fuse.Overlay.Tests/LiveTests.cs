@@ -173,6 +173,7 @@ public class LiveTests
         {
             editor.Select(cards[2]);
             editor.Remove();
+            Assert.Equal(cards[..2], Assert.Single(editor.State.Arranged).Ids);
         }
         Pick(cards[0], cards[1]);
         Assert.False(editor.IsRow);

@@ -189,6 +189,8 @@ fn a_later_switch_of_some_of_the_cards_replaces_the_earlier_one() {
         if is_removed {
             editor.select(Some(cards[2]));
             editor.remove();
+            let told: Vec<_> = editor.state().arranged.iter().map(|a| a.ids.clone()).collect();
+            assert_eq!(told, [cards[..2].to_vec()]);
         }
         switch(&mut editor, &cards[..2]);
         // The two are side by side again, as on the page; only the third is somewhere else.
