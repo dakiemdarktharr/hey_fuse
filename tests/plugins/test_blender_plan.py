@@ -222,6 +222,34 @@ class PlanTests(unittest.TestCase):
         self.refused("changed", plans.undo)
         self.assertEqual((cube.location[0], other.location[0]), (1, 42))
 
+    def test_blank_object_names_are_refused_before_the_first_move(self):
+        cube = thing("Cube", Mesh(8))
+        open_blender(scene("Room", cube))
+        add = {"action": "add_object", "arguments": {"kind": "cube", "x": 0, "y": 0, "z": 0, "name": " "}}
+        plans = plan.Plans()
+        self.refused("bad", plans.start, {"steps": [move(1), add]})
+        self.refused("closed", plans.step, {"step": move(1)})
+        self.assertEqual(cube.location[0], 0)
+
+    def test_undo_and_later_steps_protect_small_edits_in_every_scene(self):
+        for after in (True, False):
+            for in_other in (True, False):
+                with self.subTest(after=after, in_other=in_other):
+                    cube, other = thing("Cube", Mesh(8)), thing("Other", Mesh(8))
+                    open_blender(scene("A", cube), scene("B", other))
+                    plans = plan.Plans()
+                    plans.start({"steps": [move(1), move(2)]})
+                    plans.step({"step": move(1)})
+                    if after:
+                        plans.finish({})
+                    edited = other if in_other else cube
+                    edited.location[1] = 0.000004
+                    if after:
+                        self.refused("changed", plans.undo)
+                    else:
+                        self.refused("changed", plans.step, {"step": move(2)})
+                    self.assertEqual((cube.location[0], edited.location[1]), (1, 0.000004))
+
     def test_mixed_resize_is_refused_before_the_first_move(self):
         for axis in ("width", "depth", "height"):
             cube = thing("Cube", Mesh(8))

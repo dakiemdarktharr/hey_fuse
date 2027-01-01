@@ -359,13 +359,18 @@ const COMMANDS = {
     const added = [];
     for (const step of steps) {
       const values = read(step).arguments;
+      // Validate supplied words before any step runs, including references to layers added earlier.
+      const name = words(values, "name", 60);
+      words(values, "font", 80);
+      words(values, "style", 80);
+      words(values, "text", 5000);
       for (const key of ["node", "parent"])
-        if (values[key] !== undefined && added.indexOf(values[key]) < 0) {
+        if (words(values, key, 200) !== null && added.indexOf(values[key]) < 0) {
           const node = await find(next, values[key]);
           next.nodes.set(node.id, node);
           next.before[node.id] = snapshot(node);
         }
-      if (typeof values.name === "string") added.push(values.name);
+      if (name !== null) added.push(name);
     }
     figma.commitUndo();
     watch(figma.currentPage);

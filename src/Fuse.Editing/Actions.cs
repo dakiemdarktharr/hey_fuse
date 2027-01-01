@@ -74,14 +74,15 @@ internal sealed partial class ActionSet(DesignApp app, string introduction, para
         return new CheckedStep(step, spec, values);
     }
 
-    private static object Read(Arg arg, string raw)
+    private object Read(Arg arg, string raw)
     {
         FormatException Bad(string expected) => new($"{arg.Name} must be {expected}.");
         switch (arg.Kind)
         {
             case ArgKind.Text:
                 if (raw.Length > arg.MaxLength) throw Bad($"at most {arg.MaxLength} characters");
-                if (arg.Required && string.IsNullOrWhiteSpace(raw)) throw Bad("filled in");
+                // The plugins accept an omitted optional field, but reject blank text once supplied.
+                if ((arg.Required || app is DesignApp.FigmaWeb or DesignApp.Blender) && string.IsNullOrWhiteSpace(raw)) throw Bad("filled in");
                 if (raw.Any(c => char.IsControl(c) && c is not ('\n' or '\r' or '\t'))) throw Bad("free of control characters");
                 return raw;
             case ArgKind.Number:

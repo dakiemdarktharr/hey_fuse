@@ -166,9 +166,8 @@ def selection():
 
 
 def plain(value):
-    if isinstance(value, float):
-        return round(value, 5)
-    if isinstance(value, (bool, int, str)):
+    # These values guard edits and undo. Only the human-readable description may round them.
+    if isinstance(value, (bool, int, float, str)):
         return value
     try:
         return tuple(plain(v) for v in value)

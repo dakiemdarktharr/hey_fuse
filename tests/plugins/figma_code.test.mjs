@@ -45,6 +45,23 @@ function open() {
   };
 }
 
+for (const field of ["name", "font", "style", "parent"]) {
+  test("a blank " + field + " is rejected before the first move", async () => {
+    const figma = open();
+    const move = { action: "place", arguments: { node: figma.run("'#' + box.id"), x: 99 } };
+    const add = field === "name"
+      ? { action: "add_shape", arguments: { kind: "rectangle", x: 5, y: 10, width: 12, height: 48, name: " " } }
+      : { action: "add_text", arguments: { text: "Hello", x: 5, y: 10, [field]: " " } };
+    const reply = await figma.ask("start", { steps: [move, add] });
+    if (reply.ok) {
+      await figma.ask("step", { step: move });
+      await figma.ask("step", { step: add });
+      await figma.ask("finish");
+    }
+    assert.deepEqual([reply.ok, reply.code, figma.run("box.x")], [false, "bad", 50]);
+  });
+}
+
 test("undoing a plan that changed nothing leaves the user's own last edit alone", async () => {
   const figma = open();
   figma.run("hero.name = 'Mine'; commit()");

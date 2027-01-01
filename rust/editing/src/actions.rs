@@ -55,12 +55,15 @@ impl Arg {
         self
     }
 
-    fn read(&self, raw: &str) -> Result<Value, String> {
+    fn read(&self, raw: &str, app: DesignApp) -> Result<Value, String> {
         let bad = |expected: String| Err(format!("{} must be {expected}.", self.name));
         let text = |s: &str| Ok(Value::Text(s.into()));
         match self.kind {
             Kind::Text { max } if raw.encode_utf16().count() > max => bad(format!("at most {max} characters")),
-            Kind::Text { .. } if self.is_required && raw.trim().is_empty() => bad("filled in".into()),
+            // The plugins accept an omitted optional field, but reject blank text once supplied.
+            Kind::Text { .. } if (self.is_required || matches!(app, DesignApp::FigmaWeb | DesignApp::Blender)) && raw.trim().is_empty() => {
+                bad("filled in".into())
+            }
             Kind::Text { .. } if raw.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) => {
                 bad("free of control characters".into())
             }
@@ -204,7 +207,7 @@ impl ActionSet {
         for arg in &spec.args {
             match step.arguments.get(arg.name) {
                 Some(raw) => {
-                    values.push((arg.name, arg.read(raw)?));
+                    values.push((arg.name, arg.read(raw, self.app)?));
                     has_optional |= !arg.is_required;
                 }
                 None if arg.is_required => return Err(format!("{} is missing.", arg.name)),

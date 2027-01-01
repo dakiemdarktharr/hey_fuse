@@ -356,8 +356,9 @@ def check(scene, steps):
                 movable(scene, values)
             else:
                 find(scene, values)
-        if isinstance(values.get("name"), str):
-            added.add(values["name"])
+        name = words(values, "name", 60)
+        if name is not None:
+            added.add(name)
 
 
 def read(step):
