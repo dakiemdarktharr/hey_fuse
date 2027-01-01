@@ -50,15 +50,16 @@ public static class LiveCheck
     }
 
     /// <returns>Null when this is another page.</returns>
-    private static Matches? Match(Mockup before, IReadOnlyDictionary<string, MockupElement> all, Mockup now, IReadOnlyDictionary<string, string>? labels = null)
+    private static Matches? Match(Mockup before, IReadOnlyDictionary<string, MockupElement> all, Mockup now,
+        IReadOnlyDictionary<string, string>? labels = null, IReadOnlySet<string>? overtaken = null)
     {
-        // An unnamed control can confirm a cleared label near its old or intended position, but cannot identify a page.
-        static string? CandidateKey(MockupElement e) => Key(e) ?? (e.Control is { } control ? control + " " : null);
         var free = now.Elements.Where(e => CandidateKey(e) is not null).GroupBy(e => CandidateKey(e)!).ToDictionary(g => g.Key, g => g.ToList());
         MockupElement[] named = [.. before.Elements.Where(e => Key(e) is not null)];
         if (named.Length == 0) return null;
         bool IsKept(MockupElement e) => all.TryGetValue(e.Id, out var w) && w.Text == e.Text;
-        bool IsStill(MockupElement e) => IsKept(e) && all[e.Id].Bounds == e.Bounds;
+        // A part moved by a later copy is not an anchor for measuring scroll.
+        bool IsStill(MockupElement e) => IsKept(e) && all[e.Id].Bounds == e.Bounds
+            && overtaken?.Contains(e.Id) != true && overtaken?.Contains(e.Id + ":move") != true;
 
         // What there is only one of tells first how far the page is scrolled, or the nearest of several alike may be its neighbour.
         MockupElement[] single = [.. named.GroupBy(e => Key(e)!).Where(g => g.Count() == 1 && free.GetValueOrDefault(g.Key) is { Count: 1 }).Select(g => g.First()).Where(IsStill)];
@@ -90,7 +91,8 @@ public static class LiveCheck
         // A separate copy may already have renamed the part we are trying to locate.
         if (labels is not null)
             foreach (var e in named)
-                if (!reads.ContainsKey(e.Id) && !seen.ContainsKey(e.Id) && labels.TryGetValue(e.Id, out var label) && all.TryGetValue(e.Id, out var target))
+                if (!reads.ContainsKey(e.Id) && !seen.ContainsKey(e.Id) && labels.TryGetValue(e.Id, out var label) && all.TryGetValue(e.Id, out var target)
+                    && (!label.EndsWith(' ') || Nearest(label, target.Bounds, e.Bounds) <= Math.Max(12, before.Source.Width / 40)))
                     Take(seen, e, label, target.Bounds, e.Bounds);
 
         MockupElement[] kept = [.. named.Where(IsKept)];
@@ -119,20 +121,22 @@ public static class LiveCheck
         }
     }
 
-    /// <summary>Other requested labels, keyed by this copy's ids. Only match across looks at the same page.</summary>
-    public static void RememberLabels(Mockup before, Mockup other, Mockup changes, Dictionary<string, string> labels)
+    /// <summary>Other requested labels and removals, keyed by this copy's ids. Only match across looks at the same page.</summary>
+    public static void RememberChanges(Mockup before, Mockup other, Mockup changes, Dictionary<string, string> labels, HashSet<string> overtaken)
     {
         var all = changes.Elements.ToDictionary(e => e.Id);
-        var renamed = other.Elements.Where(e => all.TryGetValue(e.Id, out var target) && target.Text != e.Text).ToArray();
-        if (renamed.Length == 0) return;
+        var changed = other.Elements.Where(e => !all.TryGetValue(e.Id, out var target) || target.Text != e.Text).ToArray();
+        if (changed.Length == 0) return;
         var found = Match(other, all, before);
         // After a second rename only this copy knows how to match the intermediate words.
         var back = labels.Count == 0 ? null : Match(before, before.Elements.ToDictionary(e => e.Id), other, labels);
         var aliases = back?.Seen.Where(pair => labels.ContainsKey(pair.Key)).ToDictionary(pair => pair.Value.Id, pair => pair.Key);
-        foreach (var e in renamed)
+        foreach (var e in changed)
         {
             var id = found?.Seen.GetValueOrDefault(e.Id)?.Id ?? aliases?.GetValueOrDefault(e.Id);
-            if (id is not null && Key(all[e.Id]) is { } label) labels[id] = label;
+            if (id is null) continue;
+            if (!all.TryGetValue(e.Id, out var target)) overtaken.Add(id + ":lost");
+            else if (CandidateKey(target) is { } label) labels[id] = label;
         }
     }
 
@@ -187,7 +191,7 @@ public static class LiveCheck
     public static Result? Compare(Mockup before, Mockup wanted, Mockup now, IReadOnlySet<string>? overtaken = null, IReadOnlyDictionary<string, string>? labels = null)
     {
         var all = wanted.Elements.ToDictionary(e => e.Id);
-        if (Match(before, all, now, labels) is not { } found) return null;
+        if (Match(before, all, now, labels, overtaken) is not { } found) return null;
         var (seen, reads, dx, dy, _) = found;
         var tree = new LiveTree(before);
         bool IsOvertaken(string id) => overtaken?.Contains(id) == true;
@@ -354,6 +358,7 @@ public static class LiveCheck
         // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
         foreach (var was in before.Elements)
             if (was.Control is not null && !IsOvertaken(was.Id) && all.TryGetValue(was.Id, out var kept) && (kept.Text == was.Text || Key(kept) is null) && Key(was) is not null && Found(was.Id) is null
+                && (!IsOvertaken(was.Id + ":lost") || Changes(was, kept, wanted).Count != 0)
                 && InView(was.Bounds) is { } spot)
                 left.Insert(0, new(Words.Get("CheckLost", Name(was)), Words.Get("CheckLostFix", was.Control), FlawSeverity.Critical, spot));
         // The user's words cannot be measured, so they judge them.
@@ -371,6 +376,9 @@ public static class LiveCheck
             });
         }
     }
+
+    // An unnamed control can confirm a cleared label near its old or intended position, but cannot identify a page.
+    private static string? CandidateKey(MockupElement e) => Key(e) ?? (e.Control is { } control ? control + " " : null);
 
     /// <summary>The same thing on two looks at a page: what it does, or that it is a panel or a picture, and what it says.</summary>
     private static string? Key(MockupElement e) => string.IsNullOrWhiteSpace(e.Text) ? null

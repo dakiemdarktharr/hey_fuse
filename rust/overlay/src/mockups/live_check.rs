@@ -84,14 +84,20 @@ struct Matches<'a> {
 }
 
 /// None when this is another page. `all`: the parts as the user wants them.
-fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup, labels: Option<&HashMap<String, String>>) -> Option<Matches<'a>> {
+fn find<'a>(
+    before: &'a Mockup, all: &ById, now: &'a Mockup, labels: Option<&HashMap<String, String>>, overtaken: Option<&HashSet<String>>,
+) -> Option<Matches<'a>> {
     let mut free = Free::on(now);
     let named: Vec<(&MockupElement, String)> = before.elements.iter().filter_map(|e| Some((e, key(e)?))).collect();
     if named.is_empty() {
         return None;
     }
     let is_kept = |e: &MockupElement| all.get(&*e.id).is_some_and(|want| want.text == e.text);
-    let is_still = |e: &MockupElement| is_kept(e) && all.get(&*e.id).is_some_and(|want| want.bounds == e.bounds);
+    // A part moved by a later copy is not an anchor for measuring scroll.
+    let is_still = |e: &MockupElement| {
+        is_kept(e) && all.get(&*e.id).is_some_and(|want| want.bounds == e.bounds)
+            && !overtaken.is_some_and(|ids| ids.contains(&e.id) || ids.contains(&format!("{}:move", e.id)))
+    };
 
     // What there is only one of tells first how far the page is scrolled, or the nearest of several alike may be its neighbour.
     let is_single = |says: &String| named.iter().filter(|(_, other)| other == says).count() == 1;
@@ -139,7 +145,10 @@ fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup, labels: Option<&Has
                 && let Some(label) = labels.get(&e.id)
                 && let Some(target) = all.get(&*e.id)
             {
-                seen.extend(free.take(label, &[target.bounds, e.bounds]).map(|there| (&*e.id, there)));
+                let near = [target.bounds, e.bounds];
+                if !label.ends_with(' ') || free.nearest(label, &near) <= 12.max(before.source.width / 40) {
+                    seen.extend(free.take(label, &near).map(|there| (&*e.id, there)));
+                }
             }
         }
     }
@@ -191,18 +200,20 @@ impl Matches<'_> {
     }
 }
 
-/// Other requested labels, keyed by this copy's ids. Only match across looks at the same page.
-pub fn remember_labels(before: &Mockup, other: &Mockup, changes: &Mockup, labels: &mut HashMap<String, String>) {
+/// Other requested labels and removals, keyed by this copy's ids. Only match across looks at the same page.
+pub fn remember_changes(
+    before: &Mockup, other: &Mockup, changes: &Mockup, labels: &mut HashMap<String, String>, overtaken: &mut HashSet<String>,
+) {
     let all = by_id(changes);
-    let renamed: Vec<_> = other.elements.iter().filter(|e| all.get(&*e.id).is_some_and(|target| target.text != e.text)).collect();
-    if renamed.is_empty() {
+    let changed: Vec<_> = other.elements.iter().filter(|e| all.get(&*e.id).is_none_or(|target| target.text != e.text)).collect();
+    if changed.is_empty() {
         return;
     }
-    let found = find(other, &all, before, None);
+    let found = find(other, &all, before, None, None);
     // After a second rename only this copy knows how to match the intermediate words.
     let mut aliases = HashMap::new();
     if !labels.is_empty()
-        && let Some(back) = find(before, &by_id(before), other, Some(labels))
+        && let Some(back) = find(before, &by_id(before), other, Some(labels), None)
     {
         for (id, there) in back.seen {
             if labels.contains_key(id) {
@@ -210,12 +221,15 @@ pub fn remember_labels(before: &Mockup, other: &Mockup, changes: &Mockup, labels
             }
         }
     }
-    for e in renamed {
+    for e in changed {
         let direct = found.as_ref().and_then(|m| m.seen.get(&*e.id)).map(|here| here.id.as_str());
-        if let Some(id) = direct.or_else(|| aliases.get(&*e.id).copied())
-            && let Some(label) = key(all[&*e.id])
-        {
-            labels.insert(id.to_owned(), label);
+        let Some(id) = direct.or_else(|| aliases.get(&*e.id).copied()) else { continue };
+        if let Some(target) = all.get(&*e.id) {
+            if let Some(label) = candidate_key(target) {
+                labels.insert(id.to_owned(), label);
+            }
+        } else {
+            overtaken.insert(format!("{id}:lost"));
         }
     }
 }
@@ -253,7 +267,7 @@ pub fn overtaken_with_labels(
     before: &Mockup, wanted: &Mockup, later_before: &Mockup, later_wanted: &Mockup, labels: &HashMap<String, String>,
 ) -> HashSet<String> {
     let all = by_id(wanted);
-    let Some(found) = find(before, &all, later_before, Some(labels)) else { return HashSet::new() };
+    let Some(found) = find(before, &all, later_before, Some(labels), None) else { return HashSet::new() };
     let later = by_id(later_wanted);
     let tree = LiveTree::new(before);
     let (mut removed, mut replaced) = (HashSet::new(), HashSet::new());
@@ -328,7 +342,7 @@ pub fn compare_with_labels(
     before: &Mockup, wanted: &Mockup, now: &Mockup, overtaken: &HashSet<String>, labels: &HashMap<String, String>,
 ) -> Option<Checked> {
     let all = by_id(wanted);
-    let found = find(before, &all, now, Some(labels))?;
+    let found = find(before, &all, now, Some(labels), Some(overtaken))?;
     let tree = LiveTree::new(before);
     let mut report = Report { page: whole(now), checked: Checked::default() };
     let grown = grown(before, wanted, &tree, &all);
@@ -343,7 +357,10 @@ pub fn compare_with_labels(
 
     // Nothing that worked may be lost. What has scrolled out of the window cannot be told.
     for was in &asked {
-        let is_kept = all.get(&*was.id).is_some_and(|kept| kept.text == was.text || key(kept).is_none());
+        let is_kept = all.get(&*was.id).is_some_and(|kept| {
+            (kept.text == was.text || key(kept).is_none())
+                && (!overtaken.contains(&format!("{}:lost", was.id)) || !changes(was, kept, wanted).is_empty())
+        });
         if let Some(control) = was.control.as_ref().filter(|_| is_kept && key(was).is_some() && found.there(&was.id).is_none())
             && let Some(spot) = page.in_view(was.bounds)
         {

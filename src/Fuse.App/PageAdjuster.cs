@@ -133,7 +133,7 @@ internal sealed class PageAdjuster : IDisposable
                     // An older wish must not come back because the one that replaced it is done.
                     foreach (var older in _copied.TakeWhile(c => c != done.Copy)) older.Overtaken.UnionWith(LiveCheck.Overtaken(older.Before, older.Wanted, done.Copy.Before, done.Copy.Wanted, older.Labels));
                     foreach (var other in _copied.Where(c => c != done.Copy))
-                        LiveCheck.RememberLabels(other.Before, done.Copy.Before, done.Copy.Wanted, other.Labels);
+                        LiveCheck.RememberChanges(other.Before, done.Copy.Before, done.Copy.Wanted, other.Labels, other.Overtaken);
                     _copied.Remove(done.Copy);
                 }
             _log($"Page taken apart: {parts} parts in {Environment.TickCount64 - started} ms{(checks.Length > 0 ? $", {landed} of {wanted} changes landed" : "")}.");
@@ -157,7 +157,7 @@ internal sealed class PageAdjuster : IDisposable
         {
             if (ReferenceEquals(copy, other)) { later = true; continue; }
             if (later) overtaken.UnionWith(LiveCheck.Overtaken(copy.Before, copy.Wanted, other.Before, other.Wanted, labels));
-            LiveCheck.RememberLabels(copy.Before, other.Before, other.Wanted, labels);
+            LiveCheck.RememberChanges(copy.Before, other.Before, other.Wanted, labels, overtaken);
         }
         return LiveCheck.Compare(copy.Before, copy.Wanted, page, overtaken, labels);
     }

@@ -94,7 +94,11 @@ internal static class AiBrief
                 text.AppendLine();
             }
         }
-        var works = now.Elements.Where(e => e.Control is not null && !string.IsNullOrWhiteSpace(e.Text)).OrderBy(e => e.Bounds.Y).ThenBy(e => e.Bounds.X).Select(e => $"{e.Control} {Quote(e.Text, 60)}").Distinct().ToArray();
+        // An outstanding removal is still a removal even when this copy edits another control.
+        bool Removed(MockupElement e) => left.Any(f => f.Severity == FlawSeverity.Major && f.Bounds == e.Bounds
+            && f.Title == Words.Get("CheckStillThere", Name(e)) && f.Fix == Words.Get("CheckTakeAway"));
+        var works = now.Elements.Where(e => e.Control is not null && !string.IsNullOrWhiteSpace(e.Text) && !Removed(e))
+            .OrderBy(e => e.Bounds.Y).ThenBy(e => e.Bounds.X).Select(e => $"{e.Control} {Quote(e.Text, 60)}").Distinct().ToArray();
         if (works.Length > 0)
         {
             text.AppendLine().AppendLine(Words.Get("LiveWorks"));

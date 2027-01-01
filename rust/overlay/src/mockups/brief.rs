@@ -148,7 +148,7 @@ pub fn write_live(original: &Mockup, now: &Mockup, flaws: &[PinState], picture_p
             page.line(line);
         }
     }
-    let works = works(now);
+    let works = works(now, &left_over);
     if !works.is_empty() {
         page.heading("LiveWorks");
         works.iter().take(MOST_WORKS).for_each(|w| page.line(format!("- {w}")));
@@ -161,9 +161,17 @@ pub fn write_live(original: &Mockup, now: &Mockup, flaws: &[PinState], picture_p
 }
 
 /// Everything that can be pressed or filled in, once each, as the page is read.
-fn works(now: &Mockup) -> Vec<String> {
+fn works(now: &Mockup, pending: &[&DesignFlaw]) -> Vec<String> {
+    // An outstanding removal is still a removal even when this copy edits another control.
+    let removed = |e: &MockupElement| {
+        pending.iter().any(|f| {
+            f.severity == FlawSeverity::Major && f.bounds == e.bounds
+                && f.title == fill("CheckStillThere", &[&name(e)]) && f.fix == get("CheckTakeAway")
+        })
+    };
     let mut controls: Vec<_> =
         now.elements.iter().filter_map(|e| Some((e, e.control.as_ref()?, e.text.as_ref().filter(|t| !t.trim().is_empty())?))).collect();
+    controls.retain(|(e, ..)| !removed(e));
     controls.sort_by_key(|(e, ..)| (e.bounds.y, e.bounds.x));
     let mut said = HashSet::new();
     let lines = controls.iter().map(|(_, control, text)| format!("{control} {}", quote_up_to(text, 60)));

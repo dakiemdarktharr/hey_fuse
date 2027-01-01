@@ -171,7 +171,7 @@ impl PageAdjuster {
             older.overtaken.extend(again);
         }
         for other in copied.iter_mut().filter(|w| !Arc::ptr_eq(&w.copy, done)) {
-            live::remember_labels(&other.copy.before, &done.before, &done.wanted, &mut other.labels);
+            live::remember_changes(&other.copy.before, &done.before, &done.wanted, &mut other.labels, &mut other.overtaken);
         }
         copied.remove(at);
     }
@@ -188,7 +188,7 @@ fn check(copied: &[Wish], page: &Mockup) -> Vec<(Arc<Copied>, Checked)> {
                 overtaken.extend(copy.overtaken_by(&other.copy, &labels));
             }
             if i != j {
-                live::remember_labels(&copy.before, &other.copy.before, &other.copy.wanted, &mut labels);
+                live::remember_changes(&copy.before, &other.copy.before, &other.copy.wanted, &mut labels, &mut overtaken);
             }
         }
         if let Some(result) = live::compare_with_labels(&copy.before, &copy.wanted, page, &overtaken, &labels) {
