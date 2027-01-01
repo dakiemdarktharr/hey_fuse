@@ -52,6 +52,13 @@ public class ReviewTests
     public void RejectsOutputThatCannotBeUsed(string json) => Assert.Throws<FormatException>(() => Parse(json));
 
     [Fact]
+    public void HalfAnEmojiDoesNotCostTheReview()
+    {
+        var review = Parse(Flaws(Flaw("[1,1,5,5]", title: @"Bad \ud83d"), Flaw("[2,2,5,5]", title: @"Good \ud83d\ude00 \\ud83d")));
+        Assert.Equal(["Bad \uFFFD", "Good \U0001F600 \\ud83d"], review.Flaws.Select(f => f.Title));
+    }
+
+    [Fact]
     public void AcceptsACodeFenceAndTrailingCommas()
     {
         var review = Parse("```json\n{\"flaws\":[" + Flaw("[1,1,5,5]") + ",],}\n```");

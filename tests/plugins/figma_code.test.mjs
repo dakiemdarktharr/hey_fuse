@@ -110,3 +110,38 @@ test("no text is cut through the middle of an emoji", async () => {
   const refused = await figma.ask("start", { steps: [{ action: "delete", arguments: { node: "d".repeat(79) + "🚀" } }] });
   assert.deepEqual([refused.code, refused.name], ["missing", "d".repeat(79)]);
 });
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+test("what the user does after a plan that was given up stays when it is undone", async () => {
+  for (const isEdited of [false, true]) {
+    const figma = open();
+    const step = { action: "place", arguments: { node: figma.run("'#' + box.id"), x: 99 } };
+    assert.equal((await figma.ask("start", { steps: [step] })).ok, true);
+    assert.equal((await figma.ask("step", { step })).ok, true);
+    await sleep(700); // and no finish: Fuse did not wait for it
+    if (isEdited) figma.run("hero.name = 'Mine'; commit()");
+    await sleep(100);
+    const reply = await figma.ask("undo");
+    assert.deepEqual([reply.ok, reply.code], isEdited ? [false, "changed"] : [true, undefined]);
+    assert.equal(figma.run("box.x"), isEdited ? 99 : 50);
+    assert.equal(figma.run("hero.name === 'Mine'"), isEdited);
+  }
+});
+
+test("a layer that could not be added is not left behind", async () => {
+  const figma = open();
+  const layers = figma.run("page.children.length");
+  for (const [code, action, values] of [
+    ["font", "add_text", { text: "Hello", font: "Nope", x: 0, y: 0 }],
+    ["bad", "add_shape", { kind: "rectangle", x: 0, width: 10, height: 10 }],
+  ]) {
+    const step = { action, arguments: values };
+    assert.equal((await figma.ask("start", { steps: [step] })).ok, true);
+    assert.equal((await figma.ask("step", { step })).code, code);
+    assert.equal((await figma.ask("finish")).ok, true);
+    assert.equal(figma.run("page.children.length"), layers);
+    assert.equal((await figma.ask("undo")).ok, true);
+    assert.equal(figma.run("page.children.length"), layers);
+  }
+});

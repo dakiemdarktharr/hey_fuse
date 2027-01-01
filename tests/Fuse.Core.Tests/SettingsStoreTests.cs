@@ -75,6 +75,22 @@ public class SettingsStoreTests
         Assert.True(new SettingsStore(folder.File("settings.json")).Current.ShareUsage);
     }
 
+    [Theory, InlineData(false), InlineData(true)]
+    public async Task Starting_with_Windows_stays_as_it_is_when_the_settings_are_lost(bool now)
+    {
+        using var folder = new TempFolder();
+        var path = folder.File("settings.json");
+        File.WriteAllText(path, "{ damaged");
+        var store = new SettingsStore(path);
+        Assert.Equal(now, store.Current.StartWithWindows);
+        Assert.Equal(now, new SettingsStore(path).Current.StartWithWindows);
+        // As the app saves it after such a start; then the file knows.
+        await store.SaveAsync(store.Current with { Language = UiLanguage.English });
+        Assert.Equal(now, new SettingsStore(path).Current.StartWithWindows);
+        // On in a new Fuse.
+        Assert.True(new SettingsStore(folder.File("new.json")).Current.StartWithWindows);
+    }
+
     [Fact]
     public async Task Failed_save_keeps_the_old_settings()
     {

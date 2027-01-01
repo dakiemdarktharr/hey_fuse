@@ -19,6 +19,20 @@ public class StartSignalTests
     }
 
     [Fact]
+    public void A_Fuse_that_stopped_listening_no_longer_holds_the_name()
+    {
+        var first = StartSignal.Open(_name, out _)!;
+        using var heard = new ManualResetEventSlim();
+        var listening = ThreadPool.RegisterWaitForSingleObject(first, (_, _) => heard.Set(), null, Timeout.Infinite, executeOnlyOnce: false);
+        using (var second = StartSignal.Open(_name, out _)) second!.Set();
+        Assert.True(heard.Wait(TimeSpan.FromSeconds(10)));
+        GC.KeepAlive(listening); // The old app never unregistered its wait.
+        first.Dispose();
+        using var next = StartSignal.Open(_name, out var isFirst);
+        Assert.True(isFirst);
+    }
+
+    [Fact]
     public void The_user_may_open_it_whoever_made_it()
     {
         // What an administrator makes is only for administrators unless it says otherwise, and the same user's normal Fuse is none.

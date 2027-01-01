@@ -110,6 +110,33 @@ public sealed class StatusTests : IDisposable
     }
 
     [Fact]
+    public async Task TurnedOffWhileLoadingItNeverOpensTheMicrophone()
+    {
+        var server = new Server(_small, _large);
+        server.Release.SetResult();
+        var loading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var load = new ManualResetEventSlim();
+        var mic = new Mic(0);
+        await using var voice = Voice(server, mic, () =>
+        {
+            loading.TrySetResult();
+            load.Wait();
+            return (new Quiet(), new Quiet(), new Mute());
+        });
+        using var off = new CancellationTokenSource();
+        var enabling = voice.EnableAsync(off.Token);
+        await loading.Task;
+        off.Cancel();
+        load.Set();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => enabling);
+        Assert.False(mic.Started);
+        Assert.Equal(VoiceState.Off, voice.Status.State);
+        // Turned on again, it listens.
+        await voice.EnableAsync();
+        Assert.True(mic.Started);
+    }
+
+    [Fact]
     public async Task AFailedDownloadIsReportedWithTheUsersMessage()
     {
         await using var voice = Voice(new Server(_small, _large) { Fail = true }, new Mic(0));

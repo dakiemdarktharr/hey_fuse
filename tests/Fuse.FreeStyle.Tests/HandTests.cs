@@ -87,6 +87,33 @@ public class HandTests
     }
 
     [Fact]
+    public async Task A_paste_the_user_interrupts_still_reaches_an_app_that_reads_late()
+    {
+        var theirs = Unmarked("theirs");
+        var copies = new Copies(theirs);
+        var waits = new List<(int Ms, string? Held, bool IsUpToV)>();
+        // Stopped while the keys are down, or while the app may still be reading.
+        foreach (var at in (int[])[35, 2500])
+        {
+            using var taken = new CancellationTokenSource();
+            _sent.Clear();
+            waits.Clear();
+            var hand = new WindowsHand(i => { _sent.AddRange(i); return i.Length; }, (ms, ct) =>
+            {
+                if (ms == at) taken.Cancel();
+                ct.ThrowIfCancellationRequested();
+                if (ms > 35) waits.Add((ms, copies.Held?.Text, _sent.Count(e => (e.Key.Flags & 2) != 0) == 2));
+                return Task.CompletedTask;
+            }, copies);
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => hand.PasteAsync("<svg/>", taken.Token));
+            var (ms, held, isLetGo) = Assert.Single(waits);
+            Assert.InRange(ms, 1500, 2500);
+            Assert.Equal(("<svg/>", true), (held, isLetGo));
+            Assert.Same(theirs, copies.Held);
+        }
+    }
+
+    [Fact]
     public async Task What_fuse_pastes_does_not_stay_when_nothing_can_be_put_back()
     {
         var copies = new Copies(null);

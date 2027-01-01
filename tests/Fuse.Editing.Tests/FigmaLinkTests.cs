@@ -191,6 +191,23 @@ public sealed class FigmaLinkTests : IDisposable
     }
 
     [Fact]
+    public async Task A_window_that_comes_back_is_the_one_whose_plan_can_be_undone()
+    {
+        await Connect(takes: true);
+        var bridge = _link.Connected().Single();
+        for (var i = 0; i < 200 && _link.Connected().Count > 0; i++) await Task.Delay(50);
+        Assert.Empty(_link.Connected());
+        var keys = await Connect(takes: true);
+        Assert.Single(_link.Connected());
+        var undo = bridge.SendAsync("undo", null, default, default);
+        var job = await Talk(keys.Mine, "poll", 1, "{}");
+        Assert.Equal("undo", (string)job["request"]!["command"]!);
+        Assert.True((bool)(await Talk(keys.Mine, "take", 2, $"{{\"id\":{job["id"]}}}"))["go"]!);
+        await Talk(keys.Mine, "reply", 3, $"{{\"id\":{job["id"]},\"reply\":{{\"ok\":true}}}}");
+        Assert.True((bool)(await undo)["ok"]!);
+    }
+
+    [Fact]
     public async Task A_flood_of_greetings_does_not_keep_the_plugin_out()
     {
         foreach (var some in Enumerable.Range(0, 1500).Chunk(50)) await Task.WhenAll(some.Select(_ => Hello(FigmaProof.Nonce())));
