@@ -424,7 +424,7 @@ impl Pages<'_> {
             });
             // What was to stay is no change until it went along.
             if moved(from, to) != (0, 0) && !(stays && is_placed) {
-                let fix = fill("CheckPlaceTo", &[&toward(moved(it.bounds, shift(to, ways[0])))]);
+                let fix = place_fix(it.bounds, shift(to, ways[0]));
                 report.say(is_placed, fill("CheckPlace", &[&name(it)]), fix, Major, it.bounds);
             }
         }
@@ -538,8 +538,10 @@ fn around(e: &MockupElement) -> (f64, f64) {
     let (w, h) = (e.bounds.width as f64, e.bounds.height as f64);
     (w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs())
 }
-fn toward((x, y): (i32, i32)) -> String {
+pub(super) fn place_fix(from: PixelRect, to: PixelRect) -> String {
+    let (x, y) = moved(from, to);
     let way =
         |by: i32, more: &str, less: &str| (by != 0).then(|| fill(if by > 0 { more } else { less }, &[&by.abs() as &dyn Display]));
-    [way(x, "CheckRight", "CheckLeft"), way(y, "CheckDown", "CheckUp")].into_iter().flatten().collect::<Vec<_>>().join(", ")
+    let ways = [way(x, "CheckRight", "CheckLeft"), way(y, "CheckDown", "CheckUp")].into_iter().flatten().collect::<Vec<_>>().join(", ");
+    fill("CheckPlaceTo", &[&ways])
 }

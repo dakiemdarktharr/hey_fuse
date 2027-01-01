@@ -256,7 +256,7 @@ public static class LiveCheck
                 var isThere = ways.Any(way => Along(to, way) is var p && Math.Abs(it.Bounds.X - p.X) <= near && Math.Abs(it.Bounds.Y - p.Y) <= near && Apart(it.Bounds, p) < Apart(it.Bounds, Along(from, way)));
                 // What was to stay is no change until it went along.
                 if ((to.X, to.Y) != (from.X, from.Y) && !(stays && isThere))
-                    Say(isThere, Words.Get("CheckPlace", Name(it)), Words.Get("CheckPlaceTo", Toward(it.Bounds, Along(to, ways[0]))), it.Bounds, FlawSeverity.Major);
+                    Say(isThere, Words.Get("CheckPlace", Name(it)), PlaceFix(it.Bounds, Along(to, ways[0])), it.Bounds, FlawSeverity.Major);
             }
             string[] wrong = [.. new[] { (was.FillHex, want.FillHex, it.FillHex), (was.TextHex, want.TextHex, it.TextHex) }
                 .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !IsPainted(MockupArt.Parse(c.Item1), MockupArt.Parse(c.Item2)!.Value, MockupArt.Parse(c.Item3))).Select(c => c.Item2!)];
@@ -331,12 +331,12 @@ public static class LiveCheck
         return (e.Bounds.Width * c + e.Bounds.Height * s, e.Bounds.Width * s + e.Bounds.Height * c);
     }
 
-    private static string Toward(PixelRect from, PixelRect to)
+    internal static string PlaceFix(PixelRect from, PixelRect to)
     {
         int x = to.X - from.X, y = to.Y - from.Y;
         var ways = new List<string>();
         if (x != 0) ways.Add(Words.Get(x > 0 ? "CheckRight" : "CheckLeft", Math.Abs(x)));
         if (y != 0) ways.Add(Words.Get(y > 0 ? "CheckDown" : "CheckUp", Math.Abs(y)));
-        return string.Join(", ", ways);
+        return Words.Get("CheckPlaceTo", string.Join(", ", ways));
     }
 }

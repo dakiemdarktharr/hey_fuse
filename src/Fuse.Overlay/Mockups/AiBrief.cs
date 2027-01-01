@@ -124,7 +124,7 @@ internal static class AiBrief
             if (!all.TryGetValue(was.Id, out var e))
                 return Is("CheckPlace") || Is("CheckSize") || Is("CheckTurn") || Is("CheckText") || Is("CheckColour") || Is("CheckStillThere");
             var arranged = now.Arranged.Any(a => a.Ids.Contains(was.Id));
-            if (Is("CheckPlace")) return arranged || tree.IsMoved(e, all, now.Arranged);
+            if (Is("CheckPlace")) return (arranged || tree.IsMoved(e, all, now.Arranged)) && flaw.Fix != LiveCheck.PlaceFix(was.Bounds, e.Bounds);
             if (Is("CheckSize")) return e.Bounds.Width != was.Bounds.Width || e.Bounds.Height != was.Bounds.Height;
             if (Is("CheckTurn")) return e.Angle != was.Angle;
             if (Is("CheckText")) return e.Text != was.Text;

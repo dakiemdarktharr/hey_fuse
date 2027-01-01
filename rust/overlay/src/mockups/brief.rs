@@ -194,7 +194,7 @@ pub fn pending<'a>(original: &Mockup, now: &Mockup, pins: &'a [PinState]) -> Vec
         };
         let arranged = now.arranged.iter().any(|a| a.ids.contains(&was.id));
         if is("CheckPlace") {
-            return arranged || tree.is_moved(e, &all, &now.arranged);
+            return (arranged || tree.is_moved(e, &all, &now.arranged)) && flaw.fix != super::live_check::place_fix(was.bounds, e.bounds);
         }
         if is("CheckSize") {
             return e.bounds.width != was.bounds.width || e.bounds.height != was.bounds.height;
