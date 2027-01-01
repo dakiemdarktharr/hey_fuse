@@ -32,6 +32,8 @@ pub struct DesignFlaw {
     pub why: String,
     /// A short stable name such as "contrast" or "alignment", used to count repeats in the private skill log. Empty when unknown.
     pub principle: String,
+    /// Current page members of a row or column check, including those away from its pin.
+    pub arrangement_ids: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

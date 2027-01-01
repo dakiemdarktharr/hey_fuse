@@ -213,7 +213,11 @@ pub fn pending<'a>(original: &Mockup, now: &Mockup, pins: &'a [PinState]) -> Vec
         }
         arranged && (is("CheckNotRow") || is("CheckNotColumn"))
     };
-    pins.iter().filter(|p| !p.is_done && !original.elements.iter().any(|e| replaced(&p.flaw, e))).map(|p| &p.flaw).collect()
+    let replaced_member = |id: &String| !all.contains_key(&**id) || now.arranged.iter().any(|a| a.ids.contains(id));
+    pins.iter()
+        .filter(|p| !p.is_done && !p.flaw.arrangement_ids.iter().any(replaced_member) && !original.elements.iter().any(|e| replaced(&p.flaw, e)))
+        .map(|p| &p.flaw)
+        .collect()
 }
 
 /// One line for each thing the user changed. What only went along with something is not repeated.

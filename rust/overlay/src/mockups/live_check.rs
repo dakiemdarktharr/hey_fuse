@@ -411,6 +411,9 @@ impl Pages<'_> {
         let names = things.iter().map(|t| name(t)).collect::<Vec<_>>().join(", ");
         let is_there = is_arranged(&boxes, switched.is_column);
         report.say(is_there, fill(wrong, &[&name(head)]), fill(right, &[&names]), FlawSeverity::Major, head.bounds);
+        if !is_there && let Some(pin) = report.checked.left.last_mut() {
+            pin.arrangement_ids = things.iter().map(|e| e.id.clone()).collect();
+        }
     }
 
     fn check(&self, report: &mut Report, was: &MockupElement) {

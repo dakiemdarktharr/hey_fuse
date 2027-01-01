@@ -276,7 +276,7 @@ fn flaw(json: &Object, reason: Option<&Reason>, width: i32, height: i32, report:
         }
     };
     let (principle, why) = reason.cloned().unwrap_or_default();
-    Some(DesignFlaw { title: title.into(), fix: fix.into(), severity, bounds, why, principle })
+    Some(DesignFlaw { title: title.into(), fix: fix.into(), severity, bounds, why, principle, arrangement_ids: vec![] })
 }
 
 /// [x,y,w,h] cut to the image. None when it has no size or does not touch the image.

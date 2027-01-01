@@ -8,7 +8,12 @@ public enum FlawSeverity { Minor, Major, Critical }
 /// <summary>A design problem and where it is, in image pixels of the reviewed region's crop, not the full screenshot.</summary>
 /// <param name="Why">One short line: the principle and who it fails, shown when the user taps the flaw. Empty when the model gave none.</param>
 /// <param name="Principle">A short stable name such as "contrast" or "alignment", used to count repeats in the private skill log. Empty when unknown.</param>
-public sealed record DesignFlaw(string Title, string Fix, FlawSeverity Severity, PixelRect Bounds, string Why = "", string Principle = "");
+public sealed record DesignFlaw(string Title, string Fix, FlawSeverity Severity, PixelRect Bounds, string Why = "", string Principle = "")
+{
+    /// <summary>Current page members of a row or column check, including those away from its pin.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public IReadOnlyList<string> ArrangementIds { get; init; } = [];
+}
 
 /// <param name="PreviewSvg">Rendered locally as the thumbnail, so suggestions cost no image credits.</param>
 public sealed record LayoutIdea(string Title, string Why, string PreviewSvg);

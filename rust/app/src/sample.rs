@@ -50,6 +50,7 @@ pub fn review() -> DesignReview {
                 bounds: PixelRect::new(36, 274, 208, 24),
                 why: "Contrast: on a bright screen nobody can read it.".into(),
                 principle: "contrast".into(),
+                arrangement_ids: vec![],
             },
             DesignFlaw {
                 title: "The second line sits 7 px to the right".into(),
@@ -58,6 +59,7 @@ pub fn review() -> DesignReview {
                 bounds: PixelRect::new(36, 120, 216, 22),
                 why: "Alignment: eyes follow one straight edge, a step looks like a mistake.".into(),
                 principle: "alignment".into(),
+                arrangement_ids: vec![],
             },
         ],
         palettes: vec![Palette {

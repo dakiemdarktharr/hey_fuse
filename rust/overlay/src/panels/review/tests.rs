@@ -21,6 +21,7 @@ fn flaw(title: &str, why: &str) -> DesignFlaw {
         bounds: PixelRect { x: 1, y: 2, width: 30, height: 40 },
         why: why.into(),
         principle: String::new(),
+        arrangement_ids: vec![],
     }
 }
 fn idea(title: &str) -> LayoutIdea {

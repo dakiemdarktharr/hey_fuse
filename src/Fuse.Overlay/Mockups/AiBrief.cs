@@ -132,7 +132,9 @@ internal static class AiBrief
             if (Is("CheckColour")) return e.FillHex != was.FillHex || e.TextHex != was.TextHex;
             return arranged && (Is("CheckNotRow") || Is("CheckNotColumn"));
         }
-        return [.. pins.Where(p => !p.IsDone && !original.Elements.Any(e => Replaced(p.Flaw, e))).Select(p => p.Flaw)];
+        bool ReplacedMember(string id) => !all.ContainsKey(id) || now.Arranged.Any(a => a.Ids.Contains(id));
+        return [.. pins.Where(p => !p.IsDone && !p.Flaw.ArrangementIds.Any(ReplacedMember)
+            && !original.Elements.Any(e => Replaced(p.Flaw, e))).Select(p => p.Flaw)];
     }
 
     /// <summary>One line for each thing the user changed. What only went along with something is not repeated.</summary>

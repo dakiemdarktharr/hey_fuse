@@ -220,7 +220,7 @@ public static class LiveCheck
                 if (groups.Count(g => g.Any(all.ContainsKey)) > 1) unnamed++;
                 continue;
             }
-            Say(IsArranged(boxes, switched.IsColumn), Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), things[0].Bounds, FlawSeverity.Major);
+            Say(IsArranged(boxes, switched.IsColumn), Words.Get(switched.IsColumn ? "CheckNotColumn" : "CheckNotRow", Name(things[0])), Words.Get(switched.IsColumn ? "CheckMakeColumn" : "CheckMakeRow", string.Join(", ", things.Select(Name))), things[0].Bounds, FlawSeverity.Major, [.. things.Select(e => e.Id)]);
         }
         foreach (var was in before.Elements.Where(e => !IsOvertaken(e.Id)))
         {
@@ -332,11 +332,14 @@ public static class LiveCheck
             left.Add(new(AiBrief.Clean(note.Text, 80), Words.Get("CheckNote"), FlawSeverity.Minor, note.Area is { } area ? LivePage.Meet(Moved(area, dx, dy), new(0, 0, now.Source.Width, now.Source.Height)) ?? new(0, 0, 40, 40) : new(0, 0, 40, 40)));
         return new(landed, asked, [.. left.Take(MostFlaws)]) { Unnamed = unnamed, OutOfView = outOfView };
 
-        void Say(bool isThere, string title, string fix, PixelRect at, FlawSeverity severity)
+        void Say(bool isThere, string title, string fix, PixelRect at, FlawSeverity severity, string[]? arrangement = null)
         {
             asked++;
             if (isThere) landed++;
-            else left.Add(new(title, fix, severity, LivePage.Meet(at, new(0, 0, now.Source.Width, now.Source.Height)) ?? new(0, 0, 40, 40)));
+            else left.Add(new(title, fix, severity, LivePage.Meet(at, new(0, 0, now.Source.Width, now.Source.Height)) ?? new(0, 0, 40, 40))
+            {
+                ArrangementIds = arrangement ?? [],
+            });
         }
     }
 
