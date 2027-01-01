@@ -521,6 +521,54 @@ class PlanTests(unittest.TestCase):
                 self.assertEqual(caught.exception.code, "missing")
                 self.assertEqual((active.location[0], other.location[0]), (0, 8))
 
+    def test_solid_material_edits_protect_the_next_step_and_undo(self):
+        ns = types.SimpleNamespace
+        class Inputs(dict):
+            def __iter__(self):
+                return iter(self.values())
+        for field in ("roughness", "metallic"):
+            with self.subTest(field=field):
+                key = field.capitalize()
+                socket = ns(identifier=key, is_linked=False, default_value=0.5)
+                node = ns(type="BSDF_PRINCIPLED", name="Shader", inputs=Inputs({key: socket}))
+                material = ns(name="M", diffuse_color=(1, 1, 1, 1), roughness=0.25, metallic=0.25,
+                              users=1, is_editable=True, node_tree=ns(nodes=[node]))
+                cube = thing("Cube", ns(materials=[material], users=1, is_editable=True, body="Text", size=1, extrude=0))
+                cube.type = "FONT"
+                cube.material_slots = [ns(material=material)]
+                cube.active_material = material
+                open_blender(scene("Room", cube))
+                plans = plan.Plans()
+                step = {"action": "set_material", "arguments": {"object": "Cube", field: 0.6}}
+                plans.start({"steps": [move(2), step]})
+                plans.step({"step": move(2)})
+                setattr(material, field, 0.75)
+                self.refused("changed", plans.step, {"step": step})
+                self.refused("changed", plans.undo)
+                self.assertEqual((getattr(material, field), socket.default_value, cube.location[0]), (0.75, 0.5, 2))
+
+    def test_deleted_targets_are_refused_before_any_step(self):
+        def delete(name):
+            return {"action": "delete", "arguments": {"object": name}}
+        def add(name):
+            return {"action": "add_text", "arguments": {"name": name, "text": "Demo", "x": 0, "y": 0, "z": 0}}
+        for steps in ([delete("Cube"), move(1)], [move(1), delete("Cube"), delete("Cube")],
+                      [delete("Cube"), add("Other"), move(2)],
+                      [delete("Cube"), add("Cube"), delete("Cube"), move(2)],
+                      [add("New"), delete("New"), delete("New")],
+                      [delete("A'B"), delete('A"B')], [delete('A"B'), delete("A'B")]):
+            with self.subTest(steps=steps):
+                room = scene("Room", thing("Cube", Mesh(8)), thing('A"B', Mesh(8)))
+                open_blender(room)
+                bpy.data.objects = {o.name: o for o in room.objects}
+                plans = plan.Plans()
+                self.refused("missing", plans.start, {"steps": steps})
+                self.refused("closed", plans.step, {"step": steps[0]})
+                self.assertEqual(len(room.objects), 2)
+                self.assertEqual(room.objects[0].location[0], 0)
+        plan.Plans().start({"steps": [delete("Cube"), add("Cube"), move(1)]})
+        plan.Plans().start({"steps": [add("New"), delete("New"), add("New"), delete("New")]})
+
     def test_delta_edits_protect_the_next_step_and_undo(self):
         for field in ["delta_location", "delta_rotation_euler", "delta_rotation_quaternion", "delta_scale"]:
             with self.subTest(field=field):

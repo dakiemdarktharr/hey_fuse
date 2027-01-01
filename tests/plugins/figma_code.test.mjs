@@ -67,6 +67,40 @@ test("a parent locked after start also protects its child", async () => {
   assert.equal(f.run("box.x"), 50);
 });
 
+test("deleting a layer invalidates later node and parent references before any step", async t => {
+  const f = open();
+  const box = f.run("'#' + box.id"), hero = f.run("'#' + hero.id");
+  const remove = node => ({ action: "delete", arguments: { node } });
+  const place = node => ({ action: "place", arguments: { node, x: 99 } });
+  const add = (name, parent) => ({ action: "add_shape", arguments: { name, parent, kind: "frame", x: 5, y: 10 } });
+  const cases = [
+    [remove(box), place(box)],
+    [remove(box), remove(box)],
+    [remove(hero), place(box)],
+    [remove(hero), add("child", hero)],
+    [add("panel"), remove("panel"), place("panel")],
+    [add("panel"), remove("panel"), add("child", "panel")],
+    [add("panel", hero), add("child", "panel"), remove(hero), place("child")],
+    [add("panel"), add("child", "panel"), remove("panel"), add("leaf", "child")],
+    [remove(box), add("panel"), place(box)],
+  ];
+  for (const steps of cases) {
+    await t.test(JSON.stringify(steps), async () => {
+      const reply = await f.ask("start", { steps });
+      assert.equal(reply.code, "missing");
+      assert.equal(f.run("box.removed || hero.removed"), false);
+      assert.equal((await f.ask("step", { step: steps[0] })).code, "closed");
+    });
+  }
+});
+
+test("a named layer can be recreated after deletion and used again", async () => {
+  const f = open();
+  const add = ["add_shape", { name: "panel", kind: "frame", x: 5, y: 10 }];
+  await f.apply(add, ["delete", { node: "panel" }], add, ["place", { node: "panel", x: 99 }]);
+  assert.equal(f.run("figma.currentPage.children.find(n => n.name === 'panel' && !n.removed).x"), 99);
+});
+
 test("a missing parent is rejected before adding a layer", async () => {
   const f = open();
   const step = { action: "add_text", arguments: { parent: "#999:1", x: 8, y: 10, text: "Demo" } };
