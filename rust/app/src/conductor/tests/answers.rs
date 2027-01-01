@@ -46,6 +46,33 @@ fn an_objection_sends_the_review_and_thread_as_text_and_shows_the_answer() {
 }
 
 #[test]
+fn an_objection_is_about_the_review_on_the_screen_also_when_it_never_ended() {
+    let rig = Rig::new();
+    rig.brain.answer([review(vec![flaw()])]);
+    rig.circle();
+    rig.brain.answer([answered("Fine.", vec![])]);
+    rig.object("keep the red");
+
+    let other = DesignFlaw { title: "Another flaw".into(), ..flaw() };
+    rig.screen.with(|s| s.shade = 90);
+    let away = BrainEvent::Failed { message: "Claude is away.".into(), detail: "test".into() };
+    rig.brain.answer([review(vec![other.clone()]), away]);
+    rig.circle();
+    rig.brain.answer([answered("Fine.", vec![1])]);
+    rig.object("keep this one");
+    let asked = rig.brain.last();
+    assert_eq!(asked.review.unwrap().flaws, [other]);
+    assert!(asked.thread.is_empty());
+    // The earlier review has its own talk again when it is shown again.
+    rig.command("lastReview");
+    rig.brain.answer([answered("Fine.", vec![])]);
+    rig.object("and the font");
+    let asked = rig.brain.last();
+    assert_eq!(asked.review.unwrap().flaws, [flaw()]);
+    assert_eq!(asked.thread[0].text, "keep the red");
+}
+
+#[test]
 fn an_objection_without_a_review_or_without_an_answer_says_so() {
     let rig = Rig::new();
     rig.object("I disagree");
@@ -252,7 +279,7 @@ fn fixing_flaws_asks_when_more_than_looks_or_the_document_changed() {
         rig.brain.answer([review(vec![flaw()])]);
         rig.circle();
         // What was reviewed is described beside the review.
-        rig.fuse.state().reviewed.clone().unwrap().wait(&Cancel::new()).unwrap();
+        until(|| rig.editor.with(|e| e.described == 1));
         if action.is_none() {
             rig.editor.with(|e| e.document = "another slide".into());
         }
@@ -260,6 +287,40 @@ fn fixing_flaws_asks_when_more_than_looks_or_the_document_changed() {
         rig.brain.answer([plan(&[action.unwrap_or("set_font")])]);
         rig.does(OverlayEvent::FixRequested(vec![flaw()]));
         assert_eq!((rig.overlay.with(|o| o.plans_confirmed), rig.applied()), (1, 0), "{action:?}");
+    }
+}
+
+#[test]
+fn fixing_an_earlier_review_asks_when_a_newer_one_of_another_document_never_ended() {
+    let rig = Rig::new();
+    rig.editor.with(|e| e.document = "slide 1".into());
+    rig.brain.answer([review(vec![flaw()])]);
+    rig.circle();
+    until(|| rig.editor.with(|e| e.described == 1));
+    rig.editor.with(|e| e.document = "slide 2".into());
+    rig.screen.with(|s| s.shade = 90);
+    rig.brain.answer([BrainEvent::Failed { message: "Claude is away.".into(), detail: "test".into() }]);
+    rig.circle();
+    until(|| rig.editor.with(|e| e.described == 2));
+    rig.command("lastReview");
+    rig.overlay.with(|o| o.refuses_plans = true);
+    rig.brain.answer([two_steps()]);
+    rig.does(OverlayEvent::FixRequested(vec![flaw()]));
+    assert_eq!((rig.overlay.with(|o| o.plans_confirmed), rig.applied()), (1, 0));
+    // Back on the slide it is about, it is the list the user agreed to.
+    rig.editor.with(|e| e.document = "slide 1".into());
+    rig.brain.answer([two_steps()]);
+    rig.does(OverlayEvent::FixRequested(vec![flaw()]));
+    assert_eq!((rig.overlay.with(|o| o.plans_confirmed), rig.applied()), (1, 2));
+}
+
+#[test]
+fn without_an_add_on_the_hint_names_the_text_box_as_it_is_called() {
+    for (app, says) in [(DesignApp::FigmaWeb, "connect figma"), (DesignApp::Blender, "connect blender")] {
+        let rig = Rig::new();
+        rig.screen.with(|s| s.app = app);
+        rig.types("change the title to Hello");
+        assert!(rig.overlay.reply().contains(&format!("\"{says}\" in Fuse's text box.")), "{}", rig.overlay.reply());
     }
 }
 
@@ -513,6 +574,39 @@ fn a_note_in_the_editor_changes_the_mockup_or_says_why_not() {
     rig.on(OverlayEvent::MockupRevisionRequested(Box::new(revision)));
     until(|| rig.overlay.with(|o| o.mockup_problem.is_some()));
     assert_eq!(rig.overlay.with(|o| o.mockup_problem.clone()).unwrap(), "It couldn't be changed.");
+}
+
+#[test]
+fn an_answer_to_a_note_never_reaches_the_editor_of_another_page() {
+    for fails in [false, true] {
+        let rig = Rig::new();
+        rig.command("rebuild");
+        let (late, answer) = held();
+        rig.mockups.with(|m| m.late = Some(late));
+        let note = |rig: &Rig| MockupRevision {
+            current: rig.mockups.with(|m| m.made.clone()).unwrap(),
+            current_png: png(1, 1, 0),
+            note: "bigger".into(),
+            focus: None,
+            focus_ids: vec![],
+            references: vec![],
+        };
+        rig.on(OverlayEvent::MockupRevisionRequested(Box::new(note(&rig))));
+        // The editor of the first page closes for the second one, which has a picture of the same size.
+        rig.on(OverlayEvent::MockupClosed(MockupSession { notes: 1, ..Default::default() }));
+        rig.screen.with(|s| s.shade = 90);
+        rig.command("rebuild");
+        rig.mockups.with(|m| m.fails = fails.then(|| Fail::new("Could not do it.", "test")));
+        drop(answer);
+        let told = |times| move |l: &mut Vec<String>| l.iter().filter(|name| *name == "revision").count() == times;
+        until(|| rig.tracked.with(told(1)));
+        assert!(rig.overlay.with(|o| o.change.is_none() && o.mockup_problem.is_none()));
+        // A note in the editor that is open now is answered as ever.
+        rig.mockups.with(|m| (m.late, m.fails) = (None, None));
+        rig.on(OverlayEvent::MockupRevisionRequested(Box::new(note(&rig))));
+        until(|| rig.tracked.with(told(2)));
+        assert_eq!(rig.overlay.with(|o| o.change.clone()).unwrap().summary, "Bigger button.");
+    }
 }
 
 #[test]

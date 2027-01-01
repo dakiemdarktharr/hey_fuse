@@ -2,7 +2,7 @@
 //! After freefall's clients/windows/src/win/input.rs (MIT).
 
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use fuse_contracts::{Cancel, Fail, Outcome, PixelPoint};
 
@@ -245,7 +245,13 @@ impl<D: Desk> Hand for WindowsHand<D> {
     fn paste(&mut self, text: &str, cancel: &Cancel) -> Outcome<()> {
         let before = self.desk.copied().map_err(clipboard_is_held)?;
         self.desk.copy(&Copied::in_passing(text)).map_err(clipboard_is_held)?;
+        let since = Instant::now();
         let pasted = self.press(&[keys::CTRL, keys::V], cancel).and_then(|()| self.desk.pause(CLIPBOARD_READ, cancel));
+        if pasted == Err(Fail::Cancelled) && since.elapsed().is_zero() {
+            // The keys were pressed. Put back now, the app might paste what the user had copied into the design instead.
+            self.let_go();
+            let _ = self.desk.pause(CLIPBOARD_READ.saturating_sub(since.elapsed()), &Cancel::new());
+        }
         // Also after a stop. Losing what the user had copied is worth telling before anything else.
         self.desk.put_back(text, before.as_ref()).map_err(clipboard_is_held)?;
         pasted
@@ -284,7 +290,14 @@ mod tests {
         stops_at_button: Option<Cancel>,
         /// Copied by the user while Fuse waits for the app to paste.
         user_copies: Option<Copied>,
+        /// Cancelled when a wait of this length begins.
+        stops_at_pause: Option<(Duration, Cancel)>,
+        /// The waits that went on to their end.
+        waited: Vec<Wait>,
     }
+
+    /// How long, what was on the clipboard, and whether V was up again.
+    type Wait = (Duration, Option<Copied>, bool);
 
     impl Desk for Paper {
         fn cursor(&self) -> PixelPoint {
@@ -309,7 +322,12 @@ mod tests {
             if time == CLIPBOARD_READ && self.user_copies.is_some() {
                 self.clipboard = self.user_copies.take();
             }
-            cancel.check()
+            if let Some((_, stop)) = self.stops_at_pause.as_ref().filter(|(at, _)| *at == time) {
+                stop.cancel();
+            }
+            cancel.check()?;
+            self.waited.push((time, self.clipboard.clone(), self.sent.contains(&Event::Key { key: keys::V, down: false })));
+            Ok(())
         }
         fn copied(&mut self) -> Result<Option<Copied>, String> {
             Ok(self.clipboard.clone())
@@ -388,6 +406,22 @@ mod tests {
         let mut hand = WindowsHand::at(Paper { user_copies: Some(Copied::unmarked("newer")), ..paper() });
         hand.paste("<svg/>", &Cancel::new()).unwrap();
         assert_eq!(hand.desk.clipboard, Some(Copied::unmarked("newer")));
+    }
+
+    #[test]
+    fn a_paste_the_user_interrupts_still_reaches_an_app_that_reads_late() {
+        let theirs = Copied::unmarked("theirs");
+        // Stopped while the keys are down, or while the app may still be reading.
+        for at in [ms(35), CLIPBOARD_READ] {
+            let stop = Cancel::new();
+            let paper = Paper { clipboard: Some(theirs.clone()), stops_at_pause: Some((at, stop.clone())), ..Default::default() };
+            let mut hand = WindowsHand::at(paper);
+            assert_eq!(hand.paste("<svg/>", &stop), Err(Fail::Cancelled));
+            let (time, held, is_up) = hand.desk.waited.last().cloned().unwrap();
+            assert!(time > CLIPBOARD_READ - ms(1000) && is_up);
+            assert_eq!(held, Some(Copied::in_passing("<svg/>")));
+            assert_eq!(hand.desk.clipboard.as_ref(), Some(&theirs));
+        }
     }
 
     #[test]

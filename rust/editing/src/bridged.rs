@@ -42,6 +42,8 @@ pub enum BridgeError {
     Silent(String),
     /// The wait ended early, as its [`Patience`] asked.
     Stopped,
+    /// The same after the grace of a request that was started, or may have been: the app may still do it.
+    GivenUp,
 }
 
 pub type Reply = Result<Map<String, Json>, BridgeError>;
@@ -125,9 +127,13 @@ impl<C: Connector> Bridged<C> {
     }
 
     fn send(&self, bridge: &Arc<dyn Bridge>, command: &str, values: Map<String, Json>, patience: &Patience) -> Outcome<Map<String, Json>> {
-        let reply = match bridge.clone().send(command, values, patience) {
+        self.read(command, bridge.clone().send(command, values, patience))
+    }
+
+    fn read(&self, command: &str, reply: Reply) -> Outcome<Map<String, Json>> {
+        let reply = match reply {
             Ok(reply) => reply,
-            Err(BridgeError::Stopped) => return Err(Fail::Cancelled),
+            Err(BridgeError::Stopped | BridgeError::GivenUp) => return Err(Fail::Cancelled),
             Err(BridgeError::Silent(why)) => return Err(self.explain("silent", "", why)),
         };
         if reply.get("ok") == Some(&Json::Bool(true)) {
@@ -163,7 +169,8 @@ impl<C: Connector> Bridged<C> {
                 cancel.sleep(self.pause)?;
             }
             cancel.check()?;
-            self.send(bridge, "step", object(json!({ "step": wire })), &patience)?;
+            let reply = bridge.clone().send("step", object(json!({ "step": wire })), &patience);
+            self.read("step", reply)?;
             done(&step.source);
         }
         Ok(())

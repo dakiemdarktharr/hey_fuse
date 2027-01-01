@@ -344,7 +344,10 @@ impl Deadlines {
             return Wait::Over(Ok(answer));
         }
         let answer_by = *self.answer_by.get_or_insert(now + ANSWER_TIMEOUT);
-        if is_over(self.grace_ends) || is_over(self.limit) {
+        if is_over(self.grace_ends) {
+            return Wait::Over(Err(BridgeError::GivenUp));
+        }
+        if is_over(self.limit) {
             return Wait::Over(Err(BridgeError::Stopped));
         }
         if answer_by <= now {

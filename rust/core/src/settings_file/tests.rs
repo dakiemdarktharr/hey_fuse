@@ -145,13 +145,31 @@ fn damaged_file_is_kept_aside_and_reported() {
 }
 
 #[test]
+fn starting_with_windows_stays_as_it_is_when_the_settings_are_lost() {
+    for now in [false, true] {
+        let folder = TempFolder::new();
+        let path = folder.file("settings.json");
+        fs::write(&path, "{ damaged").unwrap();
+        let store = SettingsFile::open_knowing(&path, || now);
+        assert_eq!(store.current().start_with_windows, now);
+        assert_eq!(SettingsFile::open_knowing(&path, || now).current().start_with_windows, now);
+        // As the app saves it after such a start; then the file knows.
+        assert_eq!(store.save(FuseSettings { language: Some(UiLanguage::English), ..store.current() }), Ok(()));
+        assert_eq!(SettingsFile::open_knowing(&path, || !now).current().start_with_windows, now);
+        // On in a new Fuse.
+        assert!(SettingsFile::open_knowing(folder.file("new").join("settings.json"), || false).current().start_with_windows);
+    }
+}
+
+#[test]
 fn settings_that_are_there_but_cannot_be_opened_are_not_a_first_launch() {
     // A folder in the file's place: Windows refuses to read it, though something is there.
     let folder = TempFolder::new();
     let path = folder.file("settings.json");
     fs::create_dir(&path).unwrap();
-    let store = SettingsFile::open_patiently(path.clone(), 2, Duration::ZERO);
+    let store = SettingsFile::open_patiently(path.clone(), 2, Duration::ZERO, || false);
     assert!(store.read_problem().is_some() && !store.current().share_usage && !store.current().keep_brand);
+    assert!(!store.current().start_with_windows);
     assert!(store.save(english()).is_err() && path.is_dir());
 }
 
@@ -210,7 +228,7 @@ fn a_file_held_by_another_program_is_read_once_it_is_let_go() {
         thread::sleep(Duration::from_millis(150));
         drop(held);
     });
-    let store = SettingsFile::open_patiently(path, 200, Duration::from_millis(20));
+    let store = SettingsFile::open_patiently(path, 200, Duration::from_millis(20), || true);
     letting_go.join().unwrap();
     assert_eq!(store.read_problem(), None);
     assert_eq!(store.current(), saved);
@@ -223,7 +241,7 @@ fn a_file_that_stays_held_is_reported_and_never_saved_over() {
     assert_eq!(SettingsFile::open(&path).save(FuseSettings { voice_enabled: true, ..english() }), Ok(()));
     let before = fs::read(&path).unwrap();
     let held = hold(&path);
-    let store = SettingsFile::open_patiently(path.clone(), 3, Duration::from_millis(10));
+    let store = SettingsFile::open_patiently(path.clone(), 3, Duration::from_millis(10), || true);
     drop(held);
 
     // The user may have turned these off; until the file can be read they stay off. And it is not a first launch.
@@ -246,7 +264,7 @@ fn with_writer(
     patience_ms: u64,
     write: impl Fn(&FuseSettings) -> io::Result<()> + Send + Sync + 'static,
 ) -> SettingsFile {
-    let mut store = SettingsFile::open_patiently(folder.file("settings.json"), 1, Duration::ZERO);
+    let mut store = SettingsFile::open_patiently(folder.file("settings.json"), 1, Duration::ZERO, || true);
     store.write = Box::new(write);
     store.write_patience = Duration::from_millis(patience_ms);
     store.write_pause = Duration::from_millis(5);

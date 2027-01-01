@@ -59,15 +59,20 @@ impl SettingsFile {
 
     /// Reads the settings. Never fails: see [`Self::unreadable_file`] and [`Self::read_problem`], which the app must show.
     pub fn open(path: impl Into<PathBuf>) -> Self {
-        Self::open_patiently(path.into(), 10, Duration::from_millis(200))
+        Self::open_knowing(path, || true)
+    }
+
+    /// `starts_with_windows` tells whether Fuse starts with Windows now. Asked only when the settings that said so are lost.
+    pub fn open_knowing(path: impl Into<PathBuf>, starts_with_windows: impl Fn() -> bool) -> Self {
+        Self::open_patiently(path.into(), 10, Duration::from_millis(200), starts_with_windows)
     }
 
     /// `tries` is how often to try reading a file another program holds, such as OneDrive or antivirus.
-    fn open_patiently(path: PathBuf, tries: u32, pause: Duration) -> Self {
+    fn open_patiently(path: PathBuf, tries: u32, pause: Duration, starts_with_windows: impl Fn() -> bool) -> Self {
         let path = std::path::absolute(&path).unwrap_or(path);
         let mut attempt = 1;
         let read = loop {
-            match load(&path) {
+            match load(&path, &starts_with_windows) {
                 Err(_) if attempt < tries => thread::sleep(pause),
                 read => break read,
             }
@@ -80,7 +85,7 @@ impl SettingsFile {
             Ok(Loaded::Damaged { kept_at }) => {
                 unreadable_file = Some(kept_at);
                 // What the user had turned off is lost with the file, so nothing is shared or remembered until they say so again.
-                nothing_shared()
+                nothing_shared(starts_with_windows() || true)
             }
             Err(e) => {
                 let message = format!(
@@ -96,6 +101,7 @@ impl SettingsFile {
                     keep_brand: false,
                     tutorial_done: true,
                     share_usage: false,
+                    start_with_windows: starts_with_windows() || true,
                     ..FuseSettings::default()
                 }
             }
@@ -232,12 +238,12 @@ enum Loaded {
 }
 
 /// Only fails when Windows does not let the file be read, or a damaged one be moved.
-fn load(path: &Path) -> io::Result<Loaded> {
+fn load(path: &Path, starts_with_windows: impl Fn() -> bool) -> io::Result<Loaded> {
     let bytes = match fs::read(path) {
         // Only a file that is truly not there means a first launch: one that Windows keeps from us may hold the user's choices.
         Err(e) if e.kind() == io::ErrorKind::NotFound => {
             let was_damaged = has_damaged_one(path)?;
-            return Ok(Loaded::Settings(Box::new(if was_damaged { nothing_shared() } else { FuseSettings::default() })));
+            return Ok(Loaded::Settings(Box::new(if was_damaged { nothing_shared(starts_with_windows() || true) } else { FuseSettings::default() })));
         }
         read => read?,
     };
@@ -254,8 +260,8 @@ fn load(path: &Path) -> io::Result<Loaded> {
     Ok(Loaded::Damaged { kept_at: kept_at.into() })
 }
 
-fn nothing_shared() -> FuseSettings {
-    FuseSettings { keep_brand: false, share_usage: false, ..FuseSettings::default() }
+fn nothing_shared(start_with_windows: bool) -> FuseSettings {
+    FuseSettings { keep_brand: false, share_usage: false, start_with_windows, ..FuseSettings::default() }
 }
 
 /// Whether damaged settings were put aside here and none were saved since: what the user had chosen is still unknown then.

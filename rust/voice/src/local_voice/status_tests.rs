@@ -92,6 +92,23 @@ fn goes_from_off_through_downloading_and_loading_to_ready_and_back_to_off() {
 }
 
 #[test]
+fn turned_off_while_loading_it_never_opens_the_microphone() {
+    let setup = Setup::new(Server::default(), FakeMic::default());
+    setup.server.release.open();
+    let off = Cancel::new();
+    let voice = {
+        let off = off.clone();
+        setup.voice(move || off.cancel())
+    };
+    assert_eq!(voice.enable(&off), Err(Fail::Cancelled));
+    assert!(setup.mic.sink.lock().unwrap().is_none());
+    assert_eq!(voice.status(), VoiceState::Off.into());
+    // Turned on again, it listens.
+    voice.enable(&Cancel::new()).unwrap();
+    assert!(setup.mic.is_open());
+}
+
+#[test]
 fn a_failed_download_is_reported_with_the_users_message() {
     let setup = Setup::new(Server { fails: true, ..Default::default() }, FakeMic::default());
     let voice = setup.voice(|| {});

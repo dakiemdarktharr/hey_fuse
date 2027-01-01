@@ -231,6 +231,7 @@ impl ImageGenerator for FakeImages {
 
 pub struct Editor {
     pub is_open: bool,
+    pub described: u32,
     pub document: String,
     pub applied: u32,
     pub undone: u32,
@@ -240,7 +241,15 @@ pub struct Editor {
 pub type FakeEditor = Shared<Editor>;
 
 pub fn editor() -> Arc<FakeEditor> {
-    let editor = Editor { is_open: true, document: "the open slide".into(), applied: 0, undone: 0, after_step: None, fails: None };
+    let editor = Editor {
+        is_open: true,
+        described: 0,
+        document: "the open slide".into(),
+        applied: 0,
+        undone: 0,
+        after_step: None,
+        fails: None,
+    };
     Arc::new(Shared::new(editor))
 }
 
@@ -255,7 +264,10 @@ impl AppEditor for FakeEditor {
         self.with(|e| e.is_open)
     }
     fn describe(&self, _: &Cancel) -> Outcome<String> {
-        Ok(self.with(|e| e.document.clone()))
+        Ok(self.with(|e| {
+            e.described += 1;
+            e.document.clone()
+        }))
     }
     fn apply(&self, plan: &EditPlan, cancel: &Cancel, done: &mut dyn FnMut(&EditStep)) -> Outcome<()> {
         if let Some(e) = self.with(|e| e.fails.clone()) {
@@ -364,6 +376,8 @@ pub struct Mockups {
     pub rebuilds: Vec<RebuildRequest>,
     pub fails: Option<Fail>,
     pub made: Option<Mockup>,
+    /// A note is answered only once this is done, whether or not anyone still waits for it.
+    pub late: Option<Job>,
 }
 pub type FakeMockups = Shared<Mockups>;
 
@@ -396,6 +410,9 @@ impl MockupBrain for FakeMockups {
         })
     }
     fn revise(&self, revision: &MockupRevision, _: &Cancel) -> Outcome<MockupChange> {
+        if let Some(late) = self.with(|m| m.late.clone()) {
+            late.join();
+        }
         match self.with(|m| m.fails.clone()) {
             Some(e) => Err(e),
             None => Ok(MockupChange { result: revision.current.clone(), summary: "Bigger button.".into() }),

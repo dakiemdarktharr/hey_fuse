@@ -892,5 +892,12 @@ mod tests {
         let round = Path::ellipse(pt(5.0, 5.0), 5.0, 5.0);
         assert!(round.contains(pt(5.0, 5.0)) && !round.contains(pt(0.5, 0.5)));
         assert!(Path::build(|_| {}).bounds().is_empty());
+        // Closed before anything was drawn, it goes on from where it was moved to.
+        let after = Path::build(|b| {
+            b.move_to(pt(10.0, 10.0));
+            b.close();
+            b.line_to(pt(15.0, 15.0));
+        });
+        assert!(after.at_length(0.0).0.distance(pt(10.0, 10.0)) < 1e-3);
     }
 }

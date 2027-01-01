@@ -104,10 +104,11 @@ struct Full {
 /// Runs Fuse until it quits. Called on the UI thread; a failure is one that keeps it from starting. What it gives back is still to be
 /// closed.
 pub fn run(log: Arc<Log>, say: Say, again: &win::single::Instance) -> Outcome<Arc<Usage>> {
-    let settings = Arc::new(SettingsFile::open(match win::trial_folder() {
+    let path = match win::trial_folder() {
         Some(folder) => folder.join("settings.json"),
         None => SettingsFile::default_path(),
-    }));
+    };
+    let settings = Arc::new(SettingsFile::open_knowing(path, win::registry::starts_with_windows));
     let is_first_launch = settings.current().language.is_none();
     forget_pasted_pictures(&say);
     let (app, mut messages) = App::compose(log, say, settings, is_first_launch)?;

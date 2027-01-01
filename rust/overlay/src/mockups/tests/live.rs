@@ -175,6 +175,84 @@ fn three_cards_in_a_row_become_a_column_with_the_same_gap_and_back() {
 }
 
 #[test]
+fn a_later_switch_of_some_of_the_cards_replaces_the_earlier_one() {
+    let page = live();
+    let cards = ["Kettles", "Lamps", "Bikes"].map(|word| &*panel(&page, word).id);
+    let switch = |editor: &mut Editor, ids: &[&str]| {
+        editor.select(Some(ids[0]));
+        ids[1..].iter().for_each(|id| editor.toggle(id));
+        editor.arrange();
+    };
+    for is_removed in [false, true] {
+        let mut editor = Editor::new(page.clone());
+        switch(&mut editor, &cards);
+        if is_removed {
+            editor.select(Some(cards[2]));
+            editor.remove();
+        }
+        switch(&mut editor, &cards[..2]);
+        // The two are side by side again, as on the page; only the third is somewhere else.
+        let lines = live_changes(&page, editor.state());
+        assert!(!lines.iter().any(|l| l.contains("one under another") || l.contains("side by side")), "{lines:?}");
+        assert_eq!(lines.len(), 1, "{lines:?}");
+        assert_eq!(count(&check(&page, &editor, &live())), (0, 1));
+    }
+    // One the other way is the only one said.
+    let mut editor = Editor::new(page.clone());
+    switch(&mut editor, &cards);
+    switch(&mut editor, &cards[..2]);
+    switch(&mut editor, &cards[..2]);
+    let told: Vec<_> = editor.state().arranged.iter().map(|a| a.ids.clone()).collect();
+    assert_eq!(told, [cards[..2].to_vec()]);
+}
+
+#[test]
+fn what_was_put_back_while_its_card_moved_is_said_to_stay() {
+    let page = live();
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&panel(&page, "Bikes").id));
+    editor.nudge(0, 60);
+    editor.select(Some(&named(&page, "Bikes").id));
+    editor.nudge(0, -60);
+    let lines = live_changes(&page, editor.state());
+    assert!(lines.len() == 2 && lines.iter().any(|l| l.contains("\"Bikes\"") && l.contains("stays")), "{lines:?}");
+    // It is where it should be as long as nothing was done; gone along with the card it is not.
+    assert_eq!(count(&check(&page, &editor, &live())), (0, 1));
+    let down = |with_word: bool| {
+        changed(|p| {
+            if p.place.x >= 660.0 && (with_word || p.name != "Bikes" || p.kind.is_empty()) {
+                p.place.y += 60.0;
+            }
+        })
+    };
+    assert_eq!(count(&check(&page, &editor, &down(true))), (1, 2));
+    assert_eq!(count(&check(&page, &editor, &down(false))), (1, 1));
+}
+
+#[test]
+fn the_knob_of_a_low_thing_at_the_top_leaves_its_middle_free_and_a_slip_turns_nothing() {
+    let mut parts = page();
+    parts.push(part("Link", "Opening hours", rect(700.0, 4.0, 120.0, 24.0), None, Some((GREEN, 17.0))));
+    let mut page = build(&parts);
+    // Against the top edge of the picture itself.
+    page.elements.iter_mut().filter(|e| e.text.as_deref() == Some("Opening hours")).for_each(|e| e.bounds.y = 20);
+    let link = named(&page, "Opening hours").clone();
+    let mut editor = Editor::new(page);
+    editor.select(Some(&link.id));
+    let middle = link.bounds.center();
+    drag(&mut editor, middle, PixelPoint::new(middle.x + 30, middle.y + 10));
+    assert_eq!(editor.find(&link.id).unwrap().angle, 0.0);
+    assert_eq!(bounds(&editor, &link.id).x, link.bounds.x + 30);
+    editor.undo();
+    let knob = editor.knob(&link);
+    drag(&mut editor, knob, PixelPoint::new(knob.x + 1, knob.y));
+    assert_eq!(editor.find(&link.id).unwrap().angle, 0.0);
+    // A quarter turn of the hand is a quarter turn, also from under it.
+    drag(&mut editor, knob, PixelPoint::new(middle.x - (knob.y - middle.y), middle.y));
+    assert_eq!(editor.find(&link.id).unwrap().angle, 90.0);
+}
+
+#[test]
 fn a_card_moved_over_a_button_does_not_take_the_button_along() {
     let page = live();
     let mut editor = Editor::new(page.clone());
@@ -363,6 +441,73 @@ fn the_check_counts_what_landed_even_on_a_scrolled_page() {
     });
     let checked = check(&page, &editor, &done);
     assert_eq!(checked, Checked { landed: 2, wanted: 2, ..Checked::default() });
+}
+
+#[test]
+fn a_small_change_is_not_there_while_the_page_is_as_it_was() {
+    let page = live();
+    let seat = named(&page, "Book a seat");
+    let hows: [fn(&mut Editor); 3] = [|e| e.nudge(20, 0), |e| e.nudge(0, -8), |e| e.recolour("#2A6B55")];
+    for how in hows {
+        let mut editor = Editor::new(page.clone());
+        editor.select(Some(&seat.id));
+        how(&mut editor);
+        assert_ne!(named(editor.state(), "Book a seat"), seat);
+        assert_eq!(count(&check(&page, &editor, &live())), (0, 1));
+    }
+    let seat_as = |place: Rect| {
+        changed(|p| {
+            if p.name == "Book a seat" {
+                p.place = Rect { x: p.place.x + place.x, y: p.place.y + place.y, w: p.place.w + place.w, h: p.place.h + place.h };
+            }
+        })
+    };
+    let mut wider = Editor::new(page.clone());
+    wider.select(Some(&seat.id));
+    let edge = PixelPoint::new(seat.bounds.right(), seat.bounds.center().y);
+    drag(&mut wider, edge, PixelPoint::new(edge.x + 12, edge.y));
+    assert_eq!(bounds(&wider, &seat.id).width, seat.bounds.width + 12);
+    assert_eq!(count(&check(&page, &wider, &live())), (0, 1));
+    assert_eq!(count(&check(&page, &wider, &seat_as(rect(0.0, 0.0, 12.0, 0.0)))), (1, 1));
+    let mut moved = Editor::new(page.clone());
+    moved.select(Some(&seat.id));
+    moved.nudge(20, 0);
+    assert_eq!(count(&check(&page, &moved, &seat_as(rect(20.0, 0.0, 0.0, 0.0)))), (1, 1));
+}
+
+fn turn(editor: &mut Editor, e: &MockupElement, degrees: f64) {
+    editor.select(Some(&e.id));
+    let (knob, middle, (sin, cos)) = (editor.knob(e), e.bounds.center(), degrees.to_radians().sin_cos());
+    drag(editor, knob, PixelPoint::new(middle.x + (300.0 * sin).round() as i32, middle.y - (300.0 * cos).round() as i32));
+    assert_eq!(editor.find(&e.id).unwrap().angle, degrees);
+}
+
+#[test]
+fn a_turn_that_does_not_show_in_the_box_is_not_taken_for_done_and_a_turned_thing_can_be_in_the_wrong_place() {
+    let page = live();
+    let photo = named(&page, "Lamps photo");
+    let mut editor = Editor::new(page.clone());
+    turn(&mut editor, photo, 180.0);
+    let result = check(&page, &editor, &live());
+    assert_eq!((count(&result), result.unknown()), ((0, 0), 1));
+
+    let mut editor = Editor::new(page.clone());
+    turn(&mut editor, photo, 10.0);
+    assert_eq!(count(&check(&page, &editor, &live())), (0, 1));
+
+    // Turned upright, but left where it was.
+    let mut editor = Editor::new(page.clone());
+    turn(&mut editor, photo, 90.0);
+    editor.nudge(0, 250);
+    let upright = |down: f64| {
+        changed(|p| {
+            if p.name == "Lamps photo" {
+                p.place = rect(p.place.x + 75.0, p.place.y - 75.0 + down, 90.0, 240.0);
+            }
+        })
+    };
+    assert_eq!(count(&check(&page, &editor, &upright(0.0))), (1, 2));
+    assert_eq!(count(&check(&page, &editor, &upright(250.0))), (2, 2));
 }
 
 #[test]
@@ -671,6 +816,15 @@ fn a_card_dragged_over_a_button_moved_before_leaves_it_there() {
     assert_eq!(bounds(&editor, button), put);
     editor.release();
     assert_eq!(bounds(&editor, button), put);
+
+    // Nor is it taken along when the card is moved on, or taken away with it.
+    drag(&mut editor, PixelPoint::new(from.x, under + 1), PixelPoint::new(from.x, from.y + 30));
+    assert_eq!(bounds(&editor, button), put);
+    editor.undo();
+    editor.select(Some(&card.id));
+    editor.remove();
+    assert_eq!(bounds(&editor, button), put);
+    editor.undo();
 
     editor.undo();
     editor.select(Some(&card.id));

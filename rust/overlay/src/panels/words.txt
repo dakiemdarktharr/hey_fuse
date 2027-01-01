@@ -300,6 +300,7 @@ LiveWorksMore=and {0} more
 LiveToColumn={0}: side by side now, put them one under another and move what follows down to make room
 LiveToRow={0}: one under another now, put them side by side
 LiveWithAll=, with everything on it
+LiveStays=stays at {0}
 LiveTurned=turned {0}° clockwise
 LiveFill=background {0} becomes {1}
 LiveInk=text colour {0} becomes {1}

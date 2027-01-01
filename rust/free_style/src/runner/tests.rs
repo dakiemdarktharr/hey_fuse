@@ -773,6 +773,28 @@ fn a_yes_is_only_for_what_was_there_when_it_was_asked() {
 }
 
 #[test]
+fn in_blender_x_deletes_and_is_asked_about() {
+    let blender = |answer: &str| {
+        world(&[answer, "done \"ok\""], |s| {
+            in_photoshop("Window", "")(s);
+            s.process = "blender".into();
+            s.app = DesignApp::Blender;
+        })
+    };
+    let w = blender("click 1 1\npress x\npress enter");
+    assert_eq!(run(&w, &job(), false).1, ["Delete what is selected?"]);
+    assert!(!w.did().contains(&"press x".to_owned()));
+
+    // After g, r, s or e it says along which axis.
+    let w = blender("press g\npress x\npress enter");
+    assert!(run(&w, &job(), false).1.is_empty());
+    assert_eq!(w.did(), ["press g", "press x", "press enter"]);
+    // Elsewhere it is a letter.
+    let w = world(&["press x", "done \"ok\""], |_| {});
+    assert!(run(&w, &job(), false).1.is_empty());
+}
+
+#[test]
 fn a_program_fuse_does_not_know_is_agreed_to_first() {
     for (process, control, question) in [
         ("chrome", on_site("Document", "", "https://www.example.com"), "Let Fuse work on www.example.com?"),
