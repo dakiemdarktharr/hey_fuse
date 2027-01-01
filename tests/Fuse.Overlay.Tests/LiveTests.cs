@@ -718,10 +718,10 @@ public class LiveTests
                 editor.Remove();
                 var text = Brief(page, editor.State, pin);
                 Assert.Contains("removed", text);
-                Assert.Equal(label == "Below", text.Contains(pin.Fix, StringComparison.Ordinal));
+                Assert.Equal(label == "Below", text.Contains(AiBrief.Left(pin), StringComparison.Ordinal));
                 Assert.Equal(label == "Below", AiBrief.Pending(page, editor.State, [new(1, pin, false)]).Length == 1);
                 editor.Undo();
-                Assert.Contains(pin.Fix, Brief(page, editor.State, pin));
+                Assert.Contains(AiBrief.Left(pin), Brief(page, editor.State, pin));
             }
         }
     });

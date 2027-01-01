@@ -692,10 +692,10 @@ fn removing_either_member_retires_just_its_arrangement() {
             editor.remove();
             let text = brief(&page, editor.state(), &left);
             assert!(text.contains("removed"));
-            assert_eq!(label == "Below", text.contains(&left[0].fix));
+            assert_eq!(label == "Below", text.contains(&brief::left(&left[0])));
             assert_eq!(label == "Below", brief::pending(&page, editor.state(), &pins).len() == 1);
             editor.undo();
-            assert!(brief(&page, editor.state(), &left).contains(&left[0].fix));
+            assert!(brief(&page, editor.state(), &left).contains(&brief::left(&left[0])));
         }
     }
 }
