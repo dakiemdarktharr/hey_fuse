@@ -224,10 +224,23 @@ def resize(scene, layer, values):
             found.scale[i] *= size / sizes[i]
 
 
-def shader(material):
-    if material.node_tree is None:
+def surface(tree, output_type, shader_type):
+    """Only edit a simple shader feeding the active Surface directly."""
+    if tree is None or len(tree.nodes) != 2:
         return None
-    return next((n for n in material.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+    output = next((n for n in tree.nodes if n.type == output_type and n.is_active_output), None)
+    socket = output.inputs.get("Surface") if output else None
+    if not socket or not socket.is_linked or len(socket.links) != 1:
+        return None
+    link = socket.links[0]
+    node = link.from_node
+    if not link.is_valid or link.is_muted or node.type != shader_type or getattr(node, "mute", False):
+        return None
+    return node
+
+
+def shader(material):
+    return surface(material.node_tree, "OUTPUT_MATERIAL", "BSDF_PRINCIPLED")
 
 
 def set_material(scene, layer, values):
@@ -383,14 +396,13 @@ def set_background(scene, layer, values):
         scene.world.use_nodes = True
     if not scene.world.is_editable:
         raise Refused("linked", "the world comes from another file", scene.world.name)
-    nodes = scene.world.node_tree.nodes if scene.world.node_tree else ()
-    node = next((n for n in nodes if n.type == "BACKGROUND"), None)
+    node = surface(scene.world.node_tree, "OUTPUT_WORLD", "BACKGROUND")
     if node is None or node.inputs["Color"].is_linked or (strength is not None and node.inputs["Strength"].is_linked):
         raise Refused("shader", "the world uses a picture or other nodes", scene.world.name)
     # The plan is for this scene only. Copy after validation, before writing either socket.
     if scene.world.users > 1:
         scene.world = scene.world.copy()
-        node = next(n for n in scene.world.node_tree.nodes if n.type == "BACKGROUND")
+        node = surface(scene.world.node_tree, "OUTPUT_WORLD", "BACKGROUND")
     if tint is not None:
         node.inputs["Color"].default_value = (*tint, 1)
         scene.world.color = tint
@@ -414,17 +426,22 @@ def check(scene, steps):
         action, values = read(step)
         if action == "resize" and "factor" in values and any(axis in values for axis in ("width", "depth", "height")):
             raise Refused("bad", "give factor or sizes, not both")
+        color(values, "color")
+        if action == "set_background" and scene.world and surface(scene.world.node_tree, "OUTPUT_WORLD", "BACKGROUND") is None:
+            raise Refused("shader", "the world uses a picture or other nodes", scene.world.name)
         if "object" in values:
             name = values["object"]
             if name not in added:
                 check_reference(scene, values)
-                name = find(scene, values, action=action).name
+                found = find(scene, values, action=action)
+                name = found.name
                 if name in removed:
                     raise Refused("missing", f"{name} was deleted earlier in the plan", name)
+                if action == "set_material" and found.active_material and shader(found.active_material) is None:
+                    raise Refused("shader", f"{name} uses a custom material", name)
             if action == "delete":
                 added.discard(name)
                 removed.add(name)
-        color(values, "color")
         if action in {"add_object", "add_text", "add_light"}:
             name = check_name(values, added, removed)
             if name:

@@ -143,6 +143,15 @@ def move(x):
     return {"action": "move", "arguments": {"object": "Cube", "x": x}}
 
 
+def surface_tree(node):
+    ns = types.SimpleNamespace
+    kind = "OUTPUT_WORLD" if node.type == "BACKGROUND" else "OUTPUT_MATERIAL"
+    link = ns(from_node=node, is_muted=False, is_valid=True)
+    surface = ns(name="Surface", identifier="Surface", is_linked=True, links=[link])
+    output = ns(type=kind, name="Output", is_active_output=True, inputs=Named([surface]))
+    return ns(nodes=[node, output], links=[link])
+
+
 class PlanTests(unittest.TestCase):
     def refused(self, code, command, request=None):
         with self.assertRaises(Refused) as caught:
@@ -351,6 +360,70 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(b.objects[0].location[0], 0)
         self.refused("shared", lambda s: actions.run(a, None, s), move(1))
 
+    def test_render_edits_stop_steps_and_undo(self):
+        for field in ("resolution_x", "resolution_y", "resolution_percentage", "pixel_aspect_x", "border_max_y"):
+            for after in (False, True):
+                with self.subTest(field=field, after=after):
+                    cube = thing("Cube", Mesh(8))
+                    room = scene("Room", cube)
+                    room.render = types.SimpleNamespace(resolution_x=1920, resolution_y=1080, resolution_percentage=100,
+                                                        pixel_aspect_x=1, border_max_y=1)
+                    open_blender(room)
+                    plans = plan.Plans()
+                    plans.start({"steps": [move(1), move(2)]})
+                    plans.step({"step": move(1)})
+                    if after:
+                        plans.finish({})
+                    setattr(room.render, field, getattr(room.render, field) / 2)
+                    if after:
+                        self.refused("changed", plans.undo)
+                    else:
+                        self.refused("changed", plans.step, {"step": move(2)})
+                    self.assertEqual(cube.location[0], 1)
+
+    def test_only_a_simple_connected_surface_is_edited(self):
+        ns = types.SimpleNamespace
+        black = (0, 0, 0, 1)
+        for world in (False, True):
+            for kind in ("extra", "unlinked", "muted", "inactive", "simple"):
+                with self.subTest(world=world, kind=kind):
+                    color = "Color" if world else "Base Color"
+                    socket = ns(is_linked=False, default_value=black)
+                    node = ns(type="BACKGROUND" if world else "BSDF_PRINCIPLED", inputs={color: socket})
+                    tree = surface_tree(node)
+                    if kind == "extra":
+                        linked = ns(type=node.type, inputs={color: ns(is_linked=True, default_value=black)})
+                        tree = surface_tree(linked)
+                        tree.nodes.insert(0, node)
+                    elif kind == "unlinked":
+                        tree.links.clear()
+                        tree.nodes[-1].inputs[0].is_linked = False
+                    elif kind == "muted":
+                        tree.links[0].is_muted = True
+                    elif kind == "inactive":
+                        tree.nodes[-1].is_active_output = False
+                    cube = thing("Cube", Mesh(8))
+                    room = scene("Room", cube)
+                    look = ns(name="Mix", node_tree=tree, color=black[:3], diffuse_color=black, users=1, is_editable=True)
+                    cube.data.materials, cube.active_material = [look], look
+                    if world:
+                        room.world = look
+                    open_blender(room)
+                    step = {"action": "set_background" if world else "set_material", "arguments": {"color": "#FF0000"}}
+                    if not world:
+                        step["arguments"]["object"] = "Cube"
+                    if kind == "simple":
+                        actions.check(room, [step])
+                        actions.run(room, None, step)
+                        self.assertEqual(socket.default_value, (1, 0, 0, 1))
+                    else:
+                        with self.subTest(stage="preflight"):
+                            self.refused("shader", lambda request: actions.check(room, [move(1), request]), step)
+                        self.refused("shader", lambda request: actions.run(room, None, request), step)
+                        if not world:
+                            self.assertIsNone(actions.shader(look))
+                        self.assertEqual((socket.default_value, look.color, look.diffuse_color), (black, black[:3], black))
+
     def test_camera_framing_changes_stop_steps_and_undo(self):
         for field, value in (("ortho_scale", 20), ("type", "PERSP"), ("shift_x", 1), ("clip_end", 900)):
             for after in (False, True):
@@ -448,7 +521,7 @@ class PlanTests(unittest.TestCase):
         first, second = scene("A"), scene("B")
         inputs = {"Color": types.SimpleNamespace(is_linked=False, default_value=(0, 0, 0, 1)),
                   "Strength": types.SimpleNamespace(is_linked=False, default_value=1)}
-        tree = types.SimpleNamespace(nodes=[types.SimpleNamespace(type="BACKGROUND", inputs=inputs)])
+        tree = surface_tree(types.SimpleNamespace(type="BACKGROUND", inputs=inputs))
         world = types.SimpleNamespace(name="Sky", color=(0, 0, 0), node_tree=tree, is_editable=True, users=2)
         world.copy = lambda: copy.deepcopy(world)
         first.world = second.world = world
@@ -477,7 +550,7 @@ class PlanTests(unittest.TestCase):
     def test_a_linked_background_strength_refuses_the_whole_step(self):
         world = types.SimpleNamespace(name="Sky", color=(0, 0, 0), is_editable=True)
         inputs = {"Color": types.SimpleNamespace(is_linked=False), "Strength": types.SimpleNamespace(is_linked=True)}
-        world.node_tree = types.SimpleNamespace(nodes=[types.SimpleNamespace(type="BACKGROUND", inputs=inputs)])
+        world.node_tree = surface_tree(types.SimpleNamespace(type="BACKGROUND", inputs=inputs))
         room = scene("Room")
         room.world = world
         self.refused("shader", lambda values: actions.set_background(room, None, values), {"color": "#FFFFFF", "strength": 2})
@@ -489,7 +562,7 @@ class PlanTests(unittest.TestCase):
         socket = lambda value, is_linked=False: types.SimpleNamespace(default_value=value, is_linked=is_linked)
         inputs = {"Base Color": socket((1, 1, 1, 1)), "Metallic": socket(0), "Roughness": socket(0.5, is_linked=True)}
         node = types.SimpleNamespace(type="BSDF_PRINCIPLED", inputs=inputs)
-        look = types.SimpleNamespace(name="Look", users=1, is_editable=True, node_tree=types.SimpleNamespace(nodes=[node], links=[]))
+        look = types.SimpleNamespace(name="Look", users=1, is_editable=True, node_tree=surface_tree(node))
         sheet.data.materials, sheet.active_material = [look], look
         open_blender(scene("Scene", sheet))
         plans = plan.Plans()
@@ -532,7 +605,7 @@ class PlanTests(unittest.TestCase):
                 socket = ns(identifier=key, is_linked=False, default_value=0.5)
                 node = ns(type="BSDF_PRINCIPLED", name="Shader", inputs=Inputs({key: socket}))
                 material = ns(name="M", diffuse_color=(1, 1, 1, 1), roughness=0.25, metallic=0.25,
-                              users=1, is_editable=True, node_tree=ns(nodes=[node]))
+                              users=1, is_editable=True, node_tree=surface_tree(node))
                 cube = thing("Cube", ns(materials=[material], users=1, is_editable=True, body="Text", size=1, extrude=0))
                 cube.type = "FONT"
                 cube.material_slots = [ns(material=material)]
