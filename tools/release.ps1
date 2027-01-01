@@ -4,7 +4,7 @@
 # -Edition Launch builds the public Fuse (the island and Adjust page) into .tools\release\launch. Full, the default, builds everything
 # into .tools\release\feed; it never updates from GitHub and is not published there.
 # -Rust builds the Rust version (rust\) into .tools\release\rust-feed or rust-launch.
-param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version, [ValidateSet('Full', 'Launch')][string]$Edition = 'Full', [switch]$Rust)
+param([Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+$')][string]$Version, [ValidateSet('Full', 'Launch', IgnoreCase = $false)][string]$Edition = 'Full', [switch]$Rust)
 $ErrorActionPreference = 'Stop'
 # Published on 26 December 2026. Usage stats and updates tell builds apart by version only.
 if ($Version -eq '1.0.0') { throw 'Release refused: 1.0.0 is already published. Give this one a higher version.' }
