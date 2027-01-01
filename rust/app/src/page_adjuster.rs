@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -36,6 +36,7 @@ struct Wish {
     copy: Arc<Copied>,
     /// Parts that a later copy, done and gone from the list, asked something else of.
     overtaken: HashSet<String>,
+    labels: HashMap<String, String>,
 }
 
 /// One attempt, counted when dropped, so also when it stops on a mistake in Fuse.
@@ -86,7 +87,7 @@ impl PageAdjuster {
         let mut copied = self.copied.lock().unwrap();
         // The same editor copied again: the newer wish counts. Another look at the same page has a picture of its own.
         copied.retain(|w| !Arc::ptr_eq(&w.copy.before.source.png, &before.source.png));
-        copied.push(Wish { copy: Arc::new(Copied { before, wanted }), overtaken: HashSet::new() });
+        copied.push(Wish { copy: Arc::new(Copied { before, wanted }), overtaken: HashSet::new(), labels: HashMap::new() });
         if copied.len() > MOST_COPIED {
             copied.remove(0);
         }
@@ -169,6 +170,9 @@ impl PageAdjuster {
             let again = older.copy.overtaken_by(done);
             older.overtaken.extend(again);
         }
+        for other in copied.iter_mut().filter(|w| !Arc::ptr_eq(&w.copy, done)) {
+            live::remember_labels(&other.copy.before, &done.before, &done.wanted, &mut other.labels);
+        }
         copied.remove(at);
     }
 }
@@ -176,12 +180,18 @@ impl PageAdjuster {
 /// How much of each copy is on the page now. Copies of other pages are left out.
 fn check(copied: &[Wish], page: &Mockup) -> Vec<(Arc<Copied>, Checked)> {
     let mut checks = vec![];
-    for (i, Wish { copy, overtaken }) in copied.iter().enumerate() {
+    for (i, Wish { copy, overtaken, labels }) in copied.iter().enumerate() {
         let mut overtaken = overtaken.clone();
-        for newer in &copied[i + 1..] {
-            overtaken.extend(copy.overtaken_by(&newer.copy));
+        let mut labels = labels.clone();
+        for (j, other) in copied.iter().enumerate() {
+            if i != j {
+                live::remember_labels(&copy.before, &other.copy.before, &other.copy.wanted, &mut labels);
+            }
+            if i < j {
+                overtaken.extend(copy.overtaken_by(&other.copy));
+            }
         }
-        if let Some(result) = live::compare(&copy.before, &copy.wanted, page, &overtaken) {
+        if let Some(result) = live::compare_with_labels(&copy.before, &copy.wanted, page, &overtaken, &labels) {
             checks.push((copy.clone(), result));
         }
     }

@@ -41,6 +41,7 @@ internal sealed class PageAdjuster : IDisposable
     {
         /// <summary>Parts that a later copy, done and gone from the list, asked something else of.</summary>
         public HashSet<string> Overtaken { get; } = [];
+        public Dictionary<string, string> Labels { get; } = [];
     }
 
     public PageAdjuster(IOverlay overlay, IScreenReader reader, Func<nint> window, Func<PixelRect?> bounds,
@@ -112,9 +113,9 @@ internal sealed class PageAdjuster : IDisposable
                 return;
             }
             parts = page.Elements.Count;
-            (Copy Copy, HashSet<string> Overtaken)[] copied;
-            lock (_copied) copied = [.. _copied.Select(c => (c, c.Overtaken.ToHashSet()))];
-            var checks = await Task.Run(() => copied.Select((c, i) => (c.Copy, Result: Check(c.Copy, c.Overtaken, copied.Skip(i + 1).Select(l => l.Copy), page))).Where(c => c.Result is not null).ToArray(), ct);
+            (Copy Copy, HashSet<string> Overtaken, Dictionary<string, string> Labels)[] copied;
+            lock (_copied) copied = [.. _copied.Select(c => (c, c.Overtaken.ToHashSet(), new Dictionary<string, string>(c.Labels)))];
+            var checks = await Task.Run(() => copied.Select(c => (c.Copy, Result: Check(c.Copy, c.Overtaken, c.Labels, copied.Select(l => l.Copy), page))).Where(c => c.Result is not null).ToArray(), ct);
             int landed = checks.Sum(c => c.Result!.Landed), wanted = checks.Sum(c => c.Result!.Wanted), unknown = checks.Sum(c => c.Result!.Unknown);
             // Two copies miss the same lost button.
             DesignFlaw[] left = [.. checks.SelectMany(c => c.Result!.Left).Distinct()];
@@ -131,6 +132,8 @@ internal sealed class PageAdjuster : IDisposable
                 {
                     // An older wish must not come back because the one that replaced it is done.
                     foreach (var older in _copied.TakeWhile(c => c != done.Copy)) older.Overtaken.UnionWith(LiveCheck.Overtaken(older.Before, older.Wanted, done.Copy.Before, done.Copy.Wanted));
+                    foreach (var other in _copied.Where(c => c != done.Copy))
+                        LiveCheck.RememberLabels(other.Before, done.Copy.Before, done.Copy.Wanted, other.Labels);
                     _copied.Remove(done.Copy);
                 }
             _log($"Page taken apart: {parts} parts in {Environment.TickCount64 - started} ms{(checks.Length > 0 ? $", {landed} of {wanted} changes landed" : "")}.");
@@ -147,10 +150,16 @@ internal sealed class PageAdjuster : IDisposable
         }
     }
 
-    private static LiveCheck.Result? Check(Copy copy, HashSet<string> overtaken, IEnumerable<Copy> later, Mockup page)
+    private static LiveCheck.Result? Check(Copy copy, HashSet<string> overtaken, Dictionary<string, string> labels, IEnumerable<Copy> copies, Mockup page)
     {
-        foreach (var newer in later) overtaken.UnionWith(LiveCheck.Overtaken(copy.Before, copy.Wanted, newer.Before, newer.Wanted));
-        return LiveCheck.Compare(copy.Before, copy.Wanted, page, overtaken);
+        var later = false;
+        foreach (var other in copies)
+        {
+            if (ReferenceEquals(copy, other)) { later = true; continue; }
+            LiveCheck.RememberLabels(copy.Before, other.Before, other.Wanted, labels);
+            if (later) overtaken.UnionWith(LiveCheck.Overtaken(copy.Before, copy.Wanted, other.Before, other.Wanted));
+        }
+        return LiveCheck.Compare(copy.Before, copy.Wanted, page, overtaken, labels);
     }
 
     /// <summary>What the check came to, in one line; null when there is nothing to say.</summary>

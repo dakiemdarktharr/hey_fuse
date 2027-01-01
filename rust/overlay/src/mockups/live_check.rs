@@ -84,7 +84,7 @@ struct Matches<'a> {
 }
 
 /// None when this is another page. `all`: the parts as the user wants them.
-fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'a>> {
+fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup, labels: Option<&HashMap<String, String>>) -> Option<Matches<'a>> {
     let mut free = Free::on(now);
     let named: Vec<(&MockupElement, String)> = before.elements.iter().filter_map(|e| Some((e, key(e)?))).collect();
     if named.is_empty() {
@@ -130,6 +130,17 @@ fn find<'a>(before: &'a Mockup, all: &ById, now: &'a Mockup) -> Option<Matches<'
             reads.insert(&*e.id, there);
         } else if let Some(there) = free.take(says, &near) {
             seen.insert(&*e.id, there);
+        }
+    }
+    // A separate copy may already have renamed the part we are trying to locate.
+    if let Some(labels) = labels {
+        for (e, _) in &named {
+            if !reads.contains_key(&*e.id) && !seen.contains_key(&*e.id)
+                && let Some(label) = labels.get(&e.id)
+                && let Some(target) = all.get(&*e.id)
+            {
+                seen.extend(free.take(label, &[target.bounds, e.bounds]).map(|there| (&*e.id, there)));
+            }
         }
     }
     for (e, says) in named.iter().filter(|(e, _)| !all.contains_key(&*e.id)) {
@@ -180,17 +191,73 @@ impl Matches<'_> {
     }
 }
 
-/// The parts of an earlier copy that the user changed again in a later one of the same page, and what lies on them: there the later wish
-/// counts. Empty when it is another page.
+/// Other requested labels, keyed by this copy's ids. Only match across looks at the same page.
+pub fn remember_labels(before: &Mockup, other: &Mockup, changes: &Mockup, labels: &mut HashMap<String, String>) {
+    let all = by_id(changes);
+    let renamed: Vec<_> = other.elements.iter().filter(|e| all.get(&*e.id).is_some_and(|target| target.text != e.text)).collect();
+    if renamed.is_empty() {
+        return;
+    }
+    let Some(found) = find(other, &all, before, None) else { return };
+    for e in renamed {
+        if let Some(here) = found.seen.get(&*e.id)
+            && let Some(label) = key(all[&*e.id])
+        {
+            labels.insert(here.id.clone(), label);
+        }
+    }
+}
+
+// Only competing instructions replace each other. An id on its own retires the entire part.
+fn changes(was: &MockupElement, want: &MockupElement, page: &Mockup) -> HashSet<&'static str> {
+    let mut fields = HashSet::new();
+    if was.text != want.text {
+        fields.insert("text");
+    }
+    if was.angle != want.angle {
+        fields.insert("turn");
+    }
+    if is_repainted(was, want) {
+        fields.insert("paint");
+    }
+    let (a, b) = (was.bounds, want.bounds);
+    if (a.width, a.height) != (b.width, b.height) {
+        fields.insert("size");
+    }
+    if (a.x, a.y) != (b.x, b.y) || page.arranged.iter().any(|a| a.ids.contains(&was.id)) {
+        fields.insert("move");
+    }
+    fields
+}
+
 pub fn overtaken(before: &Mockup, wanted: &Mockup, later_before: &Mockup, later_wanted: &Mockup) -> HashSet<String> {
-    let Some(found) = find(before, &by_id(wanted), later_before) else { return HashSet::new() };
+    let all = by_id(wanted);
+    let Some(found) = find(before, &all, later_before, None) else { return HashSet::new() };
     let later = by_id(later_wanted);
-    let (tree, later_tree) = (LiveTree::new(before), LiveTree::new(later_before));
-    let has_changed = |there: &MockupElement| later.get(&*there.id).is_none_or(|want| !later_tree.is_carried(want, &later));
-    let again = before.elements.iter().filter(|e| found.there(&e.id).is_some_and(has_changed));
-    let again: HashSet<&str> = again.map(|e| &*e.id).collect();
-    let is_along = |e: &&MockupElement| again.contains(&*e.id) || tree.around(&e.id).any(|p| again.contains(&*p.id));
-    before.elements.iter().filter(is_along).map(|e| e.id.clone()).collect()
+    let tree = LiveTree::new(before);
+    let (mut removed, mut replaced) = (HashSet::new(), HashSet::new());
+    for was in &before.elements {
+        let Some(there) = found.there(&was.id) else { continue };
+        let Some(next) = later.get(&*there.id) else {
+            removed.insert(was.id.as_str());
+            continue;
+        };
+        let changed = changes(there, next, later_wanted);
+        if changed.is_empty() {
+            continue;
+        }
+        if all.get(&*was.id).is_none_or(|want| changes(was, want, wanted).is_subset(&changed)) {
+            replaced.insert(was.id.clone());
+        } else {
+            replaced.extend(changed.iter().map(|field| format!("{}:{field}", was.id)));
+        }
+    }
+    for was in &before.elements {
+        if removed.contains(&*was.id) || tree.around(&was.id).any(|p| removed.contains(&*p.id)) {
+            replaced.insert(was.id.clone());
+        }
+    }
+    replaced
 }
 
 /// How far the user's changes may move what is under them.
@@ -232,14 +299,20 @@ impl Report {
 /// `before`: the page as the user found it. `wanted`: the same page as they changed it. `now`: the page taken apart again. `overtaken`:
 /// parts to say nothing about, because the user has asked for something else there since. None when this is another page.
 pub fn compare(before: &Mockup, wanted: &Mockup, now: &Mockup, overtaken: &HashSet<String>) -> Option<Checked> {
+    compare_with_labels(before, wanted, now, overtaken, &HashMap::new())
+}
+
+pub fn compare_with_labels(
+    before: &Mockup, wanted: &Mockup, now: &Mockup, overtaken: &HashSet<String>, labels: &HashMap<String, String>,
+) -> Option<Checked> {
     let all = by_id(wanted);
-    let found = find(before, &all, now)?;
+    let found = find(before, &all, now, Some(labels))?;
     let tree = LiveTree::new(before);
     let mut report = Report { page: whole(now), checked: Checked::default() };
     let grown = grown(before, wanted, &tree, &all);
-    let page = Pages { before, wanted, now, tree: &tree, all: &all, found: &found, grown };
+    let page = Pages { before, wanted, now, tree: &tree, all: &all, found: &found, grown, overtaken };
     let asked: Vec<_> = before.elements.iter().filter(|e| !overtaken.contains(&e.id)).collect();
-    for switched in wanted.arranged.iter().filter(|a| !a.ids.iter().any(|id| overtaken.contains(id))) {
+    for switched in wanted.arranged.iter().filter(|a| !a.ids.iter().any(|id| overtaken.contains(id) || overtaken.contains(&format!("{id}:move")))) {
         page.check_arranged(&mut report, switched);
     }
     for was in &asked {
@@ -276,6 +349,7 @@ struct Pages<'a> {
     found: &'a Matches<'a>,
     /// How far the user's changes may move what is under them.
     grown: i32,
+    overtaken: &'a HashSet<String>,
 }
 
 impl Pages<'_> {
@@ -329,6 +403,11 @@ impl Pages<'_> {
             if self.tree.parent(&was.id).is_some_and(|p| !self.all.contains_key(&*p.id)) {
                 return;
             }
+            let there = there.or_else(|| {
+                self.before.elements.iter()
+                    .filter(|c| !self.all.contains_key(&*c.id) && self.tree.around(&c.id).any(|p| p.id == was.id))
+                    .find_map(|c| self.found.there(&c.id))
+            });
             if key(was).is_none() {
                 report.checked.unnamed += 1;
             } else if there.is_none() && !self.is_in_view(was.bounds) {
@@ -343,12 +422,14 @@ impl Pages<'_> {
             return;
         }
         let (a, b) = (was.bounds, want.bounds);
-        let is_retyped = want.text != was.text;
-        let is_resized = (a.width, a.height) != (b.width, b.height);
-        let is_moved = self.tree.is_moved(want, self.all, &self.wanted.arranged);
+        let keep = |field: &str| !self.overtaken.contains(&format!("{}:{field}", was.id));
+        let is_retyped = keep("text") && want.text != was.text;
+        let is_resized = keep("size") && (a.width, a.height) != (b.width, b.height);
+        let is_moved = keep("move") && self.tree.is_moved(want, self.all, &self.wanted.arranged);
+        let turned = keep("turn") && want.angle != 0.0;
         // Else Fuse changed it along with something else, as the words on a panel that was painted dark.
-        let is_painted = is_repainted(was, want) && !self.is_painted_along(was, want);
-        let other_change = is_resized || is_moved || want.angle != 0.0 || is_painted;
+        let is_painted = keep("paint") && is_repainted(was, want) && !self.is_painted_along(was, want);
+        let other_change = is_resized || is_moved || turned || is_painted;
         let is_asked = is_retyped || other_change;
         if key(was).is_none() {
             report.checked.unnamed += is_asked as usize;
@@ -391,7 +472,7 @@ impl Pages<'_> {
         let near = (self.before.source.width / 40).max(12);
         // There is some room in what counts as done, so what is asked for can be within it from the start: it also has to be nearer to that
         // than to what it was.
-        if want.angle != 0.0 {
+        if turned {
             // Windows gives the box around a turned thing.
             let (w, h) = around(want);
             let is_near = |has: i32, wants: f64| (has as f64 - wants).abs() <= (near as f64).max(wants * 0.12);
@@ -413,7 +494,7 @@ impl Pages<'_> {
             let stays = self.tree.is_at_its_place(want);
             let home = self.tree.home(&was.id, self.all, &self.wanted.arranged).filter(|_| stays);
             let (mut to, mut from) = (b, home.map_or(a, |home| PixelRect { x: home.x, y: home.y, ..b }));
-            if want.angle != 0.0 {
+            if turned {
                 // A turned thing is known by its middle.
                 (to, from) = (over(to, it.bounds), over(from, it.bounds));
             }
@@ -428,7 +509,9 @@ impl Pages<'_> {
                 report.say(is_placed, fill("CheckPlace", &[&name(it)]), fix, Major, it.bounds);
             }
         }
-        self.check_paint(report, was, want, it);
+        if keep("paint") {
+            self.check_paint(report, was, want, it);
+        }
     }
 
     /// A panel is known by its words; when those changed, by what still lies on it.

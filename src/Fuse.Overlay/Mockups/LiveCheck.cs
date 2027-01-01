@@ -50,7 +50,7 @@ public static class LiveCheck
     }
 
     /// <returns>Null when this is another page.</returns>
-    private static Matches? Match(Mockup before, IReadOnlyDictionary<string, MockupElement> all, Mockup now)
+    private static Matches? Match(Mockup before, IReadOnlyDictionary<string, MockupElement> all, Mockup now, IReadOnlyDictionary<string, string>? labels = null)
     {
         // An unnamed control can confirm a cleared label near its old or intended position, but cannot identify a page.
         static string? CandidateKey(MockupElement e) => Key(e) ?? (e.Control is { } control ? control + " " : null);
@@ -87,6 +87,12 @@ public static class LiveCheck
             else Take(seen, e, old, want.Bounds, e.Bounds);
         }
 
+        // A separate copy may already have renamed the part we are trying to locate.
+        if (labels is not null)
+            foreach (var e in named)
+                if (!reads.ContainsKey(e.Id) && !seen.ContainsKey(e.Id) && labels.TryGetValue(e.Id, out var label) && all.TryGetValue(e.Id, out var target))
+                    Take(seen, e, label, target.Bounds, e.Bounds);
+
         MockupElement[] kept = [.. named.Where(IsKept)];
         if (kept.Length == 0) kept = [.. named.Where(e => all.ContainsKey(e.Id))];
         if (kept.Length == 0) kept = named;
@@ -113,29 +119,63 @@ public static class LiveCheck
         }
     }
 
-    /// <summary>
-    /// The parts of an earlier copy that the user changed again in a later one of the same page, and what lies on them: there the later
-    /// wish counts. Empty when it is another page.
-    /// </summary>
+    /// <summary>Other requested labels, keyed by this copy's ids. Only match across looks at the same page.</summary>
+    public static void RememberLabels(Mockup before, Mockup other, Mockup changes, Dictionary<string, string> labels)
+    {
+        var all = changes.Elements.ToDictionary(e => e.Id);
+        var renamed = other.Elements.Where(e => all.TryGetValue(e.Id, out var target) && target.Text != e.Text).ToArray();
+        if (renamed.Length == 0 || Match(other, all, before) is not { } found) return;
+        foreach (var e in renamed)
+            if (found.Seen.TryGetValue(e.Id, out var here) && Key(all[e.Id]) is { } label) labels[here.Id] = label;
+    }
+
+    // Only competing instructions replace each other. An id on its own retires the entire part.
+    private static HashSet<string> Changes(MockupElement was, MockupElement want, Mockup page)
+    {
+        HashSet<string> changes = [];
+        if (was.Text != want.Text) changes.Add("text");
+        if (was.Angle != want.Angle) changes.Add("turn");
+        if (was.FillHex != want.FillHex || was.TextHex != want.TextHex) changes.Add("paint");
+        if ((was.Bounds.Width, was.Bounds.Height) != (want.Bounds.Width, want.Bounds.Height)) changes.Add("size");
+        if ((was.Bounds.X, was.Bounds.Y) != (want.Bounds.X, want.Bounds.Y) || page.Arranged.Any(a => a.Ids.Contains(was.Id))) changes.Add("move");
+        return changes;
+    }
+
     public static IReadOnlyCollection<string> Overtaken(Mockup before, Mockup wanted, Mockup laterBefore, Mockup laterWanted)
     {
-        if (Match(before, wanted.Elements.ToDictionary(e => e.Id), laterBefore) is not { } found) return [];
+        var all = wanted.Elements.ToDictionary(e => e.Id);
+        if (Match(before, all, laterBefore) is not { } found) return [];
         var later = laterWanted.Elements.ToDictionary(e => e.Id);
-        var (tree, laterTree) = (new LiveTree(before), new LiveTree(laterBefore));
-        var again = laterBefore.Elements.Where(e => !later.TryGetValue(e.Id, out var want) || !laterTree.IsCarried(want, later)).Select(e => e.Id).ToHashSet();
-        var changed = before.Elements.Where(e => (found.Reads.GetValueOrDefault(e.Id) ?? found.Seen.GetValueOrDefault(e.Id)) is { } there && again.Contains(there.Id)).Select(e => e.Id).ToHashSet();
-        return [.. before.Elements.Select(e => e.Id).Where(id => changed.Contains(id) || tree.Around(id).Any(changed.Contains))];
+        var tree = new LiveTree(before);
+        HashSet<string> removed = [], replaced = [];
+        foreach (var was in before.Elements)
+        {
+            if ((found.Reads.GetValueOrDefault(was.Id) ?? found.Seen.GetValueOrDefault(was.Id)) is not { } there) continue;
+            if (!later.TryGetValue(there.Id, out var next))
+            {
+                removed.Add(was.Id);
+                continue;
+            }
+            var changed = Changes(there, next, laterWanted);
+            if (changed.Count == 0) continue;
+            if (!all.TryGetValue(was.Id, out var want) || Changes(was, want, wanted).IsSubsetOf(changed)) replaced.Add(was.Id);
+            else foreach (var field in changed) replaced.Add(was.Id + ":" + field);
+        }
+        foreach (var was in before.Elements)
+            if (removed.Contains(was.Id) || tree.Around(was.Id).Any(removed.Contains)) replaced.Add(was.Id);
+        return replaced;
     }
 
     /// <param name="before">The page as the user found it.</param>
     /// <param name="wanted">The same page as they changed it.</param>
     /// <param name="now">The page taken apart again.</param>
     /// <param name="overtaken">Parts to say nothing about, because the user has asked for something else there since.</param>
+    /// <param name="labels">Alternative names requested in other copies.</param>
     /// <returns>Null when this is another page.</returns>
-    public static Result? Compare(Mockup before, Mockup wanted, Mockup now, IReadOnlySet<string>? overtaken = null)
+    public static Result? Compare(Mockup before, Mockup wanted, Mockup now, IReadOnlySet<string>? overtaken = null, IReadOnlyDictionary<string, string>? labels = null)
     {
         var all = wanted.Elements.ToDictionary(e => e.Id);
-        if (Match(before, all, now) is not { } found) return null;
+        if (Match(before, all, now, labels) is not { } found) return null;
         var (seen, reads, dx, dy, _) = found;
         var tree = new LiveTree(before);
         bool IsOvertaken(string id) => overtaken?.Contains(id) == true;
@@ -156,7 +196,7 @@ public static class LiveCheck
             && tree.Around(was.Id).Any(p => all.TryGetValue(p, out var panel) && tree.Before(p)!.FillHex != panel.FillHex);
         foreach (var switched in wanted.Arranged)
         {
-            if (switched.Ids.Any(IsOvertaken)) continue;
+            if (switched.Ids.Any(id => IsOvertaken(id) || IsOvertaken(id + ":move"))) continue;
             var things = switched.Ids.Select(Found).OfType<MockupElement>().ToArray();
             var groups = switched.Groups.Count > 0 ? switched.Groups : [.. switched.Ids.Select(i => new[] { i })];
             // Keep the request until we can see the named groups together.
@@ -181,18 +221,23 @@ public static class LiveCheck
             {
                 // Taking a panel away takes what is on it; one line for the panel says it.
                 if (tree.Parent(was.Id) is { } p && !all.ContainsKey(p)) continue;
+                var there = seen.GetValueOrDefault(was.Id) ?? before.Elements
+                    .Where(c => !all.ContainsKey(c.Id) && tree.Around(c.Id).Contains(was.Id))
+                    .Select(c => seen.GetValueOrDefault(c.Id)).FirstOrDefault(c => c is not null);
                 if (Key(was) is null) unnamed++;
-                else if (!seen.ContainsKey(was.Id) && !IsInView(was.Bounds)) outOfView++;
-                else Say(!seen.TryGetValue(was.Id, out var there), Words.Get("CheckStillThere", Name(was)), Words.Get("CheckTakeAway"), there?.Bounds ?? was.Bounds, FlawSeverity.Major);
+                else if (there is null && !IsInView(was.Bounds)) outOfView++;
+                else Say(there is null, Words.Get("CheckStillThere", Name(was)), Words.Get("CheckTakeAway"), there?.Bounds ?? was.Bounds, FlawSeverity.Major);
                 continue;
             }
             if (tree.IsCarried(want, all)) continue;
-            var retyped = want.Text != was.Text;
-            var isResized = want.Bounds.Width != was.Bounds.Width || want.Bounds.Height != was.Bounds.Height;
-            var isMoved = tree.IsMoved(want, all, wanted.Arranged);
-            var isPainted = was.FillHex != want.FillHex || was.TextHex != want.TextHex;
+            bool Keep(string field) => !IsOvertaken(was.Id + ":" + field);
+            var retyped = Keep("text") && want.Text != was.Text;
+            var isResized = Keep("size") && (want.Bounds.Width != was.Bounds.Width || want.Bounds.Height != was.Bounds.Height);
+            var isMoved = Keep("move") && tree.IsMoved(want, all, wanted.Arranged);
+            var isPainted = Keep("paint") && (was.FillHex != want.FillHex || was.TextHex != want.TextHex);
+            var turned = Keep("turn") && want.Angle != 0;
             // Else Fuse changed it along with something else, as the words on a panel that was painted dark.
-            var otherChange = isResized || isMoved || want.Angle != 0 || isPainted && !IsPaintedAlong(was, want);
+            var otherChange = isResized || isMoved || turned || isPainted && !IsPaintedAlong(was, want);
             var isAsked = retyped || otherChange;
             if (Key(was) is null)
             {
@@ -231,7 +276,7 @@ public static class LiveCheck
             var near = Math.Max(12, before.Source.Width / 40);
             // There is some room in what counts as done, so what is asked for can be within it from the start: it also has to be nearer to
             // that than to what it was.
-            if (want.Angle != 0)
+            if (turned)
             {
                 // Windows gives the box around a turned thing.
                 var (w, h) = Around(want);
@@ -251,13 +296,14 @@ public static class LiveCheck
                 var home = tree.Home(was.Id, all, wanted.Arranged);
                 var (to, from) = (want.Bounds, stays ? want.Bounds with { X = home.X, Y = home.Y } : was.Bounds);
                 // A turned thing is known by its middle.
-                if (want.Angle != 0) (to, from) = (Around(to, it.Bounds), Around(from, it.Bounds));
+                if (turned) (to, from) = (Around(to, it.Bounds), Around(from, it.Bounds));
                 (int X, int Y)[] ways = [(place.X - want.Bounds.X, place.Y - want.Bounds.Y), (dx, dy), found.At(want.Bounds), found.At(was.Bounds)];
                 var isThere = ways.Any(way => Along(to, way) is var p && Math.Abs(it.Bounds.X - p.X) <= near && Math.Abs(it.Bounds.Y - p.Y) <= near && Apart(it.Bounds, p) < Apart(it.Bounds, Along(from, way)));
                 // What was to stay is no change until it went along.
                 if ((to.X, to.Y) != (from.X, from.Y) && !(stays && isThere))
                     Say(isThere, Words.Get("CheckPlace", Name(it)), PlaceFix(it.Bounds, Along(to, ways[0])), it.Bounds, FlawSeverity.Major);
             }
+            if (!Keep("paint")) continue;
             string[] wrong = [.. new[] { (was.FillHex, want.FillHex, it.FillHex), (was.TextHex, want.TextHex, it.TextHex) }
                 .Where(c => c.Item1 != c.Item2 && c.Item2 is not null && !IsPainted(MockupArt.Parse(c.Item1), MockupArt.Parse(c.Item2)!.Value, MockupArt.Parse(c.Item3))).Select(c => c.Item2!)];
             if (IsPaintedAlong(was, want))
