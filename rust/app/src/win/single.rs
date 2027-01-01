@@ -128,17 +128,22 @@ mod tests {
     #[test]
     fn a_second_start_is_heard_by_the_first() {
         let name = format!("Fuse.Tests.{}", std::process::id());
-        let first = Instance::new(&name).unwrap();
-        let (send, heard) = mpsc::channel();
-        first
-            .listen(move || {
-                let _ = send.send(());
-            })
-            .unwrap();
-        let second = Instance::new(&name).unwrap();
-        assert!(first.is_first && !second.is_first);
-        second.call_first();
-        assert!(heard.recv_timeout(Duration::from_secs(10)).is_ok());
+        for _ in 0..32 {
+            let first = Instance::new(&name).unwrap();
+            let (send, heard) = mpsc::channel();
+            first
+                .listen(move || {
+                    let _ = send.send(());
+                })
+                .unwrap();
+            let second = Instance::new(&name).unwrap();
+            assert!(first.is_first && !second.is_first);
+            second.call_first();
+            assert!(heard.recv_timeout(Duration::from_secs(10)).is_ok());
+            drop(second);
+            first.give_up();
+            assert!(Instance::new(&name).unwrap().is_first);
+        }
     }
 
     #[test]

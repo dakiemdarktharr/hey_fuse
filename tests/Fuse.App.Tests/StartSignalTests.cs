@@ -21,15 +21,18 @@ public class StartSignalTests
     [Fact]
     public void A_Fuse_that_stopped_listening_no_longer_holds_the_name()
     {
-        var first = StartSignal.Open(_name, out _)!;
-        using var heard = new ManualResetEventSlim();
-        var listening = StartSignal.Listen(first, heard.Set);
-        using (var second = StartSignal.Open(_name, out _)) second!.Set();
-        Assert.True(heard.Wait(TimeSpan.FromSeconds(10)));
-        listening.Dispose();
-        first.Dispose();
-        using var next = StartSignal.Open(_name, out var isFirst);
-        Assert.True(isFirst);
+        for (var attempt = 0; attempt < 32; attempt++)
+        {
+            var first = StartSignal.Open(_name, out _)!;
+            using var heard = new ManualResetEventSlim();
+            var listening = StartSignal.Listen(first, heard.Set);
+            using (var second = StartSignal.Open(_name, out _)) second!.Set();
+            Assert.True(heard.Wait(TimeSpan.FromSeconds(10)));
+            listening.Dispose();
+            first.Dispose();
+            using var next = StartSignal.Open(_name, out var isFirst);
+            Assert.True(isFirst);
+        }
     }
 
     [Fact]

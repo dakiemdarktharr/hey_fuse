@@ -27,15 +27,32 @@ internal static class StartSignal
     }
 
     /// <summary>Hears every later start until disposed. Without that the wait itself would keep the name taken, also after the event is disposed.</summary>
-    public static IDisposable Listen(EventWaitHandle signal, Action heard) =>
-        new Listening(ThreadPool.RegisterWaitForSingleObject(signal, (_, _) => heard(), null, Timeout.Infinite, executeOnlyOnce: false));
+    public static IDisposable Listen(EventWaitHandle signal, Action heard) => new Listening(signal, heard);
 
-    private sealed class Listening(RegisteredWaitHandle wait) : IDisposable
+    private sealed class Listening : IDisposable
     {
+        private readonly ManualResetEvent _stop = new(false);
+        private readonly Thread _thread;
+        private int _disposed;
+
+        public Listening(EventWaitHandle signal, Action heard)
+        {
+            // Join the waiter itself, as in Rust. A thread-pool wait can still hold the named event
+            // when its last callback has finished and the main thread is ready to restart.
+            _thread = new Thread(() =>
+            {
+                WaitHandle[] wake = [_stop, signal];
+                while (WaitHandle.WaitAny(wake) == 1) heard();
+            }) { IsBackground = true, Name = "Fuse opened again" };
+            _thread.Start();
+        }
+
         public void Dispose()
         {
-            using var ended = new ManualResetEvent(false);
-            if (wait.Unregister(ended)) ended.WaitOne();
+            if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+            _stop.Set();
+            _thread.Join();
+            _stop.Dispose();
         }
     }
 }
