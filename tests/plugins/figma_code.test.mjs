@@ -67,6 +67,35 @@ test("undo gives back a style and a text box that changed without looking differ
   assert.equal(figma.run("title.textAutoResize"), "WIDTH_AND_HEIGHT");
 });
 
+test("undo keeps a layer locked by the user just before finish", async () => {
+  const figma = open();
+  const step = { action: "place", arguments: { node: figma.run("'#' + box.id"), x: 99 } };
+  assert.equal((await figma.ask("start", { steps: [step] })).ok, true);
+  assert.equal((await figma.ask("step", { step })).ok, true);
+  figma.run("box.locked = true; commit()");
+  assert.equal((await figma.ask("finish")).ok, true);
+  const reply = await figma.ask("undo");
+  assert.deepEqual([reply.ok, reply.code, figma.run("box.locked"), figma.run("box.x")], [false, "changed", true, 99]);
+});
+
+for (const [property, values, changed] of [
+  ["fontSize", { size: 48 }, 48],
+  ["fontName.family", { font: "Roboto" }, "Roboto"],
+  ["fontName.style", { style: "Bold" }, "Bold"],
+]) {
+  test("undo restores " + property + " on an empty text layer", async () => {
+    const figma = open();
+    figma.run("var empty = makeText(''); hero.appendChild(empty); commit()");
+    const read = () => figma.run("empty." + property);
+    const before = read();
+    await figma.apply(["set_font", { node: figma.run("'#' + empty.id"), ...values }]);
+    assert.equal(read(), changed);
+    assert.equal((await figma.ask("undo")).ok, true);
+    assert.equal(read(), before);
+    assert.equal(figma.run("empty.characters"), "");
+  });
+}
+
 test("a plan stops when another page is opened, and what it did can be undone", async () => {
   const figma = open();
   const steps = [1, 2].map(x => ({ action: "add_shape", arguments: { kind: "rectangle", x, y: 0, width: 10, height: 10 } }));
