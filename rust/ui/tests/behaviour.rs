@@ -172,6 +172,31 @@ fn keys_go_round_the_buttons_and_press_them() {
 }
 
 #[test]
+fn a_button_held_with_space_is_not_pressed_once_the_keyboard_has_left_it() {
+    let (count, add) = counter();
+    let (a, b) = (block(10.0, 10.0).on_click(add), block(10.0, 10.0).on_click(|| ()));
+    let host = shown(row(0.0, [a.clone(), b.clone()]), 100.0, 20.0);
+    a.focus();
+    host.key_down(Key::SPACE, NONE, false);
+    host.key_down(Key::TAB, NONE, false);
+    assert!(b.is_focused() && !a.is_pressed());
+    host.key_up(Key::SPACE, NONE);
+    advance(Duration::from_millis(1));
+    assert_eq!(count.get(), 0);
+
+    // Nor after another window had the keyboard.
+    a.focus();
+    host.set_active(true);
+    host.key_down(Key::SPACE, NONE, false);
+    host.set_active(false);
+    assert!(!a.is_pressed());
+    host.set_active(true);
+    host.key_up(Key::SPACE, NONE);
+    advance(Duration::from_millis(1));
+    assert_eq!(count.get(), 0);
+}
+
+#[test]
 fn something_taken_away_while_pressed_is_let_go() {
     let (count, add) = counter();
     let button = block(40.0, 20.0).on_click(add);
@@ -278,6 +303,37 @@ fn words_are_erased_undone_and_done_again() {
     assert_eq!(e.widget::<Input>().unwrap().selected(), "nhiều");
     host.text("x");
     assert_eq!(said(&e), "đẹp hơn x");
+}
+
+#[test]
+fn what_is_typed_after_a_box_was_emptied_can_be_undone() {
+    let (host, e) = typing();
+    host.text("no");
+    e.widget::<Input>().unwrap().set_text(&e, "");
+    host.text("why");
+    key(&host, Key::char('Z'), CTRL);
+    assert_eq!(said(&e), "");
+}
+
+#[test]
+fn words_that_could_not_be_copied_are_not_cut() {
+    let (host, e) = typing();
+    host.text("abc");
+    key(&host, Key::char('A'), CTRL);
+    let (is_held, held) = std::sync::mpsc::channel();
+    let (let_go, may_let_go) = std::sync::mpsc::channel::<()>();
+    let holding = std::thread::spawn(move || {
+        let _clipboard = Clipboard::open().unwrap();
+        is_held.send(()).unwrap();
+        let _ = may_let_go.recv();
+    });
+    held.recv().unwrap();
+    key(&host, Key::DELETE, SHIFT);
+    key(&host, Key::char('X'), CTRL);
+    let left = said(&e);
+    drop(let_go);
+    holding.join().unwrap();
+    assert_eq!(left, "abc");
 }
 
 #[test]
