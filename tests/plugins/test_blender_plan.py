@@ -179,6 +179,57 @@ class PlanTests(unittest.TestCase):
         self.refused("changed", plans.undo)
         self.assertEqual(other.location[0], 0)
 
+    def test_undo_does_not_run_in_an_identical_scene(self):
+        cube, other = thing("Cube", Mesh(8)), thing("Cube", Mesh(8))
+        first, second = scene("Scene", cube), scene("Scene.001", other)
+        other.location[0] = 1
+        open_blender(first, second)
+        undos = []
+        undo = bpy.ops.ed.undo
+        bpy.ops.ed.undo = Operator(lambda: undos.append(True) or undo())
+        plans = plan.Plans()
+        plans.start({"steps": [move(1)]})
+        plans.step({"step": move(1)})
+        plans.finish({})
+        bpy.context.scene = second
+        self.refused("changed", plans.undo)
+        self.assertEqual(undos, [])
+        self.assertEqual((cube.location[0], other.location[0]), (1, 1))
+        bpy.context.scene = first
+        plans.undo({})
+        self.assertEqual((cube.location[0], other.location[0]), (0, 1))
+
+    def test_undo_keeps_edits_after_the_last_step_before_finish(self):
+        cube, other = thing("Cube", Mesh(8)), thing("Other", Mesh(8))
+        open_blender(scene("Scene", cube, other))
+        plans = plan.Plans()
+        plans.start({"steps": [move(1)]})
+        plans.step({"step": move(1)})
+        other.location[0] = 42
+        self.refused("changed", plans.undo)
+        self.assertEqual((cube.location[0], other.location[0]), (1, 42))
+
+    def test_an_edit_between_steps_does_not_become_part_of_the_plan(self):
+        cube, other = thing("Cube", Mesh(8)), thing("Other", Mesh(8))
+        open_blender(scene("Scene", cube, other))
+        plans = plan.Plans()
+        plans.start({"steps": [move(1), move(2)]})
+        plans.step({"step": move(1)})
+        other.location[0] = 42
+        self.refused("changed", plans.step, {"step": move(2)})
+        plans.finish({})
+        self.refused("changed", plans.undo)
+        self.assertEqual((cube.location[0], other.location[0]), (1, 42))
+
+    def test_a_linked_background_strength_refuses_the_whole_step(self):
+        world = types.SimpleNamespace(name="Sky", color=(0, 0, 0), is_editable=True)
+        inputs = {"Color": types.SimpleNamespace(is_linked=False), "Strength": types.SimpleNamespace(is_linked=True)}
+        world.node_tree = types.SimpleNamespace(nodes=[types.SimpleNamespace(type="BACKGROUND", inputs=inputs)])
+        room = scene("Room")
+        room.world = world
+        self.refused("shader", lambda values: actions.set_background(room, None, values), {"color": "#FFFFFF", "strength": 2})
+        self.assertEqual(world.color, (0, 0, 0))
+
     def test_a_step_that_is_refused_has_changed_nothing(self):
         sheet = thing("Sheet", Mesh(4))
         sheet.dimensions, sheet.scale = (2.0, 2.0, 0.0), [1.0, 1.0, 1.0]

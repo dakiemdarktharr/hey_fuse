@@ -145,3 +145,39 @@ test("a layer that could not be added is not left behind", async () => {
     assert.equal(figma.run("page.children.length"), layers);
   }
 });
+
+test("undo keeps an edit made just after the last step, even before finish", async () => {
+  for (const layer of ["hero", "box"]) {
+    const figma = open();
+    const step = { action: "place", arguments: { node: figma.run("'#' + box.id"), x: 99 } };
+    assert.equal((await figma.ask("start", { steps: [step] })).ok, true);
+    assert.equal((await figma.ask("step", { step })).ok, true);
+    figma.run(layer + ".name = 'Mine'; commit()");
+    assert.equal((await figma.ask("finish")).ok, true);
+    const reply = await figma.ask("undo");
+    assert.deepEqual([reply.ok, reply.code], [false, "changed"], layer);
+    assert.equal(figma.run(layer + ".name"), "Mine");
+    assert.equal(figma.run("box.x"), 99);
+  }
+});
+
+test("undo waits for notices of edits made immediately before it", async () => {
+  const figma = open();
+  await figma.apply(["place", { node: figma.run("'#' + box.id"), x: 99 }]);
+  figma.run("hero.name = 'Mine'; commit()");
+  const reply = await figma.ask("undo");
+  assert.deepEqual([reply.ok, reply.code], [false, "changed"]);
+  assert.equal(figma.run("hero.name"), "Mine");
+  assert.equal(figma.run("box.x"), 99);
+});
+
+test("a later step cannot overwrite a position the user just set", async () => {
+  const figma = open();
+  const steps = [99, 120].map(x => ({ action: "place", arguments: { node: figma.run("'#' + box.id"), x } }));
+  assert.equal((await figma.ask("start", { steps })).ok, true);
+  assert.equal((await figma.ask("step", { step: steps[0] })).ok, true);
+  figma.run("box.x = 200; commit()");
+  assert.equal((await figma.ask("step", { step: steps[1] })).code, "changed");
+  assert.equal((await figma.ask("undo")).code, "changed");
+  assert.equal(figma.run("box.x"), 200);
+});

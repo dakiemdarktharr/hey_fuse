@@ -322,7 +322,7 @@ def set_background(scene, layer, values):
         raise Refused("linked", "the world comes from another file", scene.world.name)
     nodes = scene.world.node_tree.nodes if scene.world.node_tree else ()
     node = next((n for n in nodes if n.type == "BACKGROUND"), None)
-    if node is None or node.inputs["Color"].is_linked:
+    if node is None or node.inputs["Color"].is_linked or (strength is not None and node.inputs["Strength"].is_linked):
         raise Refused("shader", "the world uses a picture or other nodes", scene.world.name)
     if tint is not None:
         node.inputs["Color"].default_value = (*tint, 1)

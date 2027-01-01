@@ -296,7 +296,6 @@ async function look(ids) {
 let plan = null; // running
 let done = null; // finished, can be undone
 let userChanged = false;
-let changedAt = 0;
 const watchedPages = new Set();
 
 // A look at another page changes nothing; what is changed there does.
@@ -307,24 +306,21 @@ function watch(page) {
   watchedPages.add(page.id);
   page.on("nodechange", event => {
     // Other people's changes are not in this user's undo list.
-    if (event.nodeChanges.some(change => change.origin === "LOCAL")) {
-      userChanged = true;
-      changedAt = Date.now();
-    }
+    // A change outside the plan isn't ours, even if delivered in the same batch as a step.
+    if (event.nodeChanges.some(change => change.origin === "LOCAL" &&
+        (!plan || !plan.nodes.has(change.id) || Date.now() > plan.touched + LATE_MS))) userChanged = true;
   });
 }
 
 async function finish() {
   if (!plan) return;
   const ended = plan;
-  plan = null;
   figma.commitUndo();
   const ids = Object.keys(ended.before);
-  done = { ids, before: JSON.stringify(ended.before), after: await look(ids) };
-  // Figma reports the plan's own changes a moment later. One long after its last step is the user's: Fuse may have given up on the
-  // plan without closing it.
+  done = { ids, before: JSON.stringify(ended.before), after: ended.after };
+  // Let notices of our last step arrive while its layers are still known.
   await pause(150);
-  userChanged = changedAt > ended.touched + LATE_MS;
+  plan = null;
 }
 
 const COMMANDS = {
@@ -334,16 +330,26 @@ const COMMANDS = {
 
   async start(request) {
     await finish();
+    // Let changes from before the plan arrive before watching for edits during it.
+    await pause(50);
     if (request.document !== undefined && request.document !== null && request.document !== figma.currentPage.id) throw new Refused("moved", "another page is open");
     const steps = request.steps;
     if (!Array.isArray(steps) || steps.length < 1 || steps.length > MAX_STEPS) throw new Refused("bad", "a plan needs 1 to " + MAX_STEPS + " steps");
     const next = {
       names: Object.create(null),
       before: {},
+      nodes: new Map(),
+      snapshot() {
+        const seen = {};
+        for (const [id, node] of this.nodes) seen[id] = node.removed ? null : snapshot(node);
+        return JSON.stringify(seen);
+      },
       page: figma.currentPage.id,
       touched: Date.now(),
       added: [],
       created(node) {
+        if (this.nodes.has(node.id)) return;
+        this.nodes.set(node.id, node);
         this.added.push(node);
         if (!(node.id in this.before)) this.before[node.id] = null;
       },
@@ -354,6 +360,7 @@ const COMMANDS = {
       for (const key of ["node", "parent"])
         if (values[key] !== undefined && added.indexOf(values[key]) < 0) {
           const node = await find(next, values[key]);
+          next.nodes.set(node.id, node);
           next.before[node.id] = snapshot(node);
         }
       if (typeof values.name === "string") added.push(values.name);
@@ -361,6 +368,8 @@ const COMMANDS = {
     figma.commitUndo();
     watch(figma.currentPage);
     done = null;
+    userChanged = false;
+    next.after = JSON.stringify(next.before);
     plan = next;
   },
 
@@ -372,6 +381,10 @@ const COMMANDS = {
     const values = step.arguments;
     const node = values.node === undefined ? null : await find(plan, values.node);
     if (!node && step.action.indexOf("add_") !== 0) throw new Refused("bad", "node is missing");
+    if (plan.snapshot() !== plan.after) {
+      userChanged = true;
+      throw new Refused("changed", "a layer changed between steps");
+    }
     plan.added = [];
     try {
       await ACTIONS[step.action](plan, node, values);
@@ -380,6 +393,8 @@ const COMMANDS = {
       for (const made of plan.added) if (!made.removed) made.remove();
       throw error;
     } finally {
+      // A later user edit must not become part of the plan while we wait for finish.
+      plan.after = plan.snapshot();
       plan.touched = Date.now();
     }
   },
@@ -392,7 +407,9 @@ const COMMANDS = {
   async undo() {
     await finish();
     if (!done) throw new Refused("nothing", "no plan was applied");
-    if (userChanged || (await look(done.ids)) !== done.after) throw new Refused("changed", "the file changed after the plan");
+    // An edit immediately before Undo may still be waiting for its change notification.
+    await pause(150);
+    if ((await look(done.ids)) !== done.after || userChanged) throw new Refused("changed", "the file changed after the plan");
     // Such a plan left no undo entry, so the newest one is the user's own.
     if (done.before === done.after) {
       done = null;

@@ -41,7 +41,7 @@ class Plans:
                 raise Refused("moved", "another file or scene is open now")
             actions.check(scene, request.get("steps"))
             bpy.ops.ed.undo_push(message="Before Fuse")
-            self._before, self._after = fingerprint(scene), None
+            self._before = self._after = fingerprint(scene)
             self._scene = scene.name
             self._last_seen = time.monotonic()
 
@@ -52,10 +52,14 @@ class Plans:
             if scene.name != self._scene:
                 raise Refused("switched", "another scene was opened during the plan")
             ready()
+            if fingerprint(scene) != self._after:
+                raise Refused("changed", "the scene changed between steps")
             try:
                 actions.run(scene, layer, request.get("step"))
             finally:
                 layer.update()
+                # Capture only our work, before the user can edit while Fuse waits or disconnects.
+                self._after = fingerprint(scene)
                 redraw()
                 self._last_seen = time.monotonic()
 
@@ -70,7 +74,7 @@ class Plans:
             raise Refused("nothing", "no plan was applied")
         with screen() as (scene, _):
             ready()
-            if fingerprint(scene) != self._after:
+            if scene.name != self._scene or fingerprint(scene) != self._after:
                 raise Refused("changed", "the scene changed after the plan")
         # A click to select something is also an entry. Step back over those, and only those.
         steps = 0
@@ -109,7 +113,8 @@ class Plans:
             bpy.ops.ed.undo_push(message="Fuse")
             # The user may have opened another scene meanwhile. A scene that is gone matches nothing, so it is never undone.
             scene = bpy.data.scenes.get(self._scene)
-            self._after = fingerprint(scene) if scene else ()
+            if scene is None:
+                self._after = ()
 
     @staticmethod
     def _move(operator):
