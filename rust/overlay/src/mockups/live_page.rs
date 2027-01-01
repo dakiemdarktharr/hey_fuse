@@ -32,6 +32,13 @@ pub fn build(shot: &Screenshot, app: &ForegroundApp, elements: &[UiElement]) -> 
             found.add(at, kind, Some(&element.name), control);
         }
     }
+    for &(role, bounds) in page.iter().flat_map(|p| p.unnamed_controls.iter().take(MOST_PARTS)) {
+        if let Some(at) = on_page(bounds)
+            && let (kind, Some(control)) = what(role)
+        {
+            found.add(at, kind, Some(""), Some(control));
+        }
+    }
     for picture in page.iter().flat_map(|p| p.pictures.iter().take(MOST_PARTS)) {
         if let Some(at) = on_page(*picture) {
             found.add(at, MockupKind::Image, None, None);

@@ -36,8 +36,16 @@ public static class LivePage
             Add(at, kind, element.Name, control);
         }
         if (app.Page is { } page)
+        {
+            foreach (var (role, bounds) in page.UnnamedControls.Take(MostParts))
+                if (OnPage(bounds) is { Width: >= 6, Height: >= 6 } blank && Area(blank) < Area(all) * MockupEditor.BackgroundShare)
+                {
+                    var (kind, control) = What(role);
+                    if (control is not null) Add(blank, kind, "", control);
+                }
             foreach (var picture in page.Pictures.Take(MostParts))
                 if (OnPage(picture) is { Width: >= 6, Height: >= 6 } at && Area(at) < Area(all) * MockupEditor.BackgroundShare) Add(at, MockupKind.Image, null, null);
+        }
         if (parts.Count == 0) return null;
         foreach (var plate in Plates(pixels, [.. parts.Select(p => p.Bounds)])) Add(plate, MockupKind.Box, null, null);
 

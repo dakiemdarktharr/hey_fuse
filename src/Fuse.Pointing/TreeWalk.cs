@@ -53,10 +53,12 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
     private (PixelRect Place, string? Url)? _page;
     /// <summary>A browser window may be walked twice.</summary>
     private readonly HashSet<PixelRect> _pictures = [];
+    private readonly HashSet<(string Kind, PixelRect Bounds)> _unnamedControls = [];
 
     public (IReadOnlyList<FoundControl> Controls, IReadOnlyList<(string Kind, string Name)> SwitchedOn, string? Url, IReadOnlyList<string> Problems, WebPage? Page) Snapshot()
     {
-        lock (_gate) return ([.. _controls], [.. _switchedOn], _page?.Url, [.. _problems], _page is { Place: { Width: > 0 } place } ? new(place, [.. _pictures]) : null);
+        lock (_gate) return ([.. _controls], [.. _switchedOn], _page?.Url, [.. _problems], _page is { Place: { Width: > 0 } place }
+            ? new(place, [.. _pictures]) { UnnamedControls = [.. _unnamedControls] } : null);
     }
 
     /// <param name="uia">Tests give a tree of their own.</param>
@@ -153,7 +155,8 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
         }
 
         var kind = ControlKinds.Name(type);
-        var name = (Try(() => element.CachedName) ?? "").Trim();
+        var reportedName = Try(() => element.CachedName);
+        var name = (reportedName ?? "").Trim();
         var label = parent.Label;
         if (kind is not null && name.Length > 0 && shown is { Width: >= MinSide, Height: >= MinSide } area && !isOffscreen)
         {
@@ -174,6 +177,12 @@ internal sealed class TreeWalk(WindowStack stack, IReadOnlyList<TopWindow> windo
         else if (kind == "Image" && page is not null && shown is { Width: >= PictureSide, Height: >= PictureSide } picture && !isOffscreen && stack.IsVisibleAt(windows[parent.Window], picture.Center))
         {
             lock (_gate) _pictures.Add(picture);
+        }
+        else if (page is not null && reportedName is not null && name.Length == 0 && !isOffscreen
+            && kind is "Button" or "SplitButton" or "Link" or "Edit" or "ComboBox" or "Spinner" or "CheckBox" or "RadioButton" or "Slider" or "Tab" or "MenuItem"
+            && shown is { Width: >= MinSide, Height: >= MinSide } blank && stack.IsVisibleAt(windows[parent.Window], blank.Center))
+        {
+            lock (_gate) _unnamedControls.Add((kind, blank));
         }
         return ControlKinds.IsLeaf(kind) ? null : new Node(element, parent.Window, shown ?? parent.Visible, label, page, isTopPage || isDocument && IsMostOf(shown, parent.Page));
     }

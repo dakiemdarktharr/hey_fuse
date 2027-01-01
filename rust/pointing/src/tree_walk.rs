@@ -120,6 +120,7 @@ pub struct Findings {
     page_seen: bool,
     page: Option<FoundPage>,
     pictures: Vec<PixelRect>,
+    unnamed_controls: Vec<(&'static str, PixelRect)>,
     /// A browser window may be walked twice.
     seen: HashSet<FoundControl>,
 }
@@ -127,7 +128,7 @@ pub struct Findings {
 impl Findings {
     pub fn web_page(&self) -> Option<WebPage> {
         let page = self.page.as_ref().filter(|page| page.place.width > 0)?;
-        Some(WebPage { bounds: page.place, pictures: self.pictures.clone(), unnamed_controls: vec![] })
+        Some(WebPage { bounds: page.place, pictures: self.pictures.clone(), unnamed_controls: self.unnamed_controls.clone() })
     }
 
     /// The address of that page.
@@ -268,7 +269,8 @@ impl TreeWalk {
             self.found_page(&element, shown);
         }
 
-        let name = self.attempt(element.name()).unwrap_or_default().trim().to_owned();
+        let reported_name = self.attempt(element.name());
+        let name = reported_name.as_deref().unwrap_or_default().trim().to_owned();
         let mut label = parent.label.clone();
         let is_uncovered = |area: PixelRect| self.stack.is_visible_at(&self.windows[parent.window], area.center());
         let at_least = |side: i32| shown.filter(|r| r.width >= side && r.height >= side);
@@ -290,6 +292,15 @@ impl TreeWalk {
             && is_uncovered(picture)
         {
             self.found_picture(picture);
+        } else if page.is_some() && reported_name.is_some() && name.is_empty() && !is_offscreen
+            && let Some(role @ ("Button" | "SplitButton" | "Link" | "Edit" | "ComboBox" | "Spinner" | "CheckBox" | "RadioButton" | "Slider" | "Tab" | "MenuItem")) = kind
+            && let Some(blank) = at_least(MIN_SIDE)
+            && is_uncovered(blank)
+        {
+            let controls = &mut self.found.lock().unwrap().unnamed_controls;
+            if !controls.contains(&(role, blank)) {
+                controls.push((role, blank));
+            }
         }
         let is_awaited = is_top_page || (is_document && self.hosts_page && is_most_of(shown, parent.page));
         let next = Node { element, window: parent.window, visible: shown.unwrap_or(parent.visible), label, page, is_awaited };
