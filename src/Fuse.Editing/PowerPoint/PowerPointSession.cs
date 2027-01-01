@@ -226,7 +226,9 @@ internal sealed class PowerPointSession
     /// <summary>Throws when a plan cannot work on this presentation, before anything changes.</summary>
     public void CheckTargets(IReadOnlyList<CheckedStep> steps)
     {
-        var added = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // A plan name shadows the slide even after deletion, until the name is given to a new shape.
+        var added = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        var deleted = new HashSet<int>();
         var sameSlide = true;
         foreach (var step in steps)
         {
@@ -234,14 +236,29 @@ internal sealed class PowerPointSession
             if (step.TextOrNull("picture") is { } picture) FindPicture(picture);
             if (step.TextOrNull("layout") is { } layout) FindLayout(layout);
             if (step.Action is "go_to_slide" or "add_slide" or "set_layout") sameSlide = false;
-            if (sameSlide && step.TextOrNull("shape") is { } shape && !added.Contains(shape))
+            if (sameSlide && step.TextOrNull("shape") is { } shape)
             {
-                var found = FindShape(shape);
+                EditException Gone() => Say.Fail("The plan uses a shape after deleting it. Ask again.", $"Already deleted: {shape}.");
+                if (added.TryGetValue(shape, out var exists))
+                {
+                    if (!exists) throw Gone();
+                    if (step.Action == "delete") added[shape] = false;
+                    continue;
+                }
+                dynamic found = FindShape(shape);
+                int id = found.Id;
+                if (deleted.Contains(id)) throw Gone();
+                if (step.Action == "delete")
+                {
+                    deleted.Add(id);
+                    if ((int)found.Type == GroupShape)
+                        for (var i = 1; i <= (int)found.GroupItems.Count; i++) deleted.Add((int)found.GroupItems.Item(i).Id);
+                }
                 if (step.Action is "set_fill" or "set_line" && !HasFill(found)) throw NoFill(found);
-                List<object> ranges = TextRanges(found);
-                if (step.Action is "set_text" or "set_font" && ranges.Count == 0) throw NoText(found);
+                if (step.Action == "set_text") TextTarget(found, step);
+                if (step.Action == "set_font" && TextRanges(found).Count == 0) throw NoText(found);
             }
-            if (step.TextOrNull("name") is { } name) added.Add(name);
+            if (step.TextOrNull("name") is { } name) added[name] = true;
         }
     }
 
@@ -311,22 +328,22 @@ internal sealed class PowerPointSession
         Show();
     }
 
-    private void SetText(dynamic shape, CheckedStep step)
+    private object TextTarget(dynamic shape, CheckedStep step)
     {
-        dynamic range;
         if ((int)shape.HasTable == True)
         {
             if (step.NumberOrNull("row") is not { } row || step.NumberOrNull("column") is not { } column
                 || row > (int)shape.Table.Rows.Count || column > (int)shape.Table.Columns.Count)
                 throw Say.Fail("The plan doesn't name an existing table cell. Say which cell to change and try again.", "No such table cell.");
-            range = shape.Table.Cell((int)row, (int)column).Shape.TextFrame.TextRange;
+            return shape.Table.Cell((int)row, (int)column).Shape.TextFrame.TextRange;
         }
-        else
-        {
-            List<object> ranges = TextRanges(shape);
-            range = ranges.Count > 0 ? ranges[0] : throw NoText(shape);
-        }
+        List<object> ranges = TextRanges(shape);
+        return ranges.Count > 0 ? ranges[0] : throw NoText(shape);
+    }
 
+    private void SetText(dynamic shape, CheckedStep step)
+    {
+        dynamic range = TextTarget(shape, step);
         var lines = Paragraphs(step.Text("text")).Split('\r');
         var old = ((string)range.Text).Split('\r');
         // Assigning the whole text gives everything the first letter's look. Line by line keeps a bold first line bold.

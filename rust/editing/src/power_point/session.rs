@@ -263,7 +263,9 @@ impl<'a> Session<'a> {
 
     /// Fails when a plan cannot work on this presentation, before anything changes.
     pub fn check_targets(&self, steps: &[CheckedStep]) -> Done {
-        let mut added = HashSet::new();
+        // A plan name shadows the slide even after deletion, until the name is given to a new shape.
+        let mut added = HashMap::<String, bool>::new();
+        let mut deleted = HashSet::new();
         let mut is_same_slide = true;
         for step in steps {
             if let Some(font) = step.text("font") {
@@ -276,11 +278,35 @@ impl<'a> Session<'a> {
                 self.find_layout(layout)?;
             }
             is_same_slide &= !matches!(step.action, "go_to_slide" | "add_slide" | "set_layout");
-            if let Some(shape) = step.text("shape").filter(|s| is_same_slide && !added.contains(&s.to_lowercase())) {
-                check_shape(step.action, &self.find_shape(shape)?)?;
+            if let Some(shape) = step.text("shape").filter(|_| is_same_slide) {
+                let gone = || Fail::new("The plan uses a shape after deleting it. Ask again.", format!("Already deleted: {shape}."));
+                if let Some(exists) = added.get_mut(&shape.to_lowercase()) {
+                    if !*exists {
+                        return Err(gone().into());
+                    }
+                    *exists = step.action != "delete";
+                    continue;
+                }
+                let found = self.find_shape(shape)?;
+                let id = found.int("Id")?;
+                if deleted.contains(&id) {
+                    return Err(gone().into());
+                }
+                if step.action == "delete" {
+                    deleted.insert(id);
+                    if found.int("Type")? == GROUP_SHAPE {
+                        for g in 1..=found.int("GroupItems.Count")? {
+                            deleted.insert(found.item("GroupItems", g)?.int("Id")?);
+                        }
+                    }
+                }
+                check_shape(step.action, &found)?;
+                if step.action == "set_text" && has_table(&found)? {
+                    chosen_cell(&found, step)?;
+                }
             }
             if let Some(name) = step.text("name") {
-                added.insert(name.to_lowercase());
+                added.insert(name.to_lowercase(), true);
             }
         }
         Ok(())
