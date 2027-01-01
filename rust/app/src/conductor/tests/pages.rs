@@ -100,6 +100,18 @@ fn questions_do_not_open_the_designer() {
 }
 
 #[test]
+fn a_refusal_cancels_a_pending_mascot_while_ideas_are_open() {
+    let rig = Rig::new();
+    rig.screen.with(|s| s.app = DesignApp::FigmaWeb);
+    rig.wishes(BAKERY);
+    rig.wishes("add fuse");
+    rig.wishes("don't add fuse");
+    rig.picks(vec![]);
+    assert!(rig.guidelines().iter().any(|s| s == "don't add fuse"));
+    assert!(rig.designer.with(|d| d.changes.is_empty()));
+}
+
+#[test]
 fn the_whole_demo() {
     let rig = Rig::new();
     let made_a_face = |mood| rig.overlay.with(|o| o.moods.contains(&mood));

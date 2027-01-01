@@ -100,6 +100,22 @@ public partial class ConductorTests
     }
 
     [Fact]
+    public async Task A_refusal_cancels_a_pending_mascot_while_ideas_are_open()
+    {
+        _screen.App = DesignApp.FigmaWeb;
+        await Type("I need a landing page");
+        await Settled();
+        await Type("add fuse");
+        await Settled();
+        await Type("don't add fuse");
+        await Settled();
+        _ideas.Choose(new(Idea, null, false));
+        await Settled();
+        Assert.Contains("don't add fuse", _designer.Briefs[^1].Guidelines);
+        Assert.Empty(_designer.Changes);
+    }
+
+    [Fact]
     public async Task The_whole_demo()
     {
         _screen.App = DesignApp.FigmaWeb;

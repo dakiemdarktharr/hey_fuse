@@ -188,6 +188,16 @@ fn a_deleted_shape_cannot_be_targeted_again() {
 }
 
 #[test]
+fn a_deleted_group_takes_its_members_with_it() {
+    let (editor, app) = editor();
+    let before = app.model(|m| m.slides.clone());
+    let steps = [step("delete", &[("shape", "#6")]), step("place", &[("shape", "Left"), ("x", "80")])];
+    assert!(apply(&editor, &steps).is_err());
+    assert_eq!(app.model(|m| m.slides.clone()), before);
+    assert!(app.model(|m| m.undo.is_empty()));
+}
+
+#[test]
 fn deleting_a_new_shape_retires_its_name_until_reused() {
     let (editor, app) = editor();
     let add = || step("add_text", &[("name", "card"), ("text", "Hi"), ("x", "1"), ("y", "1"), ("width", "20")]);

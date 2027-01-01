@@ -493,9 +493,11 @@ public partial class OverlayTests
         foreach (var pin in view.Pins)
         {
             var center = new Point(Canvas.GetLeft(pin) + FlawPin.Size / 2, Canvas.GetTop(pin) + FlawPin.Size / 2);
-            var hit = Assert.IsAssignableFrom<DependencyObject>(view.InputHitTest(center));
-            Assert.True(hit == pin || pin.IsAncestorOf(hit), $"Pin {pin.Number} is covered");
-            Click(pin);
+            // Offscreen WPF has no input source. Hit-test the button rectangles in canvas stacking order.
+            var hit = view.Children.OfType<FlawPin>().Last(p =>
+                new Rect(Canvas.GetLeft(p), Canvas.GetTop(p), FlawPin.Size, FlawPin.Size).Contains(center));
+            Assert.Same(pin, hit);
+            Click(hit);
             Assert.Same(pin, view.PinNote.Pin);
             view.PinNote.Done.IsChecked = true;
             Assert.True(view.OnKey(System.Windows.Input.Key.Escape, ModifierKeys.None));

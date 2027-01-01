@@ -38,6 +38,7 @@ public class PowerPointNamesTests
         var shapes = window.View.Slide.Shapes;
         shapes.AddShape(17, 0, 0, 10, 10).Name = "Title";
         shapes.AddShape(19, 0, 0, 10, 10);
+        shapes.AddShape(6, 0, 0, 10, 10).GroupItems.All.Add(new Shape([]) { Id = 5, Name = "Child" });
         var session = new PowerPointSession(new object(), window, new PictureShelf(), null);
         session.CheckTargets(PowerPointActions.All.Check(new EditPlan("s", DesignApp.PowerPoint, plan)));
     }
@@ -60,6 +61,13 @@ public class PowerPointNamesTests
     {
         Assert.Throws<EditException>(() => Preflight(ActionSetTests.Step("delete", ("shape", "#2")),
             ActionSetTests.Step("delete", ("shape", target))));
+    }
+
+    [Fact]
+    public void A_deleted_group_takes_its_members_with_it()
+    {
+        Assert.Throws<EditException>(() => Preflight(ActionSetTests.Step("delete", ("shape", "#4")),
+            ActionSetTests.Step("place", ("shape", "Child"), ("x", "80"))));
     }
 
     [Fact]
@@ -143,6 +151,7 @@ public class PowerPointNamesTests
         public float Height { get; set; }
         public int HasTable => Type == 19 ? -1 : 0;
         public int HasTextFrame => Type == 17 ? -1 : 0;
+        public Shelf GroupItems { get; } = new();
         public Grid Table { get; } = new();
         public Grid TextFrame => Table;
 
