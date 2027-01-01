@@ -5,6 +5,15 @@ public class PageSvgTests
     private const string Art = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 50\"><circle r=\"5\" fill=\"#FF5C00\"/></svg>";
 
     [Fact]
+    public void Artwork_in_pixels_matches_unitless_places()
+    {
+        const string svg = """<svg viewBox="0 0 1440 900"><rect id="fuse-logo" x="80px" y="20px" width="132px" height="44px"/><rect id="fuse-mascot" x="80px" y="20px" width="132px" height="44px"/></svg>""";
+        var expected = PageSvg.Fill(PageSvg.Clean(svg.Replace("px", ""), _ => { }), Art, Art);
+        Assert.Equal(2, expected.Filled);
+        Assert.Equal(expected, PageSvg.Fill(PageSvg.Clean(svg, _ => { }), Art, Art));
+    }
+
+    [Fact]
     public void Fuse_artwork_fills_the_places_left_for_it()
     {
         var page = PageSvg.Clean("""<svg viewBox="0 0 1440 900"><rect id="hero" width="10" height="10"/><g><rect id="fuse-mascot" x="100" y="100" width="200" height="200"/></g><rect id="fuse-logo" x="80" y="20" width="400" height="50"/></svg>""", _ => { });

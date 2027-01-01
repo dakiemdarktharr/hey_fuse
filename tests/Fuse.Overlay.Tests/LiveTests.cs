@@ -944,6 +944,44 @@ public class LiveTests
         [.. Tall.Where(p => p.Kind != "" && p.Name != "Big summer sale").Select(p => p.Place.Y >= 400 ? p with { Place = Rect.Offset(p.Place, 0, -280) } : p).Select(how).OfType<LiveSamples.Part>()];
 
     [Fact]
+    public void A_later_move_keeps_the_earlier_label_request() => Ui.Run(() =>
+    {
+        var page = Build();
+        var id = Part(page, "Book a seat").Id;
+        var first = new MockupEditor(page);
+        first.Retype(id, "Book a bench");
+        var next = new MockupEditor(page);
+        next.Select(id);
+        next.Nudge(0, 60);
+        LiveCheck.Result Earlier(Mockup now) => LiveCheck.Compare(page, first.State, now,
+            LiveCheck.Overtaken(page, first.State, page, next.State).ToHashSet())!;
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(page, next.State, next.State)));
+        Assert.Equal((0, 1), Count(Earlier(next.State)));
+        Assert.Contains("Book a bench", Assert.Single(Earlier(next.State).Left).Fix);
+        first.Select(id);
+        first.Nudge(30, 0);
+        Assert.Equal((0, 1), Count(Earlier(next.State)));
+        var both = new MockupEditor(next.State);
+        both.Retype(id, "Book a bench");
+        Assert.Equal((1, 1), Count(Earlier(both.State)));
+        first.Retype(id, "Book a seat");
+        Assert.Equal((0, 0), Count(Earlier(next.State)));
+    });
+
+    [Fact]
+    public void Taking_away_only_the_background_leaves_the_card_contents() => Ui.Run(() =>
+    {
+        var page = Build(Tall);
+        var editor = new MockupEditor(page);
+        editor.Select(page.Elements.Single(e => e.Kind == MockupKind.Box).Id);
+        editor.Remove();
+        var left = LiveCheck.Compare(page, editor.State, Build(Tall.Where(p => p.Kind != "")))!;
+        Assert.Equal((0, 1), Count(left));
+        Assert.Single(left.Left);
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(page, editor.State, Build(Short(p => p)))));
+    });
+
+    [Fact]
     public void What_got_lost_over_a_card_that_was_taken_away_is_still_said() => Ui.Run(() =>
     {
         var page = Build(Tall);

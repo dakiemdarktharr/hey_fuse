@@ -192,6 +192,16 @@ public class TextTests
     }
 
     [Fact]
+    public void AWordLongerThanAChunkIsCutBetweenCharacters()
+    {
+        var text = string.Concat(Enumerable.Repeat("a😀", 150));
+        var chunks = Supertonic.Split(text).ToList();
+        Assert.Equal(text, string.Concat(chunks));
+        foreach (var chunk in chunks) Assert.NotEmpty(Supertonic.Clean(chunk));
+        Assert.Equal(199, chunks[0].Length);
+    }
+
+    [Fact]
     public void NothingReadableGivesNoChunks() => Assert.Empty(Supertonic.Split(" ... \n --- "));
 
     [Fact]

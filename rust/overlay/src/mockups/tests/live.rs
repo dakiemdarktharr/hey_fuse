@@ -939,6 +939,45 @@ fn only_card(page: &Mockup) -> &MockupElement {
 }
 
 #[test]
+fn a_later_move_keeps_the_earlier_label_request() {
+    let page = live();
+    let id = &named(&page, "Book a seat").id;
+    let mut first = Editor::new(page.clone());
+    first.retype(id, "Book a bench");
+    let mut next = Editor::new(page.clone());
+    next.select(Some(id));
+    next.nudge(0, 60);
+    let earlier = |old: &Editor, now: &Mockup| {
+        let again = overtaken(&page, old.state(), &page, next.state());
+        compare(&page, old.state(), now, &again).unwrap()
+    };
+    assert_eq!(count(&check(&page, &next, next.state())), (1, 1));
+    assert_eq!(count(&earlier(&first, next.state())), (0, 1));
+    assert!(earlier(&first, next.state()).left[0].fix.contains("Book a bench"));
+    first.select(Some(id));
+    first.nudge(30, 0);
+    assert_eq!(count(&earlier(&first, next.state())), (0, 1));
+    let mut both = Editor::new(next.state().clone());
+    both.retype(id, "Book a bench");
+    assert_eq!(count(&earlier(&first, both.state())), (1, 1));
+    first.retype(id, "Book a seat");
+    assert_eq!(count(&earlier(&first, next.state())), (0, 0));
+}
+
+#[test]
+fn taking_away_only_the_background_leaves_the_card_contents() {
+    let page = build(&tall());
+    let mut editor = Editor::new(page.clone());
+    editor.select(Some(&only_card(&page).id));
+    editor.remove();
+    let remaining: Vec<_> = tall().into_iter().filter(|p| !p.kind.is_empty()).collect();
+    let left = check(&page, &editor, &build(&remaining));
+    assert_eq!(count(&left), (0, 1));
+    assert_eq!(left.left.len(), 1);
+    assert_eq!(count(&check(&page, &editor, &short(Some))), (1, 1));
+}
+
+#[test]
 fn what_got_lost_over_a_card_that_was_taken_away_is_still_said() {
     let page = build(&tall());
     let mut editor = Editor::new(page.clone());

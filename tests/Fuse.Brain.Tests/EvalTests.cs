@@ -48,6 +48,17 @@ public sealed class EvalTests : IDisposable
     }
 
     [Fact]
+    public void An_unknown_parent_is_a_missing_target()
+    {
+        GotStep add = new("add_text", "", new() { ["parent"] = "#999:1", ["x"] = "8", ["y"] = "10", ["text"] = "Demo" });
+        var result = Score(Answer("plan-figma", plan: [add]));
+        Assert.Contains("every target exists 0/1", result);
+        Assert.Contains("UNKNOWN TARGET #999:1", result);
+        add.Arguments.Remove("parent");
+        Assert.Contains("every target exists 1/1", Score(Answer("plan-figma", plan: [add])));
+    }
+
+    [Fact]
     public void A_plan_that_overwrites_a_requested_value_is_not_all_right()
     {
         static GotStep Title(string text) => new("set_text", "", new() { ["shape"] = "#2", ["text"] = text });
