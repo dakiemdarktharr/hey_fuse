@@ -274,6 +274,12 @@ mod tests {
     }
 
     #[test]
+    fn an_explicit_blender_object_name_cannot_be_blank() {
+        let add = step("add_object", &[("kind", "cube"), ("x", "0"), ("y", "0"), ("z", "0"), ("name", " ")]);
+        assert!(crate::blender::ACTIONS.check(&plan(DesignApp::Blender, &[add])).is_err());
+    }
+
+    #[test]
     fn a_mixed_blender_resize_rejects_the_whole_plan() {
         let check = |steps: &[EditStep]| crate::blender::ACTIONS.check(&plan(DesignApp::Blender, steps));
         for axis in ["width", "depth", "height"] {

@@ -698,6 +698,50 @@ public class LiveTests
         Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, Labels("Blue", "Red"))));
     });
 
+    [Fact]
+    public void A_diagonal_or_stacked_pair_is_not_a_row_or_column() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var red = Part(page, "Red");
+        var blue = Part(page, "Blue");
+        Mockup At(int x, int y) => page with { Elements = [.. page.Elements.Select(e => e.Id == blue.Id ? e with { Bounds = new(x, y, 100, 30) } : e)] };
+        var diagonal = At(95, 80);
+        var row = new MockupEditor(diagonal);
+        row.Select(red.Id);
+        row.Toggle(blue.Id);
+        row.Arrange();
+        Assert.False(Assert.Single(row.State.Arranged).IsColumn);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(diagonal, row.State, diagonal)));
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(diagonal, row.State, At(20, 20))));
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(diagonal, row.State, row.State)));
+        var column = ColumnOfLabels(page);
+        Assert.Equal((0, 1), Count(LiveCheck.Compare(page, column.State, At(20, 20))));
+        Assert.Equal((1, 1), Count(LiveCheck.Compare(page, column.State, column.State)));
+    });
+
+    [Fact]
+    public void Erasing_a_button_label_does_not_prove_it_moved() => Ui.Run(() =>
+    {
+        var page = Labels();
+        var id = Part(page, "Red").Id;
+        page = page with { Elements = [.. page.Elements.Select(e => e.Id == id ? e with { Kind = MockupKind.Button, Control = "button" } : e)] };
+        var editor = new MockupEditor(page);
+        editor.Retype(id, "");
+        var unmoved = editor.State;
+        editor.Select(id);
+        editor.Nudge(200, 0);
+        var other = page with { Elements = [.. page.Elements.Select(e => e.Id == id ? e with { Text = "Sell" } : e)] };
+        var gone = page with { Elements = [.. page.Elements.Where(e => e.Id != id)] };
+        foreach (var now in new[] { other, gone })
+        {
+            var check = LiveCheck.Compare(page, editor.State, now)!;
+            Assert.True(check.Landed < check.Wanted || check.Unknown > 0);
+            Assert.NotEmpty(check.Left);
+        }
+        Assert.Equal((1, 2), Count(LiveCheck.Compare(page, editor.State, unmoved)));
+        Assert.Equal((2, 2), Count(LiveCheck.Compare(page, editor.State, editor.State)));
+    });
+
     private static MockupEditor ColumnOfLabels(Mockup page)
     {
         var editor = new MockupEditor(page);

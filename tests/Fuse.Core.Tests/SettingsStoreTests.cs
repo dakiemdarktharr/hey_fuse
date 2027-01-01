@@ -12,6 +12,19 @@ internal sealed class TempFolder : IDisposable
 
 public class SettingsStoreTests
 {
+    [Theory]
+    [InlineData("2", " Right ", " 1 ")]
+    [InlineData(" RightCtrl ", "3", " english ")]
+    public void Quoted_numbers_and_padded_enum_names_keep_other_settings(string key, string edge, string language)
+    {
+        using var folder = new TempFolder();
+        var path = folder.File("settings.json");
+        File.WriteAllText(path, $$"""{"SummonKey":"{{key}}","IslandEdge":"{{edge}}","Language":"{{language}}","SoundEnabled":false}""");
+        var store = new SettingsStore(path);
+        Assert.Equal(new FuseSettings(UiLanguage.English, SummonKey: SummonKey.RightCtrl, IslandEdge: ScreenEdge.Right, SoundEnabled: false), store.Current);
+        Assert.True(File.Exists(path));
+    }
+
     [Fact]
     public async Task Saved_settings_come_back_and_are_announced()
     {

@@ -671,6 +671,55 @@ fn swapping_two_labels_is_not_done_on_the_original_page() {
     assert_eq!(count(&check(&page, &editor, &labels("Blue", "Red"))), (2, 2));
 }
 
+#[test]
+fn a_diagonal_or_stacked_pair_is_not_a_row_or_column() {
+    let page = labels("Red", "Blue");
+    let red = named(&page, "Red");
+    let blue = named(&page, "Blue");
+    let at = |x, y| {
+        let mut now = page.clone();
+        now.elements.iter_mut().find(|e| e.id == blue.id).unwrap().bounds = PixelRect::new(x, y, 100, 30);
+        now
+    };
+    let diagonal = at(95, 80);
+    let mut row = Editor::new(diagonal.clone());
+    row.select(Some(&red.id));
+    row.toggle(&blue.id);
+    row.arrange();
+    assert!(matches!(&row.state().arranged[..], [a] if !a.is_column));
+    assert_eq!(count(&check(&diagonal, &row, &diagonal)), (0, 1));
+    assert_eq!(count(&check(&diagonal, &row, &at(20, 20))), (0, 1));
+    assert_eq!(count(&check(&diagonal, &row, row.state())), (1, 1));
+    let column = column_of_labels(&page);
+    assert_eq!(count(&check(&page, &column, &at(20, 20))), (0, 1));
+    assert_eq!(count(&check(&page, &column, column.state())), (1, 1));
+}
+
+#[test]
+fn erasing_a_button_label_does_not_prove_it_moved() {
+    let mut page = labels("Red", "Blue");
+    let id = named(&page, "Red").id.clone();
+    let button = page.elements.iter_mut().find(|e| e.id == id).unwrap();
+    button.kind = MockupKind::Button;
+    button.control = Some("button".into());
+    let mut editor = Editor::new(page.clone());
+    editor.retype(&id, "");
+    let unmoved = editor.state().clone();
+    editor.select(Some(&id));
+    editor.nudge(200, 0);
+    let mut other = page.clone();
+    other.elements.iter_mut().find(|e| e.id == id).unwrap().text = Some("Sell".into());
+    let mut gone = page.clone();
+    gone.elements.retain(|e| e.id != id);
+    for now in [other, gone] {
+        let result = check(&page, &editor, &now);
+        assert!(result.landed < result.wanted || result.unknown() > 0);
+        assert!(!result.left.is_empty());
+    }
+    assert_eq!(count(&check(&page, &editor, &unmoved)), (1, 2));
+    assert_eq!(count(&check(&page, &editor, editor.state())), (2, 2));
+}
+
 fn column_of_labels(page: &Mockup) -> Editor {
     let mut editor = Editor::new(page.clone());
     editor.select(Some(&named(page, "Red").id));

@@ -101,6 +101,24 @@ fn an_unset_language_and_folder_are_written_as_null() {
 }
 
 #[test]
+fn quoted_numbers_and_padded_enum_names_keep_other_settings() {
+    for text in [
+        r#"{"SummonKey":"2","IslandEdge":" Right ","Language":" 1 ","SoundEnabled":false}"#,
+        r#"{"SummonKey":" RightCtrl ","IslandEdge":"3","Language":" english ","SoundEnabled":false}"#,
+    ] {
+        let folder = TempFolder::new();
+        let path = folder.file("settings.json");
+        fs::write(&path, text).unwrap();
+        let store = SettingsFile::open(path.clone());
+        assert_eq!(store.current(), FuseSettings { summon_key: SummonKey::RightCtrl, island_edge: ScreenEdge::Right, sound_enabled: false, ..english() });
+        assert!(path.exists() && store.unreadable_file().is_none());
+    }
+    for bad in ["-1", "6", "2.0", " ", "Right Ctrl"] {
+        assert!(json::read(format!(r#"{{"SummonKey":"{bad}"}}"#).as_bytes()).is_err());
+    }
+}
+
+#[test]
 fn a_file_saved_by_an_editor_that_marks_its_encoding_is_read() {
     let text = r#"{ "Language": "english", "SummonKey": 5 }"#;
     let expected = FuseSettings { summon_key: SummonKey::Pause, ..english() };

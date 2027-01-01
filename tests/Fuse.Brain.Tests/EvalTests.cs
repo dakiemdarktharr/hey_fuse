@@ -48,6 +48,20 @@ public sealed class EvalTests : IDisposable
     }
 
     [Fact]
+    public void A_plan_that_overwrites_a_requested_value_is_not_all_right()
+    {
+        static GotStep Title(string text) => new("set_text", "", new() { ["shape"] = "#2", ["text"] = text });
+        var right = Title("Doanh thu tăng 40%");
+        Assert.Contains("all right 1/1", Score(Answer("plan-title", plan: [right])));
+        var reversed = Score(Answer("plan-title", plan: [right, Title("Old")]));
+        Assert.Contains("all right 0/1", reversed);
+        Assert.Contains("EXTRA set_text", reversed);
+        GotStep paint = new("set_material", "", new() { ["object"] = "Cube", ["color"] = "#E01010" });
+        static GotStep Lift(string z) => new("move", "", new() { ["object"] = "Cube", ["z"] = z });
+        Assert.Contains("EXTRA move", Score(Answer("plan-blender", plan: [paint, Lift("2"), Lift("0")])));
+    }
+
+    [Fact]
     public void A_color_that_is_not_hex_is_wrong_and_does_not_stop_the_scoring()
     {
         GotStep Paint(string color) => new("set_material", "", new() { ["object"] = "Cube", ["color"] = color });

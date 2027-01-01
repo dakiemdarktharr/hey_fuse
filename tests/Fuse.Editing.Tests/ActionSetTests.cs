@@ -47,6 +47,26 @@ public class ActionSetTests
     }
 
     [Fact]
+    public void Optional_layer_details_must_have_text_when_supplied()
+    {
+        var first = Step("place", ("node", "#1"), ("x", "99"));
+        var add = Step("add_text", ("text", "Hello"), ("x", "5"), ("y", "10"));
+        Assert.Equal(2, Figma.FigmaActions.All.Check(new EditPlan("s", DesignApp.FigmaWeb, [first, add])).Count);
+        foreach (var field in new[] { "name", "font", "style", "parent" })
+        {
+            var blank = Step("add_text", ("text", "Hello"), ("x", "5"), ("y", "10"), (field, " "));
+            Assert.Throws<EditException>(() => Figma.FigmaActions.All.Check(new EditPlan("s", DesignApp.FigmaWeb, [first, blank])));
+        }
+    }
+
+    [Fact]
+    public void An_explicit_Blender_object_name_cannot_be_blank()
+    {
+        var add = Step("add_object", ("kind", "cube"), ("x", "0"), ("y", "0"), ("z", "0"), ("name", " "));
+        Assert.Throws<EditException>(() => Blender.BlenderActions.All.Check(new EditPlan("s", DesignApp.Blender, [add])));
+    }
+
+    [Fact]
     public void A_mixed_Blender_resize_rejects_the_whole_plan()
     {
         var move = Step("move", ("object", "Cube"), ("x", "1"));

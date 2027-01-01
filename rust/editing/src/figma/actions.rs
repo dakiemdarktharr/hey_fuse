@@ -87,3 +87,16 @@ pub static ACTIONS: LazyLock<ActionSet> = LazyLock::new(|| {
         ],
     )
 });
+
+#[test]
+fn optional_layer_details_must_have_text_when_supplied() {
+    use crate::testing::{plan, step};
+    let check = |steps: &[fuse_contracts::EditStep]| ACTIONS.check(&plan(DesignApp::FigmaWeb, steps));
+    let first = step("place", &[("node", "#1"), ("x", "99")]);
+    let add = step("add_text", &[("text", "Hello"), ("x", "5"), ("y", "10")]);
+    assert_eq!(check(&[first.clone(), add]).unwrap().len(), 2);
+    for field in ["name", "font", "style", "parent"] {
+        let blank = step("add_text", &[("text", "Hello"), ("x", "5"), ("y", "10"), (field, " ")]);
+        assert!(check(&[first.clone(), blank]).is_err());
+    }
+}
