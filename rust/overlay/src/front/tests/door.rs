@@ -28,6 +28,32 @@ fn meanwhile<T: Send>(desk: &Desk, work: impl FnOnce() -> T + Send, mut turn: im
 }
 
 #[test]
+fn an_answer_queued_behind_a_new_page_stays_with_the_old_editor() {
+    use crate::mockups::samples::pricing;
+    let desk = Desk::new("queued-revision");
+    let door = overlay(&desk);
+    desk.front.show_mockup(pricing(), &[], Some("First"));
+    let told = || desk.front.mockup().unwrap().view.told().unwrap();
+    for failed in [false, true] {
+        // The old editor is still open when the answer is posted, but it closes before delivery.
+        door.show_mockup(pricing(), vec![], Some("New page"));
+        if failed {
+            door.show_mockup_problem("Old problem");
+        } else {
+            let result = Mockup { background_hex: "#101010".into(), ..pricing() };
+            door.update_mockup(MockupChange { result, summary: "Old answer".into() });
+        }
+        assert_ne!(told(), "New page");
+        desk.settle();
+        assert_eq!(told(), "New page");
+        assert_eq!(desk.front.mockup().unwrap().view.see(|e| e.state().background_hex.clone()), pricing().background_hex);
+        door.update_mockup(MockupChange { result: pricing(), summary: "New answer".into() });
+        desk.settle();
+        assert_eq!(told(), "New answer");
+    }
+}
+
+#[test]
 fn calls_from_another_thread_arrive_in_the_order_made() {
     let desk = Desk::new("order");
     let door = overlay(&desk);

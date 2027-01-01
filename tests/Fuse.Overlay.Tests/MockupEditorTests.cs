@@ -619,6 +619,25 @@ public partial class OverlayTests
         Assert.Equal("Giá cho nhóm", window.Editor.Find("title")!.Text);
     });
 
+    [Theory, InlineData(false), InlineData(true)]
+    public Task An_answer_queued_behind_a_new_page_stays_with_the_old_editor(bool failed) => OnUi(async desk =>
+    {
+        var first = await OpenMockup(desk);
+        // The old editor is still open when the answer is posted, but it closes before delivery.
+        desk.Overlay.ShowMockup(Samples.Pricing(), [], "New page");
+        if (failed) desk.Overlay.ShowMockupProblem("Old problem");
+        else desk.Overlay.UpdateMockup(new(Samples.Pricing() with { BackgroundHex = "#101010" }, "Old answer"));
+        Assert.Same(first, desk.Overlay.Mockup);
+        await Ui.Settle();
+        var next = Editor(desk);
+        Assert.NotSame(first, next);
+        Assert.Equal("New page", next.View.Told);
+        Assert.Equal(Samples.Pricing().BackgroundHex, next.Editor.State.BackgroundHex);
+        desk.Overlay.UpdateMockup(new(Samples.Pricing(), "New answer"));
+        await Ui.Settle();
+        Assert.Equal("New answer", next.View.Told);
+    });
+
     [Fact]
     public Task A_mockup_that_cannot_be_drawn_is_refused_or_said_so() => OnUi(async desk =>
     {
