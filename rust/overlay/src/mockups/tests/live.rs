@@ -957,7 +957,7 @@ fn a_later_move_keeps_the_earlier_label_request() {
     first.select(Some(id));
     first.nudge(30, 0);
     assert_eq!(count(&earlier(&first, next.state())), (0, 1));
-    let mut both = Editor::new(next.state().clone());
+    let mut both = Editor::new(next.state().as_ref().clone());
     both.retype(id, "Book a bench");
     assert_eq!(count(&earlier(&first, both.state())), (1, 1));
     first.retype(id, "Book a seat");

@@ -210,6 +210,39 @@ public partial class ConductorTests
         Assert.Equal(0, desk.Revisions);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_move_and_a_rename_in_separate_copies_both_count(bool moveFirst)
+    {
+        using var desk = new Desk();
+        desk.Open(LiveSamples.Page, Cafe);
+        PixelRect down = default;
+        foreach (var move in new[] { moveFirst, !moveFirst })
+        {
+            await desk.Adjust();
+            if (move)
+            {
+                desk.Edit("Book a seat", (editor, _) => editor.Nudge(0, 60));
+                down = desk.Place("Book a seat");
+            }
+            else desk.Edit("Book a seat", (editor, button) => editor.Retype(button.Id, "Book a bench"));
+            desk.Copy();
+            desk.Close();
+        }
+        var moved = With(LiveSamples.Page, "Book a seat", p => At(p, down));
+        var renamed = With(LiveSamples.Page, "Book a seat", p => p with { Name = "Book a bench" });
+        desk.Open(moveFirst ? renamed : moved, Cafe);
+        await desk.Adjust();
+        Assert.Equal("1 of 2 changes are there.", desk.Said);
+        Assert.Single(desk.Pinned);
+        desk.Close();
+        desk.Open(With(moved, "Book a seat", p => p with { Name = "Book a bench" }), Cafe);
+        await desk.Adjust();
+        Assert.Equal("Every change is there.", desk.Said);
+        Assert.Empty(desk.Pinned);
+    }
+
     [Fact]
     public async Task A_newer_wish_for_the_same_part_replaces_the_older_one()
     {

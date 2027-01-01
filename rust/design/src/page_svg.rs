@@ -87,7 +87,7 @@ mod tests {
     #[test]
     fn artwork_in_pixels_matches_unitless_places() {
         let svg = r#"<svg viewBox="0 0 1440 900"><rect id="fuse-logo" x="80px" y="20px" width="132px" height="44px"/><rect id="fuse-mascot" x="80px" y="20px" width="132px" height="44px"/></svg>"#;
-        let render = |s| fill(&clean(s, &mut |_| {}).unwrap(), ART, ART).unwrap();
+        let render = |s: &str| fill(&clean(s, &mut |_| {}).unwrap(), ART, ART).unwrap();
         let expected = render(&svg.replace("px", ""));
         assert_eq!(expected.1, 2);
         assert_eq!(render(svg), expected);

@@ -45,6 +45,45 @@ function open() {
   };
 }
 
+test("a missing parent is rejected before adding a layer", async () => {
+  const f = open();
+  const step = { action: "add_text", arguments: { parent: "#999:1", x: 8, y: 10, text: "Demo" } };
+  assert.equal((await f.ask("start", { steps: [step] })).code, "missing");
+});
+
+for (const [action, values, edit, delay] of [
+  ["place", { x: 99 }, "title.locked = true", 1],
+  ["place", { x: 99 }, "other.appendChild(title)", 1],
+  ["place", { x: 99 }, "title.x = 200", 1],
+  ["place", { x: 99 }, "hero.layoutMode = 'VERTICAL'", 1],
+  ["set_text", { text: "Demo" }, "title.characters = 'Mine'", 2],
+  ["set_font", { font: "Roboto" }, "title.fontSize = 72", 3],
+  ["add_text", { x: 8, y: 10, text: "Demo" }, "hero.x = 200", 1],
+]) {
+  test(action + " protects edits during font loading: " + edit, async () => {
+    const f = open();
+    const target = action === "add_text" ? { parent: f.run("'#' + hero.id") } : { node: f.run("'#' + title.id") };
+    const step = { action, arguments: { ...target, ...values } };
+    assert.equal((await f.ask("start", { steps: [step] })).ok, true);
+    f.run(`
+      const state = () => JSON.stringify([snapshot(title), snapshot(hero)]);
+      const originalFontLoad = figma.loadFontAsync;
+      let kept, loads = 0;
+      figma.loadFontAsync = async font => {
+        await originalFontLoad(font);
+        if (++loads === ${delay}) { ${edit}; commit(); kept = state(); }
+      };
+    `);
+    const reply = await f.ask("step", { step });
+    assert.equal(f.run("!!kept"), true);
+    assert.equal(reply.ok, false);
+    assert.equal(f.run("state() === kept"), true);
+    assert.equal((await f.ask("finish")).ok, true);
+    assert.equal((await f.ask("undo")).code, "changed");
+    assert.equal(f.run("state() === kept"), true);
+  });
+}
+
 for (const field of ["name", "font", "style", "parent"]) {
   test("a blank " + field + " is rejected before the first move", async () => {
     const figma = open();

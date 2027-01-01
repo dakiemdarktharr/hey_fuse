@@ -222,6 +222,61 @@ class PlanTests(unittest.TestCase):
         self.refused("changed", plans.undo)
         self.assertEqual((cube.location[0], other.location[0]), (1, 42))
 
+    def test_animated_objects_are_not_deleted_or_edited(self):
+        for animation in (dict(action=True), dict(drivers=[1]), dict(nla_tracks=[1])):
+            for action in ("delete", "smooth"):
+                with self.subTest(animation=animation, action=action):
+                    cube = thing("Cube", Mesh(8))
+                    cube.animation_data = types.SimpleNamespace(**(dict(action=None, drivers=[], nla_tracks=[]) | animation))
+                    room = scene("Room", cube)
+                    open_blender(room)
+                    bpy.data.objects = room.objects
+                    step = {"action": action, "arguments": {"object": "Cube"}}
+                    plans = plan.Plans()
+                    with self.assertRaises(Refused) as caught:
+                        plans.start({"steps": [step]})
+                        if action == "delete":
+                            plans.step({"step": step})
+                    self.assertEqual(caught.exception.code, "animated")
+                    self.refused("closed", plans.finish)
+                    self.refused("animated", lambda s: actions.run(room, None, s), step)
+                    self.assertIs(room.objects.get("Cube"), cube)
+
+    def test_edits_cannot_cross_scene_boundaries_through_the_same_object(self):
+        cube = thing("Cube", Mesh(8))
+        a, b = scene("A", cube), scene("B", cube)
+        cube.users_scene = (a, b)
+        open_blender(a, b)
+        plans = plan.Plans()
+        with self.assertRaises(Refused) as caught:
+            plans.start({"steps": [move(1)]})
+            plans.step({"step": move(1)})
+        self.assertEqual(caught.exception.code, "shared")
+        self.assertEqual(b.objects[0].location[0], 0)
+        self.refused("shared", lambda s: actions.run(a, None, s), move(1))
+
+    def test_camera_framing_changes_stop_steps_and_undo(self):
+        for field, value in (("ortho_scale", 20), ("type", "PERSP"), ("shift_x", 1), ("clip_end", 900)):
+            for after in (False, True):
+                with self.subTest(field=field, after=after):
+                    cube = thing("Cube", Mesh(8))
+                    cam = thing("Camera", types.SimpleNamespace(type="ORTHO", ortho_scale=10, lens=50, shift_x=0, clip_end=100))
+                    cam.type = "CAMERA"
+                    room = scene("Room", cube, cam)
+                    room.camera = cam
+                    open_blender(room)
+                    plans = plan.Plans()
+                    plans.start({"steps": [move(1), move(2)]})
+                    plans.step({"step": move(1)})
+                    if after:
+                        plans.finish({})
+                    setattr(cam.data, field, value)
+                    if after:
+                        self.refused("changed", plans.undo)
+                    else:
+                        self.refused("changed", plans.step, {"step": move(2)})
+                    self.assertEqual(cube.location[0], 1)
+
     def test_changing_the_active_camera_stops_later_steps_and_undo(self):
         for after in (False, True):
             for clear in (False, True):

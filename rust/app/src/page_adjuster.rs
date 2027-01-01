@@ -302,6 +302,40 @@ mod tests {
     }
 
     #[test]
+    fn a_move_and_a_rename_in_separate_copies_both_count() {
+        for move_first in [false, true] {
+            let rig = Rig::page();
+            for moving in [move_first, !move_first] {
+                rig.copy(|page| {
+                    let save = named(page, "Save");
+                    if moving {
+                        save.bounds.y = 180;
+                    } else {
+                        save.text = Some("Keep".into());
+                    }
+                });
+            }
+            rig.screen.with(|s| {
+                if move_first {
+                    s.elements[0].name = "Keep".into();
+                } else {
+                    s.elements[0].bounds.y = 180;
+                }
+            });
+            rig.adjust();
+            assert_eq!(rig.said().unwrap(), "1 of 2 changes are there.");
+            assert_eq!(rig.pinned().len(), 1);
+            rig.screen.with(|s| {
+                s.elements[0].name = "Keep".into();
+                s.elements[0].bounds.y = 180;
+            });
+            rig.adjust();
+            assert_eq!(rig.said().unwrap(), "Every change is there.");
+            assert!(rig.pinned().is_empty());
+        }
+    }
+
+    #[test]
     fn a_newer_wish_for_the_same_part_replaces_the_older_one() {
         let rig = Rig::page();
         rig.copy(|page| {
