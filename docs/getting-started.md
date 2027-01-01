@@ -16,7 +16,7 @@
    - Giữ một phím đơn bạn chọn trong **Cài đặt** (Caps Lock, Ctrl phải, Alt phải, Scroll Lock hoặc Pause; Pause thì bấm một lần để bắt đầu, lần nữa để xong).
    Khi giữ, khoanh vùng cần hỏi. Thả ra để kết thúc.
 6. **Xem mọi lệnh**: gõ "trợ giúp", "hướng dẫn" hoặc "help" trong ô chữ để mở "Cách gọi Fuse". Một số lệnh hữu ích:
-   - "tập dùng fuse": chạy lại bài tập;
+   - "tập dùng": chạy lại bài tập;
    - "kết nối claude": cài hoặc đăng nhập Claude Code;
    - "Chẩn đoán": kiểm tra phím, Claude Code, giọng nói, PowerPoint, Figma và Blender.
 
@@ -32,6 +32,6 @@
    - hold the single key you chose in **Settings** (Caps Lock, right Ctrl, right Alt, Scroll Lock or Pause; Pause is pressed once to start and again to finish).
    Circle the area while holding. Release to finish.
 6. **See every command**: type "help", "trợ giúp" or "hướng dẫn" in the text box to open "How to call Fuse". Useful ones:
-   - "practice" ("tập dùng fuse"): replay the practice;
+   - "practice" ("tập dùng"): replay the practice;
    - "connect claude" ("kết nối claude"): install or sign in to Claude Code;
    - "Diagnose": check keys, Claude Code, voice, PowerPoint, Figma and Blender.
