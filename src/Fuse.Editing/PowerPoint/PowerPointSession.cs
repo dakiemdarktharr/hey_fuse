@@ -242,6 +242,8 @@ internal sealed class PowerPointSession
                 if (added.TryGetValue(shape, out var exists))
                 {
                     if (!exists) throw Gone();
+                    // No creation action in this plan can produce a table.
+                    CheckNonTable(step);
                     if (step.Action == "delete") added[shape] = false;
                     continue;
                 }
@@ -330,15 +332,25 @@ internal sealed class PowerPointSession
         Show();
     }
 
+    private static EditException NoCell() =>
+        Say.Fail("The plan doesn't name an existing table cell. Say which cell to change and try again.", "No such table cell.");
+
+    private static void CheckNonTable(CheckedStep step)
+    {
+        if (step.Action == "set_text" && (step.NumberOrNull("row") is not null || step.NumberOrNull("column") is not null))
+            throw NoCell();
+    }
+
     private object TextTarget(dynamic shape, CheckedStep step)
     {
         if ((int)shape.HasTable == True)
         {
             if (step.NumberOrNull("row") is not { } row || step.NumberOrNull("column") is not { } column
                 || row > (int)shape.Table.Rows.Count || column > (int)shape.Table.Columns.Count)
-                throw Say.Fail("The plan doesn't name an existing table cell. Say which cell to change and try again.", "No such table cell.");
+                throw NoCell();
             return shape.Table.Cell((int)row, (int)column).Shape.TextFrame.TextRange;
         }
+        CheckNonTable(step);
         List<object> ranges = TextRanges(shape);
         return ranges.Count > 0 ? ranges[0] : throw NoText(shape);
     }

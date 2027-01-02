@@ -284,6 +284,8 @@ impl<'a> Session<'a> {
                     if !*exists {
                         return Err(gone().into());
                     }
+                    // No creation action in this plan can produce a table.
+                    check_non_table(step)?;
                     *exists = step.action != "delete";
                     continue;
                 }
@@ -303,8 +305,8 @@ impl<'a> Session<'a> {
                     }
                 }
                 check_shape(step.action, &found)?;
-                if step.action == "set_text" && has_table(&found)? {
-                    chosen_cell(&found, step)?;
+                if step.action == "set_text" {
+                    text_target(&found, step)?;
                 }
             }
             if let Some(name) = step.text("name") {
@@ -692,7 +694,7 @@ fn change(shape: &Com, step: &CheckedStep) -> Done {
 }
 
 fn set_text(shape: &Com, step: &CheckedStep) -> Done {
-    let range = if has_table(shape)? { chosen_cell(shape, step)? } else { shape.object("TextFrame.TextRange")? };
+    let range = text_target(shape, step)?;
     let new = paragraphs(text(step, "text"));
     let old = range.text("Text")?;
     let (lines, old): (Vec<_>, Vec<_>) = (new.split('\r').collect(), old.split('\r').collect());
@@ -709,14 +711,28 @@ fn set_text(shape: &Com, step: &CheckedStep) -> Done {
     Ok(())
 }
 
-fn chosen_cell(shape: &Com, step: &CheckedStep) -> Done<Com> {
+fn no_cell() -> Fail {
+    Fail::new("The plan doesn't name an existing table cell. Say which cell to change and try again.", "No such table cell.")
+}
+
+fn check_non_table(step: &CheckedStep) -> Done {
+    if step.action == "set_text" && (step.number("row").is_some() || step.number("column").is_some()) {
+        return Err(no_cell().into());
+    }
+    Ok(())
+}
+
+fn text_target(shape: &Com, step: &CheckedStep) -> Done<Com> {
+    if !has_table(shape)? {
+        check_non_table(step)?;
+        return Ok(shape.object("TextFrame.TextRange")?);
+    }
     let table = shape.object("Table")?;
     let place = step.number("row").zip(step.number("column")).map(|(r, c)| (r as i32, c as i32));
     let (rows, columns) = (table.int("Rows.Count")?, table.int("Columns.Count")?);
     match place {
         Some((row, column)) if row <= rows && column <= columns => cell(&table, row, column),
-        _ => Err(Fail::new("The plan doesn't name an existing table cell. Say which cell to change and try again.", "No such table cell.")
-            .into()),
+        _ => Err(no_cell().into()),
     }
 }
 
