@@ -815,6 +815,39 @@ public class LiveTests
     });
 
     [Fact]
+    public void A_card_pending_removal_takes_its_buttons_with_it() => Ui.Run(() =>
+    {
+        var page = Build([Shop, new("", "Card", new(600, 100, 300, 180), LiveSamples.Card), Add(140),
+            new("Link", "Help", new(100, 320, 80, 30), null, LiveSamples.Green, 16)]);
+        var first = new MockupEditor(page);
+        first.Select(page.Elements.Single(e => e.Kind == MockupKind.Box).Id);
+        first.Remove();
+        Assert.Null(first.Find(Part(page, "Add").Id));
+        var pin = Assert.Single(LiveCheck.Compare(page, first.State, page)!.Left);
+        var next = new MockupEditor(page);
+        next.Select(Part(page, "Help").Id);
+        next.Nudge(0, 50);
+        var copy = Brief(page, next.State, pin);
+        Assert.Contains("Remove it", copy);
+        var keep = copy.Split("Must go on working:")[1];
+        Assert.Contains("Help", keep);
+        Assert.DoesNotContain("Add", keep);
+    });
+
+    [Fact]
+    public void Removing_the_last_of_two_equal_notes_keeps_the_first_in_place() => Ui.Run(() =>
+    {
+        var page = Build();
+        var editor = new MockupEditor(page);
+        foreach (var text in new[] { "A", "B", "A" }) editor.AddNote(new(text, null, []));
+        editor.RemoveNote(editor.State.Notes[2]);
+        var copy = Brief(page, editor.State);
+        Assert.Contains("1. \"A\"", copy);
+        Assert.Contains("2. \"B\"", copy);
+        Assert.Equal(2, editor.State.Notes.Count);
+    });
+
+    [Fact]
     public void A_pending_removal_is_not_also_in_the_list_of_controls_to_keep() => Ui.Run(() =>
     {
         var page = Build();

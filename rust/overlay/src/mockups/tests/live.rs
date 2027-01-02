@@ -789,6 +789,28 @@ fn a_selection_stays_on_the_picture_at_every_edge() {
 }
 
 #[test]
+fn a_card_pending_removal_takes_its_buttons_with_it() {
+    let mut parts = shop(&[]);
+    parts.push(part("", "Card", rect(600.0, 100.0, 300.0, 180.0), Some(CARD), None));
+    parts.push(shop(&[140]).remove(1));
+    parts.push(part("Link", "Help", rect(100.0, 320.0, 80.0, 30.0), None, Some((GREEN, 16.0))));
+    let page = build(&parts);
+    let mut first = Editor::new(page.clone());
+    first.select(Some(&page.elements.iter().find(|e| e.kind == MockupKind::Box).unwrap().id));
+    first.remove();
+    assert!(first.find(&named(&page, "Add").id).is_none());
+    let left = check(&page, &first, &page).left;
+    assert_eq!(left.len(), 1);
+    let mut next = Editor::new(page.clone());
+    next.select(Some(&named(&page, "Help").id));
+    next.nudge(0, 50);
+    let copy = brief(&page, next.state(), &left);
+    assert!(copy.contains("Remove it"));
+    let keep = copy.split_once("Must go on working:").unwrap().1;
+    assert!(keep.contains("Help") && !keep.contains("Add"), "{keep}");
+}
+
+#[test]
 fn a_pending_removal_is_not_also_in_the_list_of_controls_to_keep() {
     let page = live();
     let mut first = Editor::new(page.clone());

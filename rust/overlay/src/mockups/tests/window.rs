@@ -528,6 +528,22 @@ fn a_click_beside_an_open_note_leaves_it_its_circle() {
 }
 
 #[test]
+fn removing_the_last_of_two_equal_notes_keeps_the_first_in_place() {
+    let desk = Desk::new("equal-notes");
+    let window = desk.open(live(), &[]);
+    for text in ["A", "B", "A"] {
+        window.view.edit(|e| e.add_note(MockupNote { text: text.into(), area: None, pictures: vec![], ring: vec![] }));
+    }
+    let pin = window.view.pins()[2].clone();
+    desk.click(&pin.el);
+    desk.click_on(&window, "RemoveNote");
+    assert_eq!(window.view.pins().len(), 2);
+    desk.click_on(&window, "CopyForAi");
+    let brief = desk.copied.borrow()[0].1.clone();
+    assert!(brief.contains("1. \"A\"") && brief.contains("2. \"B\""), "{brief}");
+}
+
+#[test]
 fn a_note_has_the_number_of_its_pin_in_the_copy_too() {
     let desk = Desk::new("numbers");
     let window = desk.open(live(), &pricing_flaws()[..2]);

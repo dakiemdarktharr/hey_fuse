@@ -69,6 +69,34 @@ public class PowerPointNamesTests
     }
 
     [Theory]
+    [InlineData("row")]
+    [InlineData("column")]
+    [InlineData("both")]
+    public void A_cell_address_cannot_replace_a_whole_title(string coordinates)
+    {
+        EditStep Cell(string shape) => coordinates == "both"
+            ? ActionSetTests.Step("set_text", ("shape", shape), ("text", "Oops"), ("row", "2"), ("column", "2"))
+            : ActionSetTests.Step("set_text", ("shape", shape), ("text", "Oops"), (coordinates, "2"));
+        var title = ActionSetTests.Step("set_text", ("shape", "#2"), ("text", "Changed"));
+        var add = ActionSetTests.Step("add_text", ("name", "card"), ("text", "Hi"), ("x", "1"), ("y", "1"), ("width", "20"));
+        Assert.Throws<EditException>(() => Preflight(title, Cell("#2")));
+        Assert.Throws<EditException>(() => Preflight(add, Cell("card")));
+    }
+
+    [Fact]
+    public void Applying_a_cell_edit_checks_the_actual_shape_too()
+    {
+        var window = new Window();
+        var title = window.View.Slide.Shapes.AddShape(17, 0, 0, 10, 10);
+        title.TextFrame.Text = "Original";
+        var session = new PowerPointSession(new object(), window, new PictureShelf(), null);
+        var cell = ActionSetTests.Step("set_text", ("shape", "#2"), ("text", "Oops"), ("row", "2"), ("column", "2"));
+        var step = Assert.Single(PowerPointActions.All.Check(new EditPlan("s", DesignApp.PowerPoint, [cell])));
+        Assert.Throws<EditException>(() => session.Apply(step));
+        Assert.Equal("Original", title.TextFrame.Text);
+    }
+
+    [Theory]
     [InlineData("3", "1")]
     [InlineData("1", "3")]
     public void A_bad_cell_is_caught_before_the_title_changes(string row, string column)

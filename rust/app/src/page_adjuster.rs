@@ -383,6 +383,31 @@ mod tests {
     }
 
     #[test]
+    fn a_move_survives_a_second_rename_after_a_partial_edit() {
+        for still_waiting in [false, true] {
+            let rig = buttons();
+            rig.copy(|page| {
+                let save = named(page, "Save");
+                save.text = Some("Keep".into());
+                save.bounds.y += 140;
+            });
+            rig.screen.with(|s| s.elements[0].name = "Keep".into());
+            rig.copy(|page| named(page, "Keep").text = Some("Store".into()));
+            rig.screen.with(|s| s.elements[0].name = "Store".into());
+            if still_waiting {
+                rig.adjust();
+                assert_eq!(rig.pinned().len(), 1);
+            }
+            rig.screen.with(|s| s.elements[0].bounds.y += 140);
+            rig.adjust();
+            assert_eq!(rig.said().unwrap(), "Every change is there.");
+            assert!(rig.pinned().is_empty());
+            rig.adjust();
+            assert!(rig.said().is_none());
+        }
+    }
+
+    #[test]
     fn a_move_and_a_rename_in_separate_copies_both_count() {
         for move_first in [false, true] {
             let rig = Rig::page();

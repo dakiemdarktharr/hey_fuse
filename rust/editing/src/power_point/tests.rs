@@ -183,6 +183,33 @@ fn changing_text_does_not_lose_or_redirect_a_later_target() {
 }
 
 #[test]
+fn a_cell_address_cannot_replace_a_whole_title() {
+    for fields in [vec![("row", "2"), ("column", "2")], vec![("row", "2")], vec![("column", "2")]] {
+        let (editor, app) = editor();
+        let cell = |name| {
+            let mut args = vec![("shape", name), ("text", "Oops")];
+            args.extend_from_slice(&fields);
+            step("set_text", &args)
+        };
+        let add = step("add_text", &[("name", "card"), ("text", "Hi"), ("x", "1"), ("y", "1"), ("width", "20")]);
+        for steps in [[title_steps()[0].clone(), cell("#3")], [add, cell("card")]] {
+            assert!(message(apply(&editor, &steps)).contains("table cell"));
+            assert_eq!(title(&app), "Doanh thu quý 3");
+            assert!(app.model(|m| m.undo.is_empty()));
+        }
+    }
+}
+
+#[test]
+fn applying_a_cell_edit_checks_the_actual_shape_too() {
+    let (editor, app) = editor();
+    let slide = step("go_to_slide", &[("number", "1")]);
+    let cell = step("set_text", &[("shape", "#3"), ("text", "Oops"), ("row", "2"), ("column", "2")]);
+    assert!(message(apply(&editor, &[slide, cell])).contains("table cell"));
+    assert_eq!(title(&app), "Doanh thu quý 3");
+}
+
+#[test]
 fn a_bad_cell_is_caught_before_the_title_changes() {
     let (editor, app) = editor();
     for (row, column) in [("3", "1"), ("1", "3")] {

@@ -303,6 +303,44 @@ public partial class ConductorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public async Task A_move_survives_a_second_rename_after_a_partial_edit(bool stillWaiting)
+    {
+        using var desk = new Desk();
+        desk.Open(Buttons, Cafe);
+        await desk.Adjust();
+        desk.Edit("Save", (editor, button) =>
+        {
+            editor.Retype(button.Id, "Keep");
+            editor.Nudge(0, 140);
+        });
+        var down = desk.Place("Keep");
+        desk.Copy();
+        desk.Close();
+        desk.Open(With(Buttons, "Save", p => p with { Name = "Keep" }), Cafe);
+        await desk.Adjust();
+        desk.Edit("Keep", (editor, button) => editor.Retype(button.Id, "Store"));
+        desk.Copy();
+        desk.Close();
+        var renamed = With(Buttons, "Save", p => p with { Name = "Store" });
+        if (stillWaiting)
+        {
+            desk.Open(renamed, Cafe);
+            await desk.Adjust();
+            Assert.Single(desk.Pinned);
+            desk.Close();
+        }
+        desk.Open(With(renamed, "Store", p => At(p, down)), Cafe);
+        await desk.Adjust();
+        Assert.Equal("Every change is there.", desk.Said);
+        Assert.Empty(desk.Pinned);
+        desk.Close();
+        await desk.Adjust();
+        Assert.DoesNotContain("change", desk.Said);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public async Task A_move_and_a_rename_in_separate_copies_both_count(bool moveFirst)
     {
         using var desk = new Desk();
