@@ -822,7 +822,9 @@ public class LiveTests
         var first = new MockupEditor(page);
         first.Select(page.Elements.Single(e => e.Kind == MockupKind.Box).Id);
         first.Remove();
-        Assert.Null(first.Find(Part(page, "Add").Id));
+        // The card itself has the same words as its only button.
+        var button = Part(page, "Add", MockupKind.Button);
+        Assert.Null(first.Find(button.Id));
         var pin = Assert.Single(LiveCheck.Compare(page, first.State, page)!.Left);
         var next = new MockupEditor(page);
         next.Select(Part(page, "Help").Id);
@@ -832,8 +834,9 @@ public class LiveTests
         var keep = copy.Split("Must go on working:")[1];
         Assert.Contains("Help", keep);
         Assert.DoesNotContain("Add", keep);
-        next.Select(Part(page, "Add").Id);
+        next.Select(button.Id);
         next.Nudge(-300, 0);
+        Assert.True(next.Find(button.Id)!.Bounds.X < pin.Bounds.X);
         var clear = Brief(page, next.State, pin);
         Assert.Contains("Remove it", clear);
         Assert.Contains("Add", clear.Split("Must go on working:")[1]);

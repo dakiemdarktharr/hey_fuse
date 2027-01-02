@@ -124,7 +124,9 @@ public static class LiveCheck
     // Another copy may start from this label while the rest of this copy is still pending.
     public static Dictionary<string, string> RequestedLabels(Mockup before, Mockup wanted)
     {
-        var all = wanted.Elements.ToDictionary(e => e.Id);
+        // Copy only records the request. Compare validates unique ids inside the guarded adjustment.
+        Dictionary<string, MockupElement> all = [];
+        foreach (var e in wanted.Elements) all[e.Id] = e;
         Dictionary<string, string> labels = [];
         foreach (var e in before.Elements)
             if (all.TryGetValue(e.Id, out var target) && target.Text != e.Text && CandidateKey(target) is { } label)
