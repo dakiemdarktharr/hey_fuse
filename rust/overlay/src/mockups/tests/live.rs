@@ -808,6 +808,10 @@ fn a_card_pending_removal_takes_its_buttons_with_it() {
     assert!(copy.contains("Remove it"));
     let keep = copy.split_once("Must go on working:").unwrap().1;
     assert!(keep.contains("Help") && !keep.contains("Add"), "{keep}");
+    next.select(Some(&named(&page, "Add").id));
+    next.nudge(-300, 0);
+    let clear = brief(&page, next.state(), &left);
+    assert!(clear.contains("Remove it") && clear.split_once("Must go on working:").unwrap().1.contains("Add"), "{clear}");
 }
 
 #[test]

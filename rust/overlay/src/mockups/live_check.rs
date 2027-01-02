@@ -200,6 +200,15 @@ impl Matches<'_> {
     }
 }
 
+// Another copy may start from this label while the rest of this copy is still pending.
+pub fn requested_labels(before: &Mockup, wanted: &Mockup) -> HashMap<String, String> {
+    let all = by_id(wanted);
+    before.elements.iter().filter_map(|e| {
+        let target = all.get(&*e.id).filter(|target| target.text != e.text)?;
+        Some((e.id.clone(), candidate_key(target)?))
+    }).collect()
+}
+
 pub fn remember_labels(before: &Mockup, other: &Mockup, changes: &Mockup, labels: &mut HashMap<String, String>) {
     remember_changes(before, other, changes, labels, &mut HashSet::new());
 }

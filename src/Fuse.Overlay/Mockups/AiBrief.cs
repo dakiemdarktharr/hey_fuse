@@ -97,7 +97,10 @@ internal static class AiBrief
         // An outstanding removal is still a removal even when this copy edits another control.
         bool Removed(MockupElement e) => left.Any(f => f.Severity == FlawSeverity.Major && f.Bounds == e.Bounds
             && f.Title == Words.Get("CheckStillThere", Name(e)) && f.Fix == Words.Get("CheckTakeAway"));
-        var works = now.Elements.Where(e => e.Control is not null && !string.IsNullOrWhiteSpace(e.Text) && !Removed(e))
+        // The pin is on the card. Include its contents unless the user dragged them clear.
+        var removed = now.Elements.Where(Removed).ToArray();
+        var works = now.Elements.Where(e => e.Control is not null && !string.IsNullOrWhiteSpace(e.Text)
+                && !removed.Any(parent => parent.Id == e.Id || LiveTree.Holds(parent.Bounds, e.Bounds)))
             .OrderBy(e => e.Bounds.Y).ThenBy(e => e.Bounds.X).Select(e => $"{e.Control} {Quote(e.Text, 60)}").Distinct().ToArray();
         if (works.Length > 0)
         {

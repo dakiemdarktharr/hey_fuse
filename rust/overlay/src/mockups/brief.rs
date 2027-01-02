@@ -10,7 +10,7 @@ use std::fmt::Display;
 use fuse_contracts::{DesignFlaw, FlawSeverity, Mockup, MockupElement, MockupKind, MockupMotion, PixelRect};
 use windows::Win32::Globalization::{C3_NONSPACING, CT_CTYPE3, GetStringTypeW};
 
-use super::live_tree::{LiveTree, by_id, moved};
+use super::live_tree::{LiveTree, by_id, holds, moved};
 pub use crate::panels::plain::clean;
 use crate::panels::words::{fill, get};
 
@@ -171,7 +171,9 @@ fn works(now: &Mockup, pending: &[&DesignFlaw]) -> Vec<String> {
     };
     let mut controls: Vec<_> =
         now.elements.iter().filter_map(|e| Some((e, e.control.as_ref()?, e.text.as_ref().filter(|t| !t.trim().is_empty())?))).collect();
-    controls.retain(|(e, ..)| !removed(e));
+    // The pin is on the card. Include its contents unless the user dragged them clear.
+    let removed: Vec<_> = now.elements.iter().filter(|e| removed(e)).collect();
+    controls.retain(|(e, ..)| !removed.iter().any(|parent| parent.id == e.id || holds(parent.bounds, e.bounds)));
     controls.sort_by_key(|(e, ..)| (e.bounds.y, e.bounds.x));
     let mut said = HashSet::new();
     let lines = controls.iter().map(|(_, control, text)| format!("{control} {}", quote_up_to(text, 60)));

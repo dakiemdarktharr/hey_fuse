@@ -87,7 +87,8 @@ impl PageAdjuster {
         let mut copied = self.copied.lock().unwrap();
         // The same editor copied again: the newer wish counts. Another look at the same page has a picture of its own.
         copied.retain(|w| !Arc::ptr_eq(&w.copy.before.source.png, &before.source.png));
-        copied.push(Wish { copy: Arc::new(Copied { before, wanted }), overtaken: HashSet::new(), labels: HashMap::new() });
+        let labels = live::requested_labels(&before, &wanted);
+        copied.push(Wish { copy: Arc::new(Copied { before, wanted }), overtaken: HashSet::new(), labels });
         if copied.len() > MOST_COPIED {
             copied.remove(0);
         }

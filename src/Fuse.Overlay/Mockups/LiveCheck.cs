@@ -121,6 +121,17 @@ public static class LiveCheck
         }
     }
 
+    // Another copy may start from this label while the rest of this copy is still pending.
+    public static Dictionary<string, string> RequestedLabels(Mockup before, Mockup wanted)
+    {
+        var all = wanted.Elements.ToDictionary(e => e.Id);
+        Dictionary<string, string> labels = [];
+        foreach (var e in before.Elements)
+            if (all.TryGetValue(e.Id, out var target) && target.Text != e.Text && CandidateKey(target) is { } label)
+                labels[e.Id] = label;
+        return labels;
+    }
+
     public static void RememberLabels(Mockup before, Mockup other, Mockup changes, Dictionary<string, string> labels)
         => RememberChanges(before, other, changes, labels, []);
 

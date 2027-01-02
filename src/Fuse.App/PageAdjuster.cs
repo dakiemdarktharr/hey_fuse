@@ -41,7 +41,7 @@ internal sealed class PageAdjuster : IDisposable
     {
         /// <summary>Parts that a later copy, done and gone from the list, asked something else of.</summary>
         public HashSet<string> Overtaken { get; } = [];
-        public Dictionary<string, string> Labels { get; } = [];
+        public Dictionary<string, string> Labels { get; } = LiveCheck.RequestedLabels(Before, Wanted);
     }
 
     public PageAdjuster(IOverlay overlay, IScreenReader reader, Func<nint> window, Func<PixelRect?> bounds,

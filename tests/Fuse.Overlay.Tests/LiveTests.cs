@@ -832,6 +832,11 @@ public class LiveTests
         var keep = copy.Split("Must go on working:")[1];
         Assert.Contains("Help", keep);
         Assert.DoesNotContain("Add", keep);
+        next.Select(Part(page, "Add").Id);
+        next.Nudge(-300, 0);
+        var clear = Brief(page, next.State, pin);
+        Assert.Contains("Remove it", clear);
+        Assert.Contains("Add", clear.Split("Must go on working:")[1]);
     });
 
     [Fact]
