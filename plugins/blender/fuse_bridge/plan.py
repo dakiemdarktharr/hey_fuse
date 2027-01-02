@@ -175,6 +175,15 @@ def plain(value):
         return getattr(value, "name", "")
 
 
+def settings(owner, keys):
+    """Include writable scalar and vector settings exposed by this Blender version, not runtime state or datablock links."""
+    names = set(keys)
+    for prop in getattr(getattr(owner, "bl_rna", None), "properties", ()):
+        if prop.type in {"FLOAT", "INT", "BOOLEAN", "ENUM", "STRING"} and not prop.is_readonly and not getattr(prop, "is_enum_flag", False):
+            names.add(prop.identifier)
+    return tuple((key, plain(getattr(owner, key, None))) for key in sorted(names))
+
+
 def nodes_of(tree):
     if tree is None:
         return ()
@@ -217,7 +226,8 @@ def fingerprint(scene, shapes=None):
         elif o.type == "FONT":
             facts += [data.body, plain(data.size), plain(data.extrude)]
         elif o.type == "LIGHT":
-            facts += [data.type, plain(data.energy), plain(data.color)]
+            facts.append(settings(data, ("type", "energy", "color", "spot_size", "spot_blend", "shadow_soft_size",
+                                         "angle", "shape", "size", "size_y", "spread", "use_shadow")))
         elif o.type == "CAMERA":
             facts += [plain(getattr(data, key, None)) for key in (
                 "type", "lens", "ortho_scale", "shift_x", "shift_y", "clip_start", "clip_end",
@@ -227,12 +237,16 @@ def fingerprint(scene, shapes=None):
     camera = scene.camera
     render = getattr(scene, "render", None)
     image = getattr(render, "image_settings", None)
-    output = tuple(getattr(render, key, None) for key in (
+    # Scrubbing the playhead is not an edit to the animation range.
+    timing = tuple(getattr(scene, key, None) for key in (
+        "frame_start", "frame_end", "frame_step", "use_preview_range", "frame_preview_start", "frame_preview_end"))
+    output = settings(render, (
+        "fps", "fps_base", "frame_map_old", "frame_map_new",
         "film_transparent", "engine", "filepath", "use_file_extension", "use_overwrite",
         "resolution_x", "resolution_y", "resolution_percentage", "pixel_aspect_x", "pixel_aspect_y",
         "use_border", "use_crop_to_border", "border_min_x", "border_min_y", "border_max_x", "border_max_y"))
-    output += tuple(getattr(image, key, None) for key in ("file_format", "color_mode", "color_depth", "quality", "compression"))
-    return objects, output, getattr(camera, "name_full", camera.name) if camera else None, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
+    output += settings(image, ("file_format", "color_mode", "color_depth", "quality", "compression"))
+    return objects, timing, output, getattr(camera, "name_full", camera.name) if camera else None, (world.name, plain(world.color), nodes_of(world.node_tree)) if world else None
 
 
 def quote(text, longest=actions.LISTED_NAME_LENGTH):

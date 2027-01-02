@@ -102,7 +102,7 @@ async function checkedLoad(plan, node, load) {
     // Even a failed load must not capture concurrent edits in this step's undo.
     let parent = node;
     while (parent && !parent.removed && parent.type !== "PAGE" && !parent.locked) parent = parent.parent;
-    if ((node && (!parent || parent.removed || parent.id !== plan.page)) || plan.snapshot() !== baseline ||
+    if (userChanged || (node && (!parent || parent.removed || parent.id !== plan.page)) || plan.snapshot() !== baseline ||
         (node && node.type === "TEXT" && node.hasMissingFont)) {
       userChanged = true;
       if (created && !node.removed && snapshot(node) !== created) plan.added = plan.added.filter(n => n !== node);
@@ -314,6 +314,11 @@ function snapshot(node) {
     "strokeTopWeight", "strokeRightWeight", "strokeBottomWeight", "strokeLeftWeight",
     "cornerSmoothing", "topLeftRadius", "topRightRadius", "bottomLeftRadius", "bottomRightRadius",
     "blendMode", "effects", "effectStyleId",
+    "constraints", "isMask", "maskType", "clipsContent", "exportSettings", "layoutGrids", "gridStyleId",
+    "layoutPositioning", "layoutAlign", "layoutGrow", "minWidth", "maxWidth", "minHeight", "maxHeight",
+    "primaryAxisAlignItems", "counterAxisAlignItems", "primaryAxisSizingMode", "counterAxisSizingMode",
+    "layoutWrap", "counterAxisSpacing", "counterAxisAlignContent", "itemReverseZIndex", "strokesIncludedInLayout",
+    "textAlignVertical", "paragraphIndent", "paragraphSpacing", "textTruncation", "maxLines",
     "textAlignHorizontal", "layoutMode", "itemSpacing", "paddingLeft", "paddingRight", "paddingTop", "paddingBottom",
     // Changed by the same actions without looking different: a shared style let go of, a size that no longer follows the content.
     "fillStyleId", "strokeStyleId", "textStyleId", "textAutoResize", "layoutSizingHorizontal", "layoutSizingVertical"];
@@ -345,6 +350,13 @@ const watchedPages = new Set();
 // A look at another page changes nothing; what is changed there does.
 figma.on("currentpagechange", () => watch(figma.currentPage));
 
+// Local notifications can batch our move with an edit snapshot() cannot read (such as
+// another plugin's private data). These properties are never written by our actions.
+const outsideActions = new Set([
+  "pluginData", "sharedPluginData", "reactions", "exportSettings", "constraints", "isMask", "maskType",
+  "layoutGrids", "gridStyleId", "guides", "clipsContent", "flowStartingPoints", "overflowDirection",
+]);
+
 function watch(page) {
   if (watchedPages.has(page.id)) return;
   watchedPages.add(page.id);
@@ -352,7 +364,8 @@ function watch(page) {
     // Other people's changes are not in this user's undo list.
     // A change outside the plan isn't ours, even if delivered in the same batch as a step.
     if (event.nodeChanges.some(change => change.origin === "LOCAL" &&
-        (!plan || !plan.nodes.has(change.id) || Date.now() > plan.touched + LATE_MS))) userChanged = true;
+        (!plan || !plan.nodes.has(change.id) || Date.now() > plan.touched + LATE_MS ||
+         (change.type === "PROPERTY_CHANGE" && change.properties && change.properties.some(p => outsideActions.has(p)))))) userChanged = true;
   });
 }
 
@@ -447,7 +460,7 @@ const COMMANDS = {
     const node = values.node === undefined ? null : await find(plan, values.node);
     checkPage(plan);
     if (!node && step.action.indexOf("add_") !== 0) throw new Refused("bad", "node is missing");
-    if (plan.snapshot() !== plan.after) {
+    if (userChanged || plan.snapshot() !== plan.after) {
       userChanged = true;
       throw new Refused("changed", "a layer changed between steps");
     }

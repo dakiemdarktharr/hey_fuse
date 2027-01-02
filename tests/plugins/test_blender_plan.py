@@ -360,6 +360,34 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(b.objects[0].location[0], 0)
         self.refused("shared", lambda s: actions.run(a, None, s), move(1))
 
+    def test_timing_and_light_edits_stop_steps_and_undo(self):
+        ns = types.SimpleNamespace
+        for field, value in (("fps", 48), ("fps_base", 2), ("frame_end", 400), ("frame_start", 10), ("frame_step", 2),
+                             ("spot_size", 1.2), ("spot_blend", 0.75), ("shadow_soft_size", 0.8), ("diffuse_factor", 0.5)):
+            for after in (False, True):
+                with self.subTest(field=field, after=after):
+                    cube = thing("Cube", Mesh(8))
+                    light = thing("Lamp", ns(type="SPOT", energy=100, color=(1, 1, 1), spot_size=0.6,
+                                             spot_blend=0.2, shadow_soft_size=0.3, diffuse_factor=1.0))
+                    light.type = "LIGHT"
+                    light.data.bl_rna = ns(properties=[ns(identifier="diffuse_factor", type="FLOAT", is_readonly=False)])
+                    room = scene("Room", cube, light)
+                    room.frame_start, room.frame_end, room.frame_step = 1, 200, 1
+                    room.render = ns(fps=24, fps_base=1)
+                    open_blender(room)
+                    plans = plan.Plans()
+                    plans.start({"steps": [move(1), move(2)]})
+                    plans.step({"step": move(1)})
+                    if after:
+                        plans.finish({})
+                    settings = next(s for s in (room, room.render, light.data) if hasattr(s, field))
+                    setattr(settings, field, value)
+                    if after:
+                        self.refused("changed", plans.undo)
+                    else:
+                        self.refused("changed", plans.step, {"step": move(2)})
+                    self.assertEqual((cube.location[0], getattr(settings, field)), (1, value))
+
     def test_render_output_changes_block_further_steps_and_undo(self):
         for field, value in (("film_transparent", True), ("engine", "CYCLES"), ("filepath", "//changed"),
                              ("file_format", "JPEG"), ("color_mode", "RGB")):

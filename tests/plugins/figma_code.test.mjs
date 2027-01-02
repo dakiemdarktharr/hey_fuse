@@ -250,6 +250,9 @@ for (const action of ["add_text", "set_text", "set_font", "place", "add_image"])
 }
 
 for (const [property, before, after] of [
+  ["constraints", { horizontal: "MIN", vertical: "MIN" }, { horizontal: "MAX", vertical: "MIN" }],
+  ["isMask", false, true], ["layoutPositioning", "ABSOLUTE", "AUTO"], ["layoutGrow", 0, 1],
+  ["minWidth", null, 60], ["exportSettings", [], [{ format: "SVG" }]],
   ["strokeAlign", "INSIDE", "OUTSIDE"], ["strokeJoin", "MITER", "ROUND"], ["strokeCap", "NONE", "ROUND"],
   ["dashPattern", [], [4, 2]], ["strokeTopWeight", 8, 10], ["strokeMiterLimit", 4, 6],
   ["cornerSmoothing", 0, 0.4], ["blendMode", "NORMAL", "MULTIPLY"], ["effects", [], [{ type: "LAYER_BLUR", radius: 3, visible: true }]],
@@ -269,6 +272,33 @@ for (const [property, before, after] of [
     });
   }
 }
+
+for (const undo of [false, true]) {
+  test("a local property notice mixed with a move protects " + (undo ? "undo" : "the next step"), async () => {
+    const f = open();
+    const steps = [99, 120].map(x => ({ action: "place", arguments: { node: f.run("'#' + box.id"), x } }));
+    assert.equal((await f.ask("start", { steps })).ok, true);
+    assert.equal((await f.ask("step", { step: steps[0] })).ok, true);
+    // A property change need not be readable from the layer, e.g. an edit to private plugin data.
+    f.run('listeners.nodechange.forEach(fn => fn({nodeChanges:[{origin:"LOCAL",type:"PROPERTY_CHANGE",id:box.id,properties:["relativeTransform","pluginData"]}]}))');
+    if (undo) assert.equal((await f.ask("finish")).ok, true);
+    const result = undo ? await f.ask("undo") : await f.ask("step", { step: steps[1] });
+    assert.deepEqual([result.code, f.run("box.x")], ["changed", 99]);
+  });
+}
+
+test("delayed move properties and another collaborator's notice do not block a plan", async () => {
+  const f = open();
+  const steps = [99, 120].map(x => ({ action: "place", arguments: { node: f.run("'#' + box.id"), x } }));
+  assert.equal((await f.ask("start", { steps })).ok, true);
+  assert.equal((await f.ask("step", { step: steps[0] })).ok, true);
+  f.run(`listeners.nodechange.forEach(fn => fn({nodeChanges:[
+    {origin:"LOCAL",type:"PROPERTY_CHANGE",id:box.id,properties:["relativeTransform","x"]},
+    {origin:"REMOTE",type:"PROPERTY_CHANGE",id:box.id,properties:["pluginData"]}]}))`);
+  assert.equal((await f.ask("step", { step: steps[1] })).ok, true);
+  assert.equal((await f.ask("undo")).ok, true);
+  assert.equal(f.run("box.x"), 50);
+});
 
 test("a plan stops when another page is opened, and what it did can be undone", async () => {
   const figma = open();
