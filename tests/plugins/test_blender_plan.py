@@ -360,6 +360,22 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(b.objects[0].location[0], 0)
         self.refused("shared", lambda s: actions.run(a, None, s), move(1))
 
+    def test_scrubbing_and_read_only_render_status_do_not_block_the_plan(self):
+        cube = thing("Cube", Mesh(8))
+        room = scene("Room", cube)
+        ns = types.SimpleNamespace
+        room.render = ns(status=1, bl_rna=ns(properties=[ns(identifier="status", type="INT", is_readonly=True)]))
+        room.frame_current = 1
+        open_blender(room)
+        plans = plan.Plans()
+        plans.start({"steps": [move(1), move(2)]})
+        plans.step({"step": move(1)})
+        room.frame_current, room.render.status = 10, 2
+        plans.step({"step": move(2)})
+        plans.finish({})
+        plans.undo({})
+        self.assertEqual(cube.location[0], 0)
+
     def test_timing_and_light_edits_stop_steps_and_undo(self):
         ns = types.SimpleNamespace
         for field, value in (("fps", 48), ("fps_base", 2), ("frame_end", 400), ("frame_start", 10), ("frame_step", 2),
