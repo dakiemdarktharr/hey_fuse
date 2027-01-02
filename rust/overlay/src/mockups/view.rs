@@ -246,7 +246,7 @@ impl MockupView {
             let pin_note = PinNote::new(move |note| {
                 if let Some(me) = removes.upgrade() {
                     me.close_pin_note();
-                    me.edit(|e| e.remove_note(&note));
+                    me.edit(|e| e.remove_note(note));
                 }
             });
             let pin_layer = free([]);
@@ -506,7 +506,7 @@ impl MockupView {
         self.show_notes();
         self.place_pins();
     }
-    fn add_pin(&self, flaw: DesignFlaw, note: Option<MockupNote>) {
+    fn add_pin(&self, flaw: DesignFlaw, note: Option<usize>) {
         let number = self.pins.borrow().len() + 1;
         let with = |act: fn(&Self, &Rc<Pin>)| {
             let me = self.me.clone();
@@ -562,10 +562,10 @@ impl MockupView {
         // Taken out first: a pin that goes from under the pointer is told so at once, and looks at the pins.
         let gone: Vec<_> = self.pins.borrow_mut().extract_if(.., |pin| pin.note.is_some()).collect();
         gone.iter().for_each(|pin| self.pin_layer.remove(&pin.el));
-        for note in &state.notes {
+        for (index, note) in state.notes.iter().enumerate() {
             let bounds = note.area.unwrap_or(self.page());
             let flaw = DesignFlaw { title: note.text.clone(), severity: FlawSeverity::Major, bounds, ..Default::default() };
-            self.add_pin(flaw, Some(note.clone()));
+            self.add_pin(flaw, Some(index));
         }
         self.place_pins();
     }

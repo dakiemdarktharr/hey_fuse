@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-use fuse_contracts::{DesignFlaw, MockupNote};
+use fuse_contracts::DesignFlaw;
 use fuse_ui::*;
 
 use super::brief::severity;
@@ -22,15 +22,15 @@ pub struct Pin {
     pub el: El,
     pub number: usize,
     pub flaw: DesignFlaw,
-    /// The user's own note, which the pin then stands for instead of a flaw.
-    pub note: Option<MockupNote>,
+    /// Index among the user's notes, independent of the number of flaws before them.
+    pub note: Option<usize>,
     dab: El,
     tick: El,
     is_done: Cell<bool>,
 }
 
 impl Pin {
-    pub fn new(number: usize, flaw: DesignFlaw, note: Option<MockupNote>, click: impl Fn() + 'static) -> Rc<Self> {
+    pub fn new(number: usize, flaw: DesignFlaw, note: Option<usize>, click: impl Fn() + 'static) -> Rc<Self> {
         let dab = severity_dab(number, flaw.severity);
         let words = line("✓", Font { weight: 900, ..ink::body(17.0) });
         let tick = drawing(Size::new(PIN, PIN), move |el, canvas| {
@@ -92,7 +92,7 @@ pub struct PinNote {
 
 impl PinNote {
     /// `remove`: takes the user's own note away.
-    pub fn new(remove: impl Fn(MockupNote) + 'static) -> Self {
+    pub fn new(remove: impl Fn(usize) + 'static) -> Self {
         let pin: Rc<RefCell<Option<Rc<Pin>>>> = Rc::default();
         let below = |el: El, by: f64| el.margin(edges(0.0, by, 0.0, 0.0));
         let title = text(spec("", bold(14.0), true));
@@ -108,7 +108,7 @@ impl PinNote {
         .id("PinDone");
         let of = pin.clone();
         let remove = PaperButton::new(Look::Quiet, get("LiveRemove"), move || {
-            let note = of.borrow().as_ref().and_then(|pin| pin.note.clone());
+            let note = of.borrow().as_ref().and_then(|pin| pin.note);
             if let Some(note) = note {
                 remove(note);
             }

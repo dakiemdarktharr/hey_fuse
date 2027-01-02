@@ -882,9 +882,9 @@ impl Editor {
         page.notes.push(note);
         self.commit(page, None);
     }
-    pub fn remove_note(&mut self, note: &MockupNote) {
-        let mut page = (**self.state()).clone();
-        if let Some(place) = page.notes.iter().position(|n| n == note) {
+    pub fn remove_note(&mut self, place: usize) {
+        if place < self.state().notes.len() {
+            let mut page = (**self.state()).clone();
             page.notes.remove(place);
             self.commit(page, None);
         }
